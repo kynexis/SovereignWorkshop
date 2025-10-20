@@ -1,0 +1,5 @@
+@SovereignWorkshopServer_HostAddress = http://localhost:5275
+
+Accept: application/json
+
+###

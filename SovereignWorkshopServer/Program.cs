@@ -1,0 +1,170 @@
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Options;
+using MEA = Microsoft.Extensions.AI;
+using SovereignWorkshopServer.Hubs;
+using SovereignWorkshopServer.Configuration;
+using SovereignWorkshopServer.Repositories;
+using SovereignWorkshopServer.Storage;
+using SovereignWorkshopServer.Data;
+using SovereignWorkshopServer.Policies;
+using SovereignWorkshopServer.Services;
+using WorkshopLibrary.Shared.DependencyInjection;
+using WorkshopLibrary.Shared.Services.Gemini;
+using WorkshopLibrary.Shared.Interfaces.Gemini;
+using WorkshopLibrary.Shared.Interfaces;
+
+var builder = WebApplication.CreateBuilder(args);
+
+// Bind attachments config into DI
+builder.Services.Configure<AttachmentsOptions>(
+    builder.Configuration.GetSection("Attachments"));
+
+// Optionally register a runtime-resolved AttachmentsOptions instance for convenience
+builder.Services.AddSingleton(sp =>
+{
+    var cfg = sp.GetRequiredService<IOptions<AttachmentsOptions>>().Value;
+    // Resolve relative path against app base directory
+    if (!Path.IsPathRooted(cfg.BasePath))
+    {
+        cfg.BasePath = Path.Combine(AppContext.BaseDirectory, cfg.BasePath);
+    }
+    // Ensure folder exists
+    try
+    {
+        Directory.CreateDirectory(cfg.BasePath);
+    }
+    catch
+    {
+        // ignore here; controllers should handle errors
+    }
+    return cfg;
+});
+
+// Add services to the container.
+// Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
+builder.Services.AddControllers();
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen();
+builder.Services.AddDbContext<ApplicationDbContext>(opts =>
+    opts.UseSqlite(builder.Configuration.GetConnectionString("DefaultConnection")));
+
+
+// --- Add CORS policy for React dev + register SignalR ---
+builder.Services.AddCors(options =>
+{
+    options.AddPolicy("LocalDev", policy =>
+    {
+        policy.WithOrigins("http://localhost:3000", "http://127.0.0.1:3000") // adjust as needed
+            .AllowAnyHeader()
+            .AllowAnyMethod()
+            .AllowCredentials(); // needed for SignalR
+    });
+});
+
+builder.Services.AddSignalR();
+
+// Register in-memory repository and attachment store (replace later with persistent implementations)
+builder.Services.AddSingleton<IMessageRepository, InMemoryMessageRepository>();
+// Replace in-memory attachment store with DB-backed implementation
+builder.Services.AddScoped<IAttachmentStore, EfAttachmentStore>();
+// Register session repository
+builder.Services.AddScoped<ISessionRepository, EfSessionRepository>();
+// Register archive store
+builder.Services.AddScoped<IArchiveStore, EfArchiveStore>();
+
+// Register the concrete SovereignGeminiClient so controllers/services can resolve it.
+// Reads config keys from "Gemini:ApiKey" and "Gemini:GcpProjectId"/"Gemini:GcpRegion"/"Gemini:Model" if present.
+builder.Services.AddSingleton<SovereignGeminiClient>(sp =>
+{
+    var cfg = sp.GetService<IConfiguration>();
+    var apiKey = cfg?["GeminiChat:ApiKey"];
+    var projectId = cfg?["GeminiChat:GcpProjectId"];
+    var region = cfg?["GeminiChat:GcpRegion"];
+    var model = cfg?["GeminiChat:Model"];
+    try
+    {
+        // The client's constructor handles null/empty apiKey by attempting Vertex fallback if projectId/region provided.
+        var client = new SovereignGeminiClient(apiKey, model);
+        return client;
+    }
+    catch (Exception ex)
+    {
+        // If the real Gemini client cannot be initialized (credentials missing), log and rethrow so developers see the error.
+        var logger = sp.GetService<ILoggerFactory>()?.CreateLogger("Startup");
+        logger?.LogError(ex, "Failed to create SovereignGeminiClient. Set Gemini:ApiKey or GcpProject settings in configuration if you want real model access.");
+        throw;
+    }
+});
+
+// Register the MEA.IChatClient and ITokenCountingChatClient so consumers can depend on interfaces.
+builder.Services.AddSingleton<MEA.IChatClient>(sp => sp.GetRequiredService<SovereignGeminiClient>());
+builder.Services.AddSingleton<ITokenCountingChatClient>(sp => sp.GetRequiredService<SovereignGeminiClient>());
+
+// Register Summarizer service (wraps the existing SovereignGeminiClient)
+builder.Services.AddSingleton<ISummarizer, GeminiSummarizer>();
+
+// Register Weaver service
+builder.Services.AddSingleton<IContextWeaver, ContextWeaver>();
+
+// Register an HttpClient configured for the external MCP server.
+// Read base address from configuration key "McpServer:BaseAddress" (e.g. "http://localhost:5150/")
+builder.Services.AddHttpClient("McpServer", (sp, client) =>
+{
+    var cfg = sp.GetRequiredService<IConfiguration>();
+    var baseAddr = cfg["McpServer:BaseAddress"] ?? "http://localhost:5150/";
+    client.BaseAddress = new Uri(baseAddr);
+    client.Timeout = TimeSpan.FromSeconds(30); // tweak as needed
+});
+
+// Register tool execution policies (centralized)
+builder.Services.AddToolExecutionPolicies(opts =>
+{
+    // optionally override defaults:
+    // opts.Timeout = TimeSpan.FromSeconds(20);
+    // opts.RetryCount = 1;
+    // opts.BulkheadMaxParallelization = 4;
+    // opts.BulkheadMaxQueuingActions = 8;
+    // opts.CircuitExceptionsAllowedBeforeBreaking = 3;
+    // opts.CircuitDuration = TimeSpan.FromSeconds(30);
+});
+
+// Register MCP service (WorkshopServer-side)
+builder.Services.AddScoped<IMcpService, McpService>();
+
+// Register Workshop Memory (Gemini embeddings + Chroma) on server
+builder.Services.AddWorkshopMemory(builder.Configuration);
+
+
+
+var app = builder.Build();
+
+// Configure the HTTP request pipeline.
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
+
+app.UseHttpsRedirection();
+
+// Make sure CORS is applied before MapHub
+app.UseCors("LocalDev");
+
+var attachOpts = app.Services.GetService<AttachmentsOptions>();
+if (attachOpts != null && attachOpts.ServeFilesFromStatic && Directory.Exists(attachOpts.BasePath))
+{
+    var fileProvider = new PhysicalFileProvider(attachOpts.BasePath);
+    app.UseStaticFiles(new StaticFileOptions
+    {
+        FileProvider = fileProvider,
+        RequestPath = "/attachments"
+    });
+}
+
+app.MapControllers();
+
+// Map the SignalR hub endpoint
+app.MapHub<ChatHub>("/realtime");
+
+app.Run();

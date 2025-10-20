@@ -1,0 +1,28 @@
+﻿
+Microsoft Visual Studio Solution File, Format Version 12.00
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SovereignWorkshopServer", "SovereignWorkshopServer\SovereignWorkshopServer.csproj", "{59A09351-4BFF-491B-82FF-00881D8F2F07}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "WorkshopConsole", "WorkshopConsole\WorkshopConsole.csproj", "{9AA3C215-B3D5-415D-A261-2F01C769E00C}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "WorkshopLibrary.Shared", "WorkshopLibrary.Shared\WorkshopLibrary.Shared.csproj", "{019FEA9A-5FF9-4BD2-990A-C60467A7AE91}"
+EndProject
+Global
+	GlobalSection(SolutionConfigurationPlatforms) = preSolution
+		Debug|Any CPU = Debug|Any CPU
+		Release|Any CPU = Release|Any CPU
+	EndGlobalSection
+	GlobalSection(ProjectConfigurationPlatforms) = postSolution
+		{59A09351-4BFF-491B-82FF-00881D8F2F07}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{59A09351-4BFF-491B-82FF-00881D8F2F07}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{59A09351-4BFF-491B-82FF-00881D8F2F07}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{59A09351-4BFF-491B-82FF-00881D8F2F07}.Release|Any CPU.Build.0 = Release|Any CPU
+		{9AA3C215-B3D5-415D-A261-2F01C769E00C}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{9AA3C215-B3D5-415D-A261-2F01C769E00C}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{9AA3C215-B3D5-415D-A261-2F01C769E00C}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{9AA3C215-B3D5-415D-A261-2F01C769E00C}.Release|Any CPU.Build.0 = Release|Any CPU
+		{019FEA9A-5FF9-4BD2-990A-C60467A7AE91}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{019FEA9A-5FF9-4BD2-990A-C60467A7AE91}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{019FEA9A-5FF9-4BD2-990A-C60467A7AE91}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{019FEA9A-5FF9-4BD2-990A-C60467A7AE91}.Release|Any CPU.Build.0 = Release|Any CPU
+	EndGlobalSection
+EndGlobal

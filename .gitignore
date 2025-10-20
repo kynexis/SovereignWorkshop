@@ -1,0 +1,40 @@
+# User/project specific
+./WorkshopLibrary.Shared/WorkshopConstants.cs
+
+# Build output
+bin/
+obj/
+
+# Rider / IntelliJ
+.idea/
+*.iml
+
+# Visual Studio / dotnet
+.vs/
+*.user
+*.suo
+
+# Dotnet artifacts
+*.dll
+*.exe
+*.pdb
+
+# NuGet
+*.nupkg
+packages/
+
+# Local DB (SQLite)
+*.db
+*.db-wal
+*.db-shm
+
+# Dev settings and secrets
+appsettings.Development.json
+secrets.json
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
