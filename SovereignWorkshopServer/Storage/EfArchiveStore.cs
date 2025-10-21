@@ -1,8 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using WorkshopLibrary.Shared.Models;
-using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Models;
+using SovereignWorkshopServer.Data;
 
 namespace SovereignWorkshopServer.Storage;
 

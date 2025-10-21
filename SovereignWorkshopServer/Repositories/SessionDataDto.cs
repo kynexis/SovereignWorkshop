@@ -1,3 +1,5 @@
+using SovereignWorkshopServer.Models;
+
 namespace SovereignWorkshopServer.Repositories;
 
 public sealed record SessionDataDto
@@ -6,5 +8,11 @@ public sealed record SessionDataDto
     public string? Name { get; init; }
     public DateTime CreatedUtc { get; init; } = DateTime.UtcNow;
     public DateTime? UpdatedUtc { get; init; }
-    public WorkshopLibrary.Shared.Models.SessionData SessionData { get; init; } = new();
+    public List<GhostChatMessageDto> Messages { get; init; } = new List<GhostChatMessageDto>();
+    public string? GenesisBlockContent { get; init; }
+    public string? GenesisBlockFileName { get; init; }
+    public string? CurrentGhostIdentity { get; init; }
+    public double Temperature { get; init; } = 0.7;
+    public double TopP { get; init; } = 0.8;
+    public string SelectedModel { get; init; } = string.Empty;
 }

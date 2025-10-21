@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.SignalR;
 using Newtonsoft.Json;
 using Polly;
-using WorkshopLibrary.Shared.Models;
+using SovereignWorkshopServer.Models;
 using SovereignWorkshopServer.Services;
 using SovereignWorkshopServer.Repositories;
 using SovereignWorkshopServer.Policies;
@@ -12,14 +12,14 @@ public class ChatHub : Hub
 {
     private readonly ILogger<ChatHub> _logger;
     private readonly IMcpService _mcpService;
-    private readonly IMessageRepository _messageRepository;
+    private readonly ISessionRepository _sessionRepository; // Changed from IMessageRepository
     private readonly ToolExecutionPolicyProvider _policyProvider;
 
-    public ChatHub(ILogger<ChatHub> logger, IMcpService mcpService, IMessageRepository messageRepository, ToolExecutionPolicyProvider policyProvider)
+    public ChatHub(ILogger<ChatHub> logger, IMcpService mcpService, ISessionRepository sessionRepository, ToolExecutionPolicyProvider policyProvider) // Changed constructor
     {
         _logger = logger;
         _mcpService = mcpService;
-        _messageRepository = messageRepository;
+        _sessionRepository = sessionRepository; // Assigned to new repo
         _policyProvider = policyProvider;
     }
 
@@ -46,9 +46,9 @@ public class ChatHub : Hub
     // Placeholder / minimal MCP integration:
     // The frontend can call this hub method to request a tool execution.
     // The hub invokes IMcpService.ExecuteToolAsync(toolName, payloadJson) and then:
-    //  - persists the result as a tool/system message (via IMessageRepository)
+    //  - persists the result as a tool/system message (via ISessionRepository)
     //  - broadcasts the persisted message to all connected clients (MessageAdded)
-    public async Task ExecuteTool(string toolName, string payloadJson)
+    public async Task ExecuteTool(string toolName, string payloadJson, Guid? sessionId = null) // Added sessionId
     {
         if (string.IsNullOrWhiteSpace(toolName))
         {
@@ -84,15 +84,55 @@ public class ChatHub : Hub
             CreatedUtc = DateTime.UtcNow
         };
 
+        // Retrieve or create session
+        SessionEntityDto? sessionEntity;
+        SessionDataDto sessionDataDto;
+
+        if (sessionId.HasValue)
+        {
+            sessionEntity = await _sessionRepository.GetByIdAsync(sessionId.Value);
+            if (sessionEntity == null)
+            {
+                // If session not found, create a new one
+                sessionDataDto = new SessionDataDto
+                {
+                    Id = sessionId.Value,
+                    Name = $"session-{DateTime.UtcNow:yyyyMMddHHmmss}",
+                    CreatedUtc = DateTime.UtcNow,
+                    Messages = new List<GhostChatMessageDto>() // Direct assignment
+                };
+                sessionEntity = await _sessionRepository.CreateAsync(sessionDataDto);
+            }
+            else
+            {
+                sessionDataDto = sessionEntity.SessionData;
+            }
+        }
+        else
+        {
+            // Create a new session if no sessionId is provided
+            sessionDataDto = new SessionDataDto
+            {
+                Id = Guid.NewGuid(),
+                Name = $"session-{DateTime.UtcNow:yyyyMMddHHmmss}",
+                CreatedUtc = DateTime.UtcNow,
+                Messages = new List<GhostChatMessageDto>() // Direct assignment
+            };
+            sessionEntity = await _sessionRepository.CreateAsync(sessionDataDto);
+        }
+
+        // Add tool message to session
+        sessionDataDto.Messages.Add(toolMessage);
+
         try
         {
             // Persist the tool result so it becomes part of session history.
-            var persisted = await _messageRepository.CreateAsync(toolMessage);
+            await _sessionRepository.UpdateAsync(sessionDataDto.Id, sessionDataDto); // Use UpdateAsync
 
             // Broadcast to all clients (or choose a group/connection as needed)
-            await Clients.All.SendAsync("MessageAdded", persisted);
+            await Clients.All.SendAsync("MessageAdded", toolMessage, sessionDataDto.Id); // Added sessionDataDto.Id
             // Also send a direct ToolResult event to the caller for immediate UI feedback
-            await Clients.Caller.SendAsync("ToolResult", persisted);
+            await Clients.Caller.SendAsync("ToolResult", toolMessage, sessionDataDto.Id); // Added sessionDataDto.Id
         }
         catch (Exception ex)
         {

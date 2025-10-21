@@ -1,6 +1,5 @@
 using SovereignWorkshopServer.Configuration;
 using SovereignWorkshopServer.Storage;
-using Microsoft.AspNetCore.Mvc;
 
 namespace SovereignWorkshopServer.Controllers;
 

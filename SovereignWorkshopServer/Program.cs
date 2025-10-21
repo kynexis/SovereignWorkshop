@@ -1,5 +1,7 @@
+using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using MEA = Microsoft.Extensions.AI;
 using SovereignWorkshopServer.Hubs;
@@ -7,12 +9,12 @@ using SovereignWorkshopServer.Configuration;
 using SovereignWorkshopServer.Repositories;
 using SovereignWorkshopServer.Storage;
 using SovereignWorkshopServer.Data;
+using SovereignWorkshopServer.DependencyInjection;
+using SovereignWorkshopServer.Interfaces;
+using SovereignWorkshopServer.Interfaces.Gemini;
 using SovereignWorkshopServer.Policies;
 using SovereignWorkshopServer.Services;
-using WorkshopLibrary.Shared.DependencyInjection;
-using WorkshopLibrary.Shared.Services.Gemini;
-using WorkshopLibrary.Shared.Interfaces.Gemini;
-using WorkshopLibrary.Shared.Interfaces;
+using SovereignWorkshopServer.Services.Gemini;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -55,10 +57,18 @@ builder.Services.AddCors(options =>
 {
     options.AddPolicy("LocalDev", policy =>
     {
-        policy.WithOrigins("http://localhost:3000", "http://127.0.0.1:3000") // adjust as needed
+        policy.WithOrigins(
+                // Vite dev server
+                "http://localhost:5173",
+                "https://localhost:5173",
+                "http://127.0.0.1:5173",
+                // Keep common React defaults just in case
+                "http://localhost:3000",
+                "http://127.0.0.1:3000"
+            )
             .AllowAnyHeader()
             .AllowAnyMethod()
-            .AllowCredentials(); // needed for SignalR
+            .AllowCredentials(); // needed for SignalR when using cookies/auth; harmless otherwise
     });
 });
 
@@ -162,9 +172,10 @@ if (attachOpts != null && attachOpts.ServeFilesFromStatic && Directory.Exists(at
     });
 }
 
-app.MapControllers();
+// Apply CORS at endpoint level as well (in addition to global UseCors) for clarity
+app.MapControllers().RequireCors("LocalDev");
 
 // Map the SignalR hub endpoint
-app.MapHub<ChatHub>("/realtime");
+app.MapHub<ChatHub>("/hubs/chat").RequireCors("LocalDev");
 
 app.Run();

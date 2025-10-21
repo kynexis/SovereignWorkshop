@@ -1,7 +1,7 @@
 using System.Text;
 using Polly.CircuitBreaker;
 using Newtonsoft.Json;
-using WorkshopLibrary.Shared.Models;
+using SovereignWorkshopServer.Models;
 using SovereignWorkshopServer.Policies;
 
 namespace SovereignWorkshopServer.Services;

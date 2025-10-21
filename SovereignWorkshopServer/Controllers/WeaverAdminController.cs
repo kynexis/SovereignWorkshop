@@ -1,7 +1,7 @@
 using System.Text;
 using Microsoft.AspNetCore.Mvc;
-using WorkshopLibrary.Shared.Models;
-using WorkshopLibrary.Shared.Interfaces;
+using SovereignWorkshopServer.Interfaces;
+using SovereignWorkshopServer.Models;
 
 namespace SovereignWorkshopServer.Controllers;
 

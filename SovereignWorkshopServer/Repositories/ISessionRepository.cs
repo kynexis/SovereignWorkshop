@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
-using WorkshopLibrary.Shared.Models;
 
 namespace SovereignWorkshopServer.Repositories;
 
@@ -15,4 +14,4 @@ public interface ISessionRepository
 }
 
 // Small DTO used between controller and repo to avoid exposing EF types externally.
-public sealed record SessionEntityDto(Guid Id, string? Name, DateTime CreatedUtc, DateTime? UpdatedUtc, SessionData SessionData);
+public sealed record SessionEntityDto(Guid Id, string? Name, DateTime CreatedUtc, DateTime? UpdatedUtc, SessionDataDto SessionData);

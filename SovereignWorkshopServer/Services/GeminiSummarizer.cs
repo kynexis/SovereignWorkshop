@@ -1,8 +1,8 @@
 using System.Security.Cryptography;
 using System.Text;
+using SovereignWorkshopServer.Interfaces.Gemini;
+using SovereignWorkshopServer.Models;
 using MEA = Microsoft.Extensions.AI;
-using WorkshopLibrary.Shared.Models;
-using WorkshopLibrary.Shared.Interfaces.Gemini;
 
 namespace SovereignWorkshopServer.Services;
 

@@ -2,10 +2,10 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
-using WorkshopLibrary.Shared.Interfaces;
-using WorkshopLibrary.Shared.Models;
 using SovereignWorkshopServer.Storage;
 using SovereignWorkshopServer.Data;
+using SovereignWorkshopServer.Interfaces;
+using SovereignWorkshopServer.Models;
 
 namespace SovereignWorkshopServer.Services;
 

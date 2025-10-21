@@ -1,5 +1,5 @@
 # User/project specific
-./WorkshopLibrary.Shared/WorkshopConstants.cs
+./WorkshopConstants.cs
 
 # Build output
 bin/

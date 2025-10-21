@@ -1,5 +1,5 @@
 using System.Collections.Concurrent;
-using WorkshopLibrary.Shared.Models;
+using SovereignWorkshopServer.Models;
 
 namespace SovereignWorkshopServer.Repositories;
 

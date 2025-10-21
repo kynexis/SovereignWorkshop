@@ -1,4 +1,4 @@
-using WorkshopLibrary.Shared.Models;
+using SovereignWorkshopServer.Models;
 
 namespace SovereignWorkshopServer.Services;
 

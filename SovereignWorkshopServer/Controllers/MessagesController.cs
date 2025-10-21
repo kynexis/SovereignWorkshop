@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
-using WorkshopLibrary.Shared.Models;
 using SovereignWorkshopServer.Hubs;
+using SovereignWorkshopServer.Models;
 using SovereignWorkshopServer.Repositories;
 
 namespace SovereignWorkshopServer.Controllers;

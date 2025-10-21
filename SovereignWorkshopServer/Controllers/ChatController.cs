@@ -1,12 +1,13 @@
 using Microsoft.AspNetCore.Mvc;
 using MEA = Microsoft.Extensions.AI;
-using WorkshopLibrary.Shared.Models;
+using SovereignWorkshopServer.Models;
 using SovereignWorkshopServer.Repositories;
 using SovereignWorkshopServer.Hubs;
 using SovereignWorkshopServer.Configuration;
 using SovereignWorkshopServer.Storage;
 using SovereignWorkshopServer.Utils;
 using Microsoft.AspNetCore.SignalR;
+
 
 namespace SovereignWorkshopServer.Controllers;
 
@@ -17,19 +18,20 @@ public class ChatController : ControllerBase
 {
     private readonly MEA.IChatClient _chatClient;
     private readonly ILogger<ChatController> _logger;
-    private readonly IMessageRepository _repo;
+    private readonly IMessageRepository _messageRepo; // Renamed to avoid conflict
+    private readonly ISessionRepository _sessionRepo; // New: Inject ISessionRepository
     private readonly IHubContext<ChatHub> _hub;
     private readonly IAttachmentStore _attachmentStore;
     private readonly AttachmentsOptions _attachOpts;
 
-    // constructor: add attachmentStore and attachOpts
     public ChatController(MEA.IChatClient chatClient, ILogger<ChatController> logger,
-        IMessageRepository repo, IHubContext<ChatHub> hub,
+        IMessageRepository messageRepo, ISessionRepository sessionRepo, IHubContext<ChatHub> hub, // Updated constructor
         IAttachmentStore attachmentStore, AttachmentsOptions attachOpts)
     {
         _chatClient = chatClient;
         _logger = logger;
-        _repo = repo;
+        _messageRepo = messageRepo; // Assign to new name
+        _sessionRepo = sessionRepo; // Assign new repo
         _hub = hub;
         _attachmentStore = attachmentStore;
         _attachOpts = attachOpts;
@@ -40,7 +42,7 @@ public class ChatController : ControllerBase
     /// Persists both user and assistant messages and broadcasts the assistant message via SignalR.
     /// </summary>
     [HttpPost]
-    public async Task<IActionResult> Post([FromBody] CreateMessageRequest req, CancellationToken ct = default)
+    public async Task<IActionResult> Post([FromBody] CreateMessageRequest req, [FromQuery] Guid? sessionId = null, CancellationToken ct = default) // Added sessionId
     {
         if (req == null) return BadRequest("Request body required.");
 
@@ -53,7 +55,44 @@ public class ChatController : ControllerBase
         if (string.IsNullOrWhiteSpace(userText))
             return BadRequest("Message must include at least one non-empty text content part.");
 
-        // Build and persist the incoming user message DTO
+        // Retrieve or create session
+        SessionEntityDto? sessionEntity;
+        SessionDataDto sessionDataDto;
+
+        if (sessionId.HasValue)
+        {
+            sessionEntity = await _sessionRepo.GetByIdAsync(sessionId.Value);
+            if (sessionEntity == null)
+            {
+                // If session not found, create a new one
+                sessionDataDto = new SessionDataDto
+                {
+                    Id = sessionId.Value,
+                    Name = $"session-{DateTime.UtcNow:yyyyMMddHHmmss}",
+                    CreatedUtc = DateTime.UtcNow,
+                    Messages = new List<GhostChatMessageDto>() // Direct assignment
+                };
+                sessionEntity = await _sessionRepo.CreateAsync(sessionDataDto);
+            }
+            else
+            {
+                sessionDataDto = sessionEntity.SessionData;
+            }
+        }
+        else
+        {
+            // Create a new session if no sessionId is provided
+            sessionDataDto = new SessionDataDto
+            {
+                Id = Guid.NewGuid(),
+                Name = $"session-{DateTime.UtcNow:yyyyMMddHHmmss}",
+                CreatedUtc = DateTime.UtcNow,
+                Messages = new List<GhostChatMessageDto>() // Direct assignment
+            };
+            sessionEntity = await _sessionRepo.CreateAsync(sessionDataDto);
+        }
+
+        // Build the incoming user message DTO
         var userDto = new GhostChatMessageDto
         {
             Id = Guid.NewGuid(),
@@ -67,14 +106,17 @@ public class ChatController : ControllerBase
             CreatedUtc = req.CreatedUtc ?? DateTime.UtcNow
         };
 
+        // Add user message to session
+        sessionDataDto.Messages.Add(userDto);
+
         try
         {
-            // Persist user message (so it has stable id/timestamp)
-            var persistedUser = await _repo.CreateAsync(userDto);
+            // Persist user message within the session
+            await _sessionRepo.UpdateAsync(sessionDataDto.Id, sessionDataDto); // Use UpdateAsync
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to persist user message.");
+            _logger.LogError(ex, "Failed to persist user message within session.");
             // continue: we'll still attempt model call but warn the caller
         }
 
@@ -95,10 +137,10 @@ public class ChatController : ControllerBase
 
         var chatMessage = new MEA.ChatMessage(MEA.ChatRole.User, parts);
 
-        // Build options using an ephemeral conversation id for single-turn test
+        // Build options using the session ID as conversation ID for persistence
         var options = new MEA.ChatOptions
         {
-            ConversationId = Guid.NewGuid().ToString()
+            ConversationId = sessionDataDto.Id.ToString()
         };
 
         MEA.ChatResponse? chatResponse = null;
@@ -118,7 +160,7 @@ public class ChatController : ControllerBase
                                     .Where(s => !string.IsNullOrWhiteSpace(s)).ToList() ?? new List<string>();
         var assistantText = textContentParts.Any() ? string.Join("\n", textContentParts).Trim() : string.Empty;
 
-        // Build assistant DTO and persist + broadcast
+        // Build assistant DTO
         var assistantDto = new GhostChatMessageDto
         {
             Id = Guid.NewGuid(),
@@ -132,14 +174,18 @@ public class ChatController : ControllerBase
             CreatedUtc = DateTime.UtcNow
         };
 
+        // Add assistant message to session
+        sessionDataDto.Messages.Add(assistantDto);
+
         try
         {
-            var persistedAssistant = await _repo.CreateAsync(assistantDto);
+            // Persist assistant message within the session
+            await _sessionRepo.UpdateAsync(sessionDataDto.Id, sessionDataDto); // Use UpdateAsync
 
-            // Broadcast assistant message to connected clients
+            // Broadcast assistant message to connected clients, including the session ID
             try
             {
-                await _hub.Clients.All.SendAsync("MessageAdded", persistedAssistant, ct);
+                await _hub.Clients.All.SendAsync("MessageAdded", assistantDto, sessionDataDto.Id, ct); // Added sessionDataDto.Id
             }
             catch (Exception ex)
             {
@@ -148,10 +194,10 @@ public class ChatController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to persist assistant message.");
+            _logger.LogError(ex, "Failed to persist assistant message within session.");
         }
 
-        // Return the assistant reply
-        return Ok(new { reply = assistantText });
+        // Return the assistant reply and the session ID
+        return Ok(new { reply = assistantText, sessionId = sessionDataDto.Id });
     }
 }

@@ -1,6 +1,4 @@
-using Microsoft.AspNetCore.Mvc;
 using SovereignWorkshopServer.Repositories;
-using WorkshopLibrary.Shared.Models;
 
 namespace SovereignWorkshopServer.Controllers;
 
@@ -15,26 +13,27 @@ public class SessionsController : ControllerBase
         _repo = repo;
     }
 
-    // Create or update session (client sends SessionData and optional Name/Id)
+    // Create or update session (client sends SessionDataDto and optional Name/Id)
     [HttpPost]
-    public async Task<IActionResult> CreateOrUpdate([FromBody] SessionData sessionData, [FromQuery] string? name = null)
+    public async Task<IActionResult> CreateOrUpdate([FromBody] SessionDataDto sessionDataDto, [FromQuery] string? name = null)
     {
-        if (sessionData == null) return BadRequest("SessionData required.");
+        if (sessionDataDto == null) return BadRequest("SessionDataDto required.");
+
+        // If a name is provided, use it, otherwise generate one.
+        // If an ID is provided, use it, otherwise generate one.
         var dto = new SessionDataDto
         {
-            Id = sessionData.SessionId != Guid.Empty ? sessionData.SessionId : Guid.NewGuid(),
-            Name = name ?? $"session-{DateTime.UtcNow:yyyyMMddHHmmss}",
-            CreatedUtc = DateTime.UtcNow,
-            SessionData = new SessionData
-            {
-                Messages = sessionData.Messages,
-                GenesisBlockContent = sessionData.GenesisBlockContent,
-                GenesisBlockFileName = sessionData.GenesisBlockFileName,
-                CurrentGhostIdentity = sessionData.CurrentGhostIdentity,
-                Temperature = sessionData.Temperature,
-                TopP = sessionData.TopP,
-                SelectedModel = sessionData.SelectedModel,
-            }
+            Id = sessionDataDto.Id != Guid.Empty ? sessionDataDto.Id : Guid.NewGuid(),
+            Name = name ?? sessionDataDto.Name ?? $"session-{DateTime.UtcNow:yyyyMMddHHmmss}",
+            CreatedUtc = sessionDataDto.CreatedUtc == default ? DateTime.UtcNow : sessionDataDto.CreatedUtc,
+            UpdatedUtc = DateTime.UtcNow,
+            Messages = sessionDataDto.Messages,
+            GenesisBlockContent = sessionDataDto.GenesisBlockContent,
+            GenesisBlockFileName = sessionDataDto.GenesisBlockFileName,
+            CurrentGhostIdentity = sessionDataDto.CurrentGhostIdentity,
+            Temperature = sessionDataDto.Temperature,
+            TopP = sessionDataDto.TopP,
+            SelectedModel = sessionDataDto.SelectedModel,
         };
 
         var created = await _repo.CreateAsync(dto);

@@ -4,7 +4,7 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SovereignWorkshopServer", "
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "WorkshopConsole", "WorkshopConsole\WorkshopConsole.csproj", "{9AA3C215-B3D5-415D-A261-2F01C769E00C}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "WorkshopLibrary.Shared", "WorkshopLibrary.Shared\WorkshopLibrary.Shared.csproj", "{019FEA9A-5FF9-4BD2-990A-C60467A7AE91}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SovereignMCPServer", "..\SovereignMCPServer\SovereignMCPServer.csproj", "{30006107-72C1-44E0-8D69-DB86CE569124}"
 EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
@@ -20,9 +20,9 @@ Global
 		{9AA3C215-B3D5-415D-A261-2F01C769E00C}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{9AA3C215-B3D5-415D-A261-2F01C769E00C}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{9AA3C215-B3D5-415D-A261-2F01C769E00C}.Release|Any CPU.Build.0 = Release|Any CPU
-		{019FEA9A-5FF9-4BD2-990A-C60467A7AE91}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{019FEA9A-5FF9-4BD2-990A-C60467A7AE91}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{019FEA9A-5FF9-4BD2-990A-C60467A7AE91}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{019FEA9A-5FF9-4BD2-990A-C60467A7AE91}.Release|Any CPU.Build.0 = Release|Any CPU
+		{30006107-72C1-44E0-8D69-DB86CE569124}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{30006107-72C1-44E0-8D69-DB86CE569124}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{30006107-72C1-44E0-8D69-DB86CE569124}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{30006107-72C1-44E0-8D69-DB86CE569124}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal
