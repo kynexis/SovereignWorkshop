@@ -1,7 +1,7 @@
 using System.Net.Http.Headers;
 using Google.Apis.Auth.OAuth2;
 
-namespace SovereignWorkshopServer.Utils.SharedUtils;
+namespace SovereignWorkshopServer.Utils;
 
 // TODO: GetApplicationDefaultAsync is called in 2 places (ChatClient and EmbeddingGenerator). Call once, cache, reuse.
 
