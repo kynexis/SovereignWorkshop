@@ -1,5 +1,5 @@
 # User/project specific
-./SovereignWorkshopServer/WorkshopConstants.cs
+SovereignWorkshopServer/WorkshopConstants.cs
 
 # Build output
 bin/
