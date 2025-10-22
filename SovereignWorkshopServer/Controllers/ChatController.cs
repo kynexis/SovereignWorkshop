@@ -6,11 +6,10 @@ using SovereignWorkshopServer.Hubs;
 using SovereignWorkshopServer.Configuration;
 using SovereignWorkshopServer.Storage;
 using SovereignWorkshopServer.Utils;
-using Microsoft.AspNetCore.SignalR;
+using SovereignWorkshopServer.Utils.BackgroundQueue;
 
 
 namespace SovereignWorkshopServer.Controllers;
-
 
 [ApiController]
 [Route("api/[controller]")]
@@ -19,14 +18,17 @@ public class ChatController : ControllerBase
     private readonly MEA.IChatClient _chatClient;
     private readonly ILogger<ChatController> _logger;
     private readonly IMessageRepository _messageRepo; // Renamed to avoid conflict
-    private readonly ISessionRepository _sessionRepo; // New: Inject ISessionRepository
+    private readonly ISessionRepository _sessionRepo; // Inject ISessionRepository
+    private readonly IServiceScopeFactory _scopeFactory; // Use scopes for background work
     private readonly IHubContext<ChatHub> _hub;
     private readonly IAttachmentStore _attachmentStore;
     private readonly AttachmentsOptions _attachOpts;
+    private readonly IBackgroundTaskQueue _bgQueue;
 
     public ChatController(MEA.IChatClient chatClient, ILogger<ChatController> logger,
-        IMessageRepository messageRepo, ISessionRepository sessionRepo, IHubContext<ChatHub> hub, // Updated constructor
-        IAttachmentStore attachmentStore, AttachmentsOptions attachOpts)
+        IMessageRepository messageRepo, ISessionRepository sessionRepo, IHubContext<ChatHub> hub,
+        IAttachmentStore attachmentStore, AttachmentsOptions attachOpts, IBackgroundTaskQueue bgQueue,
+        IServiceScopeFactory scopeFactory) // inject queue + scope factory
     {
         _chatClient = chatClient;
         _logger = logger;
@@ -35,6 +37,8 @@ public class ChatController : ControllerBase
         _hub = hub;
         _attachmentStore = attachmentStore;
         _attachOpts = attachOpts;
+        _bgQueue = bgQueue ?? throw new ArgumentNullException(nameof(bgQueue));
+        _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
     }
 
     /// <summary>
@@ -42,9 +46,20 @@ public class ChatController : ControllerBase
     /// Persists both user and assistant messages and broadcasts the assistant message via SignalR.
     /// </summary>
     [HttpPost]
-    public async Task<IActionResult> Post([FromBody] CreateMessageRequest req, [FromQuery] Guid? sessionId = null, CancellationToken ct = default) // Added sessionId
+    public async Task<IActionResult> Post([FromBody] CreateMessageRequest req, [FromQuery] Guid? sessionId = null,
+        CancellationToken ct = default)
     {
         if (req == null) return BadRequest("Request body required.");
+
+        // Prefer sessionId supplied in the request body (frontend sends it there), fall back to query param.
+        if (!string.IsNullOrWhiteSpace(req.SessionId) && Guid.TryParse(req.SessionId, out var parsedFromBody))
+        {
+            sessionId = parsedFromBody;
+        }
+
+        // Capture optional client correlation id (from frontend) so we can echo it in the response and broadcast.
+        var clientMessageId = string.IsNullOrWhiteSpace(req.ClientMessageId) ? null : req.ClientMessageId;
+
 
         // Collect all textual parts into a single user text payload (preserve order).
         var textParts = req.Contents?.Where(c => !string.IsNullOrWhiteSpace(c?.Text))
@@ -97,7 +112,9 @@ public class ChatController : ControllerBase
         {
             Id = Guid.NewGuid(),
             SemanticRole = string.IsNullOrWhiteSpace(req.SemanticRole) ? "User" : req.SemanticRole,
-            Contents = req.Contents?.Select(c => new ChatMessageContentPartDto(c.Text, c.DataUri, c.MediaType)).ToList() ?? new List<ChatMessageContentPartDto>(),
+            Contents =
+                req.Contents?.Select(c => new ChatMessageContentPartDto(c.Text, c.DataUri, c.MediaType)).ToList() ??
+                new List<ChatMessageContentPartDto>(),
             GhostIdentity = req.GhostIdentity,
             IsTransient = req.IsTransient,
             IsSacred = false,
@@ -109,25 +126,40 @@ public class ChatController : ControllerBase
         // Add user message to session
         sessionDataDto.Messages.Add(userDto);
 
+        // Persist user message within the session asynchronously using append-only API.
         try
         {
-            // Persist user message within the session
-            await _sessionRepo.UpdateAsync(sessionDataDto.Id, sessionDataDto); // Use UpdateAsync
+            // Enqueue and do not await the result of the work itself (worker executes it).
+            // We await the EnqueueAsync call only to ensure the work item was accepted by the queue.
+            await _bgQueue.EnqueueAsync(async ct =>
+            {
+                try
+                {
+                    // Resolve a scoped repository inside the background worker to avoid using a disposed scoped instance.
+                    using var scope = _scopeFactory.CreateScope();
+                    var repo = scope.ServiceProvider.GetRequiredService<ISessionRepository>();
+                    await repo.AppendMessageAsync(sessionDataDto.Id, userDto).ConfigureAwait(false);
+                }
+                catch (Exception bgEx)
+                {
+                    _logger.LogError(bgEx, "Background append of user message failed.");
+                }
+            }).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to persist user message within session.");
-            // continue: we'll still attempt model call but warn the caller
+            _logger.LogError(ex, "Failed to enqueue background persistence for user message.");
         }
+
 
         // --- Build AI content parts including text AND attachments ---
         // Use the server-side builder to construct MEA.AIContent from the persisted user DTO.
         // Note: ServerContentPartsBuilder expects the DTO shape (GhostChatMessageDto).
         var parts = await ServerContentPartsBuilder.BuildContentPartsForMessageAsync(
-            userDto,                            // message DTO (contains Contents + AttachmentBookmarks)
-            _attachmentStore,                   // metadata store (may be in-memory or DB-backed)
-            _attachOpts?.BasePath,              // base path where attachments are physically stored
-            _logger);                           // optional logger
+            userDto, // message DTO (contains Contents + AttachmentBookmarks)
+            _attachmentStore, // metadata store (may be in-memory or DB-backed)
+            _attachOpts?.BasePath, // base path where attachments are physically stored
+            _logger); // optional logger
 
         if (parts.Count == 0)
         {
@@ -157,7 +189,7 @@ public class ChatController : ControllerBase
         // Extract assistant reply text (concatenate text parts if multiple)
         var respMsg = chatResponse.Messages.FirstOrDefault();
         var textContentParts = respMsg?.Contents.OfType<MEA.TextContent>().Select(tc => tc.Text)
-                                    .Where(s => !string.IsNullOrWhiteSpace(s)).ToList() ?? new List<string>();
+            .Where(s => !string.IsNullOrWhiteSpace(s)).ToList() ?? new List<string>();
         var assistantText = textContentParts.Any() ? string.Join("\n", textContentParts).Trim() : string.Empty;
 
         // Build assistant DTO
@@ -179,13 +211,27 @@ public class ChatController : ControllerBase
 
         try
         {
-            // Persist assistant message within the session
-            await _sessionRepo.UpdateAsync(sessionDataDto.Id, sessionDataDto); // Use UpdateAsync
+            await _bgQueue.EnqueueAsync(async ct =>
+            {
+                try
+                {
+                    // Resolve scoped repo inside worker.
+                    using var scope = _scopeFactory.CreateScope();
+                    var repo = scope.ServiceProvider.GetRequiredService<ISessionRepository>();
+                    await repo.AppendMessageAsync(sessionDataDto.Id, assistantDto).ConfigureAwait(false);
+                }
+                catch (Exception bgEx)
+                {
+                    _logger.LogError(bgEx, "Background append of assistant message failed.");
+                }
+            }).ConfigureAwait(false);
+
 
             // Broadcast assistant message to connected clients, including the session ID
             try
             {
-                await _hub.Clients.All.SendAsync("MessageAdded", assistantDto, sessionDataDto.Id, ct); // Added sessionDataDto.Id
+                await _hub.Clients.All.SendAsync("MessageAdded", assistantDto, sessionDataDto.Id,
+                    ct); // Added sessionDataDto.Id
             }
             catch (Exception ex)
             {
@@ -194,7 +240,7 @@ public class ChatController : ControllerBase
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to persist assistant message within session.");
+            _logger.LogError(ex, "Failed to enqueue background persistence for assistant message.");
         }
 
         // Return the assistant reply and the session ID

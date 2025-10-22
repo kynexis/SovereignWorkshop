@@ -3,6 +3,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Scalar.AspNetCore;
 using MEA = Microsoft.Extensions.AI;
 using SovereignWorkshopServer.Hubs;
 using SovereignWorkshopServer.Configuration;
@@ -76,12 +77,24 @@ builder.Services.AddSignalR();
 
 // Register in-memory repository and attachment store (replace later with persistent implementations)
 builder.Services.AddSingleton<IMessageRepository, InMemoryMessageRepository>();
+
 // Replace in-memory attachment store with DB-backed implementation
 builder.Services.AddScoped<IAttachmentStore, EfAttachmentStore>();
+
 // Register session repository
 builder.Services.AddScoped<ISessionRepository, EfSessionRepository>();
+
 // Register archive store
 builder.Services.AddScoped<IArchiveStore, EfArchiveStore>();
+
+// Register background queue and worker for session persistence
+builder.Services.AddSingleton<SovereignWorkshopServer.Utils.BackgroundQueue.IBackgroundTaskQueue, SovereignWorkshopServer.Utils.BackgroundQueue.BackgroundTaskQueue>(sp =>
+{
+    // small bounded capacity to provide backpressure; null/unbounded if you prefer
+    return new SovereignWorkshopServer.Utils.BackgroundQueue.BackgroundTaskQueue(capacity: 1000);
+});
+builder.Services.AddHostedService<SovereignWorkshopServer.Services.BackgroundWorkers.SessionPersistenceWorker>();
+
 
 // Register the concrete SovereignGeminiClient so controllers/services can resolve it.
 // Reads config keys from "Gemini:ApiKey" and "Gemini:GcpProjectId"/"Gemini:GcpRegion"/"Gemini:Model" if present.
@@ -145,16 +158,47 @@ builder.Services.AddScoped<IMcpService, McpService>();
 // Register Workshop Memory (Gemini embeddings + Chroma) on server
 builder.Services.AddWorkshopMemory(builder.Configuration);
 
-
+// Optional: configure Scalar global options (title shown in the UI)
+builder.Services.Configure<ScalarOptions>(options =>
+{
+    options.Title = builder.Configuration["Scalar:Title"] ?? "Sovereign Workshop API";
+});
 
 var app = builder.Build();
+
+// Redirect the app root and the old /swagger UI path to Scalar UI so launches open the new docs by default.
+// This is intentionally unconditional so tooling that opens the root or /swagger will be forwarded.
+app.MapGet("/", ctx =>
+{
+    ctx.Response.Redirect("/scalar/", permanent: false);
+    return Task.CompletedTask;
+});
+app.MapGet("/swagger", ctx =>
+{
+    ctx.Response.Redirect("/scalar/", permanent: false);
+    return Task.CompletedTask;
+});
 
 // Configure the HTTP request pipeline.
 if (app.Environment.IsDevelopment())
 {
-    app.UseSwagger();
-    app.UseSwaggerUI();
+    // Serve the generated OpenAPI JSON (so Scalar can consume it).
+    // We intentionally do NOT call UseSwaggerUI() because Scalar will be the UI.
+    app.UseSwagger(); // serves /swagger/v1/swagger.json
+
+    // Map Scalar UI and point it at the Swashbuckle-generated JSON.
+    // The AddDocument call's third parameter is the path to the OpenAPI JSON.
+    // If you later change swagger route template, update that path accordingly.
+    app.MapScalarApiReference(options =>
+    {
+        options.AddDocument("v1", "SovereignWorkshop API", "/swagger/v1/swagger.json");
+    });
 }
+else
+{
+    // Optionally expose Scalar in non-dev behind auth if desired.
+}
+
 
 app.UseHttpsRedirection();
 

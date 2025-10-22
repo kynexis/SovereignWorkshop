@@ -1,0 +1,20 @@
+# Dependencies
+node_modules/
+
+# Vite cache
+.vite/
+
+# Build output
+/dist/
+
+# Env
+.env.local
+.env.*.local
+
+# Editor/OS
+.DS_Store
+.idea/
+.vscode/
+
+# Secrets
+.env.development

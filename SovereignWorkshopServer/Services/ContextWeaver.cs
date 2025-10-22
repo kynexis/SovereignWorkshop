@@ -9,6 +9,8 @@ using SovereignWorkshopServer.Models;
 
 namespace SovereignWorkshopServer.Services;
 
+// TODO: Make sure the archive callback removes archived messages from the session.
+
 public class ContextWeaver : IContextWeaver
 {
     private readonly IServiceScopeFactory _scopeFactory;

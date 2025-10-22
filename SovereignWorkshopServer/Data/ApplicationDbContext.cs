@@ -7,8 +7,9 @@ namespace SovereignWorkshopServer.Data;
 public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options) : DbContext(options)
 {
     // Entities — keep these in-sync with the DTOs / repository mapping
-    public DbSet<GhostChatMessageDto> Messages { get; set; } = null!;
-    public DbSet<ChatMessageContentPartDto> MessageParts { get; set; } = null!;
+    // Append-only messages and message parts
+    public DbSet<MessageEntity> Messages { get; set; } = null!;
+    public DbSet<MessagePartEntity> MessageParts { get; set; } = null!;
 
     // --- Attachments & Sessions ---
     public DbSet<AttachmentEntity> Attachments { get; set; } = null!;
@@ -18,25 +19,44 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<ArchiveVolume> ArchiveVolumes { get; set; } = null!;
     public DbSet<ArchiveLine> ArchiveLines { get; set; } = null!;
     public DbSet<RollingSummary> RollingSummaries { get; set; } = null!;
+    
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
 
-        // Map the message -> parts relationship if you want to persist parts as owned/child entities.
-        // Example: store parts as a separate table with MessageId FK (simple demonstration).
-        modelBuilder.Entity<GhostChatMessageDto>(b =>
+        // Configure MessageEntity
+        modelBuilder.Entity<MessageEntity>(b =>
         {
             b.HasKey(m => m.Id);
-            b.Property(m => m.SemanticRole).HasMaxLength(64).IsRequired();
+            b.Property(m => m.SemanticRole).IsRequired();
             b.Property(m => m.CreatedUtc).IsRequired();
-            // If you prefer to normalize parts into a separate table, configure here.
+
+            // Add an index on ClientMessageId to speed up lookups / dedup by client correlation id.
+            b.HasIndex(m => m.ClientMessageId).HasDatabaseName("IX_Messages_ClientMessageId");
+
+            // Messages are stored in a normalized schema:
+            // - Messages table contains one row per message (MessageEntity)
+            // - MessageParts table contains the ordered text/data parts for each message (MessagePartEntity)
+            //
+            // The repository (EfSessionRepository) reads/writes messages and parts using these tables.
+            // The previous comments suggesting "store parts as a separate table (simple demonstration)"
+            // are now implemented concretely above; no placeholder or temporary schema remains.
+            //
+            // Keep the explicit mapping here minimal: EF relationships for MessageEntity -> MessagePartEntity
+            // are expressed via the MessagePartEntity.Parts collection and foreign key on MessagePartEntity.MessageId.
         });
 
-        modelBuilder.Entity<ChatMessageContentPartDto>(b =>
+        modelBuilder.Entity<MessagePartEntity>(b =>
         {
-            b.HasKey(p => p.Text); // placeholder: adjust to real PK if you add an Id
-            // NOTE: You will likely want a proper primary key and a MessageId FK in a real schema.
+            b.HasKey(p => p.Id);
+            b.Property(p => p.MessageId).IsRequired();
+            b.Property(p => p.Ordinal).IsRequired();
+            // Text/DataUri/MediaType are optional depending on content type
+            b.Property(p => p.Text).HasColumnType("TEXT");
+            b.Property(p => p.DataUri).HasColumnType("TEXT");
+            b.Property(p => p.MediaType).HasColumnType("TEXT");
+            b.HasOne<MessageEntity>().WithMany(m => m.Parts).HasForeignKey(p => p.MessageId);
         });
         
         // --- Archive tables ---

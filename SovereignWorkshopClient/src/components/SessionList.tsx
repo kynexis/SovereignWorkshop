@@ -1,0 +1,107 @@
+import React, { useEffect, useState, useRef } from 'react'
+import { useChatStore } from '../store/chatStore'
+import { listSessions, getSession, deleteSession, SessionSummaryDto } from '../services/api'
+import { mapDtoToUi } from '../types/mappers'
+
+interface SessionListProps {
+  onClose: () => void;
+}
+
+export const SessionList: React.FC<SessionListProps> = ({ onClose }) => {
+    const [sessions, setSessions] = useState<SessionSummaryDto[]>([])
+    const [closing, setClosing] = useState(false) // closing animation state
+    const listRef = useRef<HTMLUListElement | null>(null) // focus target
+    const { setCurrentSessionId, setMessages, setIsSessionSaved, setSessionName, resetSession } = useChatStore()
+
+    useEffect(() => {
+        fetchSessions()
+
+        // focus first item and enable Esc to close
+        const handler = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') {
+                setClosing(true)
+                setTimeout(() => onClose(), 200)
+            }
+        }
+        window.addEventListener('keydown', handler)
+        // small delay so the element is mounted before focusing
+        setTimeout(() => listRef.current?.querySelector('li')?.scrollIntoView({ block: 'nearest' }), 10)
+        return () => {
+            window.removeEventListener('keydown', handler)
+        }
+    }, [])
+
+    const fetchSessions = async () => {
+        try {
+            const fetchedSessions = await listSessions()
+            setSessions(fetchedSessions)
+        } catch (e) {
+            console.error('Failed to fetch sessions', e)
+        }
+    }
+
+    const handleLoadSession = async (sessionId: string) => {
+        try {
+            const session = await getSession(sessionId)
+            if (session) {
+                setCurrentSessionId(session.id)
+                setMessages(session.sessionData.messages.map(mapDtoToUi))
+                setIsSessionSaved(true)
+                setSessionName(session.name || `Session ${session.id.substring(0, 8)}`)
+                localStorage.setItem('currentChatSessionId', session.id)
+                // Close with animation
+                setClosing(true)
+                setTimeout(() => onClose(), 200)
+            }
+        } catch (e) {
+            console.error('Failed to load session', e)
+            // Optionally, show an error message
+        }
+    }
+
+    const handleDeleteSession = async (sessionId: string) => {
+    if (window.confirm('Are you sure you want to delete this session?')) {
+      try {
+        await deleteSession(sessionId)
+        fetchSessions() // Refresh the list
+        // If the deleted session was the current one, reset to a new ephemeral session
+        if (useChatStore.getState().currentSessionId === sessionId) {
+          resetSession()
+          localStorage.removeItem('currentChatSessionId')
+        }
+      } catch (e) {
+        console.error('Failed to delete session', e)
+        // Optionally, show an error message
+      }
+    }
+  }
+
+  return (
+      <div className={`session-drawer ${closing ? 'closing' : ''}`} role="dialog" aria-modal="true" aria-labelledby="session-list-title">
+          <h2 id="session-list-title" className="text-xl font-bold mb-4">Sessions</h2>
+          <ul ref={listRef} className="flex-grow overflow-y-auto" tabIndex={0}>
+      {sessions.map((session) => (
+          <li key={session.id} className="flex justify-between items-center border-b py-2">
+            <span className="cursor-pointer hover:text-blue-600" onClick={() => handleLoadSession(session.id)}>
+              {session.name} ({new Date(session.createdUtc).toLocaleDateString()})
+            </span>
+            <button
+              onClick={() => handleDeleteSession(session.id)}
+              className="ml-2 px-2 py-1 bg-red-500 text-white rounded hover:bg-red-600"
+            >
+              Delete
+            </button>
+          </li>
+        ))}
+      </ul>
+          <div style={{ display: 'flex', gap: 8 }}>
+              <button onClick={() => { setClosing(true); setTimeout(() => onClose(), 200) }} className="mt-4 px-4 py-2 bg-gray-300 rounded hover:bg-gray-400">
+                  Close
+              </button>
+              <button onClick={fetchSessions} className="mt-4 px-4 py-2 bg-gray-500 text-white rounded hover:bg-gray-600">
+                  Refresh
+              </button>
+          </div>
+      </div>
+  )
+}
