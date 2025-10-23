@@ -1,5 +1,6 @@
 using SovereignWorkshopServer.Repositories;
 using SovereignWorkshopServer.Models;
+using SovereignWorkshopServer.Storage; // Add this
 
 namespace SovereignWorkshopServer.Controllers;
 
@@ -14,42 +15,24 @@ public class SessionsController : ControllerBase
         _repo = repo;
     }
 
-    // Create or update session (client sends SessionDataDto and optional Name/Id)
+    // New endpoint for creating a session
     [HttpPost]
-    public async Task<IActionResult> CreateOrUpdate([FromBody] SessionDataDto sessionDataDto, [FromQuery] string? name = null)
+    public async Task<ActionResult<SessionResponseDto>> Create([FromBody] SessionRequestDto request) // Changed return type and request type
     {
-        if (sessionDataDto == null) return BadRequest("SessionDataDto required.");
+        if (request == null) return BadRequest("Request body required.");
 
-        // If a name is provided, use it, otherwise generate one.
-        // If an ID is provided, use it, otherwise generate one.
-        var dto = new SessionDataDto
+        var dto = new SessionInternalDto // Use SessionInternalDto for internal operations
         {
-            Id = sessionDataDto.Id != Guid.Empty ? sessionDataDto.Id : Guid.NewGuid(),
-            Name = name ?? sessionDataDto.Name ?? $"session-{DateTime.UtcNow:yyyyMMddHHmmss}",
-            CreatedUtc = sessionDataDto.CreatedUtc == default ? DateTime.UtcNow : sessionDataDto.CreatedUtc,
+            Id = Guid.NewGuid(),
+            Name = request.Name ?? $"session-{DateTime.UtcNow:yyyyMMddHHmmss}",
+            CreatedUtc = DateTime.UtcNow,
             UpdatedUtc = DateTime.UtcNow,
-            Messages = sessionDataDto.Id != Guid.Empty ? new List<GhostChatMessageDto>() : sessionDataDto.Messages,
-            GenesisBlockContent = sessionDataDto.GenesisBlockContent,
-            GenesisBlockFileName = sessionDataDto.GenesisBlockFileName,
-            CurrentGhostIdentity = sessionDataDto.CurrentGhostIdentity,
-            Temperature = sessionDataDto.Temperature,
-            TopP = sessionDataDto.TopP,
-            SelectedModel = sessionDataDto.SelectedModel,
+            Messages = new List<GhostChatMessageDto>(), // New sessions start with no messages
+            Attachments = new List<AttachmentMetadata>() // New sessions start with no attachments
         };
 
-        if (sessionDataDto.Id != Guid.Empty)
-        {
-            // If an ID is provided, attempt to update the existing session.
-            var updated = await _repo.UpdateAsync(dto.Id, dto);
-            if (!updated) return NotFound($"Session with ID {dto.Id} not found for update.");
-            return Ok(new { id = dto.Id, name = dto.Name, createdAt = dto.CreatedUtc });
-        }
-        else
-        {
-            // If no ID is provided, create a new session.
-            var created = await _repo.CreateAsync(dto);
-            return CreatedAtAction(nameof(Get), new { id = created.Id }, new { id = created.Id, name = created.Name, createdAt = created.CreatedUtc });
-        }
+        var created = await _repo.CreateAsync(dto); // Call repo method
+        return CreatedAtAction(nameof(Get), new { id = created.Id }, SessionResponseDto.FromSessionEntityDto(created)); // Return SessionResponseDto
     }
 
     [HttpGet]
@@ -62,11 +45,11 @@ public class SessionsController : ControllerBase
     }
 
     [HttpGet("{id:guid}")]
-    public async Task<IActionResult> Get(Guid id)
+    public async Task<ActionResult<SessionResponseDto>> Get(Guid id) // Changed return type
     {
         var s = await _repo.GetByIdAsync(id);
         if (s == null) return NotFound();
-        return Ok(s); // returns SessionEntityDto with SessionData inside
+        return SessionResponseDto.FromSessionEntityDto(s); // Return SessionResponseDto
     }
 
     [HttpDelete("{id:guid}")]
@@ -75,6 +58,16 @@ public class SessionsController : ControllerBase
         var ok = await _repo.DeleteAsync(id);
         if (!ok) return NotFound();
         return NoContent();
+    }
+
+    [HttpPut("{id:guid}")] // New endpoint for updating session metadata
+    public async Task<IActionResult> Update(Guid id, [FromBody] SessionRequestDto request) // Changed request type
+    {
+        if (request == null || string.IsNullOrWhiteSpace(request.Name)) return BadRequest("Name required.");
+
+        var updated = await _repo.UpdateAsync(id, request.Name); // Call updated repo method
+        if (!updated) return NotFound($"Session with ID {id} not found for update.");
+        return NoContent(); // 204 No Content for successful update
     }
 
     [HttpPost("{id:guid}/messages")]

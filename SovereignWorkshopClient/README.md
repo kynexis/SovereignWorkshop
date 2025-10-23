@@ -6,13 +6,19 @@ Sovereign Workshop Client
 ## Description
 This project is the frontend client for the Sovereign Workshop application, built with React and TypeScript. It provides a user interface for interacting with the Sovereign Workshop Server, enabling users to engage in chat conversations, send and receive messages in real-time, and manage attachments. The client is designed to be a minimal yet functional interface, demonstrating integration with a .NET backend via RESTful APIs and SignalR for real-time communication.
 
+## API Interaction Updates
+Following a recent architectural refactor on the backend, the client's API interactions for session management have been updated:
+*   **Session Creation/Update:** Now uses `SessionRequestDto` for sending session name data.
+*   **Session Retrieval:** Expects `SessionResponseDto` for comprehensive session data, including messages and attachments.
+*   **Attachment Handling:** The client now sends base64 encoded attachment data directly within the `CreateMessageRequest`, which the backend processes into physical files and metadata.
+
 ## Features
 *   **Real-time Chat:** Send and receive chat messages instantly.
 *   **Server API Integration:** Communicates with the backend via `POST /api/Chat` for sending messages using the `CreateMessageRequest` shape.
 *   **Real-time Updates:** Receives real-time message updates (MessageAdded, MessageUpdated, MessageDeleted) from the SignalR hub (`/hubs/chat`).
-*   **Attachment Management:** Supports uploading attachments to `POST /api/Attachments` and includes bookmarks in chat messages.
+*   **Attachment Management:** Supports uploading attachments, which are processed and stored by the backend.
 *   **Optimistic UI:** Provides a responsive user experience with optimistic rendering of user actions.
-*   **Session Management:** Displays and allows selection of chat sessions.
+*   **Session Management:** Displays and allows selection of chat sessions, with updated API contracts for creation, retrieval, and updates.
 
 ## Technologies Used
 *   **React:** A JavaScript library for building user interfaces.
@@ -93,7 +99,7 @@ Access the application in your browser at `http://localhost:8080`.
 *   `src/pages/`: Top-level components representing different views or pages (e.g., `MainPage.tsx`).
 *   `src/services/`: Modules for interacting with the backend API and SignalR hub (e.g., `api.ts`, `hub.ts`).
 *   `src/store/`: State management stores (e.g., `chatStore.ts`, `settingsStore.ts`).
-*   `src/types/`: TypeScript type definitions (e.g., `chat.ts`, `mappers.ts`).
+*   `src/types/`: TypeScript type definitions (e.g., `chat.ts`, `mappers.ts`), now including `SessionRequestDto`, `SessionResponseDto`, and `AttachmentMetadata`.
 *   `public/`: Static assets.
 
 ## Contributing

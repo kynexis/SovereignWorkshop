@@ -9,9 +9,15 @@ namespace SovereignWorkshopServer.Repositories;
 public class EfSessionRepository : ISessionRepository
 {
     private readonly ApplicationDbContext _db;
-    public EfSessionRepository(ApplicationDbContext db) => _db = db;
+    private readonly IAttachmentStore _attachmentStore; // Add this
 
-    public async Task<SessionEntityDto> CreateAsync(SessionDataDto dto)
+    public EfSessionRepository(ApplicationDbContext db, IAttachmentStore attachmentStore) // Modify constructor
+    {
+        _db = db;
+        _attachmentStore = attachmentStore; // Assign it
+    }
+
+    public async Task<SessionEntityDto> CreateAsync(SessionInternalDto dto)
     {
         var entity = new SessionEntity
         {
@@ -81,7 +87,7 @@ public class EfSessionRepository : ISessionRepository
             a.Id, a.FileName, a.ContentType ?? "application/octet-stream", a.RelativePath, a.Size, a.SessionId
         )).ToList();
 
-        var sessionData = new SessionDataDto
+        var sessionData = new SessionInternalDto
         {
             Messages = messages,
             GenesisBlockContent = e.GenesisBlockContent,
@@ -90,7 +96,7 @@ public class EfSessionRepository : ISessionRepository
             Temperature = e.Temperature,
             TopP = e.TopP,
             SelectedModel = e.SelectedModel,
-            Attachments = attachments // Include attachments in SessionDataDto
+            Attachments = attachments // Include attachments in SessionInternalDto
         };
         return new SessionEntityDto(e.Id, e.Name, e.CreatedUtc, e.UpdatedUtc, sessionData);
     }
@@ -100,7 +106,7 @@ public class EfSessionRepository : ISessionRepository
         var q = await _db.Sessions.OrderByDescending(s => s.CreatedUtc).Skip(skip).Take(take).ToListAsync();
         return q.Select(e =>
         {
-            var sessionData = new SessionDataDto
+            var sessionData = new SessionInternalDto
             {
                 Messages = new List<GhostChatMessageDto>(), // Messages are not loaded in ListAsync
                 GenesisBlockContent = e.GenesisBlockContent,
@@ -116,31 +122,36 @@ public class EfSessionRepository : ISessionRepository
 
     public async Task<bool> DeleteAsync(Guid id)
     {
-        var e = await _db.Sessions.FindAsync(id);
-        if (e == null) return false;
-        _db.Sessions.Remove(e);
-        await _db.SaveChangesAsync();
+        var session = await _db.Sessions
+            .Include(s => s.Attachments) // Eagerly load attachments to get their paths
+            .FirstOrDefaultAsync(s => s.Id == id);
+
+        if (session == null) return false;
+
+        // Delete physical attachment files first
+        foreach (var attachment in session.Attachments)
+        {
+            await _attachmentStore.DeleteAttachmentAsync(attachment.Id);
+        }
+
+        _db.Sessions.Remove(session);
+        await _db.SaveChangesAsync(); // This will now cascade delete messages, message parts, and attachment records
         return true;
     }
 
-    public async Task<bool> UpdateAsync(Guid id, SessionDataDto dto)
+    public async Task<bool> UpdateAsync(Guid id, string newName) // Modified signature
     {
         var e = await _db.Sessions.FindAsync(id);
         if (e == null) return false;
         e.UpdatedUtc = DateTime.UtcNow;
-        e.Name = dto.Name;
-        e.GenesisBlockContent = dto.GenesisBlockContent;
-        e.GenesisBlockFileName = dto.GenesisBlockFileName;
-        e.CurrentGhostIdentity = dto.CurrentGhostIdentity;
-        e.Temperature = dto.Temperature;
-        e.TopP = dto.TopP;
-        e.SelectedModel = dto.SelectedModel ?? string.Empty;
+        e.Name = newName; // Update only the name
+        // Other fields are not updated via this method
         await _db.SaveChangesAsync();
         return true;
     }
 
     // Efficient append: deserialize existing messages, append the single message, reserialize.
-    // This is cheaper in practice than building the whole SessionDataDto on the controller side.
+    // This is cheaper in practice than building the whole SessionInternalDto on the controller side.
     public async Task<bool> AppendMessageAsync(Guid sessionId, GhostChatMessageDto message)
     {
         // Ensure session exists

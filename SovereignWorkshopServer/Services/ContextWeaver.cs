@@ -9,7 +9,9 @@ using SovereignWorkshopServer.Models;
 
 namespace SovereignWorkshopServer.Services;
 
-// TODO: Make sure the archive callback removes archived messages from the session.
+/* TODO: 1) Make sure the archive callback removes archived messages from the session.
+         2) Change Database Schema from ConversationId = SessionId to something more specific/understandable
+            Add ForeignKey relationship between ConversationId and SessionId.*/
 
 public class ContextWeaver : IContextWeaver
 {

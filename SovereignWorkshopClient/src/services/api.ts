@@ -1,34 +1,9 @@
 import axios from 'axios'
-import type { CreateMessageRequest, GhostChatMessageDto, ClientAttachment, ChatMessageContentPartDto } from '../types/chat'
+import type { CreateMessageRequest, GhostChatMessageDto, ClientAttachment, ChatMessageContentPartDto, SessionRequestDto, SessionResponseDto, AttachmentMetadata } from '../types/chat' // Update imports
 
 const baseURL = import.meta.env.VITE_API_BASE_URL || ''
 
 export const api = axios.create({ baseURL, withCredentials: false })
-
-// Types for Sessions API
-export interface SessionData {
-  messages: GhostChatMessageDto[]
-  genesisBlockContent?: string
-  genesisBlockFileName?: string
-  currentGhostIdentity?: string
-  temperature?: number
-  topP?: number
-  selectedModel?: string
-}
-
-export interface SessionDataDto {
-  id: string
-  name: string
-  createdUtc: string
-  updatedUtc?: string
-  sessionData: SessionData
-}
-
-export interface SessionSummaryDto {
-  id: string
-  name: string
-  createdUtc: string
-}
 
 // Helper to convert File to base64 data URI
 const fileToBase64 = (file: File): Promise<string> => {
@@ -49,8 +24,11 @@ export async function buildCreateMessageRequest(text: string, attachments: Clien
     }
 
     for (const attachment of attachments) {
+        // The backend now expects the full base64 DataUri for new attachments
+        // and will process it into a physical file and AttachmentEntity.
+        // The frontend should send the full base64 DataUri here.
         const dataUri = await fileToBase64(attachment.file)
-        contents.push({ dataUri, mediaType: attachment.type })
+        contents.push({ dataUri, mediaType: attachment.type, text: attachment.name }) // Add attachment.name as text hint
     }
 
     return {
@@ -59,12 +37,13 @@ export async function buildCreateMessageRequest(text: string, attachments: Clien
         isForModel: true,
         isTransient: false,
         sessionId,
-        clientMessageId, // Optional correlation id from the client
+        clientMessageId: clientMessageId || crypto.randomUUID(), // Ensure clientMessageId is always generated if not provided
     }
 }
 
 export async function sendChat(req: CreateMessageRequest) {
-    const res = await api.post('/api/Chat', req, { params: { sessionId: req.sessionId } }) // Pass sessionId as query param
+    // Remove the redundant sessionId from query parameters, as it's already in the request body.
+    const res = await api.post('/api/Chat', req)
     return res.data as { reply: string; sessionId: string; clientMessageId?: string } // Return sessionId from backend and echoed clientMessageId
 }
 
@@ -74,19 +53,20 @@ export async function listMessages(skip = 0, take = 100) {
 }
 
 // Sessions API calls
-export async function createSession(name?: string): Promise<SessionSummaryDto> {
-  const res = await api.post('/api/Sessions', {}, { params: { name } })
-  return res.data as SessionSummaryDto
+export async function createSession(name?: string): Promise<SessionResponseDto> { // Changed return type
+  const requestBody: SessionRequestDto = { name: name }; // Create the request body
+  const res = await api.post('/api/Sessions', requestBody); // Send the request body
+  return res.data as SessionResponseDto; // Changed return type
 }
 
-export async function getSession(id: string): Promise<SessionDataDto> {
+export async function getSession(id: string): Promise<SessionResponseDto> { // Changed return type
   const res = await api.get(`/api/Sessions/${id}`)
-  return res.data as SessionDataDto
+  return res.data as SessionResponseDto // Changed return type
 }
 
-export async function listSessions(skip = 0, take = 100): Promise<SessionSummaryDto[]> {
+export async function listSessions(skip = 0, take = 100): Promise<SessionResponseDto[]> { // Changed return type
   const res = await api.get('/api/Sessions', { params: { skip, take } })
-  return res.data as SessionSummaryDto[]
+  return res.data as SessionResponseDto[] // Changed return type
 }
 
 export async function deleteSession(id: string): Promise<void> {
@@ -94,7 +74,8 @@ export async function deleteSession(id: string): Promise<void> {
 }
 
 export async function updateSessionMetadata(id: string, name: string): Promise<void> {
-  await api.put(`/api/Sessions/${id}`, { name })
+  const requestBody: SessionRequestDto = { name: name }; // Create the request body
+  await api.put(`/api/Sessions/${id}`, requestBody) // Send the request body
 }
 
 export async function appendMessagesToSession(sessionId: string, messages: GhostChatMessageDto[]): Promise<void> {

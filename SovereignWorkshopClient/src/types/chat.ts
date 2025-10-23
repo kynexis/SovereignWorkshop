@@ -38,6 +38,34 @@ export interface ClientAttachment {
     type: string
 }
 
+export interface AttachmentMetadata {
+    id: string;
+    fileName: string;
+    contentType: string;
+    relativePath: string;
+    size: number;
+    sessionId?: string;
+}
+
+export interface SessionRequestDto { // New interface
+    name?: string;
+}
+
+export interface SessionResponseDto { // New interface
+    id: string;
+    name: string;
+    createdUtc: string;
+    updatedUtc?: string;
+    messages: GhostChatMessageDto[];
+    genesisBlockContent?: string;
+    genesisBlockFileName?: string;
+    currentGhostIdentity?: string;
+    temperature?: number;
+    topP?: number;
+    selectedModel?: string;
+    attachments?: AttachmentMetadata[];
+}
+
 export interface UiMessage {
     id: string
     role: 'user' | 'assistant' | 'tool' | 'system' | 'other'

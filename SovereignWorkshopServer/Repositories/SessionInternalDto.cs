@@ -4,7 +4,7 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace SovereignWorkshopServer.Repositories;
 
-public sealed record SessionDataDto
+public sealed record SessionInternalDto
 {
     public Guid Id { get; init; } = Guid.NewGuid();
     public string? Name { get; init; }

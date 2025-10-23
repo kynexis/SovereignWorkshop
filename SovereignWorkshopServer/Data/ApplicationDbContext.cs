@@ -94,7 +94,8 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             b.Property(s => s.Name).HasMaxLength(200);
             b.Property(s => s.CreatedUtc).IsRequired();
             b.HasIndex(s => s.CreatedUtc);
-            b.HasMany(s => s.Attachments).WithOne().HasForeignKey(a => a.SessionId);
+            b.HasMany(s => s.Attachments).WithOne().HasForeignKey(a => a.SessionId).OnDelete(DeleteBehavior.Cascade); // Add cascade delete
+            b.HasMany<MessageEntity>().WithOne().HasForeignKey(m => m.SessionId).OnDelete(DeleteBehavior.Cascade); // Add relationship and cascade delete for Messages
         });
 
         // --- Attachment configuration ---
@@ -110,6 +111,6 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
         // Ignore DTOs that should not be mapped to tables
         modelBuilder.Ignore<GhostChatMessageDto>();
         modelBuilder.Ignore<ChatMessageContentPartDto>();
-        modelBuilder.Ignore<SessionDataDto>();
+        modelBuilder.Ignore<SessionInternalDto>();
     }
 }

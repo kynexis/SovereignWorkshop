@@ -1,6 +1,3 @@
-using Microsoft.AspNetCore.SignalR;
-using Newtonsoft.Json;
-using Polly;
 using SovereignWorkshopServer.Models;
 using SovereignWorkshopServer.Services;
 using SovereignWorkshopServer.Repositories;
@@ -86,7 +83,7 @@ public class ChatHub : Hub
 
         // Retrieve or create session
         SessionEntityDto? sessionEntity;
-        SessionDataDto sessionDataDto;
+        SovereignWorkshopServer.Repositories.SessionInternalDto sessionDataDto; // Fully qualify the type
 
         if (sessionId.HasValue)
         {
@@ -94,7 +91,7 @@ public class ChatHub : Hub
             if (sessionEntity == null)
             {
                 // If session not found, create a new one
-                sessionDataDto = new SessionDataDto
+                sessionDataDto = new SovereignWorkshopServer.Repositories.SessionInternalDto // Fully qualify
                 {
                     Id = sessionId.Value,
                     Name = $"session-{DateTime.UtcNow:yyyyMMddHHmmss}",
@@ -111,7 +108,7 @@ public class ChatHub : Hub
         else
         {
             // Create a new session if no sessionId is provided
-            sessionDataDto = new SessionDataDto
+            sessionDataDto = new SovereignWorkshopServer.Repositories.SessionInternalDto // Fully qualify
             {
                 Id = Guid.NewGuid(),
                 Name = $"session-{DateTime.UtcNow:yyyyMMddHHmmss}",
@@ -127,12 +124,15 @@ public class ChatHub : Hub
         try
         {
             // Persist the tool result so it becomes part of session history.
-            await _sessionRepository.UpdateAsync(sessionDataDto.Id, sessionDataDto); // Use UpdateAsync
+            // Use AppendMessageAsync instead of UpdateAsync
+            await _sessionRepository.AppendMessageAsync(sessionDataDto.Id, toolMessage);
+
+            string sessionIdString = sessionDataDto.Id.ToString();
 
             // Broadcast to all clients (or choose a group/connection as needed)
-            await Clients.All.SendAsync("MessageAdded", toolMessage, sessionDataDto.Id); // Added sessionDataDto.Id
+            await Clients.All.SendAsync("MessageAdded", toolMessage, sessionIdString);
             // Also send a direct ToolResult event to the caller for immediate UI feedback
-            await Clients.Caller.SendAsync("ToolResult", toolMessage, sessionDataDto.Id); // Added sessionDataDto.Id
+            await Clients.Caller.SendAsync("ToolResult", toolMessage, sessionIdString);
         }
         catch (Exception ex)
         {

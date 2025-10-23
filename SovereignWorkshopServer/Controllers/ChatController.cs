@@ -67,12 +67,11 @@ public class ChatController : ControllerBase
             .ToList() ?? new List<string?>();
 
         var userText = string.Join("\n", textParts).Trim();
-        if (string.IsNullOrWhiteSpace(userText))
-            return BadRequest("Message must include at least one non-empty text content part.");
+        // Removed the check for empty userText here, as messages can now be purely attachments.
 
         // Retrieve or create session
         SessionEntityDto? sessionEntity;
-        SessionDataDto sessionDataDto;
+        SessionInternalDto sessionDataDto;
 
         if (sessionId.HasValue)
         {
@@ -80,7 +79,7 @@ public class ChatController : ControllerBase
             if (sessionEntity == null)
             {
                 // If session not found, create a new one with the provided sessionId
-                sessionDataDto = new SessionDataDto
+                sessionDataDto = new SessionInternalDto
                 {
                     Id = sessionId.Value,
                     Name = $"session-{DateTime.UtcNow:yyyyMMddHHmmss}",
@@ -97,7 +96,7 @@ public class ChatController : ControllerBase
         else
         {
             // Create a new session if no sessionId is provided
-            sessionDataDto = new SessionDataDto
+            sessionDataDto = new SessionInternalDto
             {
                 Id = Guid.NewGuid(),
                 Name = $"session-{DateTime.UtcNow:yyyyMMddHHmmss}",
@@ -107,20 +106,48 @@ public class ChatController : ControllerBase
             sessionEntity = await _sessionRepo.CreateAsync(sessionDataDto);
         }
 
+        // Process attachments: save physical files and update DataUri to reference them
+        var processedContents = new List<ChatMessageContentPartDto>();
+        foreach (var contentPart in req.Contents ?? new List<ChatMessageContentPartDto>())
+        {
+            if (!string.IsNullOrWhiteSpace(contentPart.DataUri) && contentPart.DataUri.StartsWith("data:"))
+            {
+                // This is a base64 encoded attachment from the frontend
+                // We need to save the physical file and create an AttachmentEntity
+                var fileName = contentPart.Text ?? Guid.NewGuid().ToString(); // Use text as filename hint, or generate
+                var attachmentMetadata = await _attachmentStore.SaveAttachmentAsync(
+                    contentPart.DataUri,
+                    fileName,
+                    contentPart.MediaType ?? "application/octet-stream",
+                    sessionDataDto.Id
+                );
+                // Update the content part to reference the saved attachment
+                processedContents.Add(new ChatMessageContentPartDto(
+                    Text: contentPart.Text, // Keep original text if any
+                    DataUri: $"/attachments/{attachmentMetadata.Id}",
+                    MediaType: attachmentMetadata.ContentType
+                ));
+            }
+            else
+            {
+                // Regular text part or already-processed attachment reference
+                processedContents.Add(contentPart);
+            }
+        }
+
         // Build the incoming user message DTO
         var userDto = new GhostChatMessageDto
         {
             Id = Guid.NewGuid(),
             SemanticRole = string.IsNullOrWhiteSpace(req.SemanticRole) ? "User" : req.SemanticRole,
-            Contents =
-                req.Contents?.Select(c => new ChatMessageContentPartDto(c.Text, c.DataUri, c.MediaType)).ToList() ??
-                new List<ChatMessageContentPartDto>(),
+            Contents = processedContents, // Use processed contents
             GhostIdentity = req.GhostIdentity,
             IsTransient = req.IsTransient,
             IsSacred = false,
             IsForModel = req.IsForModel,
             AttachmentBookmarks = req.AttachmentBookmarks != null ? new List<string>(req.AttachmentBookmarks) : null,
-            CreatedUtc = req.CreatedUtc ?? DateTime.UtcNow
+            CreatedUtc = req.CreatedUtc ?? DateTime.UtcNow,
+            ClientMessageId = clientMessageId // Ensure ClientMessageId is passed
         };
 
         // Add user message to session
@@ -230,7 +257,7 @@ public class ChatController : ControllerBase
             // Broadcast assistant message to connected clients, including the session ID
             try
             {
-                await _hub.Clients.All.SendAsync("MessageAdded", assistantDto, sessionDataDto.Id,
+                await _hub.Clients.All.SendAsync("MessageAdded", assistantDto, sessionDataDto.Id.ToString(),
                     ct); // Added sessionDataDto.Id
             }
             catch (Exception ex)
