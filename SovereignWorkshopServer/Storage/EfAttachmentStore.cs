@@ -14,12 +14,14 @@ namespace SovereignWorkshopServer.Storage;
 public class EfAttachmentStore : IAttachmentStore
 {
     private readonly ApplicationDbContext _db;
-    private readonly IWebHostEnvironment _webHostEnvironment; // Add this
+    private readonly IWebHostEnvironment _webHostEnvironment;
+    private readonly ILogger<EfAttachmentStore> _logger;
 
-    public EfAttachmentStore(ApplicationDbContext db, IWebHostEnvironment webHostEnvironment) // Modify constructor
+    public EfAttachmentStore(ApplicationDbContext db, IWebHostEnvironment webHostEnvironment, ILogger<EfAttachmentStore> logger)
     {
         _db = db;
-        _webHostEnvironment = webHostEnvironment; // Assign it
+        _webHostEnvironment = webHostEnvironment;
+        _logger = logger;
     }
 
     public AttachmentMetadata Add(string id, string fileName, string contentType, string relativePath, long size, Guid? sessionId)
@@ -94,41 +96,87 @@ public class EfAttachmentStore : IAttachmentStore
 
     public async Task<AttachmentMetadata> SaveAttachmentAsync(string base64Data, string fileName, string contentType, Guid? sessionId)
     {
-        // Extract base64 content and media type from data URI if it's a full data URI
+        _logger.LogInformation("Starting SaveAttachmentAsync for file: {FileName}, sessionId: {SessionId}", fileName, sessionId);
+
         string data = base64Data;
         string mediaType = contentType;
+        string? relativePath = null; // Declare here
 
         var match = Regex.Match(base64Data, @"^data:(?<mediaType>[^;]+);base64,(?<data>.+)$");
         if (match.Success)
         {
             mediaType = match.Groups["mediaType"].Value;
             data = match.Groups["data"].Value;
+            _logger.LogDebug("Extracted mediaType: {MediaType} from Data URI.", mediaType);
+        }
+        else
+        {
+            _logger.LogDebug("Data is not a full Data URI, using provided contentType: {ContentType}", contentType);
         }
 
-        var bytes = Convert.FromBase64String(data);
-        var id = Guid.NewGuid().ToString();
-        var relativePath = Path.Combine("attachments", sessionId?.ToString() ?? "temp", $"{id}-{fileName}");
-        var fullPath = Path.Combine(_webHostEnvironment.ContentRootPath, relativePath);
-
-        // Ensure directory exists
-        Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
-
-        await File.WriteAllBytesAsync(fullPath, bytes);
-
-        var entity = new AttachmentEntity
+        try
         {
-            Id = id,
-            FileName = fileName,
-            ContentType = mediaType,
-            RelativePath = relativePath,
-            Size = bytes.Length,
-            UploadedUtc = DateTime.UtcNow,
-            SessionId = sessionId
-        };
+            var bytes = Convert.FromBase64String(data);
+            _logger.LogDebug("Converted base64 string to {BytesLength} bytes.", bytes.Length);
 
-        _db.Attachments.Add(entity);
-        await _db.SaveChangesAsync();
+            var id = Guid.NewGuid().ToString();
+            var attachmentsFolder = Path.Combine(_webHostEnvironment.ContentRootPath, "attachments");
+            var sessionFolder = Path.Combine(attachmentsFolder, sessionId?.ToString() ?? "temp");
+            relativePath = Path.Combine("attachments", sessionId?.ToString() ?? "temp", $"{id}-{fileName}"); // Assign here
+            var fullPath = Path.Combine(_webHostEnvironment.ContentRootPath, relativePath);
 
-        return new AttachmentMetadata(entity.Id, entity.FileName, entity.ContentType ?? "application/octet-stream", entity.RelativePath, entity.Size, entity.SessionId);
+            _logger.LogDebug("Attachment path raw: {RelativePath}, full: {FullPath}", relativePath, fullPath);
+
+            // Ensure directory exists
+            var directory = Path.GetDirectoryName(fullPath);
+            if (directory == null)
+            {
+                _logger.LogError("Failed to get directory name for fullPath: {FullPath}", fullPath);
+                throw new InvalidOperationException($"Could not determine directory for path: {fullPath}");
+            }
+
+            Directory.CreateDirectory(directory);
+            _logger.LogDebug("Ensured directory exists: {Directory}", directory);
+
+            await File.WriteAllBytesAsync(fullPath, bytes);
+            _logger.LogInformation("Successfully wrote {BytesLength} bytes to file: {FullPath}", bytes.Length, fullPath);
+
+            var entity = new AttachmentEntity
+            {
+                Id = id,
+                FileName = fileName,
+                ContentType = mediaType,
+                RelativePath = relativePath,
+                Size = bytes.Length,
+                UploadedUtc = DateTime.UtcNow,
+                SessionId = sessionId
+            };
+
+            _db.Attachments.Add(entity);
+            await _db.SaveChangesAsync();
+            _logger.LogInformation("Attachment metadata saved to database. Attachment ID: {AttachmentId}", entity.Id);
+
+            return new AttachmentMetadata(entity.Id, entity.FileName, entity.ContentType ?? "application/octet-stream", entity.RelativePath, entity.Size, entity.SessionId);
+        }
+        catch (FormatException fex)
+        {
+            _logger.LogError(fex, "Base64 string format exception during SaveAttachmentAsync for file: {FileName}", fileName);
+            throw; // Rethrow to propagate the 500 error with details
+        }
+        catch (UnauthorizedAccessException uaex)
+        {
+            _logger.LogError(uaex, "Unauthorized access exception during SaveAttachmentAsync. Check file system permissions for path: {ContentRootPath}", _webHostEnvironment.ContentRootPath);
+            throw;
+        }
+        catch (IOException ioex)
+        {
+            _logger.LogError(ioex, "IO exception during SaveAttachmentAsync for file: {FileName}, path: {FullPath}", fileName, Path.Combine(_webHostEnvironment.ContentRootPath, relativePath ?? "unknown_path")); // Use null-coalescing for relativePath
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "An unexpected error occurred during SaveAttachmentAsync for file: {FileName}", fileName);
+            throw;
+        }
     }
 }

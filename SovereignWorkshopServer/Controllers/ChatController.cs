@@ -110,28 +110,37 @@ public class ChatController : ControllerBase
         var processedContents = new List<ChatMessageContentPartDto>();
         foreach (var contentPart in req.Contents ?? new List<ChatMessageContentPartDto>())
         {
-            if (!string.IsNullOrWhiteSpace(contentPart.DataUri) && contentPart.DataUri.StartsWith("data:"))
+            try // Add try-catch here
             {
-                // This is a base64 encoded attachment from the frontend
-                // We need to save the physical file and create an AttachmentEntity
-                var fileName = contentPart.Text ?? Guid.NewGuid().ToString(); // Use text as filename hint, or generate
-                var attachmentMetadata = await _attachmentStore.SaveAttachmentAsync(
-                    contentPart.DataUri,
-                    fileName,
-                    contentPart.MediaType ?? "application/octet-stream",
-                    sessionDataDto.Id
-                );
-                // Update the content part to reference the saved attachment
-                processedContents.Add(new ChatMessageContentPartDto(
-                    Text: contentPart.Text, // Keep original text if any
-                    DataUri: $"/attachments/{attachmentMetadata.Id}",
-                    MediaType: attachmentMetadata.ContentType
-                ));
+                if (!string.IsNullOrWhiteSpace(contentPart.DataUri) && contentPart.DataUri.StartsWith("data:"))
+                {
+                    _logger.LogDebug("Attempting to save attachment for SessionId: {SessionId}", sessionDataDto.Id); // Add this log
+                    // This is a base64 encoded attachment from the frontend
+                    // We need to save the physical file and create an AttachmentEntity
+                    var fileName = contentPart.Text ?? Guid.NewGuid().ToString(); // Use text as filename hint, or generate
+                    var attachmentMetadata = await _attachmentStore.SaveAttachmentAsync(
+                        contentPart.DataUri,
+                        fileName,
+                        contentPart.MediaType ?? "application/octet-stream",
+                        sessionDataDto.Id
+                    );
+                    // Update the content part to reference the saved attachment
+                    processedContents.Add(new ChatMessageContentPartDto(
+                        Text: contentPart.Text, // Keep original text if any
+                        DataUri: $"/attachments/{attachmentMetadata.Id}",
+                        MediaType: attachmentMetadata.ContentType
+                    ));
+                }
+                else
+                {
+                    // Regular text part or already-processed attachment reference
+                    processedContents.Add(contentPart);
+                }
             }
-            else
+            catch (Exception ex)
             {
-                // Regular text part or already-processed attachment reference
-                processedContents.Add(contentPart);
+                _logger.LogError(ex, "Error processing attachment content part in ChatController.Post. ContentPart: {ContentPart}", contentPart);
+                return StatusCode(500, new { error = "Error processing attachment content part", details = ex.Message });
             }
         }
 
