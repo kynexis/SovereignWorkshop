@@ -90,6 +90,7 @@ The server will typically start on `https://localhost:7001` and `http://localhos
 *   `Models/`: Data transfer objects (DTOs) and request/response models.
 *   `Configuration/`: Application-specific configuration options.
 *   `Utils/`: Utility classes and helper functions.
+    *   `AbstractionMapper.cs`: Provides mapping functionality between `Microsoft.Extensions.AI` (MEA) abstractions and `Mscc.GenerativeAI` library models. It translates chat messages, options, and responses between these two frameworks, ensuring compatibility and proper data flow to the Gemini API.
 
 ## API Endpoints (Examples)
 *   `GET /api/session`: Retrieve all chat sessions.

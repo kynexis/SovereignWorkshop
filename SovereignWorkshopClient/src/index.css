@@ -39,6 +39,7 @@ body {
 .bg-yellow-100 { background-color: #3b2f00; color: #fff; } /* unused, kept for parity */
 .text-white { color: #fff; }
 .text-gray-900 { color: #0b0f13; }
+.border-gray-700 { border-color: rgba(255,255,255,0.1); }
 
 /* Two-column layout */
 .two-col-root {

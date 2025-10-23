@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Data.Entities;
 using SovereignWorkshopServer.Models;
+using SovereignWorkshopServer.Storage;
 
 namespace SovereignWorkshopServer.Repositories;
 
@@ -33,7 +34,10 @@ public class EfSessionRepository : ISessionRepository
 
     public async Task<SessionEntityDto?> GetByIdAsync(Guid id)
     {
-        var e = await _db.Sessions.FindAsync(id);
+        var e = await _db.Sessions
+            .Include(s => s.Attachments) // Include attachments
+            .FirstOrDefaultAsync(s => s.Id == id);
+
         if (e == null) return null;
 
         // Load messages from the new Messages / MessageParts tables (authoritative).
@@ -72,6 +76,10 @@ public class EfSessionRepository : ISessionRepository
             });
         }
 
+        // Map attachments to AttachmentMetadata
+        var attachments = e.Attachments.Select(a => new AttachmentMetadata(
+            a.Id, a.FileName, a.ContentType ?? "application/octet-stream", a.RelativePath, a.Size, a.SessionId
+        )).ToList();
 
         var sessionData = new SessionDataDto
         {
@@ -81,7 +89,8 @@ public class EfSessionRepository : ISessionRepository
             CurrentGhostIdentity = e.CurrentGhostIdentity,
             Temperature = e.Temperature,
             TopP = e.TopP,
-            SelectedModel = e.SelectedModel
+            SelectedModel = e.SelectedModel,
+            Attachments = attachments // Include attachments in SessionDataDto
         };
         return new SessionEntityDto(e.Id, e.Name, e.CreatedUtc, e.UpdatedUtc, sessionData);
     }
@@ -91,54 +100,9 @@ public class EfSessionRepository : ISessionRepository
         var q = await _db.Sessions.OrderByDescending(s => s.CreatedUtc).Skip(skip).Take(take).ToListAsync();
         return q.Select(e =>
         {
-            // Robustly handle multiple possible JSON shapes stored in MessagesJson:
-            // - an array of GhostChatMessageDto
-            // - an object with a "Messages" property containing the array
-            // - a single message object
-            var messages = new List<GhostChatMessageDto>();
-            if (!string.IsNullOrWhiteSpace(e.MessagesJson))
-            {
-                try
-                {
-                    var token = JToken.Parse(e.MessagesJson);
-                    if (token.Type == JTokenType.Array)
-                    {
-                        messages = token.ToObject<List<GhostChatMessageDto>>() ?? new List<GhostChatMessageDto>();
-                    }
-                    else if (token.Type == JTokenType.Object)
-                    {
-                        var obj = (JObject)token;
-                        // If wrapper contains "Messages" array, use it.
-                        if (obj.TryGetValue("Messages", StringComparison.OrdinalIgnoreCase, out var inner) &&
-                            inner.Type == JTokenType.Array)
-                        {
-                            messages = inner.ToObject<List<GhostChatMessageDto>>() ?? new List<GhostChatMessageDto>();
-                        }
-                        else
-                        {
-                            // Attempt to deserialize the object as a single message or dictionary of messages.
-                            try
-                            {
-                                var single = token.ToObject<GhostChatMessageDto>();
-                                if (single != null) messages.Add(single);
-                            }
-                            catch
-                            {
-                                // Fallback: try to find a property that looks like messages
-                                // (best-effort, but avoid throwing).
-                            }
-                        }
-                    }
-                }
-                catch
-                {
-                    // ignore and leave messages empty on parse error
-                }
-            }
-
             var sessionData = new SessionDataDto
             {
-                Messages = messages,
+                Messages = new List<GhostChatMessageDto>(), // Messages are not loaded in ListAsync
                 GenesisBlockContent = e.GenesisBlockContent,
                 GenesisBlockFileName = e.GenesisBlockFileName,
                 CurrentGhostIdentity = e.CurrentGhostIdentity,

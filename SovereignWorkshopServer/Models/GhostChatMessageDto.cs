@@ -1,9 +1,12 @@
+using System.ComponentModel.DataAnnotations.Schema;
+
 namespace SovereignWorkshopServer.Models;
 
 // DTO used by API clients (frontend). Contains serializable primitives only.
 public sealed record GhostChatMessageDto
 {
     public Guid Id { get; init; }
+    public Guid SessionId { get; init; }
     public string SemanticRole { get; init; } = "User";
     public List<ChatMessageContentPartDto> Contents { get; init; } = new();
     public string? GhostIdentity { get; init; }
@@ -53,4 +56,4 @@ public sealed record GhostChatMessageDto
     }
 }
 
-public sealed record ChatMessageContentPartDto(string Text, string? DataUri = null, string? MediaType = null);
+public sealed record ChatMessageContentPartDto(string? Text, string? DataUri = null, string? MediaType = null);

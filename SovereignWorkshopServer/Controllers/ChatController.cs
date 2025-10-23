@@ -64,7 +64,7 @@ public class ChatController : ControllerBase
         // Collect all textual parts into a single user text payload (preserve order).
         var textParts = req.Contents?.Where(c => !string.IsNullOrWhiteSpace(c?.Text))
             .Select(c => c.Text)
-            .ToList() ?? new List<string>();
+            .ToList() ?? new List<string?>();
 
         var userText = string.Join("\n", textParts).Trim();
         if (string.IsNullOrWhiteSpace(userText))
@@ -79,7 +79,7 @@ public class ChatController : ControllerBase
             sessionEntity = await _sessionRepo.GetByIdAsync(sessionId.Value);
             if (sessionEntity == null)
             {
-                // If session not found, create a new one
+                // If session not found, create a new one with the provided sessionId
                 sessionDataDto = new SessionDataDto
                 {
                     Id = sessionId.Value,
@@ -201,7 +201,7 @@ public class ChatController : ControllerBase
             GhostIdentity = null,
             IsTransient = false,
             IsSacred = false,
-            IsForModel = false,
+            IsForModel = true,
             AttachmentBookmarks = null,
             CreatedUtc = DateTime.UtcNow
         };

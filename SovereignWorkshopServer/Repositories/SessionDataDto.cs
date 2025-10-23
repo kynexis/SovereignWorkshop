@@ -1,4 +1,6 @@
 using SovereignWorkshopServer.Models;
+using SovereignWorkshopServer.Storage;
+using System.ComponentModel.DataAnnotations.Schema;
 
 namespace SovereignWorkshopServer.Repositories;
 
@@ -15,4 +17,5 @@ public sealed record SessionDataDto
     public double Temperature { get; init; } = 0.7;
     public double TopP { get; init; } = 0.8;
     public string SelectedModel { get; init; } = string.Empty;
+    public List<AttachmentMetadata>? Attachments { get; init; }
 }

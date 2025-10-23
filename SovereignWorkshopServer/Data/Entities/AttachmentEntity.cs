@@ -14,4 +14,6 @@ public class AttachmentEntity
     public string RelativePath { get; set; } = string.Empty;
     public long Size { get; set; }
     public DateTime UploadedUtc { get; set; } = DateTime.UtcNow;
+
+    public Guid? SessionId { get; set; }
 }

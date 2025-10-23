@@ -41,6 +41,7 @@ public class MessagesController : ControllerBase
         var dto = new GhostChatMessageDto
         {
             Id = Guid.NewGuid(),
+            SessionId = Guid.TryParse(req.SessionId, out var sessionIdGuid) ? sessionIdGuid : Guid.Empty,
             SemanticRole = string.IsNullOrWhiteSpace(req.SemanticRole) ? "User" : req.SemanticRole,
             Contents = req.Contents ?? new List<ChatMessageContentPartDto>(),
             GhostIdentity = req.GhostIdentity,

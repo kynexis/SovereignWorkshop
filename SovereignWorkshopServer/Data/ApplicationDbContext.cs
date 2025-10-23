@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using SovereignWorkshopServer.Data.Entities;
 using SovereignWorkshopServer.Models;
+using SovereignWorkshopServer.Repositories;
 
 namespace SovereignWorkshopServer.Data;
 
@@ -56,7 +57,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             b.Property(p => p.Text).HasColumnType("TEXT");
             b.Property(p => p.DataUri).HasColumnType("TEXT");
             b.Property(p => p.MediaType).HasColumnType("TEXT");
-            b.HasOne<MessageEntity>().WithMany(m => m.Parts).HasForeignKey(p => p.MessageId);
+            b.HasOne(p => p.Message).WithMany(m => m.Parts).HasForeignKey(p => p.MessageId);
         });
         
         // --- Archive tables ---
@@ -91,9 +92,9 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
         {
             b.HasKey(s => s.Id);
             b.Property(s => s.Name).HasMaxLength(200);
-            b.Property(s => s.MessagesJson).IsRequired();
             b.Property(s => s.CreatedUtc).IsRequired();
             b.HasIndex(s => s.CreatedUtc);
+            b.HasMany(s => s.Attachments).WithOne().HasForeignKey(a => a.SessionId);
         });
 
         // --- Attachment configuration ---
@@ -103,6 +104,12 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             b.Property(a => a.FileName).IsRequired();
             b.Property(a => a.RelativePath).IsRequired();
             b.Property(a => a.UploadedUtc).IsRequired();
+            b.Property(a => a.SessionId).IsRequired(false);
         });
+
+        // Ignore DTOs that should not be mapped to tables
+        modelBuilder.Ignore<GhostChatMessageDto>();
+        modelBuilder.Ignore<ChatMessageContentPartDto>();
+        modelBuilder.Ignore<SessionDataDto>();
     }
 }

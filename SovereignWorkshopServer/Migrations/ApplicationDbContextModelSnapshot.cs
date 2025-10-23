@@ -33,6 +33,9 @@ namespace SovereignWorkshopServer.Migrations
                         .IsRequired()
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("SessionId")
+                        .HasColumnType("TEXT");
+
                     b.Property<long>("Size")
                         .HasColumnType("INTEGER");
 
@@ -40,6 +43,8 @@ namespace SovereignWorkshopServer.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("SessionId");
 
                     b.ToTable("Attachments");
                 });
@@ -82,6 +87,9 @@ namespace SovereignWorkshopServer.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ClientMessageId")
+                        .HasDatabaseName("IX_Messages_ClientMessageId");
 
                     b.ToTable("Messages");
                 });
@@ -130,10 +138,6 @@ namespace SovereignWorkshopServer.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("GenesisBlockFileName")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("MessagesJson")
-                        .IsRequired()
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Name")
@@ -205,67 +209,6 @@ namespace SovereignWorkshopServer.Migrations
                     b.ToTable("ArchiveVolumes");
                 });
 
-            modelBuilder.Entity("SovereignWorkshopServer.Models.ChatMessageContentPartDto", b =>
-                {
-                    b.Property<string>("Text")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("DataUri")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid?>("GhostChatMessageDtoId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("MediaType")
-                        .HasColumnType("TEXT");
-
-                    b.HasKey("Text");
-
-                    b.HasIndex("GhostChatMessageDtoId");
-
-                    b.ToTable("ChatMessageContentPartDto");
-                });
-
-            modelBuilder.Entity("SovereignWorkshopServer.Models.GhostChatMessageDto", b =>
-                {
-                    b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT");
-
-                    b.PrimitiveCollection<string>("AttachmentBookmarks")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("ClientMessageId")
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime>("CreatedUtc")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("GhostIdentity")
-                        .HasColumnType("TEXT");
-
-                    b.Property<bool>("IsForModel")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<bool>("IsSacred")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<bool>("IsTransient")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<string>("SemanticRole")
-                        .IsRequired()
-                        .HasMaxLength(64)
-                        .HasColumnType("TEXT");
-
-                    b.Property<DateTime?>("UpdatedUtc")
-                        .HasColumnType("TEXT");
-
-                    b.HasKey("Id");
-
-                    b.ToTable("GhostChatMessageDto");
-                });
-
             modelBuilder.Entity("SovereignWorkshopServer.Models.RollingSummary", b =>
                 {
                     b.Property<Guid>("Id")
@@ -290,6 +233,13 @@ namespace SovereignWorkshopServer.Migrations
                     b.ToTable("RollingSummaries");
                 });
 
+            modelBuilder.Entity("SovereignWorkshopServer.Data.Entities.AttachmentEntity", b =>
+                {
+                    b.HasOne("SovereignWorkshopServer.Data.Entities.SessionEntity", null)
+                        .WithMany("Attachments")
+                        .HasForeignKey("SessionId");
+                });
+
             modelBuilder.Entity("SovereignWorkshopServer.Data.Entities.MessagePartEntity", b =>
                 {
                     b.HasOne("SovereignWorkshopServer.Data.Entities.MessageEntity", "Message")
@@ -312,26 +262,19 @@ namespace SovereignWorkshopServer.Migrations
                     b.Navigation("Volume");
                 });
 
-            modelBuilder.Entity("SovereignWorkshopServer.Models.ChatMessageContentPartDto", b =>
-                {
-                    b.HasOne("SovereignWorkshopServer.Models.GhostChatMessageDto", null)
-                        .WithMany("Contents")
-                        .HasForeignKey("GhostChatMessageDtoId");
-                });
-
             modelBuilder.Entity("SovereignWorkshopServer.Data.Entities.MessageEntity", b =>
                 {
                     b.Navigation("Parts");
                 });
 
+            modelBuilder.Entity("SovereignWorkshopServer.Data.Entities.SessionEntity", b =>
+                {
+                    b.Navigation("Attachments");
+                });
+
             modelBuilder.Entity("SovereignWorkshopServer.Models.ArchiveVolume", b =>
                 {
                     b.Navigation("Lines");
-                });
-
-            modelBuilder.Entity("SovereignWorkshopServer.Models.GhostChatMessageDto", b =>
-                {
-                    b.Navigation("Contents");
                 });
 #pragma warning restore 612, 618
         }

@@ -1,5 +1,5 @@
 import axios from 'axios'
-import type { CreateMessageRequest, GhostChatMessageDto } from '../types/chat'
+import type { CreateMessageRequest, GhostChatMessageDto, ClientAttachment, ChatMessageContentPartDto } from '../types/chat'
 
 const baseURL = import.meta.env.VITE_API_BASE_URL || ''
 
@@ -29,14 +29,35 @@ export interface SessionSummaryDto {
   name: string
   createdUtc: string
 }
+
+// Helper to convert File to base64 data URI
+const fileToBase64 = (file: File): Promise<string> => {
+    return new Promise((resolve, reject) => {
+        const reader = new FileReader()
+        reader.readAsDataURL(file)
+        reader.onload = () => resolve(reader.result as string)
+        reader.onerror = (error) => reject(error)
+    })
+}
+
 // Include optional clientMessageId so the server can echo/propagate it in responses/broadcasts.
-export function buildCreateMessageRequest(text: string, attachmentBookmarks?: string[], sessionId?: string, clientMessageId?: string): CreateMessageRequest {
+export async function buildCreateMessageRequest(text: string, attachments: ClientAttachment[] = [], sessionId?: string, clientMessageId?: string): Promise<CreateMessageRequest> {
+    const contents: ChatMessageContentPartDto[] = []
+
+    if (text.trim()) {
+        contents.push({ text })
+    }
+
+    for (const attachment of attachments) {
+        const dataUri = await fileToBase64(attachment.file)
+        contents.push({ dataUri, mediaType: attachment.type })
+    }
+
     return {
-        contents: [{ text }],
+        contents,
         semanticRole: 'User',
         isForModel: true,
         isTransient: false,
-        attachmentBookmarks,
         sessionId,
         clientMessageId, // Optional correlation id from the client
     }
@@ -45,15 +66,6 @@ export function buildCreateMessageRequest(text: string, attachmentBookmarks?: st
 export async function sendChat(req: CreateMessageRequest) {
     const res = await api.post('/api/Chat', req, { params: { sessionId: req.sessionId } }) // Pass sessionId as query param
     return res.data as { reply: string; sessionId: string; clientMessageId?: string } // Return sessionId from backend and echoed clientMessageId
-}
-
-export async function uploadAttachment(file: File) {
-  const form = new FormData()
-  form.append('file', file)
-  const res = await api.post('/api/Attachments', form, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-  })
-  return res.data as { Id: string; FileName: string; Size: number; ContentType: string; DownloadUrl?: string }
 }
 
 export async function listMessages(skip = 0, take = 100) {

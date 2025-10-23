@@ -28,6 +28,7 @@ The Sovereign Workshop is a full-stack application comprising a .NET (C#) backen
     *   `Controllers/`: API endpoints.
     *   `Hubs/ChatHub.cs`: SignalR hub for real-time chat.
     *   `Services/`: Business logic, Gemini integration (`GeminiChatClient.cs`, `GeminiSummarizer.cs`).
+    *   `AbstractionMapper.cs`: Maps between `Microsoft.Extensions.AI` and `Mscc.GenerativeAI` types for Gemini API interaction.
     *   `Repositories/`: Data access abstractions.
     *   `Data/`: EF Core `DbContext` and entities.
     *   `Migrations/`: Database schema management.

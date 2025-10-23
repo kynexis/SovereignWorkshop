@@ -1,21 +1,24 @@
-import React, {useEffect, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
+import { ClientAttachment } from '../types/chat'
 
 type Props = {
-    onSend: (text: string) => Promise<void> | void
-    onPickFiles?: (files: FileList) => void
+    onSend: (text: string, attachments: ClientAttachment[]) => Promise<void> | void
+    onPickFiles?: (attachments: ClientAttachment[]) => void
     disabled?: boolean
 }
 
 export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled }) => {
     const [text, setText] = useState('')
+    const [attachedFiles, setAttachedFiles] = useState<ClientAttachment[]>([])
     const fileRef = useRef<HTMLInputElement | null>(null)
     const textareaRef = useRef<HTMLTextAreaElement | null>(null)
 
     const submit = async () => {
-        if (!text.trim()) return
+        if (!text.trim() && attachedFiles.length === 0) return
         try {
-            await onSend(text)
+            await onSend(text, attachedFiles)
             setText('')
+            setAttachedFiles([])
         } catch (e) {
             console.error('send failed', e)
         }
@@ -23,6 +26,25 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
 
     const pickFiles = () => {
         fileRef.current?.click()
+    }
+
+    const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+        if (e.target.files) {
+            const newAttachments: ClientAttachment[] = Array.from(e.target.files).map((file) => ({
+                id: Date.now().toString() + Math.random().toString(36).substring(2), // Unique ID
+                file,
+                name: file.name,
+                size: file.size,
+                type: file.type,
+            }))
+            setAttachedFiles((prev) => [...prev, ...newAttachments])
+            onPickFiles?.(newAttachments)
+            e.target.value = '' // Clear the input so the same file can be selected again
+        }
+    }
+
+    const removeAttachment = (id: string) => {
+        setAttachedFiles((prev) => prev.filter((att) => att.id !== id))
     }
 
     // Keyboard handling:
@@ -33,20 +55,40 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
         const el = textareaRef.current
         if (!el) return
         const onKeyDown = (e: KeyboardEvent) => {
-                if (e.ctrlKey && e.key === 'Enter') {
-                    e.preventDefault()
-                    void submit()
-                }
-                // Allow Enter/Shift+Enter to insert newline naturally (do nothing)
+            if (e.ctrlKey && e.key === 'Enter') {
+                e.preventDefault()
+                void submit()
             }
-            el.addEventListener('keydown', onKeyDown)
-            return () => el.removeEventListener('keydown', onKeyDown)
-        }, [text, disabled])
+            // Allow Enter/Shift+Enter to insert newline naturally (do nothing)
+        }
+        el.addEventListener('keydown', onKeyDown)
+        return () => el.removeEventListener('keydown', onKeyDown)
+    }, [text, attachedFiles, disabled])
 
-        return (
+    return (
         <div className="p-3 border-t message-input" style={{ borderTop: '1px solid rgba(255,255,255,0.03)' }}>
+            {attachedFiles.length > 0 && (
+                <div className="mb-2 p-2 rounded" style={{ background: '#1a1d20', border: '1px solid rgba(255,255,255,0.05)' }}>
+                    <h4 className="text-sm text-gray-400 mb-1">Attached Files:</h4>
+                    <ul className="list-disc list-inside text-sm text-gray-300">
+                        {attachedFiles.map((att) => (
+                            <li key={att.id} className="flex justify-between items-center">
+                                <span>{att.name} ({Math.round(att.size / 1024)} KB)</span>
+                                <button
+                                    onClick={() => removeAttachment(att.id)}
+                                    className="ml-2 text-red-400 hover:text-red-600 text-xs"
+                                    title="Remove attachment"
+                                >
+                                    &times;
+                                </button>
+                            </li>
+                        ))}
+                    </ul>
+                </div>
+            )}
             <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end' }}>
                 <textarea
+                    ref={textareaRef}
                     className="flex-1 p-3 rounded"
                     rows={3}
                     placeholder="Enter your message..."
@@ -60,7 +102,7 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
                     <button onClick={pickFiles} disabled={disabled} className="px-3 py-2" style={{ background: 'rgba(255,255,255,0.03)', color: '#e6eef8', borderRadius: 6 }}>Attach
                     </button>
                 </div>
-                <input ref={fileRef} type="file" hidden onChange={(e) => onPickFiles?.(e.target.files!)} />
+                <input ref={fileRef} type="file" hidden multiple onChange={handleFileChange} />
             </div>
         </div>
     )

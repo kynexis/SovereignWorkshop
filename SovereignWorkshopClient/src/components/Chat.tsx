@@ -2,9 +2,10 @@ import React, { useEffect, useRef, useState } from 'react'
 import { useChatStore } from '../store/chatStore'
 import { ChatWindow } from './ChatWindow'
 import { MessageInput } from './MessageInput'
-import { buildCreateMessageRequest, sendChat, uploadAttachment, createSession, getSession, updateSessionMetadata, appendMessagesToSession } from '../services/api'
+import { ChatHeader } from './ChatHeader'
+import { buildCreateMessageRequest, sendChat, createSession, getSession, updateSessionMetadata, appendMessagesToSession } from '../services/api'
 import { getHub, startHub } from '../services/hub'
-import type { GhostChatMessageDto, UiMessage } from '../types/chat'
+import type { GhostChatMessageDto, UiMessage, ClientAttachment } from '../types/chat'
 import { mapDtoToUi } from '../types/mappers'
 
 // Prefer crypto.randomUUID when available for collision-resistant ids; fall back to Math.random.
@@ -17,15 +18,12 @@ function newId() {
 const MESSAGE_COUNT_AUTO_SAVE_THRESHOLD = 10; // Auto-save after 10 new messages
 
 export default function Chat() {
-    const pendingBookmarksRef = useRef<string[]>([])
-
     // Mutex to serialize saves and a counter to track concurrent sending/saving ops.
     const saveMutexRef = useRef(false)
     const sendingCounterRef = useRef(0)
 
     // Subscribe to derived store values used in render to avoid unresolved identifiers.
-    const { sessionName, isSessionSaved, isSending } = useChatStore(state => ({
-        sessionName: state.sessionName,
+    const { isSessionSaved, isSending } = useChatStore(state => ({
         isSessionSaved: state.isSessionSaved,
         isSending: state.isSending,
     }))
@@ -241,16 +239,7 @@ export default function Chat() {
         }
     }, [])
 
-    async function handlePickFiles(files: FileList) {
-        const uploads = Array.from(files)
-        const results = await Promise.allSettled(uploads.map(uploadAttachment))
-        const okIds = results
-            .filter((r): r is PromiseFulfilledResult<Awaited<ReturnType<typeof uploadAttachment>>> => r.status === 'fulfilled')
-            .map(r => r.value.Id)
-        pendingBookmarksRef.current.push(...okIds)
-    }
-
-    async function handleSend(text: string) {
+    async function handleSend(text: string, attachments: ClientAttachment[]) {
         const { addUiMessage, setLastActivityTime, setIsSending, isSessionSaved, currentSessionId, messages, lastSavedMessageCount } = useChatStore.getState();
 
         // Generate a stable client correlation id for this user message
@@ -268,11 +257,8 @@ export default function Chat() {
         if (sendingCounterRef.current === 1) setIsSending(true)
 
         try {
-            const bookmarks = pendingBookmarksRef.current.length ? [...pendingBookmarksRef.current] : undefined
-            pendingBookmarksRef.current = []
-
             // Build request including attachment bookmarks, the current session id and clientMessageId
-            const req = buildCreateMessageRequest(text, bookmarks, currentSessionId || undefined, clientMessageId)
+            const req = await buildCreateMessageRequest(text, attachments, currentSessionId || undefined, clientMessageId)
             // sendChat may return reply and the echoed clientMessageId
             const res = await sendChat(req)
 
@@ -299,9 +285,15 @@ export default function Chat() {
             }
 
             // If server echoed clientMessageId, we keep it — hub broadcasts should include same id (handled in MessageAdded handler).
-        } catch (e) {
+        } catch (e: any) {
             console.error(e)
-            addUiMessage({ id: newId(), role: 'assistant', text: 'Upload or send failed.', createdAt: new Date().toISOString() })
+            let errorMessage = 'Upload or send failed.'
+            if (e.response && e.response.data && e.response.data.error) {
+                errorMessage = `Error: ${e.response.data.error}`
+            } else if (e.message) {
+                errorMessage = `Error: ${e.message}`
+            }
+            addUiMessage({ id: newId(), role: 'system', text: errorMessage, createdAt: new Date().toISOString() })
         } finally {
             // decrement sending counter and clear global sending only when no other ops remain
             try {
@@ -323,8 +315,9 @@ export default function Chat() {
 
     return (
         <div className="flex flex-col h-screen">
+            <ChatHeader />
             <ChatWindow />
-            <MessageInput onSend={handleSend} onPickFiles={handlePickFiles} disabled={isSending} />
+            <MessageInput onSend={handleSend} disabled={isSending} />
         </div>
     )
 }

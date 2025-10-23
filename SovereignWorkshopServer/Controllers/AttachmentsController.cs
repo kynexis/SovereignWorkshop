@@ -17,7 +17,7 @@ public class AttachmentsController : ControllerBase
     }
 
     [HttpPost]
-    public async Task<IActionResult> Upload(IFormFile file)
+    public async Task<IActionResult> Upload(IFormFile file, [FromQuery] Guid? sessionId)
     {
         if (file == null || file.Length == 0)
             return BadRequest("No file provided.");
@@ -34,7 +34,7 @@ public class AttachmentsController : ControllerBase
 
         // Register metadata in the in-memory store so we can look up by id deterministically.
         var relativePath = Path.GetFileName(destFile); // stored filename under BasePath
-        var metadata = _store.Add(fileId, safeName, file.ContentType ?? "application/octet-stream", relativePath, file.Length);
+        var metadata = _store.Add(fileId, safeName, file.ContentType ?? "application/octet-stream", relativePath, file.Length, sessionId);
 
         // Build response DTO with optional download URL if static serving is enabled
         string? downloadUrl = null;

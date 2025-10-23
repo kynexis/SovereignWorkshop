@@ -14,10 +14,6 @@ public class SessionEntity
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
     public DateTime? UpdatedUtc { get; set; }
 
-    // JSON payload of the SessionData.Messages + other metadata stored here for simple round-trip.
-    // Use a text column; EF will map string to SQLite TEXT.
-    public string MessagesJson { get; set; } = string.Empty;
-
     // Store other session metadata as columns for queryability
     public string? GenesisBlockFileName { get; set; }
     public string? GenesisBlockContent { get; set; }
@@ -25,4 +21,6 @@ public class SessionEntity
     public double Temperature { get; set; }
     public double TopP { get; set; }
     public string SelectedModel { get; set; } = string.Empty;
+
+    public virtual ICollection<AttachmentEntity> Attachments { get; set; } = new List<AttachmentEntity>();
 }

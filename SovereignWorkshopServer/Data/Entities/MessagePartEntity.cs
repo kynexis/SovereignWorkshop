@@ -22,6 +22,5 @@ public class MessagePartEntity
     // Order index for parts within a message (0-based)
     public int Ordinal { get; set; }
 
-    [ForeignKey(nameof(MessageId))]
     public virtual MessageEntity? Message { get; set; }
 }

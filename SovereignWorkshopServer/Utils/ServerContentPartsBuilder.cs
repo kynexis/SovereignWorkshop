@@ -36,13 +36,21 @@ public static class ServerContentPartsBuilder
 
         if (message is null) return parts;
 
-        // 1) Text parts
+        // 1) Text and Data parts
         if (message.Contents != null)
         {
             foreach (var p in message.Contents)
             {
-                if (string.IsNullOrWhiteSpace(p?.Text)) continue;
-                parts.Add(new MEA.TextContent(p.Text));
+                if (!string.IsNullOrWhiteSpace(p?.Text))
+                {
+                    parts.Add(new MEA.TextContent(p.Text));
+                }
+                if (!string.IsNullOrWhiteSpace(p?.DataUri) && !string.IsNullOrWhiteSpace(p?.MediaType))
+                {
+                    // The DataUri from the client is already base64 encoded and prefixed with data:;base64,
+                    // MEA.DataContent expects the raw base64 string and the media type.
+                    // We need to extract the base64 string from the dataUri.
+                    parts.Add(new MEA.DataContent(p.DataUri, p.MediaType));                }
             }
         }
 

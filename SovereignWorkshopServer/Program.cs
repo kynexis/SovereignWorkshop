@@ -76,7 +76,7 @@ builder.Services.AddCors(options =>
 builder.Services.AddSignalR();
 
 // Register in-memory repository and attachment store (replace later with persistent implementations)
-builder.Services.AddSingleton<IMessageRepository, InMemoryMessageRepository>();
+builder.Services.AddScoped<IMessageRepository, EfMessageRepository>();
 
 // Replace in-memory attachment store with DB-backed implementation
 builder.Services.AddScoped<IAttachmentStore, EfAttachmentStore>();

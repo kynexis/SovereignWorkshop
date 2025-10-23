@@ -1,5 +1,5 @@
 export interface ChatMessageContentPartDto {
-    text: string
+    text?: string
     dataUri?: string | null
     mediaType?: string | null
 }
@@ -28,6 +28,14 @@ export interface CreateMessageRequest {
     createdUtc?: string
     sessionId?: string
     clientMessageId?: string
+}
+
+export interface ClientAttachment {
+    id: string
+    file: File
+    name: string
+    size: number
+    type: string
 }
 
 export interface UiMessage {
