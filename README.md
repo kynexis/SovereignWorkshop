@@ -229,9 +229,3 @@ Access the application in your browser at `http://localhost:8080`.
 *   `src/store/`: State management stores (e.g., `chatStore.ts`, `settingsStore.ts`).
 *   `src/types/`: TypeScript type definitions (e.g., `chat.ts`, `mappers.ts`), now including `SessionRequestDto`, `SessionResponseDto`, and `AttachmentMetadata`.
 *   `public/`: Static assets.
-
-## Contributing
-Contributions are welcome! Please refer to the contributing guidelines (to be added).
-
-## License
-This project is licensed under the MIT License (to be added).
