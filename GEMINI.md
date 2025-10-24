@@ -19,65 +19,51 @@ The Sovereign Workshop is a full-stack application comprising a .NET (C#) backen
 *   **Vite:** Fast build tool.
 *   **SignalR Client:** Real-time communication with server.
 *   **Axios:** HTTP client.
-*   **Zustand:** State management (inferred).
+*   **Zustand:** State management.
 
 ## 3. Server Details (SovereignWorkshopServer)
 *   **Location:** `/home/founder/SovereignKingdom/SovereignWorkshop/SovereignWorkshopServer/`
 *   **Purpose:** Provides RESTful APIs, manages chat sessions, messages, and attachments, and integrates with Gemini for AI functionalities.
 *   **Key Components:**
-    *   `Controllers/`: API endpoints.
+    *   `Controllers/`: API endpoints. `ChatController` is the main entry point for new messages. `SessionsController` handles session lifecycle.
     *   `Hubs/ChatHub.cs`: SignalR hub for real-time chat.
-    *   `Services/`: Business logic, Gemini integration (`GeminiChatClient.cs`, `GeminiSummarizer.cs`).
-    *   `AbstractionMapper.cs`: Maps between `Microsoft.Extensions.AI` and `Mscc.GenerativeAI` types for Gemini API interaction.
-    *   `Repositories/`: Data access abstractions, now using `SessionInternalDto` for internal session data representation.
+    *   `Repositories/`: Data access abstractions. `EfSessionRepository` contains the core logic for session and message persistence.
     *   `Data/`: EF Core `DbContext` and entities.
-    *   `Migrations/`: Database schema management.
-    *   `Models/`: API-facing DTOs like `SessionRequestDto` and `SessionResponseDto`.
-*   **Configuration:** `appsettings.json` for database connection, Gemini API key, attachment options.
+*   **Configuration:** `appsettings.json` for database connection, Gemini API key, etc. JSON property names are deserialized case-insensitively.
 *   **Running:** `dotnet run`
 *   **Database Migrations:** `dotnet ef migrations add [Name]`, `dotnet ef database update`
 
 ## 4. Client Details (SovereignWorkshopClient)
 *   **Location:** `/home/founder/SovereignKingdom/SovereignWorkshop/SovereignWorkshopClient/`
-*   **Purpose:** User interface for interacting with the server, displaying chat, sending messages, and managing attachments.
+*   **Purpose:** User interface for interacting with the server.
 *   **Key Components:**
-    *   `src/components/`: UI components (e.g., `Chat.tsx`, `MessageBubble.tsx`).
-    *   `src/pages/`: Main application views (e.g., `MainPage.tsx`).
-    *   `src/services/`: API and SignalR hub interaction (`api.ts`, `hub.ts`), updated to use `SessionRequestDto` and `SessionResponseDto`.
-    *   `src/store/`: State management (`chatStore.ts`, `settingsStore.ts`).
-    *   `src/types/`: TypeScript type definitions, now including `SessionRequestDto`, `SessionResponseDto`, and `AttachmentMetadata`.
+    *   `src/components/Chat.tsx`: The core component managing the chat UI, user input, and SignalR connection.
+    *   `src/store/chatStore.ts`: Zustand store for managing all chat-related state. Contains the logic for saving session deltas.
+    *   `src/types/chat.ts`: Contains the `UiMessage` interface, which defines the different message roles (`user`, `assistant`, `system`, `tool`, `developer`).
 *   **Configuration:** `.env.development` (and `.env.local`) for `VITE_API_BASE_URL` and `VITE_HUB_URL`.
 *   **Running:** `npm run dev`
-*   **Build:** `npm run build`
-*   **Docker:** `docker build -t sovereign-workshop-client .` and `docker run -p 8080:80 ...`
 
-## 5. Interaction Patterns
-*   **RESTful API:** Client makes HTTP requests to server controllers (e.g., `/api/Chat`, `/api/Attachments`, `/api/Sessions`), now using `SessionRequestDto` for requests and receiving `SessionResponseDto` for session data.
-*   **SignalR:** Client connects to `/hubs/chat` for real-time message updates (e.g., `MessageAdded`, `MessageUpdated`, `MessageDeleted`).
+## 5. Core Interaction Patterns
+*   **First Message:** When the user sends the first message in a new session, the `ChatController` creates the `SessionEntity` in the database *first*. It then saves the `AttachmentEntity`(s) and finally enqueues the user and assistant messages for background persistence. This "parent-first" approach resolves all foreign key constraint violations.
+*   **Real-time UI Updates:** The client UI is updated *exclusively* via SignalR broadcasts. The client no longer uses optimistic rendering. The server broadcasts both user and assistant messages back to all clients, ensuring a single source of truth.
+*   **Session Saving:** Session saving is handled by a `saveSessionDelta` function in the client's `chatStore`. This function calculates the new, unsaved messages and sends only that delta to the server. A `beforeunload` handler uses `navigator.sendBeacon` to save this delta when the user closes the tab.
+*   **Session Deletion:** When a session is deleted, the server uses a cascade delete in the database to remove all associated messages and attachments. It then deletes the corresponding session directory from the `Attachments` folder on the file system.
 
-## 6. Development Environment
-*   **Node.js:** 18+ (20+ recommended) for client.
-*   **.NET SDK:** Compatible with server project (likely .NET 8.0).
-*   **CORS:** Server must be configured to allow client origin (e.g., `http://localhost:5173`).
+## 6. Message Metadata (`isSacred` and `isForModel`)
+A critical piece of business logic is implemented on the client-side when mapping `UiMessage` objects to DTOs for persistence. This logic sets two boolean flags based on the message role:
+*   **`isForModel`:** Determines if the message should be included in the context sent to the AI.
+    *   `true`: `user`, `assistant`, `tool`
+    *   `false`: `system`, `developer`
+*   **`isSacred`:** Determines if the message should be ignored by summarization or context weaving processes.
+    *   `true`: `system`, `developer`, `tool`
+    *   `false`: `user`, `assistant`
 
-## 7. Database
-*   **Type:** Relational, managed by Entity Framework Core.
-*   **Default:** SQLite (`SovereignWorkshop.db`).
-*   **Schema:** Defined by entities in `SovereignWorkshopServer/Data/Entities/` and managed via migrations in `SovereignWorkshopServer/Migrations/`.
-*   **Cascade Deletes:** Configured for `SessionEntity` to `MessageEntity` and `AttachmentEntity` for proper cleanup.
-
-## 8. AI Integration (Gemini)
-*   **Server-side:** Integrated in `SovereignWorkshopServer/Services/Gemini/`.
-*   **Functionality:** Token counting, summarization, context weaving, chat client.
-*   **Authentication:** Requires a Gemini API key configured in `appsettings.json`.
-
-## 9. Recent Architectural Refinement
-The project recently underwent a significant architectural refactor to enhance clarity, maintainability, and separation of concerns. Key improvements include:
-*   **Clearer DTO Separation:** Distinct Data Transfer Objects (DTOs) are now used for API contracts (`Models` namespace) and internal repository operations (`Repositories` namespace).
-*   **Renamed Internal DTOs:** The internal session data DTO has been renamed from `SessionDataDto` to `SessionInternalDto` to explicitly denote its use within the repository layer.
-*   **Dedicated API DTOs:** New `SessionRequestDto` and `SessionResponseDto` in the `Models` namespace provide well-defined contracts for client-server communication regarding sessions.
-*   **Improved Attachment Handling:** The backend now correctly processes base64 encoded attachment data from the frontend, saving physical files and creating `AttachmentEntity` records.
-*   **Robust Session Deletion:** Deleting a session now correctly cascades to delete all associated messages, message parts, and physical attachment files.
-
-# Founder's Notes
-*   **Safety Features & Design Approach** Implicitly trust that several redundant safety features are in place. When fixing problems, focus on the best, most robust fixes for overall architecture, rather than only the individual bug.
+## 7. Recent Stability Fixes
+The project has undergone significant refactoring to fix a cascade of bugs related to session persistence and attachment handling. Key fixes include:
+*   **Resolved all Foreign Key constraint violations** by ensuring the parent `SessionEntity` is saved before any child entities (attachments, messages).
+*   **Corrected `SessionId` mismatches** between the `SessionEntity` and the `SessionInternalDto` in the repository layer.
+*   **Fixed client/server casing mismatch** for JSON payloads by enabling a global case-insensitive policy on the server.
+*   **Eliminated UI message duplication** by removing optimistic rendering and relying solely on SignalR for UI updates.
+*   **Fixed loss of the first message** in a new session by having the server broadcast the user's message back via SignalR.
+*   **Resolved EF Core tracking exceptions** when handling duplicate attachments.
+*   **Ensured complete cleanup** of physical attachment folders when a session is deleted.
