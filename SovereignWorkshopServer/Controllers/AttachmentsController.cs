@@ -1,4 +1,5 @@
 using SovereignWorkshopServer.Configuration;
+using SovereignWorkshopServer.Repositories;
 using SovereignWorkshopServer.Storage;
 
 namespace SovereignWorkshopServer.Controllers;
@@ -9,11 +10,13 @@ public class AttachmentsController : ControllerBase
 {
     private readonly AttachmentsOptions _opts;
     private readonly IAttachmentStore _store;
+    private readonly ISessionRepository _sessionRepo;
 
-    public AttachmentsController(AttachmentsOptions opts, IAttachmentStore store)
+    public AttachmentsController(AttachmentsOptions opts, IAttachmentStore store, ISessionRepository sessionRepo)
     {
         _opts = opts;
         _store = store;
+        _sessionRepo = sessionRepo;
     }
 
     [HttpPost]
@@ -25,42 +28,51 @@ public class AttachmentsController : ControllerBase
         if (file.Length > _opts.MaxSizeBytes)
             return BadRequest("File too large.");
 
-        var fileId = Guid.NewGuid().ToString("N");
-        var safeName = Path.GetFileName(file.FileName);
-        var destFile = Path.Combine(_opts.BasePath, fileId + "_" + safeName);
+        // Ensure session exists before saving attachment
+        if (!sessionId.HasValue || await _sessionRepo.GetByIdAsync(sessionId.Value) == null)
+        {
+            var newSession = await _sessionRepo.CreateAsync(new Repositories.SessionInternalDto
+            {
+                Id = sessionId ?? Guid.NewGuid(),
+                Name = $"session-{DateTime.UtcNow:yyyyMMddHHmmss}",
+                CreatedUtc = DateTime.UtcNow
+            });
+            sessionId = newSession.Id;
+        }
 
-        await using var fs = new FileStream(destFile, FileMode.CreateNew, FileAccess.Write, FileShare.None, 81920, useAsync: true);
-        await file.CopyToAsync(fs);
+        // Convert file to base64 data URI
+        string base64Data;
+        await using (var ms = new MemoryStream())
+        {
+            await file.CopyToAsync(ms);
+            var bytes = ms.ToArray();
+            base64Data = $"data:{file.ContentType};base64,{Convert.ToBase64String(bytes)}";
+        }
 
-        // Register metadata in the in-memory store so we can look up by id deterministically.
-        var relativePath = Path.GetFileName(destFile); // stored filename under BasePath
-        var metadata = _store.Add(fileId, safeName, file.ContentType ?? "application/octet-stream", relativePath, file.Length, sessionId);
+        var metadata = await _store.SaveAttachmentAsync(base64Data, file.FileName, file.ContentType, sessionId);
 
         // Build response DTO with optional download URL if static serving is enabled
         string? downloadUrl = null;
         if (_opts.ServeFilesFromStatic)
         {
-            // Note: Request can be null in some test contexts; guard defensively.
             if (Request != null && Request.Host.HasValue)
             {
-                // Construct URL: {scheme}://{host}/Attachments/{relativePath}
-                downloadUrl = $"{Request.Scheme}://{Request.Host}/Attachments/{Uri.EscapeDataString(relativePath)}";
+                downloadUrl = $"{Request.Scheme}://{Request.Host}/Attachments/{Uri.EscapeDataString(metadata.RelativePath)}";
             }
             else
             {
-                // Fallback to relative path if scheme/host not available
-                downloadUrl = $"/Attachments/{Uri.EscapeDataString(relativePath)}";
+                downloadUrl = $"/Attachments/{Uri.EscapeDataString(metadata.RelativePath)}";
             }
         }
 
-        // Return the attachment metadata including id and filename (and download url if available)
         return Ok(new
         {
             Id = metadata.Id,
             FileName = metadata.FileName,
             Size = metadata.Size,
             ContentType = metadata.ContentType,
-            DownloadUrl = downloadUrl
+            DownloadUrl = downloadUrl,
+            SessionId = sessionId // Also return the session ID
         });
     }
     

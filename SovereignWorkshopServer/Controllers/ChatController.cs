@@ -46,12 +46,11 @@ public class ChatController : ControllerBase
     /// Persists both user and assistant messages and broadcasts the assistant message via SignalR.
     /// </summary>
     [HttpPost]
-    public async Task<IActionResult> Post([FromBody] CreateMessageRequest req, [FromQuery] Guid? sessionId = null,
-        CancellationToken ct = default)
+    public async Task<IActionResult> Post([FromBody] CreateMessageRequest req, CancellationToken ct = default)
     {
         if (req == null) return BadRequest("Request body required.");
 
-        // Prefer sessionId supplied in the request body (frontend sends it there), fall back to query param.
+        Guid? sessionId = null;
         if (!string.IsNullOrWhiteSpace(req.SessionId) && Guid.TryParse(req.SessionId, out var parsedFromBody))
         {
             sessionId = parsedFromBody;
@@ -69,24 +68,23 @@ public class ChatController : ControllerBase
         var userText = string.Join("\n", textParts).Trim();
         // Removed the check for empty userText here, as messages can now be purely attachments.
 
-        // Retrieve or create session
-        SessionEntityDto? sessionEntity;
+        // Retrieve or create session FIRST, before processing attachments
         SessionInternalDto sessionDataDto;
-
         if (sessionId.HasValue)
         {
-            sessionEntity = await _sessionRepo.GetByIdAsync(sessionId.Value);
+            var sessionEntity = await _sessionRepo.GetByIdAsync(sessionId.Value);
             if (sessionEntity == null)
             {
                 // If session not found, create a new one with the provided sessionId
-                sessionDataDto = new SessionInternalDto
+                var newSessionDto = new SessionInternalDto
                 {
                     Id = sessionId.Value,
                     Name = $"session-{DateTime.UtcNow:yyyyMMddHHmmss}",
                     CreatedUtc = DateTime.UtcNow,
-                    Messages = new List<GhostChatMessageDto>() // Direct assignment
+                    Messages = new List<GhostChatMessageDto>()
                 };
-                sessionEntity = await _sessionRepo.CreateAsync(sessionDataDto);
+                await _sessionRepo.CreateAsync(newSessionDto);
+                sessionDataDto = newSessionDto;
             }
             else
             {
@@ -96,14 +94,16 @@ public class ChatController : ControllerBase
         else
         {
             // Create a new session if no sessionId is provided
-            sessionDataDto = new SessionInternalDto
+            var newSessionDto = new SessionInternalDto
             {
                 Id = Guid.NewGuid(),
                 Name = $"session-{DateTime.UtcNow:yyyyMMddHHmmss}",
                 CreatedUtc = DateTime.UtcNow,
-                Messages = new List<GhostChatMessageDto>() // Direct assignment
+                Messages = new List<GhostChatMessageDto>()
             };
-            sessionEntity = await _sessionRepo.CreateAsync(sessionDataDto);
+            await _sessionRepo.CreateAsync(newSessionDto);
+            sessionDataDto = newSessionDto;
+            sessionId = newSessionDto.Id; // Update the sessionId to the new Guid
         }
 
         // Process attachments: save physical files and update DataUri to reference them

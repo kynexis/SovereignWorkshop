@@ -90,6 +90,7 @@ public class EfSessionRepository : ISessionRepository
 
         var sessionData = new SessionInternalDto
         {
+            Id = e.Id, // This is the critical fix
             Messages = messages,
             GenesisBlockContent = e.GenesisBlockContent,
             GenesisBlockFileName = e.GenesisBlockFileName,

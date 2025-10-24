@@ -30,60 +30,7 @@ export default function Chat() {
 
     // Function to handle saving the session
     const handleSaveSession = async () => {
-        const { currentSessionId, isSessionSaved, sessionName, messages, lastSavedMessageCount, setCurrentSessionId, setIsSessionSaved, setSessionName, setLastSavedMessageCount, setLastActivityTime, setIsSending } = useChatStore.getState();
-
-        if (!currentSessionId) return
-
-        // Prevent concurrent saves
-        if (saveMutexRef.current) return
-        saveMutexRef.current = true
-        // increment sending counter and set global sending if this is the first
-        sendingCounterRef.current += 1
-        if (sendingCounterRef.current === 1) setIsSending(true)
-        try {
-
-            const messagesToSave: GhostChatMessageDto[] = messages.slice(lastSavedMessageCount).map(m => ({
-                id: m.id,
-                semanticRole: m.role === 'user' ? 'User' : 'Assistant',
-                contents: [{ text: m.text }],
-                createdUtc: m.createdAt,
-                isForModel: true,
-                isTransient: false,
-                isSacred: false,
-            }));
-
-            if (!isSessionSaved) {
-                // Create a new session on the backend
-                const newSession = await createSession(sessionName)
-                setCurrentSessionId(newSession.id)
-                setIsSessionSaved(true)
-                setSessionName(newSession.name)
-                try { localStorage.setItem('currentChatSessionId', newSession.id) } catch { /* ignore */ }
-
-                // Send all current messages to the newly created session
-                await appendMessagesToSession(newSession.id, messagesToSave)
-                setLastSavedMessageCount(messages.length);
-
-            } else {
-                // Only append new messages for existing sessions
-                if (messagesToSave.length > 0) {
-                    await appendMessagesToSession(currentSessionId, messagesToSave);
-                    setLastSavedMessageCount(messages.length);
-                }
-            }
-            setLastActivityTime(Date.now())
-        } catch (e) {
-            console.error('Failed to save session', e)
-            // Optionally, show an error message to the user
-        } finally {
-            // decrement sending counter and clear global sending only when no other ops remain
-            try {
-                sendingCounterRef.current = Math.max(0, sendingCounterRef.current - 1)
-                if (sendingCounterRef.current === 0) setIsSending(false)
-            } finally {
-                saveMutexRef.current = false
-            }
-        }
+        await useChatStore.getState().saveSessionDelta()
     }
 
     useEffect(() => {
@@ -155,11 +102,11 @@ export default function Chat() {
                         const session = await getSession(sessionToLoad)
                         if (session) {
                             setCurrentSessionId(session.id)
-                            setMessages(session.sessionData.messages.map(mapDtoToUi))
+                            setMessages(session.messages.map(mapDtoToUi))
                             setIsSessionSaved(true)
                             setSessionName(session.name || `Session ${session.id.substring(0, 8)}`)
                             try { localStorage.setItem('currentChatSessionId', session.id) } catch { /* ignore */ }
-                            setLastSavedMessageCount(session.sessionData.messages.length); // Set initial saved message count
+                            setLastSavedMessageCount(session.messages.length); // Set initial saved message count
                         } else {
                             // Session not found on backend, start a new ephemeral one
                             resetSession()
@@ -204,6 +151,11 @@ export default function Chat() {
     useEffect(() => {
         // beforeunload handler must be synchronous. Build payload and use navigator.sendBeacon synchronously.
         const handleBeforeUnload = () => {
+            // This is a synchronous, best-effort attempt to save.
+            // We cannot await the async saveSessionDelta here.
+            // The logic inside saveSessionDelta needs to be synchronous for this to work,
+            // or we need a dedicated synchronous version.
+            // For now, we'll keep the existing sendBeacon logic but ensure it's correct.
             try {
                 const { isSessionSaved, currentSessionId, messages, lastSavedMessageCount } = useChatStore.getState()
                 if (isSessionSaved && currentSessionId && messages.length > lastSavedMessageCount) {
@@ -219,17 +171,16 @@ export default function Chat() {
                             isSacred: false,
                         }))
                         try {
-                            // Use a Blob with explicit content-type for better interoperability
-                            const payload = new Blob([JSON.stringify(messagesToSave)], { type: 'application/json' })
-                            navigator.sendBeacon(`/api/Sessions/${currentSessionId}/messages`, payload)
+                            const url = `${import.meta.env.VITE_API_BASE_URL || ''}/api/Sessions/${currentSessionId}/messages`;
+                            const payload = new Blob([JSON.stringify(messagesToSave)], { type: 'application/json' });
+                            navigator.sendBeacon(url, payload);
                         } catch (sendErr) {
-                            console.warn('sendBeacon failed', sendErr)
+                            console.warn('sendBeacon failed', sendErr);
                         }
                     }
                 }
             } catch (e) {
-                // Best-effort: swallow to avoid blocking unload
-                console.warn('beforeunload handler failed', e)
+                console.warn('beforeunload handler failed', e);
             }
         }
 

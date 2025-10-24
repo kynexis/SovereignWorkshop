@@ -225,31 +225,20 @@ export const ControlPanel: React.FC = () => {
                     <button onClick={async () => {
                         // Save As: create a new server session and append all current messages
                         const store = useChatStore.getState()
-                        const messages = store.messages
-                        try {
-                            const newSession = await api.createSession(store.sessionName || 'Saved from client')
-                            store.setCurrentSessionId(newSession.id)
-                            store.setIsSessionSaved(true)
-                            try { localStorage.setItem('currentChatSessionId', newSession.id) } catch {}
-                            // Build DTOs and append messages
-                            const dtoMessages = messages.map(m => ({
-                                id: m.id,
-                                semanticRole: m.role === 'user' ? 'User' : 'Assistant',
-                                contents: [{ text: m.text }],
-                                createdUtc: m.createdAt,
-                                isForModel: true,
-                                isTransient: false,
-                                isSacred: false,
-                            }))
-                            if (dtoMessages.length > 0) await api.appendMessagesToSession(newSession.id, dtoMessages)
-                            store.setLastSavedMessageCount(messages.length)
-                            // refresh sessions list
-                            const fetched = await api.listSessions()
-                            setSessions(fetched || [])
-                            alert('Session saved.')
-                        } catch (e) {
-                            console.error('Save as failed', e)
-                            alert('Failed to save session')
+                        const name = prompt('Enter a name for the new session:', store.sessionName)
+                        if (name) {
+                            try {
+                                const newId = await store.createAndSaveSessionFromCurrent(name)
+                                if (newId) {
+                                    // refresh sessions list
+                                    const fetched = await api.listSessions()
+                                    setSessions(fetched || [])
+                                    alert('Session saved.')
+                                }
+                            } catch (e) {
+                                console.error('Save as failed', e)
+                                alert('Failed to save session')
+                            }
                         }
                     }}>Save Session As...</button>
                 </div>
@@ -272,11 +261,11 @@ export const ControlPanel: React.FC = () => {
                                         const dto = await api.getSession(s.id)
                                         const store = useChatStore.getState()
                                         store.setCurrentSessionId(dto.id)
-                                        store.setMessages(dto.sessionData.messages.map(mapDtoToUi))
+                                        store.setMessages(dto.messages.map(mapDtoToUi))
                                         store.setIsSessionSaved(true)
                                         store.setSessionName(dto.name || `Session ${dto.id.substring(0,8)}`)
                                         try { localStorage.setItem('currentChatSessionId', dto.id) } catch {}
-                                        store.setLastSavedMessageCount(dto.sessionData.messages.length)
+                                        store.setLastSavedMessageCount(dto.messages.length)
                                         setShowSessionList(false)
                                     } catch (e) {
                                         console.error('Failed to load session', e)

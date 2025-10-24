@@ -160,10 +160,10 @@ export const useChatStore = create<ChatState>((set, get) => ({
             if (!dto) throw new Error('session not found')
             set(() => ({
                 currentSessionId: dto.id,
-                messages: dto.sessionData.messages.map(mapDtoToUi),
+                messages: dto.messages.map(mapDtoToUi),
                 isSessionSaved: true,
                 sessionName: dto.name || `Session ${dto.id.substring(0, 8)}`,
-                lastSavedMessageCount: dto.sessionData.messages.length,
+                lastSavedMessageCount: dto.messages.length,
             }))
             try { localStorage.setItem('currentChatSessionId', dto.id) } catch { /* ignore */ }
         } catch (e) {
