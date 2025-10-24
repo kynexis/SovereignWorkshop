@@ -1,4 +1,6 @@
+using DotNetEnv;
 using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
@@ -17,6 +19,8 @@ using SovereignWorkshopServer.Policies;
 using SovereignWorkshopServer.Services;
 using SovereignWorkshopServer.Services.Gemini;
 
+Env.Load();
+
 var builder = WebApplication.CreateBuilder(args);
 
 // Bind attachments config into DI
@@ -27,10 +31,11 @@ builder.Services.Configure<AttachmentsOptions>(
 builder.Services.AddSingleton(sp =>
 {
     var cfg = sp.GetRequiredService<IOptions<AttachmentsOptions>>().Value;
-    // Resolve relative path against app base directory
+    var env = sp.GetRequiredService<IWebHostEnvironment>();
+    // Resolve relative path against content root
     if (!Path.IsPathRooted(cfg.BasePath))
     {
-        cfg.BasePath = Path.Combine(AppContext.BaseDirectory, cfg.BasePath);
+        cfg.BasePath = Path.Combine(env.ContentRootPath, cfg.BasePath);
     }
     // Ensure folder exists
     try
@@ -101,7 +106,7 @@ builder.Services.AddHostedService<SovereignWorkshopServer.Services.BackgroundWor
 builder.Services.AddSingleton<SovereignGeminiClient>(sp =>
 {
     var cfg = sp.GetService<IConfiguration>();
-    var apiKey = cfg?["GeminiChat:ApiKey"];
+    var apiKey = cfg?.GetValue<string>("GeminiChat:ApiKey");
     var projectId = cfg?["GeminiChat:GcpProjectId"];
     var region = cfg?["GeminiChat:GcpRegion"];
     var model = cfg?["GeminiChat:Model"];
@@ -212,7 +217,7 @@ if (attachOpts != null && attachOpts.ServeFilesFromStatic && Directory.Exists(at
     app.UseStaticFiles(new StaticFileOptions
     {
         FileProvider = fileProvider,
-        RequestPath = "/attachments"
+        RequestPath = "/Attachments"
     });
 }
 

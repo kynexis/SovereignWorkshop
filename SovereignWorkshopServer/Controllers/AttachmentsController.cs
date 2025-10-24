@@ -43,13 +43,13 @@ public class AttachmentsController : ControllerBase
             // Note: Request can be null in some test contexts; guard defensively.
             if (Request != null && Request.Host.HasValue)
             {
-                // Construct URL: {scheme}://{host}/attachments/{relativePath}
-                downloadUrl = $"{Request.Scheme}://{Request.Host}/attachments/{Uri.EscapeDataString(relativePath)}";
+                // Construct URL: {scheme}://{host}/Attachments/{relativePath}
+                downloadUrl = $"{Request.Scheme}://{Request.Host}/Attachments/{Uri.EscapeDataString(relativePath)}";
             }
             else
             {
                 // Fallback to relative path if scheme/host not available
-                downloadUrl = $"/attachments/{Uri.EscapeDataString(relativePath)}";
+                downloadUrl = $"/Attachments/{Uri.EscapeDataString(relativePath)}";
             }
         }
 
@@ -79,7 +79,7 @@ public class AttachmentsController : ControllerBase
                     Size = m.Size,
                     // If static serving is enabled, expose the same DownloadUrl shape as Upload does
                     DownloadUrl = _opts.ServeFilesFromStatic
-                        ? $"{Request?.Scheme ?? "http"}://{Request?.Host.Value ?? "localhost"}/attachments/{Uri.EscapeDataString(m.RelativePath)}"
+                        ? $"{Request?.Scheme ?? "http"}://{Request?.Host.Value ?? "localhost"}/Attachments/{Uri.EscapeDataString(m.RelativePath)}"
                         : null
                 })
                 .ToList();

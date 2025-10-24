@@ -71,6 +71,7 @@ public class EfSessionRepository : ISessionRepository
             messages.Add(new GhostChatMessageDto
             {
                 Id = r.Id,
+                SessionId = id, // Add the session id here
                 SemanticRole = r.SemanticRole,
                 Contents = parts,
                 GhostIdentity = r.GhostIdentity,

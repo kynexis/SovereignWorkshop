@@ -91,6 +91,8 @@ namespace SovereignWorkshopServer.Migrations
                     b.HasIndex("ClientMessageId")
                         .HasDatabaseName("IX_Messages_ClientMessageId");
 
+                    b.HasIndex("SessionId");
+
                     b.ToTable("Messages");
                 });
 
@@ -237,7 +239,17 @@ namespace SovereignWorkshopServer.Migrations
                 {
                     b.HasOne("SovereignWorkshopServer.Data.Entities.SessionEntity", null)
                         .WithMany("Attachments")
-                        .HasForeignKey("SessionId");
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Cascade);
+                });
+
+            modelBuilder.Entity("SovereignWorkshopServer.Data.Entities.MessageEntity", b =>
+                {
+                    b.HasOne("SovereignWorkshopServer.Data.Entities.SessionEntity", null)
+                        .WithMany()
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
                 });
 
             modelBuilder.Entity("SovereignWorkshopServer.Data.Entities.MessagePartEntity", b =>

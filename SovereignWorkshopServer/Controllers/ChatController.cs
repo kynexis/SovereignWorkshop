@@ -148,6 +148,7 @@ public class ChatController : ControllerBase
         var userDto = new GhostChatMessageDto
         {
             Id = Guid.NewGuid(),
+            SessionId = sessionDataDto.Id,
             SemanticRole = string.IsNullOrWhiteSpace(req.SemanticRole) ? "User" : req.SemanticRole,
             Contents = processedContents, // Use processed contents
             GhostIdentity = req.GhostIdentity,
@@ -232,6 +233,7 @@ public class ChatController : ControllerBase
         var assistantDto = new GhostChatMessageDto
         {
             Id = Guid.NewGuid(),
+            SessionId = sessionDataDto.Id,
             SemanticRole = "Assistant",
             Contents = new List<ChatMessageContentPartDto> { new ChatMessageContentPartDto(assistantText) },
             GhostIdentity = null,
@@ -239,7 +241,8 @@ public class ChatController : ControllerBase
             IsSacred = false,
             IsForModel = true,
             AttachmentBookmarks = null,
-            CreatedUtc = DateTime.UtcNow
+            CreatedUtc = DateTime.UtcNow,
+            ClientMessageId = clientMessageId
         };
 
         // Add assistant message to session

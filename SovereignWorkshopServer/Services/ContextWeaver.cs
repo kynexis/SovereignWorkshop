@@ -9,9 +9,11 @@ using SovereignWorkshopServer.Models;
 
 namespace SovereignWorkshopServer.Services;
 
-/* TODO: 1) Make sure the archive callback removes archived messages from the session.
-         2) Change Database Schema from ConversationId = SessionId to something more specific/understandable
-            Add ForeignKey relationship between ConversationId and SessionId.*/
+/* TODO: 1) Refactor TriggerWeaveInBackgroundAsync to use BackgroundQueue instead of Task.Run.
+         2) Make sure the archive callback removes archived messages from the session.
+         3) Change Database Schema from ConversationId = SessionId to something more specific/understandable
+            Add ForeignKey relationship between ConversationId and SessionId.
+         4) Update/Migrate chunking logic from ContextWeaver SovereignWorkshopV2*/
 
 public class ContextWeaver : IContextWeaver
 {

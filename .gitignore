@@ -1,6 +1,6 @@
 # User/project specific
 SovereignWorkshopServer/WorkshopConstants.cs
-SovereignWorkshopServer/attachments
+SovereignWorkshopServer/Attachments
 
 # Build output
 bin/
@@ -32,6 +32,8 @@ packages/
 # Dev settings and secrets
 appsettings.Development.json
 secrets.json
+.env
+.env.*
 
 # OS files
 .DS_Store

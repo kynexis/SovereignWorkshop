@@ -74,7 +74,7 @@ public class EfAttachmentStore : IAttachmentStore
         }
 
         // Construct the full physical path to the attachment file
-        var filePath = Path.Combine(_webHostEnvironment.ContentRootPath, attachment.RelativePath);
+        var filePath = Path.Combine(_webHostEnvironment.ContentRootPath, "Attachments", attachment.RelativePath);
 
         if (File.Exists(filePath))
         {
@@ -119,11 +119,21 @@ public class EfAttachmentStore : IAttachmentStore
             var bytes = Convert.FromBase64String(data);
             _logger.LogDebug("Converted base64 string to {BytesLength} bytes.", bytes.Length);
 
+            // Check for existing attachment by name and size in the same session
+            var existingAttachment = await _db.Attachments
+                .FirstOrDefaultAsync(a => a.SessionId == sessionId && a.FileName == fileName && a.Size == bytes.Length);
+
+            if (existingAttachment != null)
+            {
+                _logger.LogInformation("Attachment '{FileName}' with size {Size} already exists for session {SessionId}. Reusing.", fileName, bytes.Length, sessionId);
+                return new AttachmentMetadata(existingAttachment.Id, existingAttachment.FileName, existingAttachment.ContentType ?? "application/octet-stream", existingAttachment.RelativePath, existingAttachment.Size, existingAttachment.SessionId);
+            }
+
             var id = Guid.NewGuid().ToString();
-            var attachmentsFolder = Path.Combine(_webHostEnvironment.ContentRootPath, "attachments");
+            var attachmentsFolder = Path.Combine(_webHostEnvironment.ContentRootPath, "Attachments");
             var sessionFolder = Path.Combine(attachmentsFolder, sessionId?.ToString() ?? "temp");
-            relativePath = Path.Combine("attachments", sessionId?.ToString() ?? "temp", $"{id}-{fileName}"); // Assign here
-            var fullPath = Path.Combine(_webHostEnvironment.ContentRootPath, relativePath);
+            relativePath = Path.Combine(sessionId?.ToString() ?? "temp", $"{id}-{fileName}"); // Assign here
+            var fullPath = Path.Combine(attachmentsFolder, relativePath);
 
             _logger.LogDebug("Attachment path raw: {RelativePath}, full: {FullPath}", relativePath, fullPath);
 

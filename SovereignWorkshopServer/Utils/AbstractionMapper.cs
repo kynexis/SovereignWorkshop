@@ -5,7 +5,7 @@ using System.Text.Json;
 using JsonSerializer = System.Text.Json.JsonSerializer;
 using MEA = Microsoft.Extensions.AI;
 
-namespace SovereignWorkshopServer.Utils.SharedUtils;
+namespace SovereignWorkshopServer.Utils;
 
 
     /// <summary>

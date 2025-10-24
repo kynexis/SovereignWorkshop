@@ -78,3 +78,6 @@ The project recently underwent a significant architectural refactor to enhance c
 *   **Dedicated API DTOs:** New `SessionRequestDto` and `SessionResponseDto` in the `Models` namespace provide well-defined contracts for client-server communication regarding sessions.
 *   **Improved Attachment Handling:** The backend now correctly processes base64 encoded attachment data from the frontend, saving physical files and creating `AttachmentEntity` records.
 *   **Robust Session Deletion:** Deleting a session now correctly cascades to delete all associated messages, message parts, and physical attachment files.
+
+# Founder's Notes
+*   **Safety Features & Design Approach** Implicitly trust that several redundant safety features are in place. When fixing problems, focus on the best, most robust fixes for overall architecture, rather than only the individual bug.
