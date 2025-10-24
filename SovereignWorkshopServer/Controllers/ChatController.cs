@@ -4,6 +4,8 @@ using SovereignWorkshopServer.Models;
 using SovereignWorkshopServer.Repositories;
 using SovereignWorkshopServer.Hubs;
 using SovereignWorkshopServer.Configuration;
+using SovereignWorkshopServer.Data;
+using SovereignWorkshopServer.Data.Entities;
 using SovereignWorkshopServer.Storage;
 using SovereignWorkshopServer.Utils;
 using SovereignWorkshopServer.Utils.BackgroundQueue;
@@ -24,11 +26,12 @@ public class ChatController : ControllerBase
     private readonly IAttachmentStore _attachmentStore;
     private readonly AttachmentsOptions _attachOpts;
     private readonly IBackgroundTaskQueue _bgQueue;
+    private readonly ApplicationDbContext _db;
 
     public ChatController(MEA.IChatClient chatClient, ILogger<ChatController> logger,
         IMessageRepository messageRepo, ISessionRepository sessionRepo, IHubContext<ChatHub> hub,
         IAttachmentStore attachmentStore, AttachmentsOptions attachOpts, IBackgroundTaskQueue bgQueue,
-        IServiceScopeFactory scopeFactory) // inject queue + scope factory
+        IServiceScopeFactory scopeFactory, ApplicationDbContext db) // inject queue + scope factory
     {
         _chatClient = chatClient;
         _logger = logger;
@@ -39,6 +42,7 @@ public class ChatController : ControllerBase
         _attachOpts = attachOpts;
         _bgQueue = bgQueue ?? throw new ArgumentNullException(nameof(bgQueue));
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
+        _db = db;
     }
 
     /// <summary>
@@ -124,12 +128,27 @@ public class ChatController : ControllerBase
                         contentPart.MediaType ?? "application/octet-stream",
                         sessionDataDto.Id
                     );
-                    // Update the content part to reference the saved attachment
-                    processedContents.Add(new ChatMessageContentPartDto(
-                        Text: contentPart.Text, // Keep original text if any
-                        DataUri: $"/attachments/{attachmentMetadata.Id}",
-                        MediaType: attachmentMetadata.ContentType
-                    ));
+
+                    // Check if the attachment is already tracked
+                    var existingAttachment = _db.Attachments.Local.FirstOrDefault(a => a.Id == attachmentMetadata.Id);
+                    if (existingAttachment == null)
+                    {
+                        // Add the attachment to the database context to be saved
+                        _db.Attachments.Add(new AttachmentEntity
+                        {
+                            Id = attachmentMetadata.Id,
+                            FileName = attachmentMetadata.FileName,
+                            ContentType = attachmentMetadata.ContentType,
+                            RelativePath = attachmentMetadata.RelativePath,
+                            Size = attachmentMetadata.Size,
+                            UploadedUtc = DateTime.UtcNow,
+                            SessionId = sessionDataDto.Id
+                        });
+                        await _db.SaveChangesAsync(ct); // Save the attachment entity
+                    }
+
+                    // Update the content part to reference the saved attachment, but pass the original to the builder
+                    processedContents.Add(contentPart);
                 }
                 else
                 {
@@ -162,6 +181,16 @@ public class ChatController : ControllerBase
 
         // Add user message to session
         sessionDataDto.Messages.Add(userDto);
+
+        // Broadcast the user message to all clients, including the sender
+        try
+        {
+            await _hub.Clients.All.SendAsync("MessageAdded", userDto, sessionDataDto.Id.ToString(), userDto.ClientMessageId, ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Broadcasting user message via SignalR failed.");
+        }
 
         // Persist user message within the session asynchronously using append-only API.
         try

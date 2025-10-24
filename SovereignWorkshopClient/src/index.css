@@ -263,3 +263,4 @@ textarea[readonly] {
 /* Misc readability helpers */
 small { color: rgba(255,255,255,0.55); }
 .gray { color: rgba(255,255,255,0.5); font-size: 0.9rem; }
+.from-system { background-color: #442222; }

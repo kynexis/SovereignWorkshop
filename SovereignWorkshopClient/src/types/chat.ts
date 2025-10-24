@@ -68,8 +68,8 @@ export interface SessionResponseDto { // New interface
 
 export interface UiMessage {
     id: string
-    role: 'user' | 'assistant' | 'tool' | 'system' | 'other'
+    role: 'user' | 'assistant' | 'system' | 'tool' | 'developer'
     text: string
     createdAt: string
-    raw?: GhostChatMessageDto
+    isSacred?: boolean
 }

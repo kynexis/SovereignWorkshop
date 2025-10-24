@@ -84,12 +84,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
             // append all current messages
             const dtoMessages: GhostChatMessageDto[] = store.messages.map((m) => ({
                 id: m.id,
-                semanticRole: m.role === 'user' ? 'User' : 'Assistant',
+                semanticRole: m.role === 'user' ? 'User' : m.role === 'assistant' ? 'Assistant' : m.role === 'tool' ? 'Tool' : 'System',
                 contents: [{ text: m.text }],
                 createdUtc: m.createdAt,
-                isForModel: true,
+                isForModel: m.role === 'user' || m.role === 'assistant' || m.role === 'tool',
                 isTransient: false,
-                isSacred: false,
+                isSacred: m.role === 'system' || m.role === 'developer' || m.role === 'tool',
             }))
             if (dtoMessages.length > 0) {
                 await api.appendMessagesToSession(created.id, dtoMessages)
@@ -119,12 +119,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
                 try { localStorage.setItem('currentChatSessionId', created.id) } catch { /* ignore */ }
                 const allDtos: GhostChatMessageDto[] = cur.messages.map((m) => ({
                     id: m.id,
-                    semanticRole: m.role === 'user' ? 'User' : 'Assistant',
+                    semanticRole: m.role === 'user' ? 'User' : m.role === 'assistant' ? 'Assistant' : m.role === 'tool' ? 'Tool' : 'System',
                     contents: [{ text: m.text }],
                     createdUtc: m.createdAt,
-                    isForModel: true,
+                    isForModel: m.role === 'user' || m.role === 'assistant' || m.role === 'tool',
                     isTransient: false,
-                    isSacred: false,
+                    isSacred: m.role === 'system' || m.role === 'developer' || m.role === 'tool',
                 }))
                 if (allDtos.length > 0) {
                     await api.appendMessagesToSession(created.id, allDtos)
@@ -134,12 +134,12 @@ export const useChatStore = create<ChatState>((set, get) => ({
                 // append only new messages
                 const newDtos: GhostChatMessageDto[] = delta.map((m) => ({
                     id: m.id,
-                    semanticRole: m.role === 'user' ? 'User' : 'Assistant',
+                    semanticRole: m.role === 'user' ? 'User' : m.role === 'assistant' ? 'Assistant' : m.role === 'tool' ? 'Tool' : 'System',
                     contents: [{ text: m.text }],
                     createdUtc: m.createdAt,
-                    isForModel: true,
+                    isForModel: m.role === 'user' || m.role === 'assistant' || m.role === 'tool',
                     isTransient: false,
-                    isSacred: false,
+                    isSacred: m.role === 'system' || m.role === 'developer' || m.role === 'tool',
                 }))
                 if (newDtos.length > 0 && cur.currentSessionId) {
                     await api.appendMessagesToSession(cur.currentSessionId, newDtos)

@@ -51,19 +51,7 @@ export default function Chat() {
                 const onMessageAdded = async (dto: GhostChatMessageDto, sessionId: string, clientMessageId?: string) => {
                     const { currentSessionId, isSessionSaved, messages, lastSavedMessageCount } = useChatStore.getState();
                     if (sessionId === currentSessionId) {
-                        // Dedupe: if this assistant corresponds to a clientMessageId we created, remove the local 'thinking' placeholder.
-                        if (clientMessageId) {
-                            // remove any 'thinking' placeholder we added previously (id format: thinking-{clientMessageId})
-                            const thinkingId = `thinking-${clientMessageId}`
-                            const store = useChatStore.getState()
-                            const hasThinking = store.messages.some(m => m.id === thinkingId)
-                            if (hasThinking) {
-                                // remove the placeholder before adding real message
-                                store.setMessages(store.messages.filter(m => m.id !== thinkingId))
-                            }
-                        }
-
-                        // Avoid duplicate assistant messages (by message id)
+                        // Avoid duplicate messages (by message id)
                         const storeAfter = useChatStore.getState()
                         if (!storeAfter.messages.some(m => m.id === dto.id?.toString?.() || m.id === dto.id)) {
                             addDtoMessage(dto)
@@ -81,7 +69,7 @@ export default function Chat() {
                 const onMessageUpdated = (_dto: GhostChatMessageDto) => { /* optionally handle */ }
                 const onMessageDeleted = (_id: string) => { /* optionally handle */ }
                 const onMessageReceived = (user: string, message: string) => {
-                    const m: UiMessage = { id: newId(), role: 'other', text: `${user}: ${message}`, createdAt: new Date().toISOString() }
+                    const m: UiMessage = { id: newId(), role: 'developer', text: `${user}: ${message}`, createdAt: new Date().toISOString(), isSacred: true }
                     addUiMessage(m)
                     setLastActivityTime(Date.now()) // Update last activity on new message
                 }
@@ -151,38 +139,31 @@ export default function Chat() {
     useEffect(() => {
         // beforeunload handler must be synchronous. Build payload and use navigator.sendBeacon synchronously.
         const handleBeforeUnload = () => {
-            // This is a synchronous, best-effort attempt to save.
-            // We cannot await the async saveSessionDelta here.
-            // The logic inside saveSessionDelta needs to be synchronous for this to work,
-            // or we need a dedicated synchronous version.
-            // For now, we'll keep the existing sendBeacon logic but ensure it's correct.
-            try {
-                const { isSessionSaved, currentSessionId, messages, lastSavedMessageCount } = useChatStore.getState()
-                if (isSessionSaved && currentSessionId && messages.length > lastSavedMessageCount) {
-                    const newMessages = messages.slice(lastSavedMessageCount)
-                    if (newMessages.length > 0) {
-                        const messagesToSave: GhostChatMessageDto[] = newMessages.map(m => ({
-                            id: m.id,
-                            semanticRole: m.role === 'user' ? 'User' : 'Assistant',
-                            contents: [{ text: m.text }],
-                            createdUtc: m.createdAt,
-                            isForModel: true,
-                            isTransient: false,
-                            isSacred: false,
-                        }))
-                        try {
-                            const url = `${import.meta.env.VITE_API_BASE_URL || ''}/api/Sessions/${currentSessionId}/messages`;
-                            const payload = new Blob([JSON.stringify(messagesToSave)], { type: 'application/json' });
-                            navigator.sendBeacon(url, payload);
-                        } catch (sendErr) {
-                            console.warn('sendBeacon failed', sendErr);
-                        }
+            // Re-fetch the latest state directly from the store inside the handler
+            const { isSessionSaved, currentSessionId, messages, lastSavedMessageCount } = useChatStore.getState();
+
+            if (isSessionSaved && currentSessionId && messages.length > lastSavedMessageCount) {
+                const newMessages = messages.slice(lastSavedMessageCount);
+                if (newMessages.length > 0) {
+                                                                                            const messagesToSave: GhostChatMessageDto[] = newMessages.map(m => ({
+                                                                                                id: m.id,
+                                                                                                semanticRole: m.role === 'user' ? 'User' : m.role === 'assistant' ? 'Assistant' : m.role === 'tool' ? 'Tool' : 'System',
+                                                                                                contents: [{ text: m.text }],
+                                                                                                createdUtc: m.createdAt,
+                                                                                                isForModel: m.role === 'user' || m.role === 'assistant' || m.role === 'tool',
+                                                                                                isTransient: false,
+                                                                                                isSacred: m.role === 'system' || m.role === 'developer' || m.role === 'tool',
+                                                                                            }));
+                    try {
+                        const url = `${import.meta.env.VITE_API_BASE_URL || ''}/api/Sessions/${currentSessionId}/messages`;
+                        const payload = new Blob([JSON.stringify(messagesToSave)], { type: 'application/json' });
+                        navigator.sendBeacon(url, payload);
+                    } catch (sendErr) {
+                        console.warn('sendBeacon failed', sendErr);
                     }
                 }
-            } catch (e) {
-                console.warn('beforeunload handler failed', e);
             }
-        }
+        };
 
         window.addEventListener('beforeunload', handleBeforeUnload)
         return () => {
@@ -196,62 +177,37 @@ export default function Chat() {
         // Generate a stable client correlation id for this user message
         const clientMessageId = newId()
 
-        // Add user message optimistically
-        addUiMessage({ id: newId(), role: 'user', text, createdAt: new Date().toISOString() })
-        setLastActivityTime(Date.now()) // Update last activity on user message
-
-        // Add a "thinking" placeholder tied to this clientMessageId so we can replace/dedupe later.
-        addUiMessage({ id: `thinking-${clientMessageId}`, role: 'assistant', text: 'Thinking…', createdAt: new Date().toISOString() })
-
         // increment sending counter and set global sending if this is the first
         sendingCounterRef.current += 1
         if (sendingCounterRef.current === 1) setIsSending(true)
 
         try {
             // Build request including attachment bookmarks, the current session id and clientMessageId
-            const req = await buildCreateMessageRequest(text, attachments, currentSessionId || undefined, clientMessageId)
-            // sendChat may return reply and the echoed clientMessageId
-            const res = await sendChat(req)
+            const req = await buildCreateMessageRequest(text, attachments, currentSessionId || undefined, clientMessageId);
+            // sendChat will trigger server-side logic, which will then broadcast messages via SignalR
+            await sendChat(req);
 
-            // If server returned a sessionId, adopt it and mark session saved.
-            if (res && res.sessionId && res.sessionId !== currentSessionId) {
-                const { setCurrentSessionId, setIsSessionSaved, setLastSavedMessageCount, messages } = useChatStore.getState()
-                setCurrentSessionId(res.sessionId)
-                try { localStorage.setItem('currentChatSessionId', res.sessionId) } catch { /* ignore */ }
-                setIsSessionSaved(true)
-                setLastSavedMessageCount(messages.length)
-            }
+            // The UI will now update exclusively via the SignalR 'onMessageAdded' handler.
+            // This avoids message duplication and creates a single source of truth.
 
-            // If the server returned an immediate reply, replace the thinking placeholder with the real assistant reply.
-            if (res && typeof res.reply === 'string' && res.reply.length > 0) {
-                // remove thinking placeholder then add assistant message
-                const store = useChatStore.getState()
-                store.setMessages(store.messages.filter(m => m.id !== `thinking-${clientMessageId}`))
-                useChatStore.getState().addUiMessage({
-                    id: newId(),
-                    role: 'assistant',
-                    text: res.reply,
-                    createdAt: new Date().toISOString()
-                })
-            }
-
-            // If server echoed clientMessageId, we keep it — hub broadcasts should include same id (handled in MessageAdded handler).
         } catch (e: any) {
-            console.error(e)
-            let errorMessage = 'Upload or send failed.'
+            console.error(e);
+            let errorMessage = 'Upload or send failed.';
             if (e.response && e.response.data && e.response.data.error) {
-                errorMessage = `Error: ${e.response.data.error}`
+                errorMessage = `Error: ${e.response.data.error}`;
             } else if (e.message) {
-                errorMessage = `Error: ${e.message}`
+                errorMessage = `Error: ${e.message}`;
             }
-            addUiMessage({ id: newId(), role: 'system', text: errorMessage, createdAt: new Date().toISOString() })
+            // Since optimistic UI is removed, we need a way to show errors.
+            // We can add a temporary system message to the UI.
+            useChatStore.getState().addUiMessage({ id: newId(), role: 'system', text: errorMessage, createdAt: new Date().toISOString(), isSacred: true });
         } finally {
             // decrement sending counter and clear global sending only when no other ops remain
             try {
-                sendingCounterRef.current = Math.max(0, sendingCounterRef.current - 1)
-                if (sendingCounterRef.current === 0) setIsSending(false)
+                sendingCounterRef.current = Math.max(0, sendingCounterRef.current - 1);
+                if (sendingCounterRef.current === 0) setIsSending(false);
             } catch {
-                setIsSending(false)
+                setIsSending(false);
             }
         }
     }

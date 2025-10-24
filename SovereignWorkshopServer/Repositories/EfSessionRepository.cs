@@ -1,3 +1,4 @@
+using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Data.Entities;
@@ -9,12 +10,16 @@ namespace SovereignWorkshopServer.Repositories;
 public class EfSessionRepository : ISessionRepository
 {
     private readonly ApplicationDbContext _db;
-    private readonly IAttachmentStore _attachmentStore; // Add this
+    private readonly IAttachmentStore _attachmentStore;
+    private readonly IWebHostEnvironment _webHostEnvironment;
+    private readonly ILogger<EfSessionRepository> _logger;
 
-    public EfSessionRepository(ApplicationDbContext db, IAttachmentStore attachmentStore) // Modify constructor
+    public EfSessionRepository(ApplicationDbContext db, IAttachmentStore attachmentStore, IWebHostEnvironment webHostEnvironment, ILogger<EfSessionRepository> logger)
     {
         _db = db;
-        _attachmentStore = attachmentStore; // Assign it
+        _attachmentStore = attachmentStore;
+        _webHostEnvironment = webHostEnvironment;
+        _logger = logger;
     }
 
     public async Task<SessionEntityDto> CreateAsync(SessionInternalDto dto)
@@ -124,20 +129,32 @@ public class EfSessionRepository : ISessionRepository
 
     public async Task<bool> DeleteAsync(Guid id)
     {
-        var session = await _db.Sessions
-            .Include(s => s.Attachments) // Eagerly load attachments to get their paths
-            .FirstOrDefaultAsync(s => s.Id == id);
+        var session = await _db.Sessions.FindAsync(id);
 
         if (session == null) return false;
 
-        // Delete physical attachment files first
-        foreach (var attachment in session.Attachments)
+        // Remove the session from the database.
+        // EF Core's cascade delete will handle removing all associated
+        // Attachment, Message, and MessagePart records.
+        _db.Sessions.Remove(session);
+        await _db.SaveChangesAsync();
+
+        // Now, delete the physical directory for the session's attachments.
+        var sessionAttachmentPath = Path.Combine(_webHostEnvironment.ContentRootPath, "Attachments", id.ToString());
+        if (Directory.Exists(sessionAttachmentPath))
         {
-            await _attachmentStore.DeleteAttachmentAsync(attachment.Id);
+            try
+            {
+                Directory.Delete(sessionAttachmentPath, recursive: true);
+            }
+            catch (Exception ex)
+            {
+                // Log the error but don't fail the whole operation,
+                // as the database portion was successful.
+                _logger.LogError(ex, "Failed to delete attachment directory for session {SessionId}", id);
+            }
         }
 
-        _db.Sessions.Remove(session);
-        await _db.SaveChangesAsync(); // This will now cascade delete messages, message parts, and attachment records
         return true;
     }
 
