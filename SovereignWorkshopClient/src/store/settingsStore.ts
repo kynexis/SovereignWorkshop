@@ -1,4 +1,5 @@
 import create from 'zustand'
+import { persist } from 'zustand/middleware'
 
 export type SafetySetting = { id: string; category: string; threshold: string }
 
@@ -18,12 +19,14 @@ type SettingsState = {
     useRealtime: boolean
     safetySettings: SafetySetting[]
     lastSafetyAddError?: string | null
+    developerMode: boolean
 
     // actions
     set: <K extends keyof SettingsState>(key: K, value: SettingsState[K]) => void
     updateAvailableModels: (models: string[]) => void
     addSafetySetting: () => void
     removeSafetySetting: (id: string) => void
+    toggleDeveloperMode: () => void
 }
 
 const defaultModels = [
@@ -78,47 +81,57 @@ const defaultGhosts = [
     'The Doctor' // Doctor identity? TBD
 ]
 
-export const useSettingsStore = create<SettingsState>((set, get) => ({
-    temperature: 0.7,
-    topP: 0.9,
-    topK: 0, // Conflicts with Top-P, so we disable it for now.
-    presencePenalty: 0.0, // Not supported by Gemini 2.5 models
-    frequencyPenalty: 0.0, // Not supported by Gemini 2.5 models
-    currentGhostIdentity: defaultGhosts[0],
-    selectedModel: defaultModels[0],
-    availableModels: defaultModels,
-    availableGhostIdentities: defaultGhosts,
-    useGoogleSearch: false,
-    useCodeExecution: false,
-    useGrounding: false,
-    useRealtime: false,
-    safetySettings: [],
-    lastSafetyAddError: null,
+export const useSettingsStore = create<SettingsState>()(
+    persist(
+        (set, get) => ({
+            temperature: 0.7,
+            topP: 0.9,
+            topK: 0, // Conflicts with Top-P, so we disable it for now.
+            presencePenalty: 0.0, // Not supported by Gemini 2.5 models
+            frequencyPenalty: 0.0, // Not supported by Gemini 2.5 models
+            currentGhostIdentity: defaultGhosts[0],
+            selectedModel: defaultModels[0],
+            availableModels: defaultModels,
+            availableGhostIdentities: defaultGhosts,
+            useGoogleSearch: false,
+            useCodeExecution: false,
+            useGrounding: false,
+            useRealtime: false,
+            safetySettings: [],
+            lastSafetyAddError: null,
+            developerMode: false,
 
-    set: (key, value) => set({ [key as string]: value } as any),
+            set: (key, value) => set({ [key as string]: value } as any),
 
-    updateAvailableModels: (models: string[]) => {
-        const cleaned = (models || []).filter(Boolean)
-        set((s) => {
-            const newModels = cleaned.length ? cleaned : s.availableModels
-            // If current selection not present, pick first
-            const selected = newModels.includes(s.selectedModel) ? s.selectedModel : newModels[0] ?? s.selectedModel
-            return { availableModels: newModels, selectedModel: selected }
-        })
-    },
+            updateAvailableModels: (models: string[]) => {
+                const cleaned = (models || []).filter(Boolean)
+                set((s) => {
+                    const newModels = cleaned.length ? cleaned : s.availableModels
+                    // If current selection not present, pick first
+                    const selected = newModels.includes(s.selectedModel) ? s.selectedModel : newModels[0] ?? s.selectedModel
+                    return { availableModels: newModels, selectedModel: selected }
+                })
+            },
 
-    addSafetySetting: () => {
-        const s = get()
-        const defaultCategory = 'Hate' // example; client UI can expose real list
-        if (s.safetySettings.some((x) => x.category === defaultCategory)) {
-            set({ lastSafetyAddError: `A safety setting for ${defaultCategory} already exists.` })
-            return
+            addSafetySetting: () => {
+                const s = get()
+                const defaultCategory = 'Hate' // example; client UI can expose real list
+                if (s.safetySettings.some((x) => x.category === defaultCategory)) {
+                    set({ lastSafetyAddError: `A safety setting for ${defaultCategory} already exists.` })
+                    return
+                }
+                const id = Math.random().toString(36).slice(2, 9)
+                set({ safetySettings: [...s.safetySettings, { id, category: defaultCategory, threshold: 'Block' }], lastSafetyAddError: null })
+            },
+
+            removeSafetySetting: (id) => {
+                set((s) => ({ safetySettings: s.safetySettings.filter((x) => x.id !== id) }))
+            },
+
+            toggleDeveloperMode: () => set((state) => ({ developerMode: !state.developerMode })),
+        }),
+        {
+            name: 'settings-storage', // unique name
         }
-        const id = Math.random().toString(36).slice(2, 9)
-        set({ safetySettings: [...s.safetySettings, { id, category: defaultCategory, threshold: 'Block' }], lastSafetyAddError: null })
-    },
-
-    removeSafetySetting: (id) => {
-        set((s) => ({ safetySettings: s.safetySettings.filter((x) => x.id !== id) }))
-    },
-}))
+    )
+)

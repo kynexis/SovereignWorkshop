@@ -71,5 +71,6 @@ export interface UiMessage {
     role: 'user' | 'assistant' | 'system' | 'tool' | 'developer'
     text: string
     createdAt: string
-    isSacred?: boolean
+    doNotSummarize?: boolean
+    isTransient?: boolean
 }

@@ -172,7 +172,7 @@ public class ChatController : ControllerBase
             Contents = processedContents, // Use processed contents
             GhostIdentity = req.GhostIdentity,
             IsTransient = req.IsTransient,
-            IsSacred = false,
+            DoNotSummarize = false,
             IsForModel = req.IsForModel,
             AttachmentBookmarks = req.AttachmentBookmarks != null ? new List<string>(req.AttachmentBookmarks) : null,
             CreatedUtc = req.CreatedUtc ?? DateTime.UtcNow,
@@ -267,7 +267,7 @@ public class ChatController : ControllerBase
             Contents = new List<ChatMessageContentPartDto> { new ChatMessageContentPartDto(assistantText) },
             GhostIdentity = null,
             IsTransient = false,
-            IsSacred = false,
+            DoNotSummarize = false,
             IsForModel = true,
             AttachmentBookmarks = null,
             CreatedUtc = DateTime.UtcNow,

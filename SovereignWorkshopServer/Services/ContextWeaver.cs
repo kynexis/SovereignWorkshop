@@ -166,7 +166,7 @@ public class ContextWeaver : IContextWeaver
         for (int i = 0; i < conversation.Count; i++)
         {
             var msg = conversation[i];
-            if (msg.IsSacred) continue; // never archive sacred
+            if (msg.DoNotSummarize) continue; // never archive sacred
 
             // Get token count for this single message (ask summarizer)
             int tokensForMsg = -1;

@@ -63,7 +63,7 @@ public class EfSessionRepository : ISessionRepository
                 m.SemanticRole,
                 m.GhostIdentity,
                 m.IsTransient,
-                m.IsSacred,
+                IsSacred = m.DoNotSummarize,
                 m.IsForModel,
                 m.ClientMessageId,
                 m.CreatedUtc,
@@ -81,7 +81,7 @@ public class EfSessionRepository : ISessionRepository
                 Contents = parts,
                 GhostIdentity = r.GhostIdentity,
                 IsTransient = r.IsTransient,
-                IsSacred = r.IsSacred,
+                DoNotSummarize = r.IsSacred,
                 IsForModel = r.IsForModel,
                 ClientMessageId = r.ClientMessageId,
                 CreatedUtc = r.CreatedUtc
@@ -185,7 +185,7 @@ public class EfSessionRepository : ISessionRepository
             SemanticRole = message.SemanticRole ?? "other",
             GhostIdentity = message.GhostIdentity,
             IsTransient = message.IsTransient,
-            IsSacred = message.IsSacred,
+            DoNotSummarize = message.DoNotSummarize,
             IsForModel = message.IsForModel,
             ClientMessageId = message.ClientMessageId,
             CreatedUtc = message.CreatedUtc == default ? DateTime.UtcNow : message.CreatedUtc

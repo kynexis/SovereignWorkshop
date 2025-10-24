@@ -61,13 +61,13 @@ namespace SovereignWorkshopServer.Migrations
                     b.Property<DateTime>("CreatedUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("DoNotSummarize")
+                        .HasColumnType("INTEGER");
+
                     b.Property<string>("GhostIdentity")
                         .HasColumnType("TEXT");
 
                     b.Property<bool>("IsForModel")
-                        .HasColumnType("INTEGER");
-
-                    b.Property<bool>("IsSacred")
                         .HasColumnType("INTEGER");
 
                     b.Property<bool>("IsTransient")

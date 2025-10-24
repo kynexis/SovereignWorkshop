@@ -20,7 +20,7 @@ public class EfMessageRepository : IMessageRepository
             SemanticRole = message.SemanticRole,
             GhostIdentity = message.GhostIdentity,
             IsTransient = message.IsTransient,
-            IsSacred = message.IsSacred,
+            DoNotSummarize = message.DoNotSummarize,
             IsForModel = message.IsForModel,
             ClientMessageId = message.ClientMessageId, // This is the key!
             CreatedUtc = message.CreatedUtc == default ? DateTime.UtcNow : message.CreatedUtc,
@@ -67,7 +67,7 @@ public class EfMessageRepository : IMessageRepository
             SemanticRole = m.SemanticRole,
             GhostIdentity = m.GhostIdentity,
             IsTransient = m.IsTransient,
-            IsSacred = m.IsSacred,
+            DoNotSummarize = m.DoNotSummarize,
             IsForModel = m.IsForModel,
             ClientMessageId = m.ClientMessageId,
             CreatedUtc = m.CreatedUtc,
@@ -91,7 +91,7 @@ public class EfMessageRepository : IMessageRepository
             SemanticRole = message.SemanticRole,
             GhostIdentity = message.GhostIdentity,
             IsTransient = message.IsTransient,
-            IsSacred = message.IsSacred,
+            DoNotSummarize = message.DoNotSummarize,
             IsForModel = message.IsForModel,
             ClientMessageId = message.ClientMessageId,
             CreatedUtc = message.CreatedUtc,
@@ -111,7 +111,7 @@ public class EfMessageRepository : IMessageRepository
         entity.SemanticRole = message.SemanticRole;
         entity.GhostIdentity = message.GhostIdentity;
         entity.IsTransient = message.IsTransient;
-        entity.IsSacred = message.IsSacred;
+        entity.DoNotSummarize = message.DoNotSummarize;
         entity.IsForModel = message.IsForModel;
         entity.ClientMessageId = message.ClientMessageId;
         entity.UpdatedUtc = DateTime.UtcNow;

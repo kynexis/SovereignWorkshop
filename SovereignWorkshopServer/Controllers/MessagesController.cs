@@ -46,7 +46,7 @@ public class MessagesController : ControllerBase
             Contents = req.Contents ?? new List<ChatMessageContentPartDto>(),
             GhostIdentity = req.GhostIdentity,
             IsTransient = req.IsTransient,
-            IsSacred = false,
+            DoNotSummarize = false,
             IsForModel = req.IsForModel,
             AttachmentBookmarks = req.AttachmentBookmarks != null ? new List<string>(req.AttachmentBookmarks) : null,
             CreatedUtc = req.CreatedUtc ?? DateTime.UtcNow

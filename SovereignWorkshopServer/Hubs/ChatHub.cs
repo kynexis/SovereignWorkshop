@@ -75,7 +75,7 @@ public class ChatHub : Hub
             Contents = new List<ChatMessageContentPartDto> { new ChatMessageContentPartDto(resultJson) },
             GhostIdentity = null,
             IsTransient = false,
-            IsSacred = false,
+            DoNotSummarize = false,
             IsForModel = false,
             AttachmentBookmarks = null,
             CreatedUtc = DateTime.UtcNow

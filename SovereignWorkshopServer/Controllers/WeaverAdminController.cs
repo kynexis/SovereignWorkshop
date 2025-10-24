@@ -82,7 +82,7 @@ public class WeaverAdminController : ControllerBase
                 SemanticRole = "system",
                 Contents = new List<ChatMessageContentPartDto> { new("System: Begin Demo Session") },
                 IsTransient = false,
-                IsSacred = false,
+                DoNotSummarize = false,
                 IsForModel = false,
                 CreatedUtc = DateTime.UtcNow
             },
@@ -92,7 +92,7 @@ public class WeaverAdminController : ControllerBase
                 SemanticRole = "user",
                 Contents = new List<ChatMessageContentPartDto> { new("User: This is a short test of the context weaver archive pipeline.") },
                 IsTransient = false,
-                IsSacred = false,
+                DoNotSummarize = false,
                 IsForModel = true,
                 CreatedUtc = DateTime.UtcNow
             },
@@ -102,7 +102,7 @@ public class WeaverAdminController : ControllerBase
                 SemanticRole = "assistant",
                 Contents = new List<ChatMessageContentPartDto> { new("Assistant: Acknowledged. Creating an archival summary for testing purposes.") },
                 IsTransient = false,
-                IsSacred = false,
+                DoNotSummarize = false,
                 IsForModel = true,
                 CreatedUtc = DateTime.UtcNow
             }

@@ -11,7 +11,7 @@ public sealed record GhostChatMessageDto
     public List<ChatMessageContentPartDto> Contents { get; init; } = new();
     public string? GhostIdentity { get; init; }
     public bool IsTransient { get; init; }
-    public bool IsSacred { get; init; }
+    public bool DoNotSummarize { get; init; }
     public bool IsForModel { get; init; } = true;
     public List<string>? AttachmentBookmarks { get; init; }
     public string? ClientMessageId { get; init; }
@@ -27,7 +27,7 @@ public sealed record GhostChatMessageDto
             Contents = m.Contents.Select(p => new ChatMessageContentPartDto(p.Text, p.DataUri, p.MediaType)).ToList(),
             GhostIdentity = m.GhostIdentity,
             IsTransient = m.IsTransient,
-            IsSacred = m.IsSacred,
+            DoNotSummarize = m.IsSacred,
             IsForModel = m.IsForModel,
             AttachmentBookmarks = m.AttachmentBookmarks != null ? new List<string>(m.AttachmentBookmarks) : null,
             ClientMessageId = m.ClientMessageId,
@@ -46,7 +46,7 @@ public sealed record GhostChatMessageDto
                        ?? new List<ChatMessageContentPart>(),
             GhostIdentity = GhostIdentity,
             IsTransient = IsTransient,
-            IsSacred = IsSacred,
+            IsSacred = DoNotSummarize,
             IsForModel = IsForModel,
             AttachmentBookmarks = AttachmentBookmarks != null ? new List<string>(AttachmentBookmarks) : new List<string>(),
             ClientMessageId = ClientMessageId,

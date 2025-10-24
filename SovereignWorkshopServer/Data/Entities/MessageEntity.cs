@@ -22,7 +22,7 @@ public class MessageEntity
 
     public bool IsTransient { get; set; }
 
-    public bool IsSacred { get; set; }
+    public bool DoNotSummarize { get; set; }
 
     public bool IsForModel { get; set; }
     

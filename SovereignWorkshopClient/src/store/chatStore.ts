@@ -88,8 +88,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
                 contents: [{ text: m.text }],
                 createdUtc: m.createdAt,
                 isForModel: m.role === 'user' || m.role === 'assistant' || m.role === 'tool',
-                isTransient: false,
-                isSacred: m.role === 'system' || m.role === 'developer' || m.role === 'tool',
+                isTransient: m.role === 'system' || m.role === 'developer' || m.role === 'tool',
+                doNotSummarize: m.role === 'system' || m.role === 'developer' || m.role === 'tool',
             }))
             if (dtoMessages.length > 0) {
                 await api.appendMessagesToSession(created.id, dtoMessages)
@@ -123,8 +123,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
                     contents: [{ text: m.text }],
                     createdUtc: m.createdAt,
                     isForModel: m.role === 'user' || m.role === 'assistant' || m.role === 'tool',
-                    isTransient: false,
-                    isSacred: m.role === 'system' || m.role === 'developer' || m.role === 'tool',
+                    isTransient: m.role === 'system' || m.role === 'developer' || m.role === 'tool',
+                    doNotSummarize: m.role === 'system' || m.role === 'developer' || m.role === 'tool',
                 }))
                 if (allDtos.length > 0) {
                     await api.appendMessagesToSession(created.id, allDtos)
@@ -138,8 +138,8 @@ export const useChatStore = create<ChatState>((set, get) => ({
                     contents: [{ text: m.text }],
                     createdUtc: m.createdAt,
                     isForModel: m.role === 'user' || m.role === 'assistant' || m.role === 'tool',
-                    isTransient: false,
-                    isSacred: m.role === 'system' || m.role === 'developer' || m.role === 'tool',
+                    isTransient: m.role === 'system' || m.role === 'developer' || m.role === 'tool',
+                    doNotSummarize: m.role === 'system' || m.role === 'developer' || m.role === 'tool',
                 }))
                 if (newDtos.length > 0 && cur.currentSessionId) {
                     await api.appendMessagesToSession(cur.currentSessionId, newDtos)

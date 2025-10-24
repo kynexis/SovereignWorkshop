@@ -1,20 +1,24 @@
 import React, { useEffect, useRef } from 'react'
-import { useChatStore } from '../store/chatStore'
 import { MessageBubble } from './MessageBubble'
+import { useChatStore } from '../store/chatStore'
+import { useSettingsStore } from '../store/settingsStore'
 
-export function ChatWindow() {
-  const { messages } = useChatStore()
-  const listRef = useRef<HTMLDivElement>(null)
+export const ChatWindow: React.FC = () => {
+    const messages = useChatStore((s) => s.messages)
+    const { developerMode } = useSettingsStore()
+    const scrollRef = useRef<HTMLDivElement>(null)
 
-  useEffect(() => {
-    listRef.current?.lastElementChild?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages])
+    useEffect(() => {
+        if (scrollRef.current) {
+            scrollRef.current.scrollTop = scrollRef.current.scrollHeight
+        }
+    }, [messages])
 
-  return (
-    <div ref={listRef} className="flex-1 overflow-y-auto p-3">
-      {messages.map((m) => (
-        <MessageBubble key={m.id} msg={m} />
-      ))}
-    </div>
-  )
+    return (
+        <div className="chat-window flex-grow-1 p-3" ref={scrollRef}>
+            {messages.filter(m => !m.isTransient || (developerMode && m.role === 'developer')).map((msg) => (
+                <MessageBubble key={msg.id} msg={msg} />
+            ))}
+        </div>
+    )
 }

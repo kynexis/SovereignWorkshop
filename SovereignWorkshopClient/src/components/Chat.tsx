@@ -69,7 +69,7 @@ export default function Chat() {
                 const onMessageUpdated = (_dto: GhostChatMessageDto) => { /* optionally handle */ }
                 const onMessageDeleted = (_id: string) => { /* optionally handle */ }
                 const onMessageReceived = (user: string, message: string) => {
-                    const m: UiMessage = { id: newId(), role: 'developer', text: `${user}: ${message}`, createdAt: new Date().toISOString(), isSacred: true }
+                    const m: UiMessage = { id: newId(), role: 'developer', text: `${user}: ${message}`, createdAt: new Date().toISOString(), doNotSummarize: true, isTransient: true }
                     addUiMessage(m)
                     setLastActivityTime(Date.now()) // Update last activity on new message
                 }
@@ -145,15 +145,15 @@ export default function Chat() {
             if (isSessionSaved && currentSessionId && messages.length > lastSavedMessageCount) {
                 const newMessages = messages.slice(lastSavedMessageCount);
                 if (newMessages.length > 0) {
-                                                                                            const messagesToSave: GhostChatMessageDto[] = newMessages.map(m => ({
-                                                                                                id: m.id,
-                                                                                                semanticRole: m.role === 'user' ? 'User' : m.role === 'assistant' ? 'Assistant' : m.role === 'tool' ? 'Tool' : 'System',
-                                                                                                contents: [{ text: m.text }],
-                                                                                                createdUtc: m.createdAt,
-                                                                                                isForModel: m.role === 'user' || m.role === 'assistant' || m.role === 'tool',
-                                                                                                isTransient: false,
-                                                                                                isSacred: m.role === 'system' || m.role === 'developer' || m.role === 'tool',
-                                                                                            }));
+                                                                                                                    const messagesToSave: GhostChatMessageDto[] = newMessages.map(m => ({
+                                                                                                                        id: m.id,
+                                                                                                                        semanticRole: m.role === 'user' ? 'User' : m.role === 'assistant' ? 'Assistant' : m.role === 'tool' ? 'Tool' : 'System',
+                                                                                                                        contents: [{ text: m.text }],
+                                                                                                                        createdUtc: m.createdAt,
+                                                                                                                        isForModel: m.role === 'user' || m.role === 'assistant' || m.role === 'tool',
+                                                                                                                        isTransient: m.role === 'system' || m.role === 'developer' || m.role === 'tool',
+                                                                                                                        doNotSummarize: m.role === 'system' || m.role === 'developer' || m.role === 'tool',
+                                                                                                                    }));
                     try {
                         const url = `${import.meta.env.VITE_API_BASE_URL || ''}/api/Sessions/${currentSessionId}/messages`;
                         const payload = new Blob([JSON.stringify(messagesToSave)], { type: 'application/json' });
@@ -200,7 +200,7 @@ export default function Chat() {
             }
             // Since optimistic UI is removed, we need a way to show errors.
             // We can add a temporary system message to the UI.
-            useChatStore.getState().addUiMessage({ id: newId(), role: 'system', text: errorMessage, createdAt: new Date().toISOString(), isSacred: true });
+            useChatStore.getState().addUiMessage({ id: newId(), role: 'system', text: errorMessage, createdAt: new Date().toISOString(), doNotSummarize: true, isTransient: true });
         } finally {
             // decrement sending counter and clear global sending only when no other ops remain
             try {
