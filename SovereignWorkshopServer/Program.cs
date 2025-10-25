@@ -18,6 +18,7 @@ using SovereignWorkshopServer.Interfaces.Gemini;
 using SovereignWorkshopServer.Policies;
 using SovereignWorkshopServer.Services;
 using SovereignWorkshopServer.Services.Gemini;
+using SovereignWorkshopServer.Utils.BackgroundQueue;
 
 Env.Load();
 
@@ -97,17 +98,17 @@ builder.Services.AddScoped<ISessionRepository, EfSessionRepository>();
 builder.Services.AddScoped<IArchiveStore, EfArchiveStore>();
 
 // Register background queue and worker for session persistence
-builder.Services.AddSingleton<SovereignWorkshopServer.Utils.BackgroundQueue.IBackgroundTaskQueue, SovereignWorkshopServer.Utils.BackgroundQueue.BackgroundTaskQueue>(sp =>
+builder.Services.AddSingleton<IBackgroundTaskQueue, BackgroundTaskQueue>(sp =>
 {
     // small bounded capacity to provide backpressure; null/unbounded if you prefer
-    return new SovereignWorkshopServer.Utils.BackgroundQueue.BackgroundTaskQueue(capacity: 1000);
+    return new BackgroundTaskQueue(capacity: 1000);
 });
 builder.Services.AddHostedService<SovereignWorkshopServer.Services.BackgroundWorkers.SessionPersistenceWorker>();
 
 
 // Register the concrete SovereignGeminiClient so controllers/services can resolve it.
 // Reads config keys from "Gemini:ApiKey" and "Gemini:GcpProjectId"/"Gemini:GcpRegion"/"Gemini:Model" if present.
-builder.Services.AddSingleton<SovereignGeminiClient>(sp =>
+builder.Services.AddSingleton<GeminiChatClient>(sp =>
 {
     var cfg = sp.GetService<IConfiguration>();
     var apiKey = cfg?.GetValue<string>("GeminiChat:ApiKey");
@@ -117,7 +118,7 @@ builder.Services.AddSingleton<SovereignGeminiClient>(sp =>
     try
     {
         // The client's constructor handles null/empty apiKey by attempting Vertex fallback if projectId/region provided.
-        var client = new SovereignGeminiClient(apiKey, model);
+        var client = new GeminiChatClient(apiKey, model);
         return client;
     }
     catch (Exception ex)
@@ -129,9 +130,8 @@ builder.Services.AddSingleton<SovereignGeminiClient>(sp =>
     }
 });
 
-// Register the MEA.IChatClient and ITokenCountingChatClient so consumers can depend on interfaces.
-builder.Services.AddSingleton<MEA.IChatClient>(sp => sp.GetRequiredService<SovereignGeminiClient>());
-builder.Services.AddSingleton<ITokenCountingChatClient>(sp => sp.GetRequiredService<SovereignGeminiClient>());
+// Register the ITokenCountingChatClient so consumers can depend on the interface.
+builder.Services.AddSingleton<ITokenCountingChatClient>(sp => sp.GetRequiredService<GeminiChatClient>());
 
 // Register Summarizer service (wraps the existing SovereignGeminiClient)
 builder.Services.AddSingleton<ISummarizer, GeminiSummarizer>();

@@ -27,6 +27,9 @@ export const ControlPanel: React.FC = () => {
         useCodeExecution,
         useGrounding,
         useRealtime,
+        useUrlContext,
+        useComputerUse,
+        useFileSearch,
         safetySettings,
         lastSafetyAddError,
         set,
@@ -163,7 +166,10 @@ export const ControlPanel: React.FC = () => {
                 <label><input type="checkbox" checked={useGoogleSearch} onChange={(e) => set('useGoogleSearch', e.target.checked)} /> Enable Google Search</label><br/>
                 <label><input type="checkbox" checked={useCodeExecution} onChange={(e) => set('useCodeExecution', e.target.checked)} /> Enable Code Execution</label><br/>
                 <label><input type="checkbox" checked={useGrounding} onChange={(e) => set('useGrounding', e.target.checked)} /> Use Grounding (retrieval)</label><br/>
-                <label><input type="checkbox" checked={useRealtime} onChange={(e) => set('useRealtime', e.target.checked)} /> Use Realtime / Streaming</label>
+                <label><input type="checkbox" checked={useRealtime} onChange={(e) => set('useRealtime', e.target.checked)} /> Use Realtime / Streaming</label><br/>
+                <label><input type="checkbox" checked={useUrlContext} onChange={(e) => set('useUrlContext', e.target.checked)} /> Use URL Context</label><br/>
+                <label><input type="checkbox" checked={useComputerUse} onChange={(e) => set('useComputerUse', e.target.checked)} /> Use Computer Use</label><br/>
+                <label><input type="checkbox" checked={useFileSearch} onChange={(e) => set('useFileSearch', e.target.checked)} /> Use File Search</label>
 
                 <div style={{ marginTop: 8 }}>
                     <div style={{ fontWeight: 'bold' }}>Safety Settings</div>

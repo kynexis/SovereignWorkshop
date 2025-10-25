@@ -12,5 +12,20 @@ public sealed record CreateMessageRequest
     public string? ClientMessageId { get; set; }
     public DateTime? CreatedUtc { get; init; }
     public string? SessionId { get; init; }
-    
+
+    // AI Generation Settings
+    public float? Temperature { get; init; }
+    public float? TopP { get; init; }
+    public int? TopK { get; init; }
+    public float? PresencePenalty { get; init; }
+    public float? FrequencyPenalty { get; init; }
+    public bool? UseGoogleSearch { get; init; }
+    public bool? UseCodeExecution { get; init; }
+    public bool? UseGrounding { get; init; }
+    public string? SelectedModel { get; init; }
+
+    // New Tool Flags
+    public bool? UseUrlContext { get; init; }
+    public bool? UseComputerUse { get; init; }
+    public bool? UseFileSearch { get; init; }
 }

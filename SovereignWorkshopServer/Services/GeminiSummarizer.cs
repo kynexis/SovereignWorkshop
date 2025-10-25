@@ -1,23 +1,19 @@
 using System.Security.Cryptography;
 using System.Text;
+using Mscc.GenerativeAI;
 using SovereignWorkshopServer.Interfaces.Gemini;
 using SovereignWorkshopServer.Models;
-using MEA = Microsoft.Extensions.AI;
+using SovereignWorkshopServer.Services.Gemini;
 
 namespace SovereignWorkshopServer.Services;
 
-/// <summary>
-/// Server-side ISummarizer implementation that delegates to SovereignGeminiClient (registered as MEA.IChatClient / ITokenCountingChatClient).
-/// Converts GhostChatMessageDto -> MEA.ChatMessage and uses the client for token counting and summarization.
-/// Produces a deterministic seed derived from batch contents and passes it to the chat options.
-/// </summary>
 public class GeminiSummarizer : ISummarizer
 {
     private readonly ITokenCountingChatClient _tokenCountingClient;
-    private readonly MEA.IChatClient _chatClient;
+    private readonly GeminiChatClient _chatClient;
     private readonly ILogger<GeminiSummarizer> _logger;
 
-    public GeminiSummarizer(ITokenCountingChatClient tokenCountingClient, MEA.IChatClient chatClient, ILogger<GeminiSummarizer> logger)
+    public GeminiSummarizer(ITokenCountingChatClient tokenCountingClient, GeminiChatClient chatClient, ILogger<GeminiSummarizer> logger)
     {
         _tokenCountingClient = tokenCountingClient ?? throw new ArgumentNullException(nameof(tokenCountingClient));
         _chatClient = chatClient ?? throw new ArgumentNullException(nameof(chatClient));
@@ -28,18 +24,22 @@ public class GeminiSummarizer : ISummarizer
     {
         if (messages == null) return 0;
 
-        var chatMessages = messages.Select(dto => ToChatMessage(dto)).ToList();
+        var contents = messages.Select(dto => new Content
+        {
+            Role = dto.SemanticRole?.Equals("user", StringComparison.OrdinalIgnoreCase) ?? false ? "user" : "model",
+            Parts = dto.Contents?.Select(p => (IPart)new TextData { Text = p.Text }).ToList() ?? new List<IPart>()
+        }).ToList();
+
+        var request = new GenerateContentRequest { Contents = contents };
+
         try
         {
-            var opts = new MEA.ChatOptions { ConversationId = conversationId ?? string.Empty };
-            var count = await _tokenCountingClient.CountTokensForMessagesAsync(chatMessages, opts, cancellationToken).ConfigureAwait(false);
-            return count;
+            return await _tokenCountingClient.CountTokensAsync(request, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Token counting failed in GeminiSummarizer; falling back to length heuristic.");
-            var approx = chatMessages.Select(cm => string.Join("\n", cm.Contents.OfType<MEA.TextContent>().Select(t => t.Text ?? string.Empty)))
-                                     .Aggregate(string.Empty, (a, b) => a + "\n" + b);
+            var approx = string.Join("\n", messages.SelectMany(m => m.Contents.Select(c => c.Text)));
             return Math.Max(1, approx.Length / 4);
         }
     }
@@ -48,7 +48,6 @@ public class GeminiSummarizer : ISummarizer
     {
         if (batch == null || batch.Count == 0) return (null, null);
 
-        // Build history text
         var historyText = string.Join(
             Environment.NewLine + Environment.NewLine,
             batch.Select(m => $"{m.SemanticRole}: {string.Join(" ", m.Contents?.Select(p => p.Text).Where(t => !string.IsNullOrWhiteSpace(t)) ?? Array.Empty<string>())}")
@@ -56,7 +55,6 @@ public class GeminiSummarizer : ISummarizer
 
         if (string.IsNullOrWhiteSpace(historyText)) return (null, null);
 
-        // Compute deterministic seed (SHA256 -> 32-bit int)
         int seed = ComputeDeterministicSeed(historyText);
 
         const string summarizationPrompt = """
@@ -68,32 +66,27 @@ public class GeminiSummarizer : ISummarizer
             Output only the summary text.
             """;
 
-        var chatMessages = new List<MEA.ChatMessage>
+        var request = new GenerateContentRequest
         {
-            new(MEA.ChatRole.System, new List<MEA.AIContent>{ new MEA.TextContent(summarizationPrompt) }),
-            new(MEA.ChatRole.User, new List<MEA.AIContent>{ new MEA.TextContent(historyText) })
-        };
-
-        var options = new MEA.ChatOptions
-        {
-            ConversationId = conversationId ?? string.Empty,
-            Temperature = 0.2f,   // low temperature for determinism
-            TopP = 0.9f,
-            Seed = seed
+            SystemInstruction = new Content { Parts = new List<IPart> { new TextData { Text = summarizationPrompt } } },
+            Contents = new List<Content> { new Content { Role = "user", Parts = new List<IPart> { new TextData { Text = historyText } } } },
+            GenerationConfig = new GenerationConfig
+            {
+                Temperature = 0.2f,
+                TopP = 0.9f,
+                Seed = seed
+            }
         };
 
         try
         {
-            var resp = await _chatClient.GetResponseAsync(chatMessages, options, cancellationToken).ConfigureAwait(false);
-            var responseMessage = resp.Messages.FirstOrDefault();
-            var textParts = responseMessage?.Contents.OfType<MEA.TextContent>().Select(tc => tc.Text).Where(t => !string.IsNullOrWhiteSpace(t)).ToList();
-            var summary = textParts != null && textParts.Any() ? string.Join("\n", textParts).Trim() : null;
+            var resp = await _chatClient.GetResponseAsync(request, null, cancellationToken).ConfigureAwait(false);
+            var summary = resp.Text;
 
             int? tokenCount = null;
             try
             {
-                var count = await CountTokensForMessagesAsync(batch, conversationId, cancellationToken).ConfigureAwait(false);
-                tokenCount = count;
+                tokenCount = await CountTokensForMessagesAsync(batch, conversationId, cancellationToken).ConfigureAwait(false);
             }
             catch (Exception exCount)
             {
@@ -109,29 +102,10 @@ public class GeminiSummarizer : ISummarizer
         }
     }
 
-    private static MEA.ChatMessage ToChatMessage(GhostChatMessageDto dto)
-    {
-        var parts = new List<MEA.AIContent>();
-        if (dto.Contents != null)
-        {
-            foreach (var p in dto.Contents)
-            {
-                if (!string.IsNullOrWhiteSpace(p.Text))
-                    parts.Add(new MEA.TextContent(p.Text));
-            }
-        }
-
-        var role = dto.SemanticRole?.Equals("user", StringComparison.OrdinalIgnoreCase) ?? false ? MEA.ChatRole.User : MEA.ChatRole.Assistant;
-        return new MEA.ChatMessage(role, parts);
-    }
-
     private static int ComputeDeterministicSeed(string text)
     {
-        // SHA256 then take first 4 bytes as int (deterministic)
         var bytes = Encoding.UTF8.GetBytes(text);
         var hash = SHA256.HashData(bytes);
-        // take first 4 bytes little-endian
-        int seed = BitConverter.ToInt32(hash, 0);
-        return seed;
+        return BitConverter.ToInt32(hash, 0);
     }
 }

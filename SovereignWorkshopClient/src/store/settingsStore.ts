@@ -17,6 +17,9 @@ type SettingsState = {
     useCodeExecution: boolean
     useGrounding: boolean
     useRealtime: boolean
+    useUrlContext: boolean
+    useComputerUse: boolean
+    useFileSearch: boolean
     safetySettings: SafetySetting[]
     lastSafetyAddError?: string | null
     developerMode: boolean
@@ -97,6 +100,9 @@ export const useSettingsStore = create<SettingsState>()(
             useCodeExecution: false,
             useGrounding: false,
             useRealtime: false,
+            useUrlContext: false,
+            useComputerUse: false,
+            useFileSearch: false,
             safetySettings: [],
             lastSafetyAddError: null,
             developerMode: false,

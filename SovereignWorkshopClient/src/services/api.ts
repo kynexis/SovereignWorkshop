@@ -1,5 +1,6 @@
 import axios from 'axios'
 import type { CreateMessageRequest, GhostChatMessageDto, ClientAttachment, ChatMessageContentPartDto, SessionRequestDto, SessionResponseDto, AttachmentMetadata } from '../types/chat' // Update imports
+import { useSettingsStore } from '../store/settingsStore'
 
 const baseURL = import.meta.env.VITE_API_BASE_URL || ''
 
@@ -35,6 +36,8 @@ export async function buildCreateMessageRequest(
 
     const role = semanticRole.toLowerCase();
 
+    const { temperature, topP, topK, presencePenalty, frequencyPenalty, useGoogleSearch, useCodeExecution, useGrounding, selectedModel, useUrlContext, useComputerUse, useFileSearch } = useSettingsStore.getState();
+
     return {
         contents: contents,
         semanticRole: semanticRole,
@@ -44,6 +47,18 @@ export async function buildCreateMessageRequest(
         createdUtc: new Date().toISOString(),
         sessionId: sessionId,
         clientMessageId: clientMessageId,
+        temperature,
+        topP,
+        topK,
+        presencePenalty,
+        frequencyPenalty,
+        useGoogleSearch,
+        useCodeExecution,
+        useGrounding,
+        selectedModel,
+        useUrlContext,
+        useComputerUse,
+        useFileSearch,
     }
 }
 

@@ -48,17 +48,7 @@ public static class ServiceCollectionExtensions
             }
         });
 
-        // ---- Register the generic IEmbeddingGenerator pipeline so we can adapt to SK's obsolete interface ----
-        // Register the already-registered GeminiEmbeddingGenerator instance as the inner IEmbeddingGenerator.
-        // The EmbeddingGenerator builder expects a factory that returns an IEmbeddingGenerator; resolve the concrete instance we registered above.
-        services.AddEmbeddingGenerator(sp =>
-        {
-            var gem = sp.GetRequiredService<GeminiEmbeddingGenerator>();
-            return gem;
-        });
-
-
-        // 3) Register the Chroma client. Use NullLoggerFactory by default; app may override logger factory.
+        // 2) Register the Chroma client. Use NullLoggerFactory by default; app may override logger factory.
         services.AddSingleton<ChromaClient>(sp =>
         {
             var loggerFactory = sp.GetService<ILoggerFactory>() ?? NullLoggerFactory.Instance;
@@ -67,14 +57,14 @@ public static class ServiceCollectionExtensions
             return new ChromaClient(chromaEndpoint, loggerFactory);
         });
 
-        // 4) Register the ChromaMemoryStore adapter for Semantic Kernel
+        // 3) Register the ChromaMemoryStore adapter for Semantic Kernel
         services.AddSingleton<ChromaMemoryStore>(sp =>
         {
             var client = sp.GetRequiredService<ChromaClient>();
             return new ChromaMemoryStore(client);
         });
 
-        // 5) Register the ISemanticTextMemory built via MemoryBuilder.
+        // 4) Register the ISemanticTextMemory built via MemoryBuilder.
         //    Use MemoryBuilder.WithMemoryStore(...) and WithTextEmbeddingGeneration(...) (matches your MemoryBuilder.cs)
         services.AddSingleton<ISemanticTextMemory>(sp =>
         {

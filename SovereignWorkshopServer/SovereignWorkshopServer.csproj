@@ -54,4 +54,8 @@
       <Folder Include="Attachments\" />
     </ItemGroup>
 
+    <ItemGroup>
+      <Compile Remove="Utils\AbstractionMapper.cs" />
+    </ItemGroup>
+
 </Project>

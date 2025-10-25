@@ -11,6 +11,7 @@ The Sovereign Workshop is a full-stack application comprising a .NET (C#) backen
 *   **.NET (C#) & ASP.NET Core:** Core framework for API and SignalR.
 *   **Entity Framework Core:** ORM for database interactions.
 *   **SignalR:** Real-time communication.
+*   **Mscc.GenerativeAI:** Direct integration with Gemini API for AI functionalities.
 *   **Gemini API:** AI integration for chat, summarization, embeddings.
 *   **SQLite (default):** Relational database.
 
@@ -29,6 +30,9 @@ The Sovereign Workshop is a full-stack application comprising a .NET (C#) backen
     *   `Hubs/ChatHub.cs`: SignalR hub for real-time chat.
     *   `Repositories/`: Data access abstractions. `EfSessionRepository` contains the core logic for session and message persistence.
     *   `Data/`: EF Core `DbContext` and entities.
+    *   `Services/Gemini/GeminiChatClient.cs`: Concrete client for direct interaction with the Gemini API.
+    *   `Utils/Gemini/RequestConverter.cs`: Handles conversion from application DTOs to `Mscc.GenerativeAI.GenerateContentRequest`.
+    *   `Utils/Gemini/TokenCounter.cs`: Provides token counting and caching functionality.
 *   **Configuration:** `appsettings.json` for database connection, Gemini API key, etc. JSON property names are deserialized case-insensitively.
 *   **Running:** `dotnet run`
 *   **Database Migrations:** `dotnet ef migrations add [Name]`, `dotnet ef database update`
@@ -49,6 +53,7 @@ The Sovereign Workshop is a full-stack application comprising a .NET (C#) backen
 *   **Message Persistence:** All message persistence is handled exclusively by the server. The client no longer performs delta saving or uses `navigator.sendBeacon` for message persistence. The server broadcasts messages after they are persisted.
 *   **Attachment Handling:** When attachments are uploaded, the server saves the physical file and stores a reference (`AttachmentId`) in the `MessagePartEntity` instead of the large base64 `DataUri`, optimizing database storage.
 *   **Session Deletion:** When a session is deleted, the server uses a cascade delete in the database to remove all associated messages and attachments. It then deletes the corresponding session directory from the `Attachments` folder on the file system.
+*   **Direct Gemini API Interaction:** The application now directly constructs `Mscc.GenerativeAI.GenerateContentRequest` objects using a custom `RequestConverter` and sends them to the `GeminiChatClient`, bypassing the `Microsoft.Extensions.AI` abstraction layer and the `AbstractionMapper`.
 
 ## 6. Message Control Flag Semantics
 The client is the source of truth for the business logic that sets three critical boolean flags on each message before it is persisted. This logic is centralized in the client's data mapping functions.
@@ -78,3 +83,4 @@ The project has undergone significant refactoring to fix a cascade of bugs relat
 *   **Resolved EF Core tracking exceptions** when handling duplicate attachments.
 *   **Ensured complete cleanup** of physical attachment folders when a session is deleted.
 *   **Stabilized SignalR connection** by preventing double-initialization in React 18's Strict Mode.
+*   **Resolved `Function calling config is set without function_declarations` error** by removing the `Microsoft.Extensions.AI` abstraction layer and directly constructing `Mscc.GenerativeAI.GenerateContentRequest` objects, allowing for precise tool configuration.
