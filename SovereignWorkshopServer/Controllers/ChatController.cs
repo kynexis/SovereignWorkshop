@@ -312,6 +312,12 @@ public class ChatController : ControllerBase
         }
 
         // Return the assistant reply and the session ID
-        return Ok(new { reply = assistantText, sessionId = sessionDataDto.Id });
+        return Ok(new
+        {
+            reply = assistantText,
+            sessionId = sessionDataDto.Id.ToString(), // Ensure client knows the session ID
+            sessionName = sessionDataDto.Name, // Ensure client knows the session name
+            clientMessageId // echo correlation ID
+        });
     }
 }

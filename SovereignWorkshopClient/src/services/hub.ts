@@ -30,7 +30,24 @@ export async function startHub(
     conn.on('MessageDeleted', onMessageDeleted)
 
     if (conn.state === signalR.HubConnectionState.Connected) return
-    await conn.start()
+
+    // Add retry logic for development race conditions
+    let attempts = 5;
+    while (attempts > 0) {
+        try {
+            await conn.start();
+            console.log("SignalR Connected.");
+            return; // Success
+        } catch (err) {
+            console.warn(`SignalR connection failed. Attempt ${6 - attempts} of 5. Retrying in 2 seconds...`);
+            attempts--;
+            if (attempts === 0) {
+                console.error("SignalR connection failed after multiple attempts.", err);
+                throw err; // Rethrow after final attempt
+            }
+            await new Promise(resolve => setTimeout(resolve, 2000));
+        }
+    }
 }
 
 export async function stopHub() {

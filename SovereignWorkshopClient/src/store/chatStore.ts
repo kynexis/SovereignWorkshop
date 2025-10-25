@@ -13,6 +13,16 @@ export type ChatState = {
     lastActivityTime: number
 }
 
+const initialState: ChatState = {
+    messages: [],
+    currentSessionId: null,
+    isSessionSaved: false,
+    sessionName: '',
+    lastSavedMessageCount: 0,
+    isSending: false,
+    lastActivityTime: 0,
+}
+
 export type ChatActions = {
     setMessages: (messages: UiMessage[]) => void
     addUiMessage: (message: UiMessage) => void
@@ -31,16 +41,6 @@ export type ChatActions = {
 }
 
 export type ChatStore = ChatState & ChatActions
-
-const initialState: ChatState = {
-    messages: [],
-    currentSessionId: null,
-    isSessionSaved: false,
-    sessionName: '',
-    lastSavedMessageCount: 0,
-    isSending: false,
-    lastActivityTime: 0,
-}
 
 export const useChatStore = create<ChatStore>((set, get) => ({
     ...initialState,

@@ -3,9 +3,7 @@ import { useChatStore } from '../store/chatStore'
 import { useSettingsStore } from '../store/settingsStore'
 import * as api from '../services/api'
 import { SessionList } from './SessionList'
-import { mapDtoToUi } from '../types/mappers'
-
-type SessionSummary = { id: string; name: string; createdUtc: string }
+import { SessionSummary } from '../types/chat'
 
 export const ControlPanel: React.FC = () => {
     // Hooks for chat and session state

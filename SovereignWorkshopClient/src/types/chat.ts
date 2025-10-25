@@ -76,3 +76,9 @@ export interface UiMessage {
     isTransient?: boolean
     raw?: GhostChatMessageDto
 }
+
+export interface SessionSummary {
+    id: string;
+    name: string;
+    createdUtc: string;
+}

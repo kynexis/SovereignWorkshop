@@ -18,36 +18,11 @@ function newId() {
 const MESSAGE_COUNT_AUTO_SAVE_THRESHOLD = 10;
 
 export default function Chat() {
-    const {
-        isSessionSaved,
-        isSending,
-        currentSessionId,
-        addDtoMessage,
-        setLastActivityTime,
-        updateMessage,
-        removeMessage,
-        setCurrentSessionId,
-        setMessages,
-        setIsSessionSaved,
-        setSessionName,
-        setLastSavedMessageCount,
-        addUiMessage,
-        resetSession
-    } = useChatStore(state => ({
+    const { messages, isSessionSaved, isSending, currentSessionId } = useChatStore(state => ({
+        messages: state.messages,
         isSessionSaved: state.isSessionSaved,
         isSending: state.isSending,
         currentSessionId: state.currentSessionId,
-        addDtoMessage: state.addDtoMessage,
-        setLastActivityTime: state.setLastActivityTime,
-        updateMessage: state.updateMessage,
-        removeMessage: state.removeMessage,
-        setCurrentSessionId: state.setCurrentSessionId,
-        setMessages: state.setMessages,
-        setIsSessionSaved: state.setIsSessionSaved,
-        setSessionName: state.setSessionName,
-        setLastSavedMessageCount: state.setLastSavedMessageCount,
-        addUiMessage: state.addUiMessage,
-        resetSession: state.resetSession
     }))
 
     const sendingCounterRef = useRef(0)
@@ -91,34 +66,44 @@ export default function Chat() {
         const initHub = async () => {
             try {
                 const onMessageAdded = async (dto: GhostChatMessageDto, sessionId: string) => {
-                    const { currentSessionId, isSessionSaved, messages, lastSavedMessageCount } = useChatStore.getState();
-                    if (sessionId === currentSessionId) {
-                        if (!useChatStore.getState().messages.some(m => m.id === dto.id)) {
-                            addDtoMessage(dto)
+                    const store = useChatStore.getState();
+                    if (sessionId === store.currentSessionId) {
+                        if (!store.messages.some(m => m.id === dto.id)) {
+                            store.addDtoMessage(dto)
                         }
-                        setLastActivityTime(Date.now())
-                        if (!isSessionSaved) {
+                        store.setLastActivityTime(Date.now())
+                        if (!store.isSessionSaved) {
                             await handleSaveSession();
-                        } else if (messages.length - lastSavedMessageCount >= MESSAGE_COUNT_AUTO_SAVE_THRESHOLD) {
+                        } else if (store.messages.length - store.lastSavedMessageCount >= MESSAGE_COUNT_AUTO_SAVE_THRESHOLD) {
                             await handleSaveSession();
+                        }
+                    } else if (store.currentSessionId === null) {
+                        // This is the first message of a new session, adopt the session ID
+                        store.setCurrentSessionId(sessionId);
+                        store.setIsSessionSaved(true);
+                        if (!store.messages.some(m => m.id === dto.id)) {
+                            store.addDtoMessage(dto)
                         }
                     }
                 }
                 const onMessageReceived = (user: string, message: string) => {
+                    const store = useChatStore.getState();
                     const m: UiMessage = { id: newId(), role: 'developer', text: `${user}: ${message}`, createdAt: new Date().toISOString(), doNotSummarize: true, isTransient: true }
-                    addUiMessage(m)
-                    setLastActivityTime(Date.now())
+                    store.addUiMessage(m)
+                    store.setLastActivityTime(Date.now())
                 }
                 const onMessageUpdated = (dto: GhostChatMessageDto, sessionId: string) => {
-                    if (sessionId === currentSessionId) {
-                        updateMessage(dto.id, dto.contents[0]?.text ?? '')
-                        setLastActivityTime(Date.now())
+                    const store = useChatStore.getState();
+                    if (sessionId === store.currentSessionId) {
+                        store.updateMessage(dto.id, dto.contents[0]?.text ?? '')
+                        store.setLastActivityTime(Date.now())
                     }
                 }
                 const onMessageDeleted = (messageId: string, sessionId: string) => {
-                    if (sessionId === currentSessionId) {
-                        removeMessage(messageId)
-                        setLastActivityTime(Date.now())
+                    const store = useChatStore.getState();
+                    if (sessionId === store.currentSessionId) {
+                        store.removeMessage(messageId)
+                        store.setLastActivityTime(Date.now())
                     }
                 }
 
@@ -129,15 +114,18 @@ export default function Chat() {
                     try {
                         const session = await api.getSession(lastSessionId)
                         if (session) {
-                            setCurrentSessionId(session.id)
-                            setMessages(session.messages.map(mapDtoToUi))
-                            setIsSessionSaved(true)
-                            setSessionName(session.name || `Session ${session.id.substring(0, 8)}`)
-                            setLastSavedMessageCount(session.messages.length);
+                            const store = useChatStore.getState();
+                            store.setCurrentSessionId(session.id)
+                            store.setMessages(session.messages.map(mapDtoToUi))
+                            store.setIsSessionSaved(true)
+                            store.setSessionName(session.name || `Session ${session.id.substring(0, 8)}`)
+                            try { localStorage.setItem('currentChatSessionId', session.id) } catch { /* ignore */ }
+                            store.setLastSavedMessageCount(session.messages.length);
                         } else {
                             localStorage.removeItem('currentChatSessionId')
                         }
-                    } catch (e) {
+                    }
+                    catch (e) {
                         console.error('Failed to load last session', e)
                         localStorage.removeItem('currentChatSessionId')
                     }
@@ -162,7 +150,18 @@ export default function Chat() {
         if (sendingCounterRef.current === 1) setIsSending(true)
         try {
             const req = await buildCreateMessageRequest(text, attachments, currentSessionId || undefined, clientMessageId);
-            await sendChat(req);
+            const res = await sendChat(req);
+
+            // If server returned a sessionId, adopt it and mark session saved.
+            if (res && res.sessionId && res.sessionId !== useChatStore.getState().currentSessionId) {
+                const store = useChatStore.getState()
+                store.setCurrentSessionId(res.sessionId)
+                try { localStorage.setItem('currentChatSessionId', res.sessionId) } catch { /* ignore */ }
+                store.setIsSessionSaved(true)
+                store.setSessionName(res.sessionName || `Session ${res.sessionId.substring(0, 8)}`)
+                store.setLastSavedMessageCount(store.messages.length)
+            }
+
         } catch (e: any) {
             console.error(e);
             let errorMessage = 'Upload or send failed.';
@@ -171,7 +170,7 @@ export default function Chat() {
             } else if (e.message) {
                 errorMessage = `Error: ${e.message}`;
             }
-            addUiMessage({ id: newId(), role: 'system', text: errorMessage, createdAt: new Date().toISOString(), doNotSummarize: true, isTransient: true });
+            useChatStore.getState().addUiMessage({ id: newId(), role: 'system', text: errorMessage, createdAt: new Date().toISOString(), doNotSummarize: true, isTransient: true });
         } finally {
             try {
                 sendingCounterRef.current = Math.max(0, sendingCounterRef.current - 1);
@@ -185,7 +184,7 @@ export default function Chat() {
     return (
         <div className="flex flex-col h-screen">
             <ChatHeader />
-            <ChatWindow />
+            <ChatWindow messages={messages} />
             <MessageInput onSend={handleSend} disabled={isSending} />
         </div>
     )

@@ -1,10 +1,13 @@
 import React, { useEffect, useRef } from 'react'
 import { MessageBubble } from './MessageBubble'
-import { useChatStore } from '../store/chatStore'
 import { useSettingsStore } from '../store/settingsStore'
+import { UiMessage } from '../types/chat'
 
-export const ChatWindow: React.FC = () => {
-    const messages = useChatStore((s) => s.messages)
+interface ChatWindowProps {
+    messages: UiMessage[];
+}
+
+export const ChatWindow: React.FC<ChatWindowProps> = ({ messages }) => {
     const { developerMode } = useSettingsStore()
     const scrollRef = useRef<HTMLDivElement>(null)
 

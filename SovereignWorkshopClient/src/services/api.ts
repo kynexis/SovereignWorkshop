@@ -16,24 +16,28 @@ const fileToBase64 = (file: File): Promise<string> => {
 }
 
 // Include optional clientMessageId so the server can echo/propagate it in responses/broadcasts.
-export async function buildCreateMessageRequest(text: string, attachments: ClientAttachment[] = [], sessionId?: string, clientMessageId?: string): Promise<CreateMessageRequest> {
-    const contents: ChatMessageContentPartDto[] = []
-
-    if (text.trim()) {
-        contents.push({ text })
-    }
+export async function buildCreateMessageRequest(
+    text: string,
+    attachments: ClientAttachment[],
+    sessionId?: string,
+    clientMessageId?: string,
+    semanticRole: string = 'user'
+): Promise<CreateMessageRequest> {
+    const contents: ChatMessageContentPartDto[] = [{ text }]
 
     for (const attachment of attachments) {
-        // The backend now expects the full base64 DataUri for new attachments
-        // and will process it into a physical file and AttachmentEntity.
-        // The frontend should send the full base64 DataUri here.
-        const dataUri = await fileToBase64(attachment.file)
-        contents.push({ dataUri, mediaType: attachment.type, text: attachment.name }) // Add attachment.name as text hint
+        const base64 = await fileToBase64(attachment.file)
+        contents.push({
+            dataUri: base64,
+            mediaType: attachment.type,
+        })
     }
 
+    const role = semanticRole.toLowerCase();
+
     return {
-        contents,
-        semanticRole: 'User',
+        contents: contents,
+        semanticRole: semanticRole,
         isForModel: role === 'user' || role === 'assistant' || role === 'tool',
         isTransient: role === 'system' || role === 'developer' || role === 'tool',
         doNotSummarize: role === 'system' || role === 'developer' || role === 'tool',
@@ -46,7 +50,7 @@ export async function buildCreateMessageRequest(text: string, attachments: Clien
 export async function sendChat(req: CreateMessageRequest) {
     // Remove the redundant sessionId from query parameters, as it's already in the request body.
     const res = await api.post('/api/Chat', req)
-    return res.data as { reply: string; sessionId: string; clientMessageId?: string } // Return sessionId from backend and echoed clientMessageId
+    return res.data as { reply: string; sessionId: string; sessionName: string; clientMessageId?: string } // Return sessionId from backend and echoed clientMessageId
 }
 
 export async function listMessages(skip = 0, take = 100) {

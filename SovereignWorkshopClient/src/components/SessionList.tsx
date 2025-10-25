@@ -1,14 +1,15 @@
 import React, { useEffect, useState, useRef } from 'react'
 import { useChatStore } from '../store/chatStore'
-import { listSessions, getSession, deleteSession, SessionSummaryDto } from '../services/api'
+import { listSessions, getSession, deleteSession } from '../services/api'
 import { mapDtoToUi } from '../types/mappers'
+import { SessionSummary } from '../types/chat'
 
 interface SessionListProps {
   onClose: () => void;
 }
 
 export const SessionList: React.FC<SessionListProps> = ({ onClose }) => {
-    const [sessions, setSessions] = useState<SessionSummaryDto[]>([])
+    const [sessions, setSessions] = useState<SessionSummary[]>([])
     const [closing, setClosing] = useState(false) // closing animation state
     const listRef = useRef<HTMLUListElement | null>(null) // focus target
     const { setCurrentSessionId, setMessages, setIsSessionSaved, setSessionName, resetSession } = useChatStore()
@@ -44,18 +45,18 @@ export const SessionList: React.FC<SessionListProps> = ({ onClose }) => {
         try {
             const session = await getSession(sessionId)
             if (session) {
-                setCurrentSessionId(session.id)
-                setMessages(session.sessionData.messages.map(mapDtoToUi))
-                setIsSessionSaved(true)
-                setSessionName(session.name || `Session ${session.id.substring(0, 8)}`)
-                localStorage.setItem('currentChatSessionId', session.id)
-                // Close with animation
-                setClosing(true)
-                setTimeout(() => onClose(), 200)
+                const store = useChatStore.getState()
+                store.setCurrentSessionId(session.id)
+                store.setMessages(session.messages.map(mapDtoToUi))
+                store.setIsSessionSaved(true)
+                store.setSessionName(session.name || `Session ${session.id.substring(0, 8)}`)
+                try { localStorage.setItem('currentChatSessionId', session.id) } catch { /* ignore */ }
+                store.setLastSavedMessageCount(session.messages.length)
+                onClose() // Close the session list after loading
             }
         } catch (e) {
             console.error('Failed to load session', e)
-            // Optionally, show an error message
+            alert('Failed to load session')
         }
     }
 
