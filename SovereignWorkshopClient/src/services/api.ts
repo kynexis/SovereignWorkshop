@@ -21,7 +21,7 @@ export async function buildCreateMessageRequest(
     attachments: ClientAttachment[],
     sessionId?: string,
     clientMessageId?: string,
-    semanticRole: string = 'user'
+    semanticRole: string = 'User'
 ): Promise<CreateMessageRequest> {
     const contents: ChatMessageContentPartDto[] = [{ text }]
 

@@ -315,7 +315,7 @@ public class ChatController : ControllerBase
         return Ok(new
         {
             reply = assistantText,
-            sessionId = sessionDataDto.Id.ToString(), // Ensure client knows the session ID
+            sessionId = sessionDataDto.Id, // Ensure client knows the session ID
             sessionName = sessionDataDto.Name, // Ensure client knows the session name
             clientMessageId // echo correlation ID
         });
