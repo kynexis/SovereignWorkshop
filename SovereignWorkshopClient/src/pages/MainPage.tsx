@@ -4,5 +4,10 @@ import { ControlPanel } from '../components/ControlPanel'
 import { TwoColumnLayout } from '../components/TwoColumnLayout'
 
 export default function MainPage() {
-    return <TwoColumnLayout left={<Chat />} right={<ControlPanel />} />
+    return (
+        <TwoColumnLayout
+            left={<ControlPanel />}
+            right={<Chat />}
+        />
+    )
 }

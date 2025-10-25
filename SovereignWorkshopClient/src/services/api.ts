@@ -34,10 +34,12 @@ export async function buildCreateMessageRequest(text: string, attachments: Clien
     return {
         contents,
         semanticRole: 'User',
-        isForModel: true,
-        isTransient: false,
-        sessionId,
-        clientMessageId: clientMessageId || crypto.randomUUID(), // Ensure clientMessageId is always generated if not provided
+        isForModel: role === 'user' || role === 'assistant' || role === 'tool',
+        isTransient: role === 'system' || role === 'developer' || role === 'tool',
+        doNotSummarize: role === 'system' || role === 'developer' || role === 'tool',
+        createdUtc: new Date().toISOString(),
+        sessionId: sessionId,
+        clientMessageId: clientMessageId,
     }
 }
 

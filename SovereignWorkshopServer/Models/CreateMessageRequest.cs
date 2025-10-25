@@ -8,6 +8,7 @@ public sealed record CreateMessageRequest
     public List<string>? AttachmentBookmarks { get; init; }
     public bool IsTransient { get; init; }
     public bool IsForModel { get; init; } = true;
+    public bool DoNotSummarize { get; init; }
     public string? ClientMessageId { get; set; }
     public DateTime? CreatedUtc { get; init; }
     public string? SessionId { get; init; }

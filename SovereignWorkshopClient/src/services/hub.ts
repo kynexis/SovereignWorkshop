@@ -15,11 +15,22 @@ export function getHub() {
   return connection
 }
 
-export async function startHub() {
-  const conn = getHub()
-  if (conn.state === signalR.HubConnectionState.Connected) return conn
-  await conn.start()
-  return conn
+export async function startHub(
+    onMessageAdded: (dto: any, sessionId: string, clientMessageId?: string) => void,
+    onMessageReceived: (user: string, message: string) => void,
+    onMessageUpdated: (dto: any, sessionId: string) => void,
+    onMessageDeleted: (messageId: string, sessionId: string) => void
+) {
+    const conn = getHub()
+
+    // Register handlers
+    conn.on('MessageAdded', onMessageAdded)
+    conn.on('MessageReceived', onMessageReceived)
+    conn.on('MessageUpdated', onMessageUpdated)
+    conn.on('MessageDeleted', onMessageDeleted)
+
+    if (conn.state === signalR.HubConnectionState.Connected) return
+    await conn.start()
 }
 
 export async function stopHub() {

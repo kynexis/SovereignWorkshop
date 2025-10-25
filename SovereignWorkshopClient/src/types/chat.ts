@@ -10,7 +10,7 @@ export interface GhostChatMessageDto {
     contents: ChatMessageContentPartDto[]
     ghostIdentity?: string | null
     isTransient: boolean
-    isSacred: boolean
+    doNotSummarize: boolean
     isForModel: boolean
     attachmentBookmarks?: string[] | null
     clientMessageId?: string | null
@@ -25,6 +25,7 @@ export interface CreateMessageRequest {
     attachmentBookmarks?: string[] | null
     isTransient?: boolean
     isForModel?: boolean
+    doNotSummarize?: boolean
     createdUtc?: string
     sessionId?: string
     clientMessageId?: string
@@ -47,11 +48,11 @@ export interface AttachmentMetadata {
     sessionId?: string;
 }
 
-export interface SessionRequestDto { // New interface
+export interface SessionRequestDto {
     name?: string;
 }
 
-export interface SessionResponseDto { // New interface
+export interface SessionResponseDto {
     id: string;
     name: string;
     createdUtc: string;
@@ -73,4 +74,5 @@ export interface UiMessage {
     createdAt: string
     doNotSummarize?: boolean
     isTransient?: boolean
+    raw?: GhostChatMessageDto
 }

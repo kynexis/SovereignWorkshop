@@ -49,14 +49,21 @@ The Sovereign Workshop is a full-stack application comprising a .NET (C#) backen
 *   **Session Saving:** Session saving is handled by a `saveSessionDelta` function in the client's `chatStore`. This function calculates the new, unsaved messages and sends only that delta to the server. A `beforeunload` handler uses `navigator.sendBeacon` to save this delta when the user closes the tab.
 *   **Session Deletion:** When a session is deleted, the server uses a cascade delete in the database to remove all associated messages and attachments. It then deletes the corresponding session directory from the `Attachments` folder on the file system.
 
-## 6. Message Metadata (`isSacred` and `isForModel`)
-A critical piece of business logic is implemented on the client-side when mapping `UiMessage` objects to DTOs for persistence. This logic sets two boolean flags based on the message role:
-*   **`isForModel`:** Determines if the message should be included in the context sent to the AI.
+## 6. Message Control Flag Semantics
+The client is the source of truth for the business logic that sets three critical boolean flags on each message before it is persisted. This logic is centralized in the client's data mapping functions.
+
+*   **`IsForModel`**: Controls if the message is sent to the LLM.
     *   `true`: `user`, `assistant`, `tool`
     *   `false`: `system`, `developer`
-*   **`isSacred`:** Determines if the message should be ignored by summarization or context weaving processes.
+
+*   **`DoNotSummarize`**: Controls if the message is excluded from summarization by the 'ContextWeaver'.
     *   `true`: `system`, `developer`, `tool`
     *   `false`: `user`, `assistant`
+
+*   **`IsTransient`**: Controls if the message is displayed in the primary chat UI.
+    *   `true`: `system`, `developer`, `tool`
+    *   `false`: `user`, `assistant`
+    *   **Override**: A global "Developer Mode" toggle on the client can force `IsTransient: false` for `developer` messages, making them visible for debugging.
 
 ## 7. Recent Stability Fixes
 The project has undergone significant refactoring to fix a cascade of bugs related to session persistence and attachment handling. Key fixes include:
@@ -67,3 +74,4 @@ The project has undergone significant refactoring to fix a cascade of bugs relat
 *   **Fixed loss of the first message** in a new session by having the server broadcast the user's message back via SignalR.
 *   **Resolved EF Core tracking exceptions** when handling duplicate attachments.
 *   **Ensured complete cleanup** of physical attachment folders when a session is deleted.
+*   **Stabilized SignalR connection** by preventing double-initialization in React 18's Strict Mode.

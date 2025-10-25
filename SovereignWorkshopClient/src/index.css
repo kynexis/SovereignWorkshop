@@ -264,3 +264,26 @@ textarea[readonly] {
 small { color: rgba(255,255,255,0.55); }
 .gray { color: rgba(255,255,255,0.5); font-size: 0.9rem; }
 .from-system { background-color: #442222; }
+
+/* Fix for TwoColumnLayout to ensure proper height and alignment */
+.two-col-root {
+    display: flex;
+    height: 100vh; /* Make the root container fill the viewport height */
+    width: 100vw;
+}
+.left-col {
+    width: 400px; /* A fixed width for the control panel */
+    overflow-y: auto; /* Allow scrolling if content overflows */
+}
+.splitter {
+    width: 4px;
+    background: #444;
+    cursor: col-resize;
+}
+.right-col {
+    flex-grow: 1; /* Allow the right column to take up remaining space */
+    display: flex; /* Make it a flex container */
+    flex-direction: column; /* Stack its children vertically */
+    max-height: 100vh; /* Prevent it from exceeding the viewport height */
+}
+
