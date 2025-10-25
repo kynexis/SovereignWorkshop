@@ -148,7 +148,13 @@ public class ChatController : ControllerBase
                     }
 
                     // Update the content part to reference the saved attachment, but pass the original to the builder
-                    processedContents.Add(contentPart);
+                    processedContents.Add(new ChatMessageContentPartDto
+                    {
+                        AttachmentId = attachmentMetadata.Id,
+                        MediaType = contentPart.MediaType,
+                        Text = contentPart.Text, // Keep text if it was a filename hint
+                        DataUri = null // Do not store DataUri in DB
+                    });
                 }
                 else
                 {
@@ -271,7 +277,7 @@ public class ChatController : ControllerBase
             IsForModel = true,
             AttachmentBookmarks = null,
             CreatedUtc = DateTime.UtcNow,
-            ClientMessageId = clientMessageId
+            ClientMessageId = null
         };
 
         // Add assistant message to session

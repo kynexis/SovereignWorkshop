@@ -53,7 +53,7 @@ export const ControlPanel: React.FC = () => {
         loadSessions()
     }, [])
 
-    // Corrected Session Management Handlers
+    // Session Management Handlers
     const handleSaveSession = async () => {
         const store = useChatStore.getState()
         if (!store.isSessionSaved || !store.currentSessionId) {
@@ -102,9 +102,6 @@ export const ControlPanel: React.FC = () => {
             {/* --- Top-level Session Controls --- */}
             <div className="d-flex justify-content-between">
                 <button onClick={handleNewSession}>New Session</button>
-                <button onClick={handleSaveSession} disabled={messages.length === lastSavedMessageCount && isSessionSaved}>
-                    Save Session
-                </button>
                 <button onClick={async () => {
                     const store = useChatStore.getState()
                     const name = prompt('Enter a name for the new session:', store.sessionName)

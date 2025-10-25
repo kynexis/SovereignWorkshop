@@ -19,6 +19,8 @@ public class MessagePartEntity
 
     public string? MediaType { get; set; }
 
+    public string? AttachmentId { get; set; }
+
     // Order index for parts within a message (0-based)
     public int Ordinal { get; set; }
 

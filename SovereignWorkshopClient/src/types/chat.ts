@@ -2,6 +2,7 @@ export interface ChatMessageContentPartDto {
     text?: string
     dataUri?: string | null
     mediaType?: string | null
+    attachmentId?: string | null
 }
 
 export interface GhostChatMessageDto {

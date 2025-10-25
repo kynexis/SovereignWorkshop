@@ -102,6 +102,9 @@ namespace SovereignWorkshopServer.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("AttachmentId")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("DataUri")
                         .HasColumnType("TEXT");
 
@@ -118,6 +121,8 @@ namespace SovereignWorkshopServer.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("AttachmentId");
 
                     b.HasIndex("MessageId");
 
@@ -254,6 +259,10 @@ namespace SovereignWorkshopServer.Migrations
 
             modelBuilder.Entity("SovereignWorkshopServer.Data.Entities.MessagePartEntity", b =>
                 {
+                    b.HasOne("SovereignWorkshopServer.Data.Entities.AttachmentEntity", null)
+                        .WithMany()
+                        .HasForeignKey("AttachmentId");
+
                     b.HasOne("SovereignWorkshopServer.Data.Entities.MessageEntity", "Message")
                         .WithMany("Parts")
                         .HasForeignKey("MessageId")

@@ -45,7 +45,74 @@ public static class ServerContentPartsBuilder
                     parts.Add(new MEA.TextContent(p.Text));
                 }
 
-                if (!string.IsNullOrWhiteSpace(p?.DataUri) && !string.IsNullOrWhiteSpace(p?.MediaType))
+                if (!string.IsNullOrWhiteSpace(p?.AttachmentId) && !string.IsNullOrWhiteSpace(p?.MediaType))
+                {
+                    // This is a reference to a locally stored attachment via AttachmentId.
+                    AttachmentMetadata? meta = null;
+                    try
+                    {
+                        if (attachmentStore != null)
+                            meta = attachmentStore.Get(p.AttachmentId);
+                    }
+                    catch (Exception ex)
+                    {
+                        logger?.LogWarning(ex,
+                            "AttachmentStore lookup failed for referenced attachment ID {AttachmentId}",
+                            p.AttachmentId);
+                    }
+
+                    if (meta != null && attachmentsBasePath != null)
+                    {
+                        var filePath = Path.Combine(attachmentsBasePath, meta.RelativePath);
+                        if (File.Exists(filePath))
+                        {
+                            try
+                            {
+                                byte[] bytes;
+                                await using (var fs = new FileStream(filePath, FileMode.Open, FileAccess.Read,
+                                                 FileShare.Read, 81920, useAsync: true))
+                                {
+                                    if (fs.Length > maxAttachmentBytes)
+                                    {
+                                        logger?.LogInformation(
+                                            "Skipping attachment {FileName}: stream length {Len} exceeds cap",
+                                            meta.FileName, fs.Length);
+                                        continue;
+                                    }
+
+                                    var ms = new MemoryStream();
+                                    await fs.CopyToAsync(ms);
+                                    bytes = ms.ToArray();
+                                }
+
+                                if (bytes.Length > 0)
+                                {
+                                    var base64 = Convert.ToBase64String(bytes);
+                                    var dataUri = $"data:{meta.ContentType};base64,{base64}";
+                                    parts.Add(new MEA.DataContent(dataUri,
+                                        meta.ContentType ?? "application/octet-stream"));
+                                }
+                            }
+                            catch (Exception ex)
+                            {
+                                logger?.LogError(ex, "Failed to read attachment file {FilePath} for content part.",
+                                    filePath);
+                            }
+                        }
+                        else
+                        {
+                            logger?.LogWarning(
+                                "Attachment file not found for ID {AttachmentId} at path {FilePath}.", p.AttachmentId,
+                                filePath);
+                        }
+                    }
+                    else
+                    {
+                        logger?.LogWarning("Attachment metadata or base path missing for ID {AttachmentId}.",
+                            p.AttachmentId);
+                    }
+                }
+                else if (!string.IsNullOrWhiteSpace(p?.DataUri) && !string.IsNullOrWhiteSpace(p?.MediaType))
                 {
                     if (p.DataUri.StartsWith("/attachments/"))
                     {

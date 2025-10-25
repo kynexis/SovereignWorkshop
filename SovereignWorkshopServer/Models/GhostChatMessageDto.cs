@@ -42,8 +42,8 @@ public sealed record GhostChatMessageDto
         {
             Id = Id != Guid.Empty ? Id : Guid.NewGuid(),
             SemanticRole = SemanticRole ?? "User",
-            Contents = Contents?.Select(c => new ChatMessageContentPart(c.Text, c.DataUri, c.MediaType)).ToList()
-                       ?? new List<ChatMessageContentPart>(),
+            Contents = Contents?.Select(c => new ChatMessageContentPartDto(c.Text, c.DataUri, c.MediaType)).ToList()
+                       ?? new List<ChatMessageContentPartDto>(),
             GhostIdentity = GhostIdentity,
             IsTransient = IsTransient,
             IsSacred = DoNotSummarize,
@@ -55,5 +55,3 @@ public sealed record GhostChatMessageDto
         };
     }
 }
-
-public sealed record ChatMessageContentPartDto(string? Text, string? DataUri = null, string? MediaType = null);

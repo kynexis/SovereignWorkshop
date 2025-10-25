@@ -28,35 +28,6 @@ export default function Chat() {
     const sendingCounterRef = useRef(0)
     const hubInitialized = useRef(false)
 
-    const handleSaveSession = async () => {
-        await useChatStore.getState().saveSessionDelta()
-    }
-
-    const handleBeforeUnload = () => {
-        const { isSessionSaved, currentSessionId, messages, lastSavedMessageCount } = useChatStore.getState();
-        if (isSessionSaved && currentSessionId && messages.length > lastSavedMessageCount) {
-            const newMessages = messages.slice(lastSavedMessageCount);
-            if (newMessages.length > 0) {
-                const messagesToSave: GhostChatMessageDto[] = newMessages.map(m => ({
-                    id: m.id,
-                    semanticRole: m.role === 'user' ? 'User' : m.role === 'assistant' ? 'Assistant' : m.role === 'tool' ? 'Tool' : 'System',
-                    contents: [{ text: m.text }],
-                    createdUtc: m.createdAt,
-                    isForModel: m.role === 'user' || m.role === 'assistant' || m.role === 'tool',
-                    isTransient: m.role === 'system' || m.role === 'developer' || m.role === 'tool',
-                    doNotSummarize: m.role === 'system' || m.role === 'developer' || m.role === 'tool',
-                }))
-                try {
-                    const url = `${import.meta.env.VITE_API_BASE_URL || ''}/api/Sessions/${currentSessionId}/messages`;
-                    const payload = new Blob([JSON.stringify(messagesToSave)], { type: 'application/json' });
-                    navigator.sendBeacon(url, payload);
-                } catch (sendErr) {
-                    console.warn('sendBeacon failed', sendErr);
-                }
-            }
-        }
-    };
-
     useEffect(() => {
         if (hubInitialized.current) {
             return;
@@ -68,21 +39,29 @@ export default function Chat() {
                 const onMessageAdded = async (dto: GhostChatMessageDto, sessionId: string) => {
                     const store = useChatStore.getState();
                     if (sessionId === store.currentSessionId) {
-                        if (!store.messages.some(m => m.id === dto.id)) {
-                            store.addDtoMessage(dto)
+                        if (dto.clientMessageId) {
+                            // Check if this is an update to an optimistically rendered message
+                            const existingMessage = store.messages.find(m => m.raw?.clientMessageId === dto.clientMessageId);
+                            if (existingMessage) {
+                                // Update the existing message with the server-generated ID and full DTO
+                                store.updateMessageByClientMessageId(dto.clientMessageId, dto.id, dto.contents[0]?.text ?? '', dto);
+                            } else if (!store.messages.some(m => m.id === dto.id)) {
+                                // If not an optimistic update and not already in store, add it
+                                store.addDtoMessage(dto);
+                            }
+                        } else if (!store.messages.some(m => m.id === dto.id)) {
+                            // If no clientMessageId, and not already in store, add it (e.g., assistant message)
+                            store.addDtoMessage(dto);
+                            store.setLastSavedMessageCount(store.lastSavedMessageCount + 1);
                         }
-                        store.setLastActivityTime(Date.now())
-                        if (!store.isSessionSaved) {
-                            await handleSaveSession();
-                        } else if (store.messages.length - store.lastSavedMessageCount >= MESSAGE_COUNT_AUTO_SAVE_THRESHOLD) {
-                            await handleSaveSession();
-                        }
+                        store.setLastActivityTime(Date.now());
                     } else if (store.currentSessionId === null) {
                         // This is the first message of a new session, adopt the session ID
                         store.setCurrentSessionId(sessionId);
                         store.setIsSessionSaved(true);
                         if (!store.messages.some(m => m.id === dto.id)) {
-                            store.addDtoMessage(dto)
+                            store.addDtoMessage(dto);
+                            store.setLastSavedMessageCount(store.lastSavedMessageCount + 1);
                         }
                     }
                 }
@@ -144,8 +123,30 @@ export default function Chat() {
     }, [])
 
     async function handleSend(text: string, attachments: ClientAttachment[]) {
-        const { setIsSending, currentSessionId } = useChatStore.getState();
+        const { setIsSending, currentSessionId, addUiMessage, updateMessageByClientMessageId } = useChatStore.getState();
         const clientMessageId = newId()
+
+        // Optimistically add user message to UI
+        const userMessage: UiMessage = {
+            id: clientMessageId, // Use clientMessageId as a temporary ID
+            role: 'user',
+            text: text,
+            createdAt: new Date().toISOString(),
+            isTransient: false,
+            doNotSummarize: false,
+            raw: { // Add a raw DTO with clientMessageId for later matching
+                id: clientMessageId, // Temporary ID
+                semanticRole: 'User',
+                contents: [{ text: text }],
+                createdUtc: new Date().toISOString(),
+                isForModel: true,
+                isTransient: false,
+                doNotSummarize: false,
+                clientMessageId: clientMessageId,
+            }
+        };
+        addUiMessage(userMessage);
+
         sendingCounterRef.current += 1
         if (sendingCounterRef.current === 1) setIsSending(true)
         try {

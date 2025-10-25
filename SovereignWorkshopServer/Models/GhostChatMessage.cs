@@ -8,13 +8,13 @@ public sealed record GhostChatMessage
     public GhostChatMessage()
     {
         Id = Guid.NewGuid();
-        Contents = new List<ChatMessageContentPart>();
+        Contents = new List<ChatMessageContentPartDto>();
         AttachmentBookmarks = new List<string>();
     }
 
     public Guid Id { get; init; }
     public string SemanticRole { get; init; } = "User"; // e.g. "User", "Assistant", "System", "Tool"
-    public List<ChatMessageContentPart> Contents { get; init; } = new();
+    public List<ChatMessageContentPartDto> Contents { get; init; } = new();
     public string? GhostIdentity { get; init; }
     public bool IsTransient { get; init; }
     public bool IsSacred { get; init; }

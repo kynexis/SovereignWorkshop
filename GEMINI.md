@@ -38,15 +38,16 @@ The Sovereign Workshop is a full-stack application comprising a .NET (C#) backen
 *   **Purpose:** User interface for interacting with the server.
 *   **Key Components:**
     *   `src/components/Chat.tsx`: The core component managing the chat UI, user input, and SignalR connection.
-    *   `src/store/chatStore.ts`: Zustand store for managing all chat-related state. Contains the logic for saving session deltas.
+    *   `src/store/chatStore.ts`: Zustand store for managing all chat-related state.
     *   `src/types/chat.ts`: Contains the `UiMessage` interface, which defines the different message roles (`user`, `assistant`, `system`, `tool`, `developer`).
 *   **Configuration:** `.env.development` (and `.env.local`) for `VITE_API_BASE_URL` and `VITE_HUB_URL`.
 *   **Running:** `npm run dev`
 
 ## 5. Core Interaction Patterns
 *   **First Message:** When the user sends the first message in a new session, the `ChatController` creates the `SessionEntity` in the database *first*. It then saves the `AttachmentEntity`(s) and finally enqueues the user and assistant messages for background persistence. This "parent-first" approach resolves all foreign key constraint violations.
-*   **Real-time UI Updates:** The client UI is updated *exclusively* via SignalR broadcasts. The client no longer uses optimistic rendering. The server broadcasts both user and assistant messages back to all clients, ensuring a single source of truth.
-*   **Session Saving:** Session saving is handled by a `saveSessionDelta` function in the client's `chatStore`. This function calculates the new, unsaved messages and sends only that delta to the server. A `beforeunload` handler uses `navigator.sendBeacon` to save this delta when the user closes the tab.
+*   **Real-time UI Updates:** The client UI is updated via SignalR broadcasts. User messages are optimistically rendered immediately upon sending and then updated by the server's broadcast. Assistant messages are displayed upon server broadcast, ensuring a single source of truth.
+*   **Message Persistence:** All message persistence is handled exclusively by the server. The client no longer performs delta saving or uses `navigator.sendBeacon` for message persistence. The server broadcasts messages after they are persisted.
+*   **Attachment Handling:** When attachments are uploaded, the server saves the physical file and stores a reference (`AttachmentId`) in the `MessagePartEntity` instead of the large base64 `DataUri`, optimizing database storage.
 *   **Session Deletion:** When a session is deleted, the server uses a cascade delete in the database to remove all associated messages and attachments. It then deletes the corresponding session directory from the `Attachments` folder on the file system.
 
 ## 6. Message Control Flag Semantics
@@ -70,7 +71,9 @@ The project has undergone significant refactoring to fix a cascade of bugs relat
 *   **Resolved all Foreign Key constraint violations** by ensuring the parent `SessionEntity` is saved before any child entities (attachments, messages).
 *   **Corrected `SessionId` mismatches** between the `SessionEntity` and the `SessionInternalDto` in the repository layer.
 *   **Fixed client/server casing mismatch** for JSON payloads by enabling a global case-insensitive policy on the server.
-*   **Eliminated UI message duplication** by removing optimistic rendering and relying solely on SignalR for UI updates.
+*   **Eliminated `UNIQUE constraint failed` errors** by removing redundant client-side message delta saving, making the server solely responsible for message persistence.
+*   **Optimized attachment storage** by storing `AttachmentId` in `MessagePartEntity` instead of large base64 `DataUri`s.
+*   **Eliminated UI message duplication** by implementing optimistic rendering for user messages, which are then updated by server broadcasts, and relying solely on SignalR for assistant message updates.
 *   **Fixed loss of the first message** in a new session by having the server broadcast the user's message back via SignalR.
 *   **Resolved EF Core tracking exceptions** when handling duplicate attachments.
 *   **Ensured complete cleanup** of physical attachment folders when a session is deleted.

@@ -57,7 +57,9 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             b.Property(p => p.Text).HasColumnType("TEXT");
             b.Property(p => p.DataUri).HasColumnType("TEXT");
             b.Property(p => p.MediaType).HasColumnType("TEXT");
+            b.Property(p => p.AttachmentId).HasColumnType("TEXT"); // Map AttachmentId
             b.HasOne(p => p.Message).WithMany(m => m.Parts).HasForeignKey(p => p.MessageId);
+            b.HasOne<AttachmentEntity>().WithMany().HasForeignKey(p => p.AttachmentId); // Relationship to AttachmentEntity
         });
         
         // --- Archive tables ---

@@ -35,9 +35,9 @@ export type ChatActions = {
     setLastActivityTime: (time: number) => void
     resetSession: () => void
     updateMessage: (messageId: string, newText: string) => void
+    updateMessageByClientMessageId: (clientMessageId: string, newId: string, newText: string, rawDto: GhostChatMessageDto) => void
     removeMessage: (messageId: string) => void
     createAndSaveSessionFromCurrent: (name: string) => Promise<string | null>
-    saveSessionDelta: () => Promise<void>
 }
 
 export type ChatStore = ChatState & ChatActions
@@ -57,6 +57,14 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     updateMessage: (messageId, newText) =>
         set((state) => ({
             messages: state.messages.map((m) => (m.id === messageId ? { ...m, text: newText } : m)),
+        })),
+    updateMessageByClientMessageId: (clientMessageId, newId, newText, rawDto) =>
+        set((state) => ({
+            messages: state.messages.map((m) =>
+                (m.raw?.clientMessageId === clientMessageId)
+                    ? { ...m, id: newId, text: newText, raw: rawDto }
+                    : m
+            ),
         })),
     removeMessage: (messageId) =>
         set((state) => ({
@@ -86,48 +94,6 @@ export const useChatStore = create<ChatStore>((set, get) => ({
         } catch (e) {
             console.error('createAndSaveSessionFromCurrent failed', e)
             return null
-        }
-    },
-
-    saveSessionDelta: async () => {
-        const cur = get()
-        if (cur.messages.length === cur.lastSavedMessageCount && cur.isSessionSaved) return
-        try {
-            if (!cur.isSessionSaved || !cur.currentSessionId) {
-                const created = await api.createSession(cur.sessionName)
-                set({ currentSessionId: created.id, isSessionSaved: true, sessionName: created.name })
-                try { localStorage.setItem('currentChatSessionId', created.id) } catch { /* ignore */ }
-                const allDtos: GhostChatMessageDto[] = cur.messages.map((m) => ({
-                    id: m.id,
-                    semanticRole: m.role === 'user' ? 'User' : m.role === 'assistant' ? 'Assistant' : m.role === 'tool' ? 'Tool' : 'System',
-                    contents: [{ text: m.text }],
-                    createdUtc: m.createdAt,
-                    isForModel: m.role === 'user' || m.role === 'assistant' || m.role === 'tool',
-                    isTransient: m.role === 'system' || m.role === 'developer' || m.role === 'tool',
-                    doNotSummarize: m.role === 'system' || m.role === 'developer' || m.role === 'tool',
-                }))
-                if (allDtos.length > 0) {
-                    await api.appendMessagesToSession(created.id, allDtos)
-                    set({ lastSavedMessageCount: cur.messages.length })
-                }
-            } else {
-                const delta = cur.messages.slice(cur.lastSavedMessageCount)
-                const newDtos: GhostChatMessageDto[] = delta.map((m) => ({
-                    id: m.id,
-                    semanticRole: m.role === 'user' ? 'User' : m.role === 'assistant' ? 'Assistant' : m.role === 'tool' ? 'Tool' : 'System',
-                    contents: [{ text: m.text }],
-                    createdUtc: m.createdAt,
-                    isForModel: m.role === 'user' || m.role === 'assistant' || m.role === 'tool',
-                    isTransient: m.role === 'system' || m.role === 'developer' || m.role === 'tool',
-                    doNotSummarize: m.role === 'system' || m.role === 'developer' || m.role === 'tool',
-                }))
-                if (newDtos.length > 0 && cur.currentSessionId) {
-                    await api.appendMessagesToSession(cur.currentSessionId, newDtos)
-                    set({ lastSavedMessageCount: cur.messages.length })
-                }
-            }
-        } catch (e) {
-            console.error('saveSessionDelta failed', e)
         }
     },
 }))
