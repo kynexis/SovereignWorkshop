@@ -115,9 +115,7 @@ export default function Chat() {
         }
 
         void initHub()
-        window.addEventListener('beforeunload', handleBeforeUnload)
         return () => {
-            window.removeEventListener('beforeunload', handleBeforeUnload)
             stopHub()
         }
     }, [])

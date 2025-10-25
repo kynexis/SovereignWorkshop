@@ -54,30 +54,6 @@ export const ControlPanel: React.FC = () => {
     }, [])
 
     // Session Management Handlers
-    const handleSaveSession = async () => {
-        const store = useChatStore.getState()
-        if (!store.isSessionSaved || !store.currentSessionId) {
-            const name = prompt('Enter a name for the new session:', store.sessionName)
-            if (name) {
-                try {
-                    await store.createAndSaveSessionFromCurrent(name)
-                    alert('Session saved.')
-                } catch (e) {
-                    console.error('Save as failed', e)
-                    alert('Failed to save session')
-                }
-            }
-        } else {
-            try {
-                await store.saveSessionDelta()
-                alert('Session progress saved.')
-            } catch (e) {
-                console.error('Save failed', e)
-                alert('Failed to save session progress')
-            }
-        }
-    }
-
     const handleNewSession = () => {
         const store = useChatStore.getState()
         if (store.messages.length > store.lastSavedMessageCount && store.isSessionSaved) {
