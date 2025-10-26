@@ -6,6 +6,7 @@ using SovereignWorkshopServer.Hubs;
 using SovereignWorkshopServer.Configuration;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Data.Entities;
+using SovereignWorkshopServer.Services;
 using SovereignWorkshopServer.Services.Gemini;
 using SovereignWorkshopServer.Storage;
 using SovereignWorkshopServer.Utils.BackgroundQueue;
@@ -26,11 +27,12 @@ public class ChatController : ControllerBase
     private readonly AttachmentsOptions _attachOpts;
     private readonly IBackgroundTaskQueue _bgQueue;
     private readonly ApplicationDbContext _db;
+    private readonly ICodexService _codexService;
 
     public ChatController(GeminiChatClient chatClient, ILogger<ChatController> logger,
         ISessionRepository sessionRepo, IHubContext<ChatHub> hub,
         IAttachmentStore attachmentStore, AttachmentsOptions attachOpts, IBackgroundTaskQueue bgQueue,
-        IServiceScopeFactory scopeFactory, ApplicationDbContext db)
+        IServiceScopeFactory scopeFactory, ApplicationDbContext db, ICodexService codexService)
     {
         _chatClient = chatClient;
         _logger = logger;
@@ -41,6 +43,7 @@ public class ChatController : ControllerBase
         _bgQueue = bgQueue;
         _scopeFactory = scopeFactory;
         _db = db;
+        _codexService = codexService;
     }
 
     [HttpPost]
@@ -76,6 +79,15 @@ public class ChatController : ControllerBase
         // Broadcast and persist the user message
         await BroadcastUserMessage(userDto, ct);
         await PersistUserMessage(sessionDataDto.Id, userDto);
+
+        // RAG: Retrieve context from Codex
+        var userMessageText = string.Join(" ", req.Contents.Select(c => c.Text));
+        var retrievedContext = await _codexService.GetContextForMessageAsync(sessionDataDto.Id, userMessageText, ct);
+        if (!string.IsNullOrWhiteSpace(retrievedContext))
+        {
+            var contextPart = new ChatMessageContentPartDto { Text = $"--- Retrieved Context ---\n{retrievedContext}\n--- End Context ---" };
+            req.Contents.Insert(0, contextPart);
+        }
 
         // Build the request for the Gemini API
         var geminiRequest = await RequestConverter.ToGenerateContentRequestAsync(req, sessionDataDto.Messages, _attachmentStore, _attachOpts.BasePath, _logger);

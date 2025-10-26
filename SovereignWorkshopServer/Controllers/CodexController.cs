@@ -35,7 +35,7 @@ public class CodexController : ControllerBase
             using var reader = new StreamReader(file.OpenReadStream());
             var content = await reader.ReadToEndAsync();
 
-            var codex = await _codexService.SaveCodexAsync(sessionId, file.FileName, content, ct);
+            var codex = await _codexService.SaveAndEmbedCodexAsync(sessionId, file.FileName, content, ct);
 
             return Ok(codex);
         }
