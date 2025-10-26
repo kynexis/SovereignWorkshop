@@ -80,8 +80,8 @@ public static class RequestConverter
         if (req.UseGrounding is true) tools.AddGoogleSearchRetrieval();
         if (req.UseUrlContext is true) tools.AddUrlContext();
         if (req.UseComputerUse is true) tools.AddComputerUse();
-        // FileSearch does not have a simple Add method, requires more complex setup.
-        // if (req.UseFileSearch is true) { /* TODO */ }
+        // TODO: FileSearch does not have a simple Add method, requires more complex setup.
+        // if (req.UseFileSearch is true) { }
 
         if (tools.Any())
         {

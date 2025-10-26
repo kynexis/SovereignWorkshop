@@ -38,6 +38,14 @@ export default function Chat() {
             try {
                 const onMessageAdded = async (dto: GhostChatMessageDto, sessionId: string) => {
                     const store = useChatStore.getState();
+
+                    // If this is the first message of a new session, adopt the session ID
+                    if (store.currentSessionId === null && sessionId) {
+                        store.setCurrentSessionId(sessionId);
+                        store.setIsSessionSaved(true);
+                    }
+
+                    // Only process messages for the current session
                     if (sessionId === store.currentSessionId) {
                         if (dto.clientMessageId) {
                             // Check if this is an update to an optimistically rendered message
@@ -55,14 +63,6 @@ export default function Chat() {
                             store.setLastSavedMessageCount(store.lastSavedMessageCount + 1);
                         }
                         store.setLastActivityTime(Date.now());
-                    } else if (store.currentSessionId === null) {
-                        // This is the first message of a new session, adopt the session ID
-                        store.setCurrentSessionId(sessionId);
-                        store.setIsSessionSaved(true);
-                        if (!store.messages.some(m => m.id === dto.id)) {
-                            store.addDtoMessage(dto);
-                            store.setLastSavedMessageCount(store.lastSavedMessageCount + 1);
-                        }
                     }
                 }
                 const onMessageReceived = (user: string, message: string) => {
