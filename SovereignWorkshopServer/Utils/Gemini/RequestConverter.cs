@@ -16,8 +16,8 @@ public static class RequestConverter
     {
         var contents = new List<Content>();
 
-        // Add historical messages from the session
-        foreach (var message in sessionMessages)
+        // Add historical messages from the session, excluding the most recent one which is the current message.
+        foreach (var message in sessionMessages.SkipLast(1))
         {
             var role = message.SemanticRole.Equals("Assistant", StringComparison.OrdinalIgnoreCase) ? "model" : "user";
             var parts = await BuildPartsForMessageAsync(message, attachmentStore, attachmentsBasePath, logger);
@@ -70,41 +70,25 @@ public static class RequestConverter
         var request = new GenerateContentRequest
         {
             Contents = contents,
-            GenerationConfig = generationConfig
+            GenerationConfig = generationConfig,
+            Model = req.SelectedModel
         };
 
-        if (req.UseGoogleSearch is true) AddTool(new Tool { GoogleSearch = new GoogleSearch() });
-        if (req.UseCodeExecution is true) AddTool(new Tool { CodeExecution = new ToolCodeExecution() });
-        if (req.UseGrounding is true) AddTool(new Tool { GoogleSearchRetrieval = new GoogleSearchRetrieval() });
-        if (req.UseUrlContext is true) AddTool(new Tool { UrlContext = new UrlContext() });
-        if (req.UseComputerUse is true) AddTool(new Tool { ComputerUse = new ComputerUse() });
-        if (req.UseFileSearch is true) AddTool(new Tool { FileSearch = new FileSearch() });
+        var tools = new Tools();
+        if (req.UseGoogleSearch is true) tools.AddGoogleSearch();
+        if (req.UseCodeExecution is true) tools.AddCodeExecution();
+        if (req.UseGrounding is true) tools.AddGoogleSearchRetrieval();
+        if (req.UseUrlContext is true) tools.AddUrlContext();
+        if (req.UseComputerUse is true) tools.AddComputerUse();
+        // FileSearch does not have a simple Add method, requires more complex setup.
+        // if (req.UseFileSearch is true) { /* TODO */ }
+
+        if (tools.Any())
+        {
+            request.Tools = tools;
+        }
 
         return request;
-
-        void AddTool(Tool tool)
-        {
-            request.Tools ??= new Tools();
-            var toolsType = request.Tools.GetType();
-            var listProp = toolsType.GetProperties()
-                .FirstOrDefault(p => p.PropertyType.IsGenericType && (p.PropertyType.GetGenericTypeDefinition() == typeof(List<>) || p.PropertyType.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(ICollection<>))) && p.PropertyType.GetGenericArguments()[0] == typeof(Tool));
-            if (listProp != null)
-            {
-                var current = listProp.GetValue(request.Tools);
-                if (current == null)
-                {
-                    var listInstance = Activator.CreateInstance(listProp.PropertyType);
-                    listProp.SetValue(request.Tools, listInstance);
-                    current = listInstance;
-                }
-
-                if (current != null)
-                {
-                    var addMethod = current.GetType().GetMethod("Add");
-                    addMethod?.Invoke(current, new object[] { tool });
-                }
-            }
-        }
     }
 
     private static async Task<List<IPart>> BuildPartsForMessageAsync(

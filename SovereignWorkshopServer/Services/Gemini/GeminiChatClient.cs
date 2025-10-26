@@ -10,7 +10,6 @@ namespace SovereignWorkshopServer.Services.Gemini;
 
 public sealed class GeminiChatClient : ITokenCountingChatClient
 {
-    private const string ProviderName = "Gemini";
 
     /// <summary>
     /// Gets the Gemini model that is used to communicate with.
