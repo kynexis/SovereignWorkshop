@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useState, useRef } from 'react'
 import { useChatStore } from '../store/chatStore'
 import { useSettingsStore } from '../store/settingsStore'
 import * as api from '../services/api'
@@ -7,9 +7,10 @@ import { SessionSummary } from '../types/chat'
 
 export const ControlPanel: React.FC = () => {
     // Hooks for chat and session state
-    const { messages, lastSavedMessageCount, isSessionSaved } = useChatStore()
+    const { messages, lastSavedMessageCount, isSessionSaved, currentSessionId, codexContent, setCodexContent } = useChatStore()
     const [showSessionList, setShowSessionList] = useState(false)
     const [sessions, setSessions] = useState<SessionSummary[]>([])
+    const fileInputRef = useRef<HTMLInputElement>(null);
 
     // Hooks for settings state
     const {
@@ -39,9 +40,7 @@ export const ControlPanel: React.FC = () => {
     } = useSettingsStore()
 
     // Local state for UI elements
-    const [genesisContent, setGenesisContent] = useState<string>('')
     const [systemInstructions, setSystemInstructions] = useState<string>('')
-    const [codexViewer, setCodexViewer] = useState<string>('')
 
     // Effect to load sessions on component mount
     useEffect(() => {
@@ -55,6 +54,24 @@ export const ControlPanel: React.FC = () => {
         }
         loadSessions()
     }, [])
+
+    // Effect to load codex content when currentSessionId changes
+    useEffect(() => {
+        async function loadCodex() {
+            if (currentSessionId) {
+                try {
+                    const codex = await api.getCodex(currentSessionId);
+                    setCodexContent(codex?.originalContent || null);
+                } catch (e) {
+                    console.error('Failed to load codex', e);
+                    setCodexContent(null);
+                }
+            } else {
+                setCodexContent(null);
+            }
+        }
+        loadCodex();
+    }, [currentSessionId, setCodexContent]);
 
     // Session Management Handlers
     const handleNewSession = () => {
@@ -75,6 +92,24 @@ export const ControlPanel: React.FC = () => {
             console.warn('refresh models failed', e)
         }
     }
+
+    const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
+        if (!currentSessionId) {
+            alert('Please create or load a session first.');
+            return;
+        }
+        const file = event.target.files?.[0];
+        if (file) {
+            try {
+                const uploadedCodex = await api.uploadCodex(currentSessionId, file);
+                setCodexContent(uploadedCodex?.originalContent || null);
+                alert('Genesis Block uploaded successfully!');
+            } catch (e) {
+                console.error('Failed to upload Genesis Block', e);
+                alert('Failed to upload Genesis Block');
+            }
+        }
+    };
 
     return (
         <div className="control-panel p-3">
@@ -109,8 +144,15 @@ export const ControlPanel: React.FC = () => {
 
             <div className="section">
                 <div style={{ marginBottom: 6 }}>
-                    <div style={{ color: 'gray' }}>{genesisContent ? genesisContent.slice(0, 240) : 'Genesis block not loaded'}</div>
-                    <button onClick={() => { /* open file dialog later */ }}>Load Genesis Block...</button>
+                    <div style={{ color: 'gray' }}>{codexContent ? codexContent.slice(0, 240) : 'Genesis block not loaded'}</div>
+                    <input
+                        type="file"
+                        ref={fileInputRef}
+                        style={{ display: 'none' }}
+                        onChange={handleFileChange}
+                        accept=".txt,.md"
+                    />
+                    <button onClick={() => fileInputRef.current?.click()}>Load Genesis Block...</button>
                 </div>
 
                 <div>
@@ -200,7 +242,7 @@ export const ControlPanel: React.FC = () => {
 
             <div className="section">
                 <h4>Codex Viewer</h4>
-                <textarea value={codexViewer} readOnly rows={6} style={{ width: '100%', background: '#2f2f34', color: '#f7f7f7', fontFamily: 'Consolas' }} />
+                <textarea value={codexContent || ''} readOnly rows={6} style={{ width: '100%', background: '#2f2f34', color: '#f7f7f7', fontFamily: 'Consolas' }} />
             </div>
         </div>
     )

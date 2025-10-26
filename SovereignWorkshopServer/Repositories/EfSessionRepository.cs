@@ -30,8 +30,6 @@ public class EfSessionRepository : ISessionRepository
             Name = dto.Name,
             CreatedUtc = dto.CreatedUtc == default ? DateTime.UtcNow : dto.CreatedUtc,
             UpdatedUtc = dto.UpdatedUtc,
-            GenesisBlockContent = dto.GenesisBlockContent,
-            GenesisBlockFileName = dto.GenesisBlockFileName,
             CurrentGhostIdentity = dto.CurrentGhostIdentity,
             Temperature = dto.Temperature,
             TopP = dto.TopP,
@@ -97,8 +95,6 @@ public class EfSessionRepository : ISessionRepository
         {
             Id = e.Id, // This is the critical fix
             Messages = messages,
-            GenesisBlockContent = e.GenesisBlockContent,
-            GenesisBlockFileName = e.GenesisBlockFileName,
             CurrentGhostIdentity = e.CurrentGhostIdentity,
             Temperature = e.Temperature,
             TopP = e.TopP,
@@ -116,8 +112,6 @@ public class EfSessionRepository : ISessionRepository
             var sessionData = new SessionInternalDto
             {
                 Messages = new List<GhostChatMessageDto>(), // Messages are not loaded in ListAsync
-                GenesisBlockContent = e.GenesisBlockContent,
-                GenesisBlockFileName = e.GenesisBlockFileName,
                 CurrentGhostIdentity = e.CurrentGhostIdentity,
                 Temperature = e.Temperature,
                 TopP = e.TopP,

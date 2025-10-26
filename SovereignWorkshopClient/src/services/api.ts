@@ -103,3 +103,19 @@ export async function updateSessionMetadata(id: string, name: string): Promise<v
 export async function appendMessagesToSession(sessionId: string, messages: GhostChatMessageDto[]): Promise<void> {
   await api.post(`/api/Sessions/${sessionId}/messages`, messages)
 }
+
+export async function uploadCodex(sessionId: string, file: File): Promise<{ id: string; fileName: string; originalContent: string; importedUtc: string; updatedUtc: string } | null> {
+  const formData = new FormData();
+  formData.append('file', file);
+  const res = await api.post(`/api/Codex/${sessionId}`, formData, {
+    headers: {
+      'Content-Type': 'multipart/form-data'
+    }
+  });
+  return res.data;
+}
+
+export async function getCodex(sessionId: string): Promise<{ id: string; fileName: string; originalContent: string; importedUtc: string; updatedUtc: string } | null> {
+  const res = await api.get(`/api/Codex/${sessionId}`);
+  return res.data;
+}

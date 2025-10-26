@@ -49,6 +49,37 @@ namespace SovereignWorkshopServer.Migrations
                     b.ToTable("Attachments");
                 });
 
+            modelBuilder.Entity("SovereignWorkshopServer.Data.Entities.CodexEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("FileName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("ImportedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("OriginalContent")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SessionId")
+                        .IsUnique();
+
+                    b.ToTable("Codexes");
+                });
+
             modelBuilder.Entity("SovereignWorkshopServer.Data.Entities.MessageEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -139,12 +170,6 @@ namespace SovereignWorkshopServer.Migrations
                         .HasColumnType("TEXT");
 
                     b.Property<string>("CurrentGhostIdentity")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("GenesisBlockContent")
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("GenesisBlockFileName")
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Name")
@@ -248,6 +273,17 @@ namespace SovereignWorkshopServer.Migrations
                         .OnDelete(DeleteBehavior.Cascade);
                 });
 
+            modelBuilder.Entity("SovereignWorkshopServer.Data.Entities.CodexEntity", b =>
+                {
+                    b.HasOne("SovereignWorkshopServer.Data.Entities.SessionEntity", "Session")
+                        .WithOne("Codex")
+                        .HasForeignKey("SovereignWorkshopServer.Data.Entities.CodexEntity", "SessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Session");
+                });
+
             modelBuilder.Entity("SovereignWorkshopServer.Data.Entities.MessageEntity", b =>
                 {
                     b.HasOne("SovereignWorkshopServer.Data.Entities.SessionEntity", null)
@@ -291,6 +327,8 @@ namespace SovereignWorkshopServer.Migrations
             modelBuilder.Entity("SovereignWorkshopServer.Data.Entities.SessionEntity", b =>
                 {
                     b.Navigation("Attachments");
+
+                    b.Navigation("Codex");
                 });
 
             modelBuilder.Entity("SovereignWorkshopServer.Models.ArchiveVolume", b =>

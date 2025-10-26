@@ -133,6 +133,9 @@ builder.Services.AddSingleton<GeminiChatClient>(sp =>
 // Register the ITokenCountingChatClient so consumers can depend on the interface.
 builder.Services.AddSingleton<ITokenCountingChatClient>(sp => sp.GetRequiredService<GeminiChatClient>());
 
+// Register Codex service
+builder.Services.AddScoped<ICodexService, CodexService>();
+
 // Register Summarizer service (wraps the existing SovereignGeminiClient)
 builder.Services.AddSingleton<ISummarizer, GeminiSummarizer>();
 

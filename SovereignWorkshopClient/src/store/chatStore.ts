@@ -11,6 +11,7 @@ export type ChatState = {
     lastSavedMessageCount: number
     isSending: boolean
     lastActivityTime: number
+    codexContent: string | null
 }
 
 const initialState: ChatState = {
@@ -21,6 +22,7 @@ const initialState: ChatState = {
     lastSavedMessageCount: 0,
     isSending: false,
     lastActivityTime: 0,
+    codexContent: null,
 }
 
 export type ChatActions = {
@@ -33,6 +35,7 @@ export type ChatActions = {
     setLastSavedMessageCount: (count: number) => void
     setIsSending: (sending: boolean) => void
     setLastActivityTime: (time: number) => void
+    setCodexContent: (content: string | null) => void
     resetSession: () => void
     updateMessage: (messageId: string, newText: string) => void
     updateMessageByClientMessageId: (clientMessageId: string, newId: string, newText: string, rawDto: GhostChatMessageDto) => void
@@ -53,6 +56,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     setLastSavedMessageCount: (count) => set({ lastSavedMessageCount: count }),
     setIsSending: (sending) => set({ isSending: sending }),
     setLastActivityTime: (time) => set({ lastActivityTime: time }),
+    setCodexContent: (content) => set({ codexContent: content }),
     resetSession: () => set(initialState),
     updateMessage: (messageId, newText) =>
         set((state) => ({

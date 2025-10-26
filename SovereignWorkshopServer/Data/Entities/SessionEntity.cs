@@ -14,13 +14,12 @@ public class SessionEntity
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
     public DateTime? UpdatedUtc { get; set; }
 
-    // Store other session metadata as columns for queryability
-    public string? GenesisBlockFileName { get; set; }
-    public string? GenesisBlockContent { get; set; }
     public string? CurrentGhostIdentity { get; set; }
     public double Temperature { get; set; }
     public double TopP { get; set; }
     public string SelectedModel { get; set; } = string.Empty;
+
+    public virtual CodexEntity? Codex { get; set; }
 
     public virtual ICollection<AttachmentEntity> Attachments { get; set; } = new List<AttachmentEntity>();
 }

@@ -30,6 +30,18 @@ export interface CreateMessageRequest {
     createdUtc?: string
     sessionId?: string
     clientMessageId?: string
+    temperature?: number
+    topP?: number
+    topK?: number
+    presencePenalty?: number
+    frequencyPenalty?: number
+    useGoogleSearch?: boolean
+    useCodeExecution?: boolean
+    useGrounding?: boolean
+    selectedModel?: string
+    useUrlContext?: boolean
+    useComputerUse?: boolean
+    useFileSearch?: boolean
 }
 
 export interface ClientAttachment {
