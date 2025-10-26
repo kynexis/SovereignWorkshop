@@ -28,13 +28,6 @@ public sealed class GeminiChatClient : ITokenCountingChatClient
     // per-instance token count cache keyed by (model + request hash)
     private readonly ConcurrentDictionary<string, int> _tokenCountCache = new();
 
-    // TODO FEATURE: LOCAL CHAT CLIENT
-    // Creates a new instance of the <see cref="GeminiChatClient"/> class for the specified Gemini API client.
-    // public GeminiLocalChatClient(GenerativeModel client)
-    //  {
-    //    _client = client ?? throw new ArgumentNullException(nameof(client));
-    //  }
-
     /// <summary>
     /// Creates an instance of the Gemini API client using Google AI Studio API key.
     /// Falls back to VertexAI (project/region) if apiKey is null/empty or client creation fails.
@@ -83,8 +76,8 @@ public sealed class GeminiChatClient : ITokenCountingChatClient
                     if (_googleCredential != null)
                     {
                         var handler = new RefreshingAuthHandler(_googleCredential);
-                        // Set HttpClient timeout to 1 minutes (60 seconds)
-                        customFactory = new SingleClientFactory(handler, timeout: TimeSpan.FromSeconds(60));
+                        // Set HttpClient timeout to 3 minutes (180 seconds)
+                        customFactory = new SingleClientFactory(handler, timeout: TimeSpan.FromSeconds(180));
                         _injectedHttpClientFactory = customFactory;
                     }
 

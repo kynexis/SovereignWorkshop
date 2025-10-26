@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react'
 import { useChatStore } from '../store/chatStore'
-import { listSessions, getSession, deleteSession } from '../services/api'
+import { listSessions, getSession, deleteSession, updateSessionMetadata } from '../services/api'
 import { mapDtoToUi } from '../types/mappers'
 import { SessionSummary } from '../types/chat'
 
@@ -77,6 +77,23 @@ export const SessionList: React.FC<SessionListProps> = ({ onClose }) => {
     }
   }
 
+    const handleRenameSession = async (sessionId: string, currentName: string) => {
+        const newName = prompt('Enter a new name for the session:', currentName);
+        if (newName && newName !== currentName) {
+            try {
+                await updateSessionMetadata(sessionId, newName);
+                fetchSessions(); // Refresh the list to show the new name
+                // If the renamed session is the current one, update the name in the chat store
+                if (useChatStore.getState().currentSessionId === sessionId) {
+                    useChatStore.getState().setSessionName(newName);
+                }
+            } catch (e) {
+                console.error('Failed to rename session', e);
+                alert('Failed to rename session');
+            }
+        }
+    }
+
   return (
       <div className={`session-drawer ${closing ? 'closing' : ''}`} role="dialog" aria-modal="true" aria-labelledby="session-list-title">
           <h2 id="session-list-title" className="text-xl font-bold mb-4">Sessions</h2>
@@ -86,12 +103,20 @@ export const SessionList: React.FC<SessionListProps> = ({ onClose }) => {
             <span className="cursor-pointer hover:text-blue-600" onClick={() => handleLoadSession(session.id)}>
               {session.name} ({new Date(session.createdUtc).toLocaleDateString()})
             </span>
-            <button
-              onClick={() => handleDeleteSession(session.id)}
-              className="ml-2 px-2 py-1 bg-red-500 text-white rounded hover:bg-red-600"
-            >
-              Delete
-            </button>
+            <div>
+              <button
+                onClick={() => handleRenameSession(session.id, session.name)}
+                className="ml-2 px-2 py-1 bg-blue-500 text-white rounded hover:bg-blue-600"
+              >
+                Rename
+              </button>
+              <button
+                onClick={() => handleDeleteSession(session.id)}
+                className="ml-2 px-2 py-1 bg-red-500 text-white rounded hover:bg-red-600"
+              >
+                Delete
+              </button>
+            </div>
           </li>
         ))}
       </ul>

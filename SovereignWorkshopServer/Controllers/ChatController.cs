@@ -1,4 +1,3 @@
-
 using Microsoft.AspNetCore.Mvc;
 using Mscc.GenerativeAI;
 using SovereignWorkshopServer.Models;

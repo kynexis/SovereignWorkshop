@@ -31,6 +31,7 @@ export async function buildCreateMessageRequest(
         contents.push({
             dataUri: base64,
             mediaType: attachment.type,
+            text: attachment.file.name // Add the original filename here
         })
     }
 

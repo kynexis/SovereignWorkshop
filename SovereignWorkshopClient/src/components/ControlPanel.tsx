@@ -82,23 +82,6 @@ export const ControlPanel: React.FC = () => {
             <div className="d-flex justify-content-between">
                 <button onClick={handleNewSession}>New Session</button>
                 <button onClick={async () => {
-                    const store = useChatStore.getState()
-                    const name = prompt('Enter a name for the new session:', store.sessionName)
-                    if (name) {
-                        try {
-                            const newId = await store.createAndSaveSessionFromCurrent(name)
-                            if (newId) {
-                                const fetched = await api.listSessions()
-                                setSessions(fetched || [])
-                                alert('Session saved.')
-                            }
-                        } catch (e) {
-                            console.error('Save as failed', e)
-                            alert('Failed to save session')
-                        }
-                    }
-                }}>Save Session As...</button>
-                <button onClick={async () => {
                     const fetched = await api.listSessions()
                     setSessions(fetched || [])
                     setShowSessionList(true)

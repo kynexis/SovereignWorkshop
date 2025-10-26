@@ -60,11 +60,11 @@ public static class RequestConverter
 
         var generationConfig = new GenerationConfig
         {
-            Temperature = (float?)req.Temperature,
-            TopP = (float?)req.TopP,
+            Temperature = req.Temperature,
+            TopP = req.TopP,
             TopK = req.TopK,
-            PresencePenalty = (float?)req.PresencePenalty,
-            FrequencyPenalty = (float?)req.FrequencyPenalty
+            PresencePenalty = req.PresencePenalty,
+            FrequencyPenalty = req.FrequencyPenalty
         };
 
         var request = new GenerateContentRequest
@@ -73,14 +73,21 @@ public static class RequestConverter
             GenerationConfig = generationConfig
         };
 
-        Action<Tool> addTool = (tool) =>
+        if (req.UseGoogleSearch is true) AddTool(new Tool { GoogleSearch = new GoogleSearch() });
+        if (req.UseCodeExecution is true) AddTool(new Tool { CodeExecution = new ToolCodeExecution() });
+        if (req.UseGrounding is true) AddTool(new Tool { GoogleSearchRetrieval = new GoogleSearchRetrieval() });
+        if (req.UseUrlContext is true) AddTool(new Tool { UrlContext = new UrlContext() });
+        if (req.UseComputerUse is true) AddTool(new Tool { ComputerUse = new ComputerUse() });
+        if (req.UseFileSearch is true) AddTool(new Tool { FileSearch = new FileSearch() });
+
+        return request;
+
+        void AddTool(Tool tool)
         {
             request.Tools ??= new Tools();
             var toolsType = request.Tools.GetType();
             var listProp = toolsType.GetProperties()
-                .FirstOrDefault(p => p.PropertyType.IsGenericType
-                                     && (p.PropertyType.GetGenericTypeDefinition() == typeof(List<>) || p.PropertyType.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(ICollection<>)))
-                                     && p.PropertyType.GetGenericArguments()[0] == typeof(Tool));
+                .FirstOrDefault(p => p.PropertyType.IsGenericType && (p.PropertyType.GetGenericTypeDefinition() == typeof(List<>) || p.PropertyType.GetInterfaces().Any(i => i.IsGenericType && i.GetGenericTypeDefinition() == typeof(ICollection<>))) && p.PropertyType.GetGenericArguments()[0] == typeof(Tool));
             if (listProp != null)
             {
                 var current = listProp.GetValue(request.Tools);
@@ -90,22 +97,14 @@ public static class RequestConverter
                     listProp.SetValue(request.Tools, listInstance);
                     current = listInstance;
                 }
+
                 if (current != null)
                 {
                     var addMethod = current.GetType().GetMethod("Add");
                     addMethod?.Invoke(current, new object[] { tool });
                 }
             }
-        };
-
-        if (req.UseGoogleSearch is true) addTool(new Tool { GoogleSearch = new GoogleSearch() });
-        if (req.UseCodeExecution is true) addTool(new Tool { CodeExecution = new ToolCodeExecution() });
-        if (req.UseGrounding is true) addTool(new Tool { GoogleSearchRetrieval = new GoogleSearchRetrieval() });
-        if (req.UseUrlContext is true) addTool(new Tool { UrlContext = new UrlContext() });
-        if (req.UseComputerUse is true) addTool(new Tool { ComputerUse = new ComputerUse() });
-        if (req.UseFileSearch is true) addTool(new Tool { FileSearch = new FileSearch() });
-
-        return request;
+        }
     }
 
     private static async Task<List<IPart>> BuildPartsForMessageAsync(
