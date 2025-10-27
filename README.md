@@ -7,6 +7,7 @@ The system is built for stability and extensibility, featuring persistent sessio
 ## Key Technologies
 
 *   **Backend:** .NET 8, ASP.NET Core, SignalR, Entity Framework Core
+*   **AI Orchestration:** Semantic Kernel
 *   **Frontend:** React, TypeScript, Vite, Zustand, SignalR Client
 *   **Database:** SQLite (default, easily configurable)
 *   **AI:** Google Gemini API (Chat and Embeddings)
@@ -15,10 +16,10 @@ The system is built for stability and extensibility, featuring persistent sessio
 ## Core Features
 
 *   **Real-time Chat:** Instant message delivery and UI updates via SignalR.
+*   **Intelligent RAG:** Utilizes Semantic Kernel to intelligently synthesize and inject context from uploaded documents and conversation history, providing more relevant and accurate AI responses.
+*   **Automated Conversation Memory:** A `ContextWeaver` service automatically monitors conversation length, archives older parts of the discussion, and embeds summaries back into the vector database. This ensures a long-term, retrievable memory while keeping the active context window efficient.
 *   **Session Persistence:** Chat history is saved to a database.
 *   **File Attachments:** Users can attach files (e.g., images) to messages. These are stored on the server's file system, with metadata in the database.
-*   **AI Integration:** Server-side integration with the Gemini API for generating chat responses and embeddings.
-*   **Retrieval Augmented Generation (RAG):** Upload documents (Codexes) to enhance AI responses with relevant context retrieved from ChromaDB.
 *   **Metadata & Context Control:** A role-based system (`user`, `assistant`, `tool`, `system`, `developer`) with flags ensures that only relevant messages are sent to the AI, preventing context pollution from system or developer messages.
 *   **Robust Cleanup:** Deleting a session performs a full cascade delete in the database and removes the associated physical attachment folder from the file system.
 
