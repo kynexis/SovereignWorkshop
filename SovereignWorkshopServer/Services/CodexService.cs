@@ -140,7 +140,7 @@ public class CodexService : ICodexService
         return await _db.Codexes.AsNoTracking().FirstOrDefaultAsync(c => c.SessionId == sessionId, ct);
     }
 
-    public async Task<List<string>> GetContextForMessageAsync(Guid sessionId, string message, CancellationToken ct = default)
+    public async Task<List<string>> GetContextForMessageAsync(Guid sessionId, string message, double? minRelevanceScore, CancellationToken ct = default)
     {
         var collectionName = sessionId.ToString();
         string? collectionId = null;
@@ -160,43 +160,51 @@ public class CodexService : ICodexService
             AdditionalProperties = new MEA.AdditionalPropertiesDictionary
                 { { "TaskType", Mscc.GenerativeAI.TaskType.RetrievalQuery } }
         };
-        // Ensure query embedding dimensionality matches what we used when upserting chunks (512).
+        // Ensure query embedding dimensionality matches what we used when upserting chunks (512). 
         options.Dimensions = 512;
         var queryEmbeddingResult = await _embeddingGenerator.GenerateAsync(new[] { message }, options, ct);
 
         // Log query embedding dimensionality for debugging
-        var queryLen = queryEmbeddingResult.FirstOrDefault()?.Vector.Length ?? 0;
+        var queryLen = queryEmbeddingResult?.FirstOrDefault()?.Vector.Length ?? 0;
         _logger.LogInformation("Generated query embedding for session {SessionId}. Length = {Len}", sessionId,
             queryLen);
 
         // Read min relevance score from configuration or default to 0.75
-        var minRelevanceScore = 0.25;
-        try
+        var relevanceScore = 0.25;
+        if (minRelevanceScore.HasValue)
         {
-            var configured = _config["Codex:MinRelevanceScore"];
-            if (!string.IsNullOrWhiteSpace(configured) && double.TryParse(configured, out var parsed))
+            relevanceScore = minRelevanceScore.Value;
+        }
+        else
+        {
+            try
             {
-                minRelevanceScore = parsed;
+                var configured = _config?["Codex:MinRelevanceScore"];
+                if (!string.IsNullOrWhiteSpace(configured) && double.TryParse(configured, out var parsed))
+                {
+                    relevanceScore = parsed;
+                }
+            }
+            catch
+            {
+                // ignore config read errors and keep default
             }
         }
-        catch
+
+        var searchResults = _memoryStore.GetNearestMatchesAsync(collectionName, queryEmbeddingResult[0].Vector,
+            limit: 3, minRelevanceScore: relevanceScore, cancellationToken: ct);
+
+        var contextChunks = new List<string>();
+
+        await foreach (var result in searchResults)
         {
-            // ignore config read errors and keep default
-        }
-
-        {
-            var searchResults = _memoryStore.GetNearestMatchesAsync(collectionName, queryEmbeddingResult[0].Vector,
-                limit: 3, minRelevanceScore: minRelevanceScore, cancellationToken: ct);
-
-            var contextChunks = new List<string>();
-
-            await foreach (var result in searchResults)
+            if (result.Item1.Metadata.Text is not null)
             {
                 contextChunks.Add(result.Item1.Metadata.Text);
             }
-
-            return contextChunks;
         }
+
+        return contextChunks;
     }
 
     private List<string> ChunkContent(string content)

@@ -18,8 +18,11 @@ public sealed record CreateMessageRequest
     public float? TopP { get; init; }
     public int? TopK { get; init; }
     public float? PresencePenalty { get; init; }
-    public float? FrequencyPenalty { get; init; }
-    public bool? UseGoogleSearch { get; init; }
+    public float? FrequencyPenalty { get; set; }
+    public double? MinRelevanceScore { get; set; }
+
+    // Tooling flags
+    public bool? UseGoogleSearch { get; set; }
     public bool? UseCodeExecution { get; init; }
     public bool? UseGrounding { get; init; }
     public string? SelectedModel { get; init; }

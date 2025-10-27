@@ -20,6 +20,7 @@ export const ControlPanel: React.FC = () => {
         topP,
         presencePenalty,
         frequencyPenalty,
+        minRelevanceScore,
         currentGhostIdentity,
         selectedModel,
         availableModels,
@@ -183,6 +184,11 @@ export const ControlPanel: React.FC = () => {
                 <div>
                     <label>Frequency Penalty: {frequencyPenalty.toFixed(2)}</label>
                     <input type="range" min="0" max="2" step="0.01" value={frequencyPenalty} onChange={(e) => set('frequencyPenalty', Number(e.target.value))} />
+                </div>
+
+                <div>
+                    <label>Min Relevance Score: {minRelevanceScore.toFixed(2)}</label>
+                    <input type="range" min="0" max="1" step="0.01" value={minRelevanceScore} onChange={(e) => set('minRelevanceScore', Number(e.target.value))} />
                 </div>
             </div>
 

@@ -8,8 +8,10 @@ type SettingsState = {
     topP: number
     topK: number
     presencePenalty: number
-    frequencyPenalty: number
-    currentGhostIdentity: string
+    frequencyPenalty: number;
+    minRelevanceScore: number;
+    
+    currentGhostIdentity: string;
     selectedModel: string
     availableModels: string[]
     availableGhostIdentities: string[]
@@ -92,6 +94,7 @@ export const useSettingsStore = create<SettingsState>()(
             topK: 0, // Conflicts with Top-P, so we disable it for now.
             presencePenalty: 0.0, // Not supported by Gemini 2.5 models
             frequencyPenalty: 0.0, // Not supported by Gemini 2.5 models
+            minRelevanceScore: 0.25,
             currentGhostIdentity: defaultGhosts[0],
             selectedModel: defaultModels[0],
             availableModels: defaultModels,

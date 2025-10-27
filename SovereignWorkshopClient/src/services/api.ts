@@ -37,7 +37,7 @@ export async function buildCreateMessageRequest(
 
     const role = semanticRole.toLowerCase();
 
-    const { temperature, topP, topK, presencePenalty, frequencyPenalty, useGoogleSearch, useCodeExecution, useGrounding, selectedModel, useUrlContext, useComputerUse, useFileSearch } = useSettingsStore.getState();
+    const { temperature, topP, topK, presencePenalty, frequencyPenalty, minRelevanceScore, useGoogleSearch, useCodeExecution, useGrounding, selectedModel, useUrlContext, useComputerUse, useFileSearch } = useSettingsStore.getState();
 
     return {
         contents: contents,
@@ -53,6 +53,7 @@ export async function buildCreateMessageRequest(
         topK,
         presencePenalty,
         frequencyPenalty,
+        minRelevanceScore,
         useGoogleSearch,
         useCodeExecution,
         useGrounding,

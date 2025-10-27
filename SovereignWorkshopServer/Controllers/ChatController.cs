@@ -84,8 +84,8 @@ public class ChatController : ControllerBase
 
         // RAG: Retrieve context from Codex and process it with ContextWeaver
         var userMessageText = string.Join(" ", req.Contents.Select(c => c.Text));
-        var rawRetrievedContextChunks = await _codexService.GetContextForMessageAsync(sessionDataDto.Id, userMessageText, ct);
-        if (rawRetrievedContextChunks.Count != 0)
+        var rawRetrievedContextChunks = await _codexService.GetContextForMessageAsync(sessionDataDto.Id, userMessageText, req.MinRelevanceScore, ct);
+        if (rawRetrievedContextChunks != null && rawRetrievedContextChunks.Any())
         {
             var processedContext = await _contextWeaver.ProcessAndInjectContextAsync(rawRetrievedContextChunks, userMessageText, sessionDataDto.Messages, ct);
             var contextPart = new ChatMessageContentPartDto { Text = processedContext };
