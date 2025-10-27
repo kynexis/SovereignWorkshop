@@ -150,7 +150,7 @@ public class CodexService : ICodexService
         return await _db.Codexes.AsNoTracking().FirstOrDefaultAsync(c => c.SessionId == sessionId, ct);
     }
 
-    public async Task<string> GetContextForMessageAsync(Guid sessionId, string message, CancellationToken ct = default)
+    public async Task<List<string>> GetContextForMessageAsync(Guid sessionId, string message, CancellationToken ct = default)
     {
         var collectionName = sessionId.ToString();
         string? collectionId = null;
@@ -162,7 +162,7 @@ public class CodexService : ICodexService
 
         if (string.IsNullOrEmpty(collectionId))
         {
-            return string.Empty; // Collection ID not found, cannot retrieve context
+            return new List<string>(); // Collection ID not found, cannot retrieve context
         }
 
         var options = new MEA.EmbeddingGenerationOptions
@@ -197,14 +197,14 @@ public class CodexService : ICodexService
         var searchResults = _memoryStore.GetNearestMatchesAsync(collectionName, queryEmbeddingResult[0].Vector,
             limit: 3, minRelevanceScore: minRelevanceScore, cancellationToken: ct);
 
-        var contextBuilder = new StringBuilder();
+        var contextChunks = new List<string>();
 
         await foreach (var result in searchResults)
         {
-            contextBuilder.AppendLine(result.Item1.Metadata.Text);
+            contextChunks.Add(result.Item1.Metadata.Text);
         }
 
-        return contextBuilder.ToString();
+        return contextChunks;
     }
 
     private List<string> ChunkContent(string content)

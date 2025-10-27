@@ -6,6 +6,7 @@ using SovereignWorkshopServer.Hubs;
 using SovereignWorkshopServer.Configuration;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Data.Entities;
+using SovereignWorkshopServer.Interfaces;
 using SovereignWorkshopServer.Services;
 using SovereignWorkshopServer.Services.Gemini;
 using SovereignWorkshopServer.Storage;
@@ -28,11 +29,12 @@ public class ChatController : ControllerBase
     private readonly IBackgroundTaskQueue _bgQueue;
     private readonly ApplicationDbContext _db;
     private readonly ICodexService _codexService;
+    private readonly IContextWeaver _contextWeaver;
 
     public ChatController(GeminiChatClient chatClient, ILogger<ChatController> logger,
         ISessionRepository sessionRepo, IHubContext<ChatHub> hub,
         IAttachmentStore attachmentStore, AttachmentsOptions attachOpts, IBackgroundTaskQueue bgQueue,
-        IServiceScopeFactory scopeFactory, ApplicationDbContext db, ICodexService codexService)
+        IServiceScopeFactory scopeFactory, ApplicationDbContext db, ICodexService codexService, IContextWeaver contextWeaver)
     {
         _chatClient = chatClient;
         _logger = logger;
@@ -44,6 +46,7 @@ public class ChatController : ControllerBase
         _scopeFactory = scopeFactory;
         _db = db;
         _codexService = codexService;
+        _contextWeaver = contextWeaver;
     }
 
     [HttpPost]
@@ -80,12 +83,13 @@ public class ChatController : ControllerBase
         await BroadcastUserMessage(userDto, ct);
         await PersistUserMessage(sessionDataDto.Id, userDto);
 
-        // RAG: Retrieve context from Codex
+        // RAG: Retrieve context from Codex and process it with ContextWeaver
         var userMessageText = string.Join(" ", req.Contents.Select(c => c.Text));
-        var retrievedContext = await _codexService.GetContextForMessageAsync(sessionDataDto.Id, userMessageText, ct);
-        if (!string.IsNullOrWhiteSpace(retrievedContext))
+        var rawRetrievedContextChunks = await _codexService.GetContextForMessageAsync(sessionDataDto.Id, userMessageText, ct);
+        if (rawRetrievedContextChunks != null && rawRetrievedContextChunks.Any())
         {
-            var contextPart = new ChatMessageContentPartDto { Text = $"--- Retrieved Context ---\n{retrievedContext}\n--- End Context ---" };
+            var processedContext = await _contextWeaver.ProcessAndInjectContextAsync(rawRetrievedContextChunks, userMessageText, sessionDataDto.Messages, ct);
+            var contextPart = new ChatMessageContentPartDto { Text = processedContext };
             req.Contents.Insert(0, contextPart);
         }
 
@@ -109,6 +113,42 @@ public class ChatController : ControllerBase
         var assistantDto = CreateAssistantDto(sessionDataDto.Id, assistantText);
         sessionDataDto.Messages.Add(assistantDto);
         await PersistAndBroadcastAssistantMessage(sessionDataDto.Id, assistantDto, ct);
+
+        // After both user and assistant messages are added, check token count and trigger ContextWeaver if necessary.
+        // The ContextWeaver will handle pruning the history.
+        const int WEAVER_TOKEN_THRESHOLD = 50_000;
+        try
+        {
+            var currentSessionTokenCount = await _chatClient.CountTokensForMessagesAsync(sessionDataDto.Messages, sessionDataDto.Id.ToString(), ct);
+            if (currentSessionTokenCount > WEAVER_TOKEN_THRESHOLD)
+            {
+                _logger.LogInformation("Session {SessionId} token count ({TokenCount}) exceeded threshold ({Threshold}). Triggering ContextWeaver.",
+                    sessionDataDto.Id, currentSessionTokenCount, WEAVER_TOKEN_THRESHOLD);
+
+                await _contextWeaver.TriggerWeaveInBackgroundAsync(
+                    sessionDataDto.Messages,
+                    sessionDataDto.Id.ToString(),
+                    async (archivedMessages, summary, archivedTokenCount) =>
+                    {
+                        // This callback is executed after the ContextWeaver has successfully archived and summarized messages.
+                        // We need to remove the archived messages from the current session's active history.
+                        // Note: This is a simplified approach. In a highly concurrent scenario, you might need to re-fetch the session.
+                        foreach (var msg in archivedMessages)
+                        {
+                            sessionDataDto.Messages.Remove(msg);
+                        }
+                        _logger.LogInformation("ContextWeaver callback: Removed {Count} messages from active session history for session {SessionId}.",
+                            archivedMessages.Count, sessionDataDto.Id);
+
+                        // Optionally, you could broadcast a message to the client here to update the UI if needed.
+                    },
+                    ct);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error checking token count or triggering ContextWeaver for session {SessionId}.", sessionDataDto.Id);
+        }
 
         return Ok(new
         {

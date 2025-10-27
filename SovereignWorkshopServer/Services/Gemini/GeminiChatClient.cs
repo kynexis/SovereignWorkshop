@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.Concurrent;
 using Mscc.GenerativeAI;
 using SovereignWorkshopServer.Interfaces.Gemini;
+using SovereignWorkshopServer.Models;
 using SovereignWorkshopServer.Utils;
 using JsonSerializer = System.Text.Json.JsonSerializer;
 using SovereignWorkshopServer.Utils.Gemini;
@@ -10,7 +11,6 @@ namespace SovereignWorkshopServer.Services.Gemini;
 
 public sealed class GeminiChatClient : ITokenCountingChatClient
 {
-
     /// <summary>
     /// Gets the Gemini model that is used to communicate with.
     /// </summary>
@@ -27,14 +27,19 @@ public sealed class GeminiChatClient : ITokenCountingChatClient
     // per-instance token count cache keyed by (model + request hash)
     private readonly ConcurrentDictionary<string, int> _tokenCountCache = new();
 
+    // logger (replace Console.WriteLine with structured logging)
+    private readonly ILogger<GeminiChatClient> _logger;
+
     /// <summary>
     /// Creates an instance of the Gemini API client using Google AI Studio API key.
     /// Falls back to VertexAI (project/region) if apiKey is null/empty or client creation fails.
     /// </summary>
     /// <param name="apiKey">API key provided by Google AI Studio (may be null).</param>
     /// <param name="model">Model to use (optional).</param>
-    public GeminiChatClient(string? apiKey = null, string? model = null)
+    /// <param name="logger">Logger injected from DI.</param>
+    public GeminiChatClient(string? apiKey = null, string? model = null, ILogger<GeminiChatClient>? logger = null)
     {
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         var chosenModel = model ?? DefaultFlashModel;
         try
         {
@@ -43,13 +48,12 @@ public sealed class GeminiChatClient : ITokenCountingChatClient
                 // Try GoogleAI with apiKey first.
                 var genAi = new GoogleAI(apiKey);
                 _client = genAi.GenerativeModel(chosenModel);
-                Console.WriteLine(
-                    $"[DEBUG] SovereignGeminiClient created using GoogleAI apiKey. Model={chosenModel}");
+                _logger.LogDebug("SovereignGeminiClient created using GoogleAI apiKey. Model={Model}", chosenModel);
             }
         }
         catch (Exception e)
         {
-            Console.WriteLine($"[DEBUG] GoogleAI initialization failed: {e.Message}");
+            _logger.LogDebug(e, "GoogleAI initialization failed.");
             _client = null;
         }
 
@@ -67,7 +71,7 @@ public sealed class GeminiChatClient : ITokenCountingChatClient
                     }
                     catch (Exception credEx)
                     {
-                        Console.WriteLine($"[DEBUG] Failed to get ADC credential: {credEx.Message}");
+                        _logger.LogDebug(credEx, "Failed to get ADC credential.");
                     }
 
                     // Build an IHttpClientFactory that will provide HttpClients which refresh Authorization per-request.
@@ -87,8 +91,9 @@ public sealed class GeminiChatClient : ITokenCountingChatClient
                         : new VertexAI(projectId: GcpProjectId, region: GcpRegion);
 
                     _client = genAi.GenerativeModel(chosenModel);
-                    Console.WriteLine(
-                        $"[DEBUG] SovereignGeminiClient created using VertexAI fallback. Project={GcpProjectId}, Region={GcpRegion}, Model={chosenModel}");
+                    _logger.LogDebug(
+                        "SovereignGeminiClient created using VertexAI fallback. Project={ProjectId}, Region={Region}, Model={Model}",
+                        GcpProjectId, GcpRegion, chosenModel);
 
 
                     // Start a periodic timer to refresh ADC token if we have a credential.
@@ -96,7 +101,17 @@ public sealed class GeminiChatClient : ITokenCountingChatClient
                     {
                         // Schedule the timer to call RefreshAdcToken periodically.
                         _tokenRefreshTimer = new Timer(
-                            async void (_) => { await RefreshAdcTokenAsync().ConfigureAwait(false); },
+                            async void (_) =>
+                            {
+                                try
+                                {
+                                    await RefreshAdcTokenAsync().ConfigureAwait(false);
+                                }
+                                catch (Exception tEx)
+                                {
+                                    _logger.LogWarning(tEx, "ADC token refresh timer callback failed.");
+                                }
+                            },
                             null,
                             _tokenRefreshInterval,
                             _tokenRefreshInterval);
@@ -104,13 +119,13 @@ public sealed class GeminiChatClient : ITokenCountingChatClient
                 }
                 catch (Exception e)
                 {
-                    Console.WriteLine($"[DEBUG] VertexAI fallback failed: {e.Message}");
+                    _logger.LogDebug(e, "VertexAI fallback failed.");
                     _client = null;
                 }
             }
             else
             {
-                Console.WriteLine("[DEBUG] No GEMINI_API_KEY and no GCP_PROJECT_ID available for VertexAI fallback.");
+                _logger.LogDebug("No GEMINI_API_KEY and no GCP_PROJECT_ID available for VertexAI fallback.");
             }
         }
 
@@ -132,10 +147,75 @@ public sealed class GeminiChatClient : ITokenCountingChatClient
         return response;
     }
 
-    public async Task<int> CountTokensAsync(GenerateContentRequest request, CancellationToken cancellationToken = default)
+    public async Task<int> CountTokensAsync(GenerateContentRequest request,
+        CancellationToken cancellationToken = default)
     {
-        if (_client == null) throw new InvalidOperationException("GenerativeModel client is not available for token counting.");
+        if (_client == null)
+            throw new InvalidOperationException("GenerativeModel client is not available for token counting.");
         return await TokenCounter.CountTokensAsync(_client, request, cancellationToken);
+    }
+
+    public async Task<int> CountTokensForMessagesAsync(IEnumerable<GhostChatMessageDto> messages,
+        string? conversationId, CancellationToken cancellationToken = default)
+    {
+        if (messages == null) return 0;
+
+        var contents = messages.Select(dto =>
+        {
+            // Build parts from textual content and include lightweight placeholders for attachments so token
+            // counting accounts for them but we don't embed full base64/data in the request.
+            var parts = new List<IPart>();
+
+            // Add each text part as usual
+            if (dto.Contents != null)
+            {
+                foreach (var p in dto.Contents)
+                {
+                    if (!string.IsNullOrWhiteSpace(p.Text))
+                    {
+                        parts.Add(new TextData { Text = p.Text });
+                    }
+
+                    // If the part refers to an attachment (client-side attachmentId or dataUri), add a short placeholder.
+                    // This ensures token counting includes a small footprint for attachments without embedding binary data.
+                    if (!string.IsNullOrWhiteSpace(p.AttachmentId) || !string.IsNullOrWhiteSpace(p.DataUri) ||
+                        !string.IsNullOrWhiteSpace(p.MediaType))
+                    {
+                        // Use an intentionally small, predictable tokenizable placeholder.
+                        var placeholder = $"[attachment:{(p.AttachmentId ?? p.MediaType ?? "file")}]";
+                        parts.Add(new TextData { Text = placeholder });
+                    }
+                }
+            }
+
+            // If there were no textual nor attachment parts, include an empty text part to avoid zero-length contents.
+            if (parts.Count == 0) parts.Add(new TextData { Text = string.Empty });
+
+            return new Content
+            {
+                Role = dto.SemanticRole?.Equals("user", StringComparison.OrdinalIgnoreCase) ?? false ? "user" : "model",
+                Parts = parts
+            };
+        }).ToList();
+
+        var request = new GenerateContentRequest { Contents = contents };
+
+        try
+        {
+            return await CountTokensAsync(request, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Token counting failed in GeminiSummarizer; falling back to length heuristic.");
+            var approx = string.Join("\n", messages.SelectMany(m => m.Contents.Select(c => c.Text ?? string.Empty)));
+            // Estimate includes attachments as small placeholders: add a small amount per attachment
+            var attachmentCount = messages.Sum(m => m.Contents.Count(p =>
+                !string.IsNullOrWhiteSpace(p.AttachmentId) || !string.IsNullOrWhiteSpace(p.DataUri) ||
+                !string.IsNullOrWhiteSpace(p.MediaType)));
+            var approxWithAttachments =
+                approx.Length + (attachmentCount * 32); // rough additional char cost per attachment
+            return Math.Max(1, approxWithAttachments / 4);
+        }
     }
 
     // expose a method to clear cache for this instance (not required, but useful).

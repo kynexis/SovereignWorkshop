@@ -98,7 +98,7 @@ public class ContextWeaver : IContextWeaver
                             dto = dto with { AttachmentBookmarks = null };
                         }
 
-                        var line = System.Text.Json.JsonSerializer.Serialize(dto, jsonOptions);
+                        var line = System.Text.Json.JsonSerializer.Serialize<GhostChatMessageDto>(dto, jsonOptions);
                         await archiveStore.AppendToVolumeAsync(volumeInfo.VolumeId, line, ct).ConfigureAwait(false);
                     }
 
@@ -121,21 +121,87 @@ public class ContextWeaver : IContextWeaver
                         _logger.LogWarning(ex, "Batch summarization failed; continuing without summary.");
                     }
 
-                    // Commit transaction only after all writes succeed
-                    await tx.CommitAsync(ct).ConfigureAwait(false);
+                                        // Commit transaction only after all writes succeed
 
-                    // Invoke callback outside transaction
-                    if (onArchived != null)
-                    {
-                        try
-                        {
-                            await onArchived(toArchive, batchSummary, archivedTokenCount).ConfigureAwait(false);
-                        }
-                        catch (Exception cbEx)
-                        {
-                            _logger.LogWarning(cbEx, "onArchived callback failed.");
-                        }
-                    }
+                                        await tx.CommitAsync(ct).ConfigureAwait(false);
+
+                    
+
+                                        // 3) Embed the summary and store it in the vector database
+
+                                        if (!string.IsNullOrWhiteSpace(batchSummary))
+
+                                        {
+
+                                            if (Guid.TryParse(conversationId, out var sessionId))
+
+                                            {
+
+                                                try
+
+                                                {
+
+                                                    _logger.LogInformation("ContextWeaver: Embedding summary for session {SessionId}", sessionId);
+
+                                                    var codexService = scope.ServiceProvider.GetRequiredService<ICodexService>();
+
+                                                    // ICodexService.SaveAndEmbedCodexAsync requires (sessionId, fileName, content, CancellationToken).
+                                                    // Generate a deterministic filename for this rolling summary and pass the cancellation token.
+                                                    var summaryFileName = $"weave-summary-{DateTime.UtcNow:yyyyMMddHHmmss}.md";
+                                                    await codexService.SaveAndEmbedCodexAsync(sessionId, summaryFileName, batchSummary!, ct).ConfigureAwait(false);
+
+
+                                                    _logger.LogInformation("ContextWeaver: Successfully embedded summary for session {SessionId}", sessionId);
+
+                                                }
+
+                                                catch (Exception ex)
+
+                                                {
+
+                                                    _logger.LogError(ex, "ContextWeaver: Failed to embed summary for session {SessionId}", sessionId);
+
+                                                    // Do not rethrow; the archival was successful, and we don't want to fail the whole background task.
+
+                                                }
+
+                                            }
+
+                                            else
+
+                                            {
+
+                                                _logger.LogWarning("ContextWeaver: Could not embed summary because conversationId '{ConversationId}' is not a valid Guid.", conversationId);
+
+                                            }
+
+                                        }
+
+                    
+
+                                        // Invoke callback outside transaction
+
+                                        if (onArchived != null)
+
+                                        {
+
+                                            try
+
+                                            {
+
+                                                await onArchived(toArchive, batchSummary, archivedTokenCount).ConfigureAwait(false);
+
+                                            }
+
+                                            catch (Exception cbEx)
+
+                                            {
+
+                                                _logger.LogWarning(cbEx, "onArchived callback failed.");
+
+                                            }
+
+                                        }
                 }
                 catch
                 {
@@ -156,13 +222,28 @@ public class ContextWeaver : IContextWeaver
         });
     }
 
-    // Simple selection: iterate oldest->newest and include messages until token budget reached.
-    // Uses summarizer.CountTokensForMessagesAsync for accuracy when available.
+    public async Task<string> ProcessAndInjectContextAsync(List<string> rawContextChunks, string userQuery, IReadOnlyList<GhostChatMessageDto> currentConversation, CancellationToken ct = default)
+    {
+        if (rawContextChunks == null || !rawContextChunks.Any()) return string.Empty;
+
+        var contextBuilder = new StringBuilder();
+        contextBuilder.AppendLine("--- Retrieved Context ---");
+        foreach (var chunk in rawContextChunks)
+        {
+            contextBuilder.AppendLine(chunk);
+            contextBuilder.AppendLine("-------------------------"); // Separator between chunks
+        }
+        contextBuilder.AppendLine("--- End Context ---");
+
+        return await Task.FromResult(contextBuilder.ToString());
+    }
+    // Select a contiguous batch of messages from the start of the provided conversation
+    // whose estimated token count is approximately limited by targetTokens.
     private async Task<List<GhostChatMessageDto>> SelectArchiveBatchByTokenBudgetAsync(
         IReadOnlyList<GhostChatMessageDto> conversation,
         int targetTokens,
         string? conversationId,
-        CancellationToken cancellationToken)
+        CancellationToken ct = default)
     {
         var toArchive = new List<GhostChatMessageDto>();
         var running = 0;
@@ -176,7 +257,9 @@ public class ContextWeaver : IContextWeaver
             int tokensForMsg = -1;
             try
             {
-                tokensForMsg = await _summarizer.CountTokensForMessagesAsync(new[] { msg }, conversationId, cancellationToken)
+                // _summarizer expects an IReadOnlyList or a List depending on implementation.
+                // We pass a list with a single item to be safe.
+                tokensForMsg = await _summarizer.CountTokensForMessagesAsync(new List<GhostChatMessageDto> { msg }, conversationId, ct)
                     .ConfigureAwait(false);
             }
             catch

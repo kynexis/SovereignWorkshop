@@ -38,6 +38,7 @@ builder.Services.AddSingleton(sp =>
     {
         cfg.BasePath = Path.Combine(env.ContentRootPath, cfg.BasePath);
     }
+
     // Ensure folder exists
     try
     {
@@ -47,16 +48,14 @@ builder.Services.AddSingleton(sp =>
     {
         // ignore here; controllers should handle errors
     }
+
     return cfg;
 });
 
 // Add services to the container.
 // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
 builder.Services.AddControllers()
-    .AddJsonOptions(options =>
-    {
-        options.JsonSerializerOptions.PropertyNameCaseInsensitive = true;
-    });
+    .AddJsonOptions(options => { options.JsonSerializerOptions.PropertyNameCaseInsensitive = true; });
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddDbContext<ApplicationDbContext>(opts =>
@@ -106,26 +105,25 @@ builder.Services.AddSingleton<IBackgroundTaskQueue, BackgroundTaskQueue>(sp =>
 builder.Services.AddHostedService<SovereignWorkshopServer.Services.BackgroundWorkers.SessionPersistenceWorker>();
 
 
-// Register the concrete SovereignGeminiClient so controllers/services can resolve it.
+// Register the concrete GeminiChatClient so controllers/services can resolve it.
 // Reads config keys from "Gemini:ApiKey" and "Gemini:GcpProjectId"/"Gemini:GcpRegion"/"Gemini:Model" if present.
 builder.Services.AddSingleton<GeminiChatClient>(sp =>
 {
-    var cfg = sp.GetService<IConfiguration>();
-    var apiKey = cfg?.GetValue<string>("GeminiChat:ApiKey");
-    var projectId = cfg?["GeminiChat:GcpProjectId"];
-    var region = cfg?["GeminiChat:GcpRegion"];
-    var model = cfg?["GeminiChat:Model"];
+    var cfg = sp.GetRequiredService<IConfiguration>();
+    var logger = sp.GetRequiredService<ILogger<GeminiChatClient>>();
+    var apiKey = cfg.GetValue<string?>("GeminiChat:ApiKey");
+    var model = cfg.GetValue<string?>("GeminiChat:Model");
     try
     {
-        // The client's constructor handles null/empty apiKey by attempting Vertex fallback if projectId/region provided.
-        var client = new GeminiChatClient(apiKey, model);
+        // Pass the DI logger into the client so it uses structured logging.
+        var client = new GeminiChatClient(apiKey, model, logger);
         return client;
     }
     catch (Exception ex)
     {
-        // If the real Gemini client cannot be initialized (credentials missing), log and rethrow so developers see the error.
-        var logger = sp.GetService<ILoggerFactory>()?.CreateLogger("Startup");
-        logger?.LogError(ex, "Failed to create SovereignGeminiClient. Set Gemini:ApiKey or GcpProject settings in configuration if you want real model access.");
+        // If the real Gemini client cannot be initialized (credentials missing), log and rethrow.
+        logger.LogError(ex,
+            "Failed to create SovereignGeminiClient. Set Gemini:ApiKey or GcpProject settings in configuration if you want real model access.");
         throw;
     }
 });
@@ -136,8 +134,15 @@ builder.Services.AddSingleton<ITokenCountingChatClient>(sp => sp.GetRequiredServ
 // Register Codex service
 builder.Services.AddScoped<ICodexService, CodexService>();
 
-// Register Summarizer service (wraps the existing SovereignGeminiClient)
-builder.Services.AddSingleton<ISummarizer, GeminiSummarizer>();
+// Register Summarizer service (wraps the existing GeminiChatClient)
+builder.Services.AddSingleton<ISummarizer>(sp =>
+{
+    // Resolve the single GeminiChatClient instance and the token-counting abstraction
+    var tokenCounter = sp.GetRequiredService<ITokenCountingChatClient>();
+    var geminiClient = sp.GetRequiredService<GeminiChatClient>();
+    var logger = sp.GetRequiredService<ILogger<GeminiSummarizer>>();
+    return new GeminiSummarizer(tokenCounter, geminiClient, logger);
+});
 
 // Register Weaver service
 builder.Services.AddSingleton<IContextWeaver>(sp =>
