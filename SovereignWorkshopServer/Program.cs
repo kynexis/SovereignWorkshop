@@ -140,7 +140,14 @@ builder.Services.AddScoped<ICodexService, CodexService>();
 builder.Services.AddSingleton<ISummarizer, GeminiSummarizer>();
 
 // Register Weaver service
-builder.Services.AddSingleton<IContextWeaver, ContextWeaver>();
+builder.Services.AddSingleton<IContextWeaver>(sp =>
+{
+    var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
+    var summarizer = sp.GetRequiredService<ISummarizer>();
+    var logger = sp.GetRequiredService<ILogger<ContextWeaver>>();
+    var backgroundQueue = sp.GetRequiredService<IBackgroundTaskQueue>();
+    return new ContextWeaver(scopeFactory, summarizer, logger, backgroundQueue);
+});
 
 // Register an HttpClient configured for the external MCP server.
 // Read base address from configuration key "McpServer:BaseAddress" (e.g. "http://localhost:5150/")

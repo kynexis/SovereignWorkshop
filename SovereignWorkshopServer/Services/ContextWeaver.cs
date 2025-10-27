@@ -6,30 +6,33 @@ using SovereignWorkshopServer.Storage;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Interfaces;
 using SovereignWorkshopServer.Models;
+using SovereignWorkshopServer.Utils.BackgroundQueue;
 
 namespace SovereignWorkshopServer.Services;
 
-/* TODO: 1) Refactor TriggerWeaveInBackgroundAsync to use BackgroundQueue instead of Task.Run.
-         2) Make sure the archive callback removes archived messages from the session.
-         3) Change Database Schema from ConversationId = SessionId to something more specific/understandable
-            Add ForeignKey relationship between ConversationId and SessionId.
-         4) Update/Migrate chunking logic from ContextWeaver SovereignWorkshopV2*/
+/* TODO: 1) [DONE] Refactor TriggerWeaveInBackgroundAsync to use BackgroundQueue instead of Task.Run.
+         2) Change Database Schema from ConversationId = SessionId to something more specific/understandable
+            Add ForeignKey relationship between ConversationId and SessionId?
+         3) Update chunking logic */
 
 public class ContextWeaver : IContextWeaver
 {
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ISummarizer _summarizer;
     private readonly ILogger<ContextWeaver> _logger;
+    private readonly IBackgroundTaskQueue _backgroundTaskQueue;
     private const int DefaultArchiveRotationTokenLimit = 250_000;
 
     public ContextWeaver(
         IServiceScopeFactory scopeFactory,
         ISummarizer summarizer,
-        ILogger<ContextWeaver> logger)
+        ILogger<ContextWeaver> logger,
+        IBackgroundTaskQueue backgroundTaskQueue)
     {
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
         _summarizer = summarizer ?? throw new ArgumentNullException(nameof(summarizer));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _backgroundTaskQueue = backgroundTaskQueue ?? throw new ArgumentNullException(nameof(backgroundTaskQueue));
     }
 
     public Task TriggerWeaveInBackgroundAsync(
@@ -38,7 +41,7 @@ public class ContextWeaver : IContextWeaver
         Func<List<GhostChatMessageDto>, string?, int?, Task>? onArchived = null,
         CancellationToken cancellationToken = default)
     {
-        return Task.Run(async () =>
+        return _backgroundTaskQueue.EnqueueAsync(async (ct) =>
         {
             try
             {
@@ -54,7 +57,7 @@ public class ContextWeaver : IContextWeaver
                 int overallTokenCount = -1;
                 try
                 {
-                    overallTokenCount = await _summarizer.CountTokensForMessagesAsync(currentConversation, conversationId, cancellationToken).ConfigureAwait(false);
+                    overallTokenCount = await _summarizer.CountTokensForMessagesAsync(currentConversation, conversationId, ct).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
@@ -62,7 +65,7 @@ public class ContextWeaver : IContextWeaver
                 }
 
                 var targetTokens = overallTokenCount > 0 ? Math.Max(1, overallTokenCount / 2) : DefaultArchiveRotationTokenLimit / 10;
-                var toArchive = await SelectArchiveBatchByTokenBudgetAsync(currentConversation, targetTokens, conversationId, cancellationToken).ConfigureAwait(false);
+                var toArchive = await SelectArchiveBatchByTokenBudgetAsync(currentConversation, targetTokens, conversationId, ct).ConfigureAwait(false);
 
                 if (!toArchive.Any())
                 {
@@ -78,12 +81,12 @@ public class ContextWeaver : IContextWeaver
                 var archiveStore = scope.ServiceProvider.GetRequiredService<IArchiveStore>();
 
                 // Begin transaction
-                await using var tx = await db.Database.BeginTransactionAsync(cancellationToken).ConfigureAwait(false);
+                await using var tx = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
                 ArchiveVolumeInfo volumeInfo;
                 try
                 {
                     // Create volume (resolved archiveStore will use the same scoped DbContext instance)
-                    volumeInfo = await archiveStore.CreateArchiveVolumeAsync(conversationId, cancellationToken).ConfigureAwait(false);
+                    volumeInfo = await archiveStore.CreateArchiveVolumeAsync(conversationId, ct).ConfigureAwait(false);
 
                     var jsonOptions = new System.Text.Json.JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
 
@@ -96,7 +99,7 @@ public class ContextWeaver : IContextWeaver
                         }
 
                         var line = System.Text.Json.JsonSerializer.Serialize(dto, jsonOptions);
-                        await archiveStore.AppendToVolumeAsync(volumeInfo.VolumeId, line, cancellationToken).ConfigureAwait(false);
+                        await archiveStore.AppendToVolumeAsync(volumeInfo.VolumeId, line, ct).ConfigureAwait(false);
                     }
 
                     // Summarize and persist rolling summary inside the same transaction
@@ -104,13 +107,13 @@ public class ContextWeaver : IContextWeaver
                     int? archivedTokenCount = null;
                     try
                     {
-                        var (summaryText, tokenCount) = await _summarizer.SummarizeBatchAsync(toArchive, conversationId, cancellationToken).ConfigureAwait(false);
+                        var (summaryText, tokenCount) = await _summarizer.SummarizeBatchAsync(toArchive, conversationId, ct).ConfigureAwait(false);
                         batchSummary = summaryText;
                         archivedTokenCount = tokenCount;
 
                         if (!string.IsNullOrWhiteSpace(batchSummary))
                         {
-                            await archiveStore.AppendRollingSummaryAsync(conversationId, batchSummary, cancellationToken).ConfigureAwait(false);
+                            await archiveStore.AppendRollingSummaryAsync(conversationId, batchSummary, ct).ConfigureAwait(false);
                         }
                     }
                     catch (Exception ex)
@@ -119,7 +122,7 @@ public class ContextWeaver : IContextWeaver
                     }
 
                     // Commit transaction only after all writes succeed
-                    await tx.CommitAsync(cancellationToken).ConfigureAwait(false);
+                    await tx.CommitAsync(ct).ConfigureAwait(false);
 
                     // Invoke callback outside transaction
                     if (onArchived != null)
@@ -148,8 +151,9 @@ public class ContextWeaver : IContextWeaver
             catch (Exception ex)
             {
                 _logger.LogError(ex, "ContextWeaver failed unexpectedly.");
+                _backgroundTaskQueue.ReportError(ex);
             }
-        }, cancellationToken);
+        });
     }
 
     // Simple selection: iterate oldest->newest and include messages until token budget reached.
