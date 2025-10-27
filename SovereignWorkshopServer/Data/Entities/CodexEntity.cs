@@ -5,6 +5,13 @@ namespace SovereignWorkshopServer.Data.Entities;
 
 public class CodexEntity
 {
+    public CodexEntity()
+    {
+        Session = null!;
+        FileName = null!;
+        OriginalContent = null!;
+    }
+
     [Key]
     public Guid Id { get; set; }
 

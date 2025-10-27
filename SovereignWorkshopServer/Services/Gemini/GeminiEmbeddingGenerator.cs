@@ -50,7 +50,7 @@ public sealed class GeminiEmbeddingGenerator : MEA.IEmbeddingGenerator<string, M
             requestPayload.Append($"\"model\": \"models/{_model}\", ");
             requestPayload.Append($"\"content\": {{\"parts\": [{{\"text\": {JsonSerializer.Serialize(d)}}}]}} ");
 
-            if (options?.AdditionalProperties.TryGetValue("TaskType", out var tt) == true && tt is TaskType taskTypeValue)
+            if (options?.AdditionalProperties?.TryGetValue("TaskType", out var tt) == true && tt is TaskType taskTypeValue)
             {
                 var taskTypeString = Regex.Replace(taskTypeValue.ToString(), "(?<!^)([A-Z])", "_$1").ToUpperInvariant();
                 requestPayload.Append($", \"task_type\": \"{taskTypeString}\"");

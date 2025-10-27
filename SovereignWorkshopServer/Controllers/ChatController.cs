@@ -50,7 +50,7 @@ public class ChatController : ControllerBase
     }
 
     [HttpPost]
-    public async Task<IActionResult> Post([FromBody] CreateMessageRequest req, CancellationToken ct = default)
+    public async Task<IActionResult> Post([FromBody] CreateMessageRequest? req, CancellationToken ct = default)
     {
         if (req == null) return BadRequest("Request body required.");
 
@@ -72,7 +72,6 @@ public class ChatController : ControllerBase
         else
         {
             sessionDataDto = await CreateNewSessionAsync();
-            sessionId = sessionDataDto.Id;
         }
 
         // Process attachments and create the user message DTO
@@ -86,7 +85,7 @@ public class ChatController : ControllerBase
         // RAG: Retrieve context from Codex and process it with ContextWeaver
         var userMessageText = string.Join(" ", req.Contents.Select(c => c.Text));
         var rawRetrievedContextChunks = await _codexService.GetContextForMessageAsync(sessionDataDto.Id, userMessageText, ct);
-        if (rawRetrievedContextChunks != null && rawRetrievedContextChunks.Any())
+        if (rawRetrievedContextChunks.Count != 0)
         {
             var processedContext = await _contextWeaver.ProcessAndInjectContextAsync(rawRetrievedContextChunks, userMessageText, sessionDataDto.Messages, ct);
             var contextPart = new ChatMessageContentPartDto { Text = processedContext };
@@ -109,54 +108,62 @@ public class ChatController : ControllerBase
         }
 
         // Process and persist the assistant's response
-        var assistantText = chatResponse.Candidates.FirstOrDefault()?.Content.Parts.FirstOrDefault()?.Text ?? string.Empty;
-        var assistantDto = CreateAssistantDto(sessionDataDto.Id, assistantText);
-        sessionDataDto.Messages.Add(assistantDto);
-        await PersistAndBroadcastAssistantMessage(sessionDataDto.Id, assistantDto, ct);
-
-        // After both user and assistant messages are added, check token count and trigger ContextWeaver if necessary.
-        // The ContextWeaver will handle pruning the history.
-        const int WEAVER_TOKEN_THRESHOLD = 50_000;
-        try
+        if (chatResponse.Candidates != null)
         {
-            var currentSessionTokenCount = await _chatClient.CountTokensForMessagesAsync(sessionDataDto.Messages, sessionDataDto.Id.ToString(), ct);
-            if (currentSessionTokenCount > WEAVER_TOKEN_THRESHOLD)
+            var assistantText = chatResponse.Candidates.FirstOrDefault()?.Content?.Parts.FirstOrDefault()?.Text ?? string.Empty;
+            var assistantDto = CreateAssistantDto(sessionDataDto.Id, assistantText);
+            sessionDataDto.Messages.Add(assistantDto);
+            await PersistAndBroadcastAssistantMessage(sessionDataDto.Id, assistantDto, ct);
+
+            // After both user and assistant messages are added, check token count and trigger ContextWeaver if necessary.
+            // The ContextWeaver will handle pruning the history.
+            const int weaverTokenThreshold = 50_000;
+            try
             {
-                _logger.LogInformation("Session {SessionId} token count ({TokenCount}) exceeded threshold ({Threshold}). Triggering ContextWeaver.",
-                    sessionDataDto.Id, currentSessionTokenCount, WEAVER_TOKEN_THRESHOLD);
+                var currentSessionTokenCount = await _chatClient.CountTokensForMessagesAsync(sessionDataDto.Messages, sessionDataDto.Id.ToString(), ct);
+                if (currentSessionTokenCount > weaverTokenThreshold)
+                {
+                    _logger.LogInformation("Session {SessionId} token count ({TokenCount}) exceeded threshold ({Threshold}). Triggering ContextWeaver.",
+                        sessionDataDto.Id, currentSessionTokenCount, weaverTokenThreshold);
 
-                await _contextWeaver.TriggerWeaveInBackgroundAsync(
-                    sessionDataDto.Messages,
-                    sessionDataDto.Id.ToString(),
-                    async (archivedMessages, summary, archivedTokenCount) =>
-                    {
-                        // This callback is executed after the ContextWeaver has successfully archived and summarized messages.
-                        // We need to remove the archived messages from the current session's active history.
-                        // Note: This is a simplified approach. In a highly concurrent scenario, you might need to re-fetch the session.
-                        foreach (var msg in archivedMessages)
+                    await _contextWeaver.TriggerWeaveInBackgroundAsync(
+                        sessionDataDto.Messages,
+                        sessionDataDto.Id.ToString(),
+                        (archivedMessages, summary, archivedTokenCount) =>
                         {
-                            sessionDataDto.Messages.Remove(msg);
-                        }
-                        _logger.LogInformation("ContextWeaver callback: Removed {Count} messages from active session history for session {SessionId}.",
-                            archivedMessages.Count, sessionDataDto.Id);
+                            // This callback is executed after the ContextWeaver has successfully archived and summarized messages.
+                            // We need to remove the archived messages from the current session's active history.
+                            // Note: This is a simplified approach. In a highly concurrent scenario, you might need to re-fetch the session.
+                            foreach (var msg in archivedMessages)
+                            {
+                                sessionDataDto.Messages.Remove(msg);
+                            }
+                            _logger.LogInformation("ContextWeaver callback: Removed {Count} messages from active session history for session {SessionId}.",
+                                archivedMessages.Count, sessionDataDto.Id);
 
-                        // Optionally, you could broadcast a message to the client here to update the UI if needed.
-                    },
-                    ct);
+                            // Optionally, you could broadcast a message to the client here to update the UI if needed.
+                            return Task.CompletedTask;
+                        },
+                        ct);
+                }
             }
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error checking token count or triggering ContextWeaver for session {SessionId}.", sessionDataDto.Id);
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error checking token count or triggering ContextWeaver for session {SessionId}.", sessionDataDto.Id);
+            }
+
+            return Ok(new
+            {
+                reply = assistantText,
+                sessionId = sessionDataDto.Id,
+                sessionName = sessionDataDto.Name,
+                clientMessageId
+            });
         }
 
-        return Ok(new
-        {
-            reply = assistantText,
-            sessionId = sessionDataDto.Id,
-            sessionName = sessionDataDto.Name,
-            clientMessageId
-        });
+        // If we reached here, chatResponse had no candidates -> return an error response instead of falling off the end.
+        _logger.LogWarning("Chat response contained no candidates for session {SessionId}.", sessionDataDto.Id);
+        return StatusCode(502, new { error = "No reply from chat service." });
     }
 
     private async Task<SessionInternalDto> CreateNewSessionAsync(Guid? id = null)
@@ -175,7 +182,7 @@ public class ChatController : ControllerBase
     private async Task<(GhostChatMessageDto, List<ChatMessageContentPartDto>)> ProcessAttachmentsAndCreateUserDto(CreateMessageRequest req, Guid sessionId, string? clientMessageId, CancellationToken ct)
     {
         var processedContents = new List<ChatMessageContentPartDto>();
-        foreach (var contentPart in req.Contents ?? new List<ChatMessageContentPartDto>())
+        foreach (var contentPart in req.Contents)
         {
             if (!string.IsNullOrWhiteSpace(contentPart.DataUri) && contentPart.DataUri.StartsWith("data:"))
             {

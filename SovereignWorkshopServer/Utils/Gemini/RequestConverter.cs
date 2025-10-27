@@ -29,7 +29,7 @@ public static class RequestConverter
 
         // Add the current user message
         var currentUserParts = new List<IPart>();
-        foreach (var partDto in req.Contents)
+        foreach (var partDto in req.Contents ?? Enumerable.Empty<ChatMessageContentPartDto>())
         {
             if (!string.IsNullOrEmpty(partDto.Text))
             {
@@ -71,7 +71,7 @@ public static class RequestConverter
         {
             Contents = contents,
             GenerationConfig = generationConfig,
-            Model = req.SelectedModel
+            Model = req.SelectedModel ?? DefaultFlashModel
         };
 
         var tools = new Tools();
@@ -98,7 +98,7 @@ public static class RequestConverter
         ILogger logger)
     {
         var parts = new List<IPart>();
-        foreach (var partDto in message.Contents)
+        foreach (var partDto in message.Contents ?? Enumerable.Empty<ChatMessageContentPartDto>())
         {
             if (!string.IsNullOrEmpty(partDto.Text))
             {

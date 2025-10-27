@@ -19,16 +19,6 @@ public class CodexService : ICodexService
     private readonly IConfiguration _config;
 
     public CodexService(ApplicationDbContext db, IMemoryStore memoryStore, GeminiEmbeddingGenerator embeddingGenerator,
-        ILogger<CodexService> logger)
-    {
-        _db = db;
-        _memoryStore = memoryStore;
-        _embeddingGenerator = embeddingGenerator;
-        _logger = logger;
-    }
-
-    // Updated ctor to accept IConfiguration from DI so we can read environment/appsettings values
-    public CodexService(ApplicationDbContext db, IMemoryStore memoryStore, GeminiEmbeddingGenerator embeddingGenerator,
         ILogger<CodexService> logger, IConfiguration config)
     {
         _db = db;
@@ -175,7 +165,7 @@ public class CodexService : ICodexService
         var queryEmbeddingResult = await _embeddingGenerator.GenerateAsync(new[] { message }, options, ct);
 
         // Log query embedding dimensionality for debugging
-        var queryLen = queryEmbeddingResult?.FirstOrDefault()?.Vector.Length ?? 0;
+        var queryLen = queryEmbeddingResult.FirstOrDefault()?.Vector.Length ?? 0;
         _logger.LogInformation("Generated query embedding for session {SessionId}. Length = {Len}", sessionId,
             queryLen);
 
@@ -183,7 +173,7 @@ public class CodexService : ICodexService
         var minRelevanceScore = 0.25;
         try
         {
-            var configured = _config?["Codex:MinRelevanceScore"];
+            var configured = _config["Codex:MinRelevanceScore"];
             if (!string.IsNullOrWhiteSpace(configured) && double.TryParse(configured, out var parsed))
             {
                 minRelevanceScore = parsed;
@@ -194,17 +184,19 @@ public class CodexService : ICodexService
             // ignore config read errors and keep default
         }
 
-        var searchResults = _memoryStore.GetNearestMatchesAsync(collectionName, queryEmbeddingResult[0].Vector,
-            limit: 3, minRelevanceScore: minRelevanceScore, cancellationToken: ct);
-
-        var contextChunks = new List<string>();
-
-        await foreach (var result in searchResults)
         {
-            contextChunks.Add(result.Item1.Metadata.Text);
-        }
+            var searchResults = _memoryStore.GetNearestMatchesAsync(collectionName, queryEmbeddingResult[0].Vector,
+                limit: 3, minRelevanceScore: minRelevanceScore, cancellationToken: ct);
 
-        return contextChunks;
+            var contextChunks = new List<string>();
+
+            await foreach (var result in searchResults)
+            {
+                contextChunks.Add(result.Item1.Metadata.Text);
+            }
+
+            return contextChunks;
+        }
     }
 
     private List<string> ChunkContent(string content)

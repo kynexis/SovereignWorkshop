@@ -123,7 +123,7 @@ public class CustomChromaMemoryStore : IMemoryStore
         // ChromaDB does not support fetching a single record by ID directly in v2 API.
         // This would require a workaround like querying with a metadata filter.
         // For now, we return null as this method is not critical for our RAG implementation.
-        return null;
+        return await Task.FromResult<MemoryRecord?>(null);
     }
 
     public async IAsyncEnumerable<MemoryRecord> GetBatchAsync(string collectionName, IEnumerable<string> keys,
@@ -223,8 +223,8 @@ public class CustomChromaMemoryStore : IMemoryStore
         var metadatas = recordList.Select(r => new Dictionary<string, object>
         {
             { "text", r.Metadata.Text },
-            { "description", r.Metadata.Description },
-            { "additional_metadata", r.Metadata.AdditionalMetadata }
+            { "description", r.Metadata.Description ?? string.Empty },
+            { "additional_metadata", r.Metadata.AdditionalMetadata ?? string.Empty }
         }).ToList();
 
         // Validate or set expected dimension based on first embedding in the batch
@@ -334,7 +334,7 @@ public class CustomChromaMemoryStore : IMemoryStore
         }
 
 
-        if (queryResult.Ids == null || queryResult.Ids.Count == 0)
+        if (queryResult?.Ids == null || queryResult.Ids.Count == 0)
         {
             yield break;
         }
@@ -375,7 +375,7 @@ public class CustomChromaMemoryStore : IMemoryStore
                 id: queryResult.Ids[0][i],
                 text: textValue,
                 description: string.Empty,
-                externalSourceName: null,
+                externalSourceName: null!,
                 additionalMetadata: System.Text.Json.JsonSerializer.Serialize(queryResult.Metadatas?[0]?[i] ??
                                                                               new Dictionary<string, object>())
             );

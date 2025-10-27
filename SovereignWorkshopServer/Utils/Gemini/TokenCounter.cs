@@ -54,7 +54,7 @@ public static class TokenCounter
         foreach (var content in request.Contents)
         {
             var role = content.Role ?? "user";
-            var textParts = content.Parts.OfType<TextData>().Select(td => td.Text ?? string.Empty);
+            var textParts = (content.Parts ?? Enumerable.Empty<IPart>()).OfType<TextData>().Select(td => td.Text ?? string.Empty);
             var text = string.Join("\n", textParts);
             sb.Append("msg[").Append(role).Append("]=").Append(text.Replace("\r\n", "\n")).Append("||");
         }
