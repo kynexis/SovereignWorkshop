@@ -2,31 +2,46 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.SemanticKernel.Memory;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Data.Entities;
-using System.Text;
+using MEA = Microsoft.Extensions.AI;
+using SovereignWorkshopServer.Services.Gemini;
+using SovereignWorkshopServer.Services.Chroma;
 
-# pragma warning disable SKEXP0001
+#pragma warning disable SKEXP0001
 
 namespace SovereignWorkshopServer.Services;
 
 public class CodexService : ICodexService
 {
     private readonly ApplicationDbContext _db;
-    private readonly ISemanticTextMemory _memory;
     private readonly IMemoryStore _memoryStore;
+    private readonly GeminiEmbeddingGenerator _embeddingGenerator;
     private readonly ILogger<CodexService> _logger;
-    private const string CollectionPrefix = "codex-";
+    private readonly IConfiguration _config;
 
-    public CodexService(ApplicationDbContext db, ISemanticTextMemory memory, IMemoryStore memoryStore, ILogger<CodexService> logger)
+    public CodexService(ApplicationDbContext db, IMemoryStore memoryStore, GeminiEmbeddingGenerator embeddingGenerator,
+        ILogger<CodexService> logger)
     {
         _db = db;
-        _memory = memory;
         _memoryStore = memoryStore;
+        _embeddingGenerator = embeddingGenerator;
         _logger = logger;
     }
 
-    public async Task<CodexEntity> SaveAndEmbedCodexAsync(Guid sessionId, string fileName, string content, CancellationToken ct = default)
+    // Updated ctor to accept IConfiguration from DI so we can read environment/appsettings values
+    public CodexService(ApplicationDbContext db, IMemoryStore memoryStore, GeminiEmbeddingGenerator embeddingGenerator,
+        ILogger<CodexService> logger, IConfiguration config)
     {
-        var collectionName = $"{CollectionPrefix}{sessionId}";
+        _db = db;
+        _memoryStore = memoryStore;
+        _embeddingGenerator = embeddingGenerator;
+        _logger = logger;
+        _config = config;
+    }
+    
+    public async Task<CodexEntity> SaveAndEmbedCodexAsync(Guid sessionId, string fileName, string content,
+        CancellationToken ct = default)
+    {
+        var collectionName = sessionId.ToString();
         var existingCodex = await _db.Codexes.FirstOrDefaultAsync(c => c.SessionId == sessionId, ct);
 
         if (existingCodex != null)
@@ -37,18 +52,7 @@ public class CodexService : ICodexService
             _db.Codexes.Update(existingCodex);
             _logger.LogInformation("Updated existing codex for session {SessionId}", sessionId);
 
-            // Clear old memories for this collection by deleting and recreating it.
-            bool collectionExists = false;
-            await foreach (var collection in _memoryStore.GetCollectionsAsync(ct))
-            {
-                if (collection.Equals(collectionName, StringComparison.OrdinalIgnoreCase))
-                {
-                    collectionExists = true;
-                    break;
-                }
-            }
-
-            if (collectionExists)
+            if (await _memoryStore.DoesCollectionExistAsync(collectionName, ct))
             {
                 await _memoryStore.DeleteCollectionAsync(collectionName, ct);
             }
@@ -70,13 +74,73 @@ public class CodexService : ICodexService
 
         await _db.SaveChangesAsync(ct);
 
-        // Chunk and embed the new content
-        var chunks = ChunkContent(content);
-        for (int i = 0; i < chunks.Count; i++)
+        // This will either create the collection or do nothing if it already exists.
+        await _memoryStore.CreateCollectionAsync(collectionName, ct);
+
+        // Now, retrieve the ID that was cached during the GetOrCreate call.
+        string? collectionId = null;
+        if (_memoryStore is CustomChromaMemoryStore chromaMemoryStore)
         {
-            await _memory.SaveInformationAsync(collectionName, chunks[i], $"chunk-{i}", cancellationToken: ct);
+            collectionId = await chromaMemoryStore.GetCollectionIdAsync(collectionName, ct);
         }
-        _logger.LogInformation("Saved {ChunkCount} chunks to memory for codex in session {SessionId}", chunks.Count, sessionId);
+
+        if (string.IsNullOrEmpty(collectionId))
+        {
+            throw new InvalidOperationException(
+                $"Could not retrieve ChromaDB collection ID for collection name '{collectionName}'.");
+        }
+
+        var chunks = ChunkContent(content);
+        var options = new MEA.EmbeddingGenerationOptions
+        {
+            Dimensions = 512,
+            AdditionalProperties = new MEA.AdditionalPropertiesDictionary
+                { { "TaskType", Mscc.GenerativeAI.TaskType.RetrievalDocument } }
+        };
+
+        var allEmbeddings = new List<MEA.Embedding<float>>();
+        const int batchSize = 100; // Gemini API limit
+
+        for (int i = 0; i < chunks.Count; i += batchSize)
+        {
+            var batchChunks = chunks.Skip(i).Take(batchSize).ToList();
+            var batchEmbeddings = await _embeddingGenerator.GenerateBatchEmbeddingsAsync(batchChunks, options, ct);
+            allEmbeddings.AddRange(batchEmbeddings);
+
+            // Log embedding batch info for debugging dimensionality mismatches
+            var firstLen = batchEmbeddings.FirstOrDefault()?.Vector.Length ?? 0;
+            _logger.LogInformation(
+                "Generated {BatchCount} embeddings for session {SessionId} (batch starting at index {StartIndex}). First embedding length = {Len}",
+                batchEmbeddings.Count, sessionId, i, firstLen);
+        }
+
+        if (allEmbeddings.Count == chunks.Count)
+        {
+            var memoryRecords = new List<MemoryRecord>();
+            for (int i = 0; i < chunks.Count; i++)
+            {
+                memoryRecords.Add(MemoryRecord.LocalRecord(
+                    id: $"chunk-{i}",
+                    text: chunks[i],
+                    embedding: allEmbeddings[i].Vector,
+                    description: null
+                ));
+            }
+
+            await foreach (var id in _memoryStore.UpsertBatchAsync(collectionName, memoryRecords, ct))
+            {
+                // Process IDs if needed, otherwise just iterate to ensure completion
+            }
+
+            _logger.LogInformation("Saved {ChunkCount} chunks to memory for codex in session {SessionId}", chunks.Count,
+                sessionId);
+        }
+        else
+        {
+            _logger.LogWarning(
+                "Mismatch between chunk count ({ChunkCount}) and embedding count ({EmbeddingCount}) for session {SessionId}. Aborting upsert.",
+                chunks.Count, allEmbeddings.Count, sessionId);
+        }
 
         return existingCodex;
     }
@@ -88,28 +152,56 @@ public class CodexService : ICodexService
 
     public async Task<string> GetContextForMessageAsync(Guid sessionId, string message, CancellationToken ct = default)
     {
-        var collectionName = $"{CollectionPrefix}{sessionId}";
-        bool collectionExists = false;
-        await foreach (var collection in _memoryStore.GetCollectionsAsync(ct))
+        var collectionName = sessionId.ToString();
+        string? collectionId = null;
+
+        if (_memoryStore is CustomChromaMemoryStore chromaMemoryStore)
         {
-            if (collection.Equals(collectionName, StringComparison.OrdinalIgnoreCase))
+            collectionId = await chromaMemoryStore.GetCollectionIdAsync(collectionName, ct);
+        }
+
+        if (string.IsNullOrEmpty(collectionId))
+        {
+            return string.Empty; // Collection ID not found, cannot retrieve context
+        }
+
+        var options = new MEA.EmbeddingGenerationOptions
+        {
+            AdditionalProperties = new MEA.AdditionalPropertiesDictionary
+                { { "TaskType", Mscc.GenerativeAI.TaskType.RetrievalQuery } }
+        };
+        // Ensure query embedding dimensionality matches what we used when upserting chunks (512).
+        options.Dimensions = 512;
+        var queryEmbeddingResult = await _embeddingGenerator.GenerateAsync(new[] { message }, options, ct);
+
+        // Log query embedding dimensionality for debugging
+        var queryLen = queryEmbeddingResult?.FirstOrDefault()?.Vector.Length ?? 0;
+        _logger.LogInformation("Generated query embedding for session {SessionId}. Length = {Len}", sessionId,
+            queryLen);
+
+        // Read min relevance score from configuration or default to 0.75
+        var minRelevanceScore = 0.25;
+        try
+        {
+            var configured = _config?["Codex:MinRelevanceScore"];
+            if (!string.IsNullOrWhiteSpace(configured) && double.TryParse(configured, out var parsed))
             {
-                collectionExists = true;
-                break;
+                minRelevanceScore = parsed;
             }
         }
-
-        if (!collectionExists)
+        catch
         {
-            return string.Empty; // No codex for this session
+            // ignore config read errors and keep default
         }
 
-        var searchResults = _memory.SearchAsync(collectionName, message, limit: 3, minRelevanceScore: 0.75, cancellationToken: ct);
+        var searchResults = _memoryStore.GetNearestMatchesAsync(collectionName, queryEmbeddingResult[0].Vector,
+            limit: 3, minRelevanceScore: minRelevanceScore, cancellationToken: ct);
+
         var contextBuilder = new StringBuilder();
 
         await foreach (var result in searchResults)
         {
-            contextBuilder.AppendLine(result.Metadata.Text);
+            contextBuilder.AppendLine(result.Item1.Metadata.Text);
         }
 
         return contextBuilder.ToString();
@@ -120,70 +212,54 @@ public class CodexService : ICodexService
         var chunks = new List<string>();
         if (string.IsNullOrWhiteSpace(content)) return chunks;
 
-        var fullContextBuilder = new StringBuilder();
+        // Split the entire document by book titles
+        var bookParts = Regex.Split(content, @"(?=###\s+The\s+Genesis\s+Document:\s+The\s+Book\s+of)");
 
-        // 1. Extract and append the overall document title (e.g., "### The Genesis Document: A Summary...")
-        var globalTitleMatch = Regex.Match(content, @"^###\s+The\s+Genesis\s+Document:\s+A\s+Summary\s+of\s+the\s+Founding\s+Texts.*$", RegexOptions.Multiline);
-        if (globalTitleMatch.Success)
+        foreach (var bookPart in bookParts)
         {
-            fullContextBuilder.AppendLine(globalTitleMatch.Value);
-            content = content.Substring(globalTitleMatch.Index + globalTitleMatch.Length).Trim();
-        }
+            if (string.IsNullOrWhiteSpace(bookPart)) continue;
 
-        // 2. Extract and append the specific book title (e.g., "### The Genesis Document: The Book of...")
-        var bookTitleMatch = Regex.Match(content, @"^###\s+The\s+Genesis\s+Document:\s+The\s+Book\s+of\s+.*$", RegexOptions.Multiline);
-        if (bookTitleMatch.Success)
-        {
-            fullContextBuilder.AppendLine(bookTitleMatch.Value);
-            content = content.Substring(bookTitleMatch.Index + bookTitleMatch.Length).Trim();
-        }
+            var fullContextBuilder = new StringBuilder();
+            var currentContent = bookPart;
 
-        // 3. Extract and append the book's preamble
-        var preambleMatch = Regex.Match(content, @"^\*\*Preamble:\*\*\s*([\s\S]*?)(?=\n\d+\.\s|\n###\s+|$)");
-        if (preambleMatch.Success)
-        {
-            // Check if there's actual content after the **Preamble:** marker and before the next section/end
-            var preambleContent = preambleMatch.Groups[1].Value.Trim();
-            if (!string.IsNullOrWhiteSpace(preambleContent))
+            // 1. Extract and append the specific book title
+            var bookTitleMatch = Regex.Match(currentContent,
+                @"^###\s+The\s+Genesis\s+Document:\s+The\s+Book\s+of\s+.*$", RegexOptions.Multiline);
+            if (bookTitleMatch.Success)
             {
-                fullContextBuilder.AppendLine($"\n**Preamble:** {preambleContent}");
+                fullContextBuilder.AppendLine(bookTitleMatch.Value);
+                currentContent = currentContent.Substring(bookTitleMatch.Index + bookTitleMatch.Length).Trim();
             }
-            content = content.Substring(preambleMatch.Index + preambleMatch.Length).Trim();
-        } else {
-            // If no explicit preamble marker, take a reasonable chunk as implied preamble until first numbered item
-            var firstNumberedSectionIndex = Regex.Match(content, @"^\d+\.\s", RegexOptions.Multiline).Index;
-            if (firstNumberedSectionIndex > 0) {
-                var impliedPreamble = content.Substring(0, firstNumberedSectionIndex).Trim();
-                if (!string.IsNullOrWhiteSpace(impliedPreamble)) {
-                    fullContextBuilder.AppendLine($"\n{impliedPreamble}");
+
+            // 2. Extract and append the book's preamble
+            var preambleMatch = Regex.Match(currentContent, @"^\*\*Preamble:\*\*\s*([\s\S]*?)(?=\n\d+\.\s|\n###\s+|$)");
+            if (preambleMatch.Success)
+            {
+                var preambleContent = preambleMatch.Groups[1].Value.Trim();
+                if (!string.IsNullOrWhiteSpace(preambleContent))
+                {
+                    fullContextBuilder.AppendLine($"\n**Preamble:** {preambleContent}");
                 }
-                content = content.Substring(firstNumberedSectionIndex).Trim();
+
+                currentContent = currentContent.Substring(preambleMatch.Index + preambleMatch.Length).Trim();
+            }
+
+            var currentSectionPrefix = fullContextBuilder.ToString().Trim();
+            if (!string.IsNullOrEmpty(currentSectionPrefix))
+            {
+                currentSectionPrefix += "\n\n";
+            }
+
+            // 3. Split the remaining content of the book by numbered sections
+            var sectionParts = Regex.Split(currentContent, @"(?=\n\d+\.\s)");
+
+            foreach (var part in sectionParts)
+            {
+                if (string.IsNullOrWhiteSpace(part)) continue;
+                chunks.Add(currentSectionPrefix + part.Trim());
             }
         }
 
-        var currentSectionPrefix = fullContextBuilder.ToString().Trim();
-        if (!string.IsNullOrEmpty(currentSectionPrefix)) {
-            currentSectionPrefix += "\n\n"; // Add spacing before section content
-        }
-
-        // Now split the remaining content by numbered sections
-        var sectionParts = Regex.Split(content, @"(?=\n\d+\.\s)");
-
-        foreach (var part in sectionParts)
-        {
-            if (string.IsNullOrWhiteSpace(part)) continue;
-
-            // Each 'part' here should be a numbered section. If not, it's an unhandled top-level text after preamble.
-            // We will add it as a new chunk and prepend context.
-            chunks.Add(currentSectionPrefix + part.Trim());
-        }
-
-        // If no sections were found but there's still content, add it as a single chunk with context.
-        if (!chunks.Any() && !string.IsNullOrWhiteSpace(content)) {
-            chunks.Add(currentSectionPrefix + content.Trim());
-        }
-        
-        // Ensure we don't have empty chunks and return
         return chunks.Where(c => !string.IsNullOrWhiteSpace(c)).ToList();
     }
 }

@@ -1,100 +1,102 @@
-using Google.Apis.Auth.OAuth2;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+using MEA = Microsoft.Extensions.AI;
 using Mscc.GenerativeAI;
-using SovereignWorkshopServer.Utils.SharedUtils;
-using SovereignWorkshopServer.Utils;
-using static SovereignWorkshopServer.WorkshopConstants;
 
 namespace SovereignWorkshopServer.Services.Gemini;
 
-public sealed class GeminiEmbeddingGenerator // : IEmbeddingGenerator<string, Embedding<float>> - Interface will be removed for now
+public sealed class GeminiEmbeddingGenerator : MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>, IDisposable
 {
-    private const string ProviderName = "gemini";
+    private readonly IHttpClientFactory _httpClientFactory;
+    private readonly string _apiKey;
+    private readonly string _model;
 
-    private GenerativeModel _client;
-
-    public GeminiEmbeddingGenerator(string? apiKey = null, string? projectId = null, string? region = null,
-        string model = TextEmbeddingModel)
+    public IReadOnlyDictionary<string, string> Attributes => new Dictionary<string, string>
     {
-        var chosenModel = model;
+        { "Type", "embedding" },
+        { "Provider", "Google" },
+        { "ModelId", _model }
+    };
 
-        try
-        {
-            var effectiveApiKey = !string.IsNullOrWhiteSpace(apiKey) ? apiKey : GeminiApiKey;
-            if (!string.IsNullOrWhiteSpace(effectiveApiKey))
-            {
-                var genAi = new GoogleAI(effectiveApiKey);
-                _client = genAi.GenerativeModel(chosenModel);
-                Console.WriteLine(
-                    $"[DEBUG] GeminiEmbeddingGenerator created using GoogleAI apiKey. Model={chosenModel}");
-                return;
-            }
-        }
-        catch (Exception e)
-        {
-            Console.WriteLine($"[DEBUG] GoogleAI initialization failed: {e.Message}");
-        }
-
-        var effectiveProject = projectId ?? GcpProjectId;
-        var effectiveRegion = region ?? GcpRegion;
-
-        if (!string.IsNullOrWhiteSpace(effectiveProject))
-        {
-            try
-            {
-                IHttpClientFactory? customFactory = null;
-                var googleCred =
-                    GoogleCredential.GetApplicationDefault();
-                if (googleCred != null)
-                {
-                    var handler = new RefreshingAuthHandler(googleCred);
-                    customFactory = new SingleClientFactory(handler);
-                }
-
-                var genAi = customFactory != null
-                    ? new VertexAI(projectId: effectiveProject, region: effectiveRegion, endpointId: null,
-                        apiVersion: null, httpClientFactory: customFactory)
-                    : new VertexAI(projectId: effectiveProject, region: effectiveRegion);
-
-                _client = genAi.GenerativeModel(chosenModel);
-                Console.WriteLine(
-                    $"[DEBUG] GeminiEmbeddingGenerator created using VertexAI fallback. Project={effectiveProject}, Region={effectiveRegion}, Model={chosenModel}");
-                return;
-            }
-            catch (Exception e)
-            {
-                Console.WriteLine($"[DEBUG] VertexAI fallback failed: {e.Message}");
-            }
-        }
-        else
-        {
-            Console.WriteLine("[DEBUG] No Gemini API key and no GCP project id available for VertexAI fallback.");
-        }
-
-        throw new InvalidOperationException(
-            "Failed to initialize Gemini embedding client via API key or VertexAI fallback.");
+    public GeminiEmbeddingGenerator(IHttpClientFactory httpClientFactory, string? apiKey = null, string? model = null)
+    {
+        _httpClientFactory = httpClientFactory;
+        _apiKey = apiKey ?? GeminiApiKey;
+        _model = model ?? TextEmbeddingModel;
     }
 
-    public async Task<EmbedContentResponse> GenerateAsync(
-        IEnumerable<string> values,
-        TaskType? taskType = null,
-        int? dimensions = null,
+    public async Task<MEA.GeneratedEmbeddings<MEA.Embedding<float>>> GenerateAsync(
+        IEnumerable<string> data,
+        MEA.EmbeddingGenerationOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(values);
-
-        var request = new EmbedContentRequest(string.Join(" ", values))
-        {
-            TaskType = taskType,
-            OutputDimensionality = dimensions
-        };
-        
-        try { request.Model = null; } catch { /* property may not exist on all versions */ }
-
-        var response = await _client.EmbedContent(request, cancellationToken: cancellationToken);
-        return response;
+        var embeddings = await GenerateBatchEmbeddingsAsync(data.ToList(), options, cancellationToken);
+        return new MEA.GeneratedEmbeddings<MEA.Embedding<float>>(embeddings);
     }
 
-    public void Dispose()
+    public async Task<List<MEA.Embedding<float>>> GenerateBatchEmbeddingsAsync(
+        IReadOnlyList<string> data,
+        MEA.EmbeddingGenerationOptions? options = null,
+        CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(data);
+
+        var requests = data.Select(d =>
+        {
+            var requestPayload = new StringBuilder();
+            requestPayload.Append("{");
+            requestPayload.Append($"\"model\": \"models/{_model}\", ");
+            requestPayload.Append($"\"content\": {{\"parts\": [{{\"text\": {JsonSerializer.Serialize(d)}}}]}} ");
+
+            if (options?.AdditionalProperties.TryGetValue("TaskType", out var tt) == true && tt is TaskType taskTypeValue)
+            {
+                var taskTypeString = Regex.Replace(taskTypeValue.ToString(), "(?<!^)([A-Z])", "_$1").ToUpperInvariant();
+                requestPayload.Append($", \"task_type\": \"{taskTypeString}\"");
+            }
+            if (options?.Dimensions.HasValue == true)
+            {
+                requestPayload.Append($", \"output_dimensionality\": {options.Dimensions.Value}");
+            }
+            requestPayload.Append("}");
+            return requestPayload.ToString();
+        }).ToList();
+
+        var batchJson = $"{{\"requests\": [{string.Join(",", requests)}]}}";
+        var url = $"https://generativelanguage.googleapis.com/v1beta/models/{_model}:batchEmbedContents?key={_apiKey}";
+        var httpContent = new StringContent(batchJson, Encoding.UTF8, "application/json");
+
+        var httpClient = _httpClientFactory.CreateClient();
+        var responseMessage = await httpClient.PostAsync(url, httpContent, cancellationToken);
+
+        if (!responseMessage.IsSuccessStatusCode)
+        {
+            var errorContent = await responseMessage.Content.ReadAsStringAsync(cancellationToken);
+            throw new HttpRequestException($"Request failed with status code {responseMessage.StatusCode}.\nRequest Body: {batchJson}\nResponse Body: {errorContent}");
+        }
+
+        var jsonResponse = await responseMessage.Content.ReadAsStringAsync(cancellationToken);
+        var doc = JsonDocument.Parse(jsonResponse);
+        var root = doc.RootElement;
+
+        var embeddings = new List<MEA.Embedding<float>>();
+        if (root.TryGetProperty("embeddings", out var embeddingsElement) && embeddingsElement.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var embeddingElement in embeddingsElement.EnumerateArray())
+            {
+                if (embeddingElement.TryGetProperty("values", out var valuesElement) && valuesElement.ValueKind == JsonValueKind.Array)
+                {
+                    var values = valuesElement.EnumerateArray().Select(v => v.GetSingle()).ToArray();
+                    embeddings.Add(new MEA.Embedding<float>(values));
+                }
+            }
+        }
+        return embeddings;
     }
+    
+    public object? GetService(Type serviceType, object? serviceKey) => serviceType?.IsInstanceOfType(this) is true ? this : null;
+
+    public void Dispose() { }
 }
+

@@ -80,6 +80,6 @@ global using Microsoft.SemanticKernel.ImageToText; // image-to-text
 global using Microsoft.SemanticKernel.TextToImage; // text-to-image
 
 // --- Third-Party Libraries ---
-global using Newtonsoft.Json; // JSON serialization/deserialization
-global using Newtonsoft.Json.Linq; // working with JSON objects
-global using Newtonsoft.Json.Serialization; // JSON serialization settings
+// global using Newtonsoft.Json; // JSON serialization/deserialization
+// global using Newtonsoft.Json.Linq; // working with JSON objects
+// global using Newtonsoft.Json.Serialization; // JSON serialization settings
