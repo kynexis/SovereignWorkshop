@@ -30,6 +30,9 @@ public sealed class GeminiChatClient : ITokenCountingChatClient
     // logger (replace Console.WriteLine with structured logging)
     private readonly ILogger<GeminiChatClient> _logger;
 
+    public string Model { get; }
+    public string ApiKey { get; }
+
     /// <summary>
     /// Creates an instance of the Gemini API client using Google AI Studio API key.
     /// Falls back to VertexAI (project/region) if apiKey is null/empty or client creation fails.
@@ -40,6 +43,8 @@ public sealed class GeminiChatClient : ITokenCountingChatClient
     public GeminiChatClient(string? apiKey = null, string? model = null, ILogger<GeminiChatClient>? logger = null)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        Model = model ?? DefaultFlashModel;
+        ApiKey = apiKey ?? string.Empty;
         var chosenModel = model ?? DefaultFlashModel;
         try
         {

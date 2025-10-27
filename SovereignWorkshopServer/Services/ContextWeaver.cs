@@ -7,6 +7,12 @@ using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Interfaces;
 using SovereignWorkshopServer.Models;
 using SovereignWorkshopServer.Utils.BackgroundQueue;
+using Microsoft.SemanticKernel;
+using Microsoft.SemanticKernel.Planning.Handlebars;
+using SovereignWorkshopServer.Services.Gemini;
+using SovereignWorkshopServer.Services.Plugins;
+
+#pragma warning disable SKEXP0060
 
 namespace SovereignWorkshopServer.Services;
 
@@ -21,19 +27,26 @@ public class ContextWeaver : IContextWeaver
     private readonly ISummarizer _summarizer;
     private readonly ILogger<ContextWeaver> _logger;
     private readonly IBackgroundTaskQueue _backgroundTaskQueue;
+    private readonly GeminiChatClient _chatClient;
+    private readonly Kernel _kernel;
     private const int DefaultArchiveRotationTokenLimit = 250_000;
-
+ 
     public ContextWeaver(
-        IServiceScopeFactory scopeFactory,
-        ISummarizer summarizer,
-        ILogger<ContextWeaver> logger,
-        IBackgroundTaskQueue backgroundTaskQueue)
+            IServiceScopeFactory scopeFactory,
+            ISummarizer summarizer,
+            ILogger<ContextWeaver> logger,
+            IBackgroundTaskQueue backgroundTaskQueue,
+            GeminiChatClient chatClient,
+            Kernel kernel)
     {
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
         _summarizer = summarizer ?? throw new ArgumentNullException(nameof(summarizer));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _backgroundTaskQueue = backgroundTaskQueue ?? throw new ArgumentNullException(nameof(backgroundTaskQueue));
+        _chatClient = chatClient ?? throw new ArgumentNullException(nameof(chatClient));
+        _kernel = kernel ?? throw new ArgumentNullException(nameof(kernel));
     }
+
 
     public Task TriggerWeaveInBackgroundAsync(
         IReadOnlyList<GhostChatMessageDto> currentConversation,
@@ -223,19 +236,43 @@ public class ContextWeaver : IContextWeaver
     }
 
     public async Task<string> ProcessAndInjectContextAsync(List<string> rawContextChunks, string userQuery, IReadOnlyList<GhostChatMessageDto> currentConversation, CancellationToken ct = default)
-    {
-        if (rawContextChunks == null || !rawContextChunks.Any()) return string.Empty;
-
-        var contextBuilder = new StringBuilder();
-        contextBuilder.AppendLine("--- Retrieved Context ---");
-        foreach (var chunk in rawContextChunks)
+     {
+         if (rawContextChunks == null || !rawContextChunks.Any()) return string.Empty;
+         
+        // Reuse the Kernel instance injected from DI (configured with the Google Gemini connector).
+        var kernel = _kernel;
+        kernel.ImportPluginFromObject(new ContextProcessingPlugin(), "ContextProcessing");
+ 
+         var planner = new HandlebarsPlanner(new HandlebarsPlannerOptions { AllowLoops = true });
+ 
+         var goal = """
+             Given a user's query and a list of retrieved context chunks, your goal is to create a single, concise, and relevant context block to help answer the query.
+             You must first synthesize the chunks into a coherent narrative, then condense the result to be under 1500 tokens, and finally format it as a single block of text.
+             """;
+ 
+         try
+         {
+             // CreatePlanAsync expects KernelArguments (or null) as the 3rd param and CancellationToken as the 4th.
+             var plan = await planner.CreatePlanAsync(kernel, goal, arguments: new KernelArguments(), cancellationToken: ct).ConfigureAwait(false);
+ 
+             _logger.LogInformation("ContextWeaver Plan: {Plan}", plan);
+ 
+             var invokeArgs = new KernelArguments
+             {
+                 { "userQuery", userQuery },
+                 { "contextChunks", rawContextChunks }
+             };
+ 
+             // HandlebarsPlan.InvokeAsync returns Task<string>.
+             var textResult = await plan.InvokeAsync(kernel, invokeArgs, ct).ConfigureAwait(false);
+             return textResult;
+         }
+        catch (Exception ex)
         {
-            contextBuilder.AppendLine(chunk);
-            contextBuilder.AppendLine("-------------------------"); // Separator between chunks
+            _logger.LogError(ex, "ContextWeaver failed to create or execute SK plan.");
+            // Fallback to simple concatenation
+            return $"--- Retrieved Context ---\n{string.Join("\n---\n", rawContextChunks)}\n--- End Context ---";
         }
-        contextBuilder.AppendLine("--- End Context ---");
-
-        return await Task.FromResult(contextBuilder.ToString());
     }
     // Select a contiguous batch of messages from the start of the provided conversation
     // whose estimated token count is approximately limited by targetTokens.

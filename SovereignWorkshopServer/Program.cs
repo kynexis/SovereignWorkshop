@@ -128,6 +128,19 @@ builder.Services.AddSingleton<GeminiChatClient>(sp =>
     }
 });
 
+// Register a singleton Kernel instance so ContextWeaver and others can reuse it.
+// The Kernel is configured with the Google Gemini connector using the same GeminiChatClient settings.
+builder.Services.AddSingleton<Kernel>(sp =>
+{
+    var gemini = sp.GetRequiredService<GeminiChatClient>(); // ensure GeminiChatClient registered earlier
+
+    // Build kernel with Google connector using model + api key from GeminiChatClient
+    var kernelBuilder = Kernel.CreateBuilder()
+        .AddGoogleAIGeminiChatCompletion(gemini.Model, gemini.ApiKey);
+    return kernelBuilder.Build();
+});
+
+
 // Register the ITokenCountingChatClient so consumers can depend on the interface.
 builder.Services.AddSingleton<ITokenCountingChatClient>(sp => sp.GetRequiredService<GeminiChatClient>());
 
@@ -151,8 +164,11 @@ builder.Services.AddSingleton<IContextWeaver>(sp =>
     var summarizer = sp.GetRequiredService<ISummarizer>();
     var logger = sp.GetRequiredService<ILogger<ContextWeaver>>();
     var backgroundQueue = sp.GetRequiredService<IBackgroundTaskQueue>();
-    return new ContextWeaver(scopeFactory, summarizer, logger, backgroundQueue);
+    var chatClient = sp.GetRequiredService<GeminiChatClient>();
+    var kernel = sp.GetRequiredService<Kernel>();
+    return new ContextWeaver(scopeFactory, summarizer, logger, backgroundQueue, chatClient, kernel);
 });
+
 
 // Register an HttpClient configured for the external MCP server.
 // Read base address from configuration key "McpServer:BaseAddress" (e.g. "http://localhost:5150/")
