@@ -1,6 +1,6 @@
 # Sovereign Workshop
 
-Sovereign Workshop is a full-stack, AI-powered chat application designed for robust, real-time conversations. It features a .NET (C#) backend with SignalR and a React (TypeScript) frontend, leveraging the Gemini API for advanced AI capabilities.
+Sovereign Workshop is a full-stack, AI-powered chat application designed for robust, real-time conversations, now featuring Retrieval Augmented Generation (RAG) capabilities. It features a .NET (C#) backend with SignalR and a React (TypeScript) frontend, leveraging the Gemini API for advanced AI capabilities.
 
 The system is built for stability and extensibility, featuring persistent session storage, file attachments, and a clear separation between conversational and system-level messages.
 
@@ -9,15 +9,17 @@ The system is built for stability and extensibility, featuring persistent sessio
 *   **Backend:** .NET 8, ASP.NET Core, SignalR, Entity Framework Core
 *   **Frontend:** React, TypeScript, Vite, Zustand, SignalR Client
 *   **Database:** SQLite (default, easily configurable)
-*   **AI:** Google Gemini API
+*   **AI:** Google Gemini API (Chat and Embeddings)
+*   **Vector Database:** ChromaDB
 
 ## Core Features
 
 *   **Real-time Chat:** Instant message delivery and UI updates via SignalR.
-*   **Session Persistence:** Chat history is saved to a database, a
+*   **Session Persistence:** Chat history is saved to a database.
 *   **File Attachments:** Users can attach files (e.g., images) to messages. These are stored on the server's file system, with metadata in the database.
-*   **AI Integration:** Server-side integration with the Gemini API for generating chat responses.
-*   **Metadata & Context Control:** A role-based system (`user`, `assistant`, `tool`, `system`, `developer`) with `isSacred` and `isForModel` flags ensures that only relevant messages are sent to the AI, preventing context pollution from system or developer messages.
+*   **AI Integration:** Server-side integration with the Gemini API for generating chat responses and embeddings.
+*   **Retrieval Augmented Generation (RAG):** Upload documents (Codexes) to enhance AI responses with relevant context retrieved from ChromaDB.
+*   **Metadata & Context Control:** A role-based system (`user`, `assistant`, `tool`, `system`, `developer`) with flags ensures that only relevant messages are sent to the AI, preventing context pollution from system or developer messages.
 *   **Robust Cleanup:** Deleting a session performs a full cascade delete in the database and removes the associated physical attachment folder from the file system.
 
 ## Getting Started
@@ -26,7 +28,8 @@ The system is built for stability and extensibility, featuring persistent sessio
 
 *   **.NET SDK 8.0** or later
 *   **Node.js 20** or later
-*   **Gemini API Key:** You must have a valid API key from Google AI Studio.
+*   **Gemini API Key:** You must have a valid API key from Google AI Studio for both chat and embedding.
+*   **ChromaDB:** A running instance of ChromaDB (e.g., via Docker).
 
 ### 1. Configure the Backend
 
@@ -38,11 +41,13 @@ The system is built for stability and extensibility, featuring persistent sessio
     ```bash
     cp .env.example .env
     ```
-3.  Edit the `.env` file and add your Gemini API key:
+3.  Edit the `.env` file and add your Gemini API keys and ChromaDB endpoint:
     ```
-    GEMINICHAT__APIKEY="YOUR_GEMINI_API_KEY_HERE"
+    GEMINICHAT__APIKEY="YOUR_GEMINI_CHAT_API_KEY_HERE"
+    GEMINIEMBED__APIKEY="YOUR_GEMINI_EMBED_API_KEY_HERE"
+    CHROMA__ENDPOINT="http://localhost:8000" # Or your ChromaDB instance URL
     ```
-    *Note: The double underscore `__` is used to map to the `:` in the C# configuration (`GeminiChat:ApiKey`).*
+    *Note: The double underscore `__` is used to map to the `:` in the C# configuration (`GeminiChat:ApiKey`, `GeminiEmbed:ApiKey`, `Chroma:Endpoint`).*
 
 ### 2. Run the Backend
 

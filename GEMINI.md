@@ -12,7 +12,8 @@ The Sovereign Workshop is a full-stack application comprising a .NET (C#) backen
 *   **Entity Framework Core:** ORM for database interactions.
 *   **SignalR:** Real-time communication.
 *   **Mscc.GenerativeAI:** Direct integration with Gemini API for AI functionalities.
-*   **Gemini API:** AI integration for chat, summarization, embeddings.
+*   **Gemini API:** AI integration for chat, summarization, and **embeddings (RAG)**.
+*   **ChromaDB:** Vector database for Retrieval Augmented Generation (RAG).
 *   **SQLite (default):** Relational database.
 
 ### Frontend (SovereignWorkshopClient)
@@ -24,22 +25,26 @@ The Sovereign Workshop is a full-stack application comprising a .NET (C#) backen
 
 ## 3. Server Details (SovereignWorkshopServer)
 *   **Location:** `/home/founder/SovereignKingdom/SovereignWorkshop/SovereignWorkshopServer/`
-*   **Purpose:** Provides RESTful APIs, manages chat sessions, messages, and attachments, and integrates with Gemini for AI functionalities.
+*   **Purpose:** Provides RESTful APIs, manages chat sessions, messages, and attachments, and integrates with Gemini for AI functionalities, now including RAG.
 *   **Key Components:**
-    *   `Controllers/`: API endpoints. `ChatController` is the main entry point for new messages. `SessionsController` handles session lifecycle.
+    *   `Controllers/`: API endpoints. `ChatController` is the main entry point for new messages. `SessionsController` handles session lifecycle. `CodexController` handles RAG document uploads.
     *   `Hubs/ChatHub.cs`: SignalR hub for real-time chat.
     *   `Repositories/`: Data access abstractions. `EfSessionRepository` contains the core logic for session and message persistence.
     *   `Data/`: EF Core `DbContext` and entities.
-    *   `Services/Gemini/GeminiChatClient.cs`: Concrete client for direct interaction with the Gemini API.
+    *   `Services/Gemini/GeminiChatClient.cs`: Concrete client for direct interaction with the Gemini API for chat.
+    *   `Services/Gemini/GeminiEmbeddingGenerator.cs`: Concrete client for direct interaction with the Gemini API for embeddings.
+    *   `Services/Chroma/ChromaClient.cs`: Client for interacting with the ChromaDB vector store.
+    *   `Services/Chroma/CustomChromaMemoryStore.cs`: Implementation of `IMemoryStore` for ChromaDB.
+    *   `Services/CodexService.cs`: Manages document chunking, embedding, and retrieval for RAG.
     *   `Utils/Gemini/RequestConverter.cs`: Handles conversion from application DTOs to `Mscc.GenerativeAI.GenerateContentRequest`.
     *   `Utils/Gemini/TokenCounter.cs`: Provides token counting and caching functionality.
-*   **Configuration:** `appsettings.json` for database connection, Gemini API key, etc. JSON property names are deserialized case-insensitively.
+*   **Configuration:** `appsettings.json` for database connection, Gemini API keys (chat and embed), ChromaDB endpoint, etc. JSON property names are deserialized case-insensitively.
 *   **Running:** `dotnet run`
 *   **Database Migrations:** `dotnet ef migrations add [Name]`, `dotnet ef database update`
 
 ## 4. Client Details (SovereignWorkshopClient)
 *   **Location:** `/home/founder/SovereignKingdom/SovereignWorkshop/SovereignWorkshopClient/`
-*   **Purpose:** User interface for interacting with the server.
+*   **Purpose:** User interface for interacting with the server, now including RAG document upload and context display.
 *   **Key Components:**
     *   `src/components/Chat.tsx`: The core component managing the chat UI, user input, and SignalR connection.
     *   `src/store/chatStore.ts`: Zustand store for managing all chat-related state.
@@ -54,6 +59,11 @@ The Sovereign Workshop is a full-stack application comprising a .NET (C#) backen
 *   **Attachment Handling:** When attachments are uploaded, the server saves the physical file and stores a reference (`AttachmentId`) in the `MessagePartEntity` instead of the large base64 `DataUri`, optimizing database storage.
 *   **Session Deletion:** When a session is deleted, the server uses a cascade delete in the database to remove all associated messages and attachments. It then deletes the corresponding session directory from the `Attachments` folder on the file system.
 *   **Direct Gemini API Interaction:** The application now directly constructs `Mscc.GenerativeAI.GenerateContentRequest` objects using a custom `RequestConverter` and sends them to the `GeminiChatClient`, bypassing the `Microsoft.Extensions.AI` abstraction layer and the `AbstractionMapper`.
+*   **Retrieval Augmented Generation (RAG):**
+    *   **Codex Upload:** Users can upload documents (Codexes) via the `CodexController`.
+    *   **Chunking & Embedding:** The `CodexService` chunks the document content and uses `GeminiEmbeddingGenerator` to create embeddings in batches (respecting API limits). These embeddings are then stored in ChromaDB via `CustomChromaMemoryStore`.
+    *   **Context Retrieval:** When a user sends a message, the `CodexService` embeds the user's query and retrieves the most relevant chunks from ChromaDB. This context is then prepended to the user's message before being sent to the Gemini chat model.
+    *   **Embedding Caching:** Embeddings are cached to prevent re-embedding on subsequent backend restarts, improving performance.
 
 ## 6. Message Control Flag Semantics
 The client is the source of truth for the business logic that sets three critical boolean flags on each message before it is persisted. This logic is centralized in the client's data mapping functions.
@@ -84,3 +94,7 @@ The project has undergone significant refactoring to fix a cascade of bugs relat
 *   **Ensured complete cleanup** of physical attachment folders when a session is deleted.
 *   **Stabilized SignalR connection** by preventing double-initialization in React 18's Strict Mode.
 *   **Resolved `Function calling config is set without function_declarations` error** by removing the `Microsoft.Extensions.AI` abstraction layer and directly constructing `Mscc.GenerativeAI.GenerateContentRequest` objects, allowing for precise tool configuration.
+*   **Implemented robust Gemini Embedding:** Addressed numerous issues including `oneof field '_model' is already set` errors, `NullReferenceException`, and `403 Forbidden` by implementing manual JSON construction, proper API key handling, and client-side batching.
+*   **Integrated ChromaDB:** Successfully integrated ChromaDB as a vector store, resolving `Collection ID is not a valid UUIDv4` errors, `400 Bad Request` during upsert, and race conditions during collection creation by correctly handling collection IDs, implementing robust "get or create" logic, and addressing case sensitivity in JSON serialization/deserialization.
+*   **Optimized RAG Pipeline:** Ensured efficient and reliable RAG by implementing client-side batching for embeddings, caching embeddings to prevent re-processing, and refining asynchronous operations.
+
