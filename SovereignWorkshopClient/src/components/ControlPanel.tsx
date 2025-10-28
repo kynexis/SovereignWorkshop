@@ -11,8 +11,7 @@ export const ControlPanel: React.FC = () => {
     const { messages, lastSavedMessageCount, isSessionSaved, currentSessionId, codexContent, setCodexContent } = useChatStore()
     const [showSessionList, setShowSessionList] = useState(false)
     const [showCodexManager, setShowCodexManager] = useState(false);
-    const [sessions, setSessions] = useState<SessionSummary[]>([])
-    const fileInputRef = useRef<HTMLInputElement>(null);
+    const [sessions, setSessions] = useState<SessionSummary[]>([]);
 
     // Hooks for settings state
     const {
@@ -58,24 +57,6 @@ export const ControlPanel: React.FC = () => {
         loadSessions()
     }, [])
 
-    // Effect to load codex content when currentSessionId changes
-    useEffect(() => {
-        async function loadCodex() {
-            if (currentSessionId) {
-                try {
-                    const codex = await api.getCodex(currentSessionId);
-                    setCodexContent(codex?.originalContent || null);
-                } catch (e) {
-                    console.error('Failed to load codex', e);
-                    setCodexContent(null);
-                }
-            } else {
-                setCodexContent(null);
-            }
-        }
-        loadCodex();
-    }, [currentSessionId, setCodexContent]);
-
     // Session Management Handlers
     const handleNewSession = () => {
         const store = useChatStore.getState()
@@ -96,23 +77,7 @@ export const ControlPanel: React.FC = () => {
         }
     }
 
-    const handleFileChange = async (event: React.ChangeEvent<HTMLInputElement>) => {
-        if (!currentSessionId) {
-            alert('Please create or load a session first.');
-            return;
-        }
-        const file = event.target.files?.[0];
-        if (file) {
-            try {
-                const uploadedCodex = await api.uploadCodex(currentSessionId, file);
-                setCodexContent(uploadedCodex?.originalContent || null);
-                alert('Genesis Block uploaded successfully!');
-            } catch (e) {
-                console.error('Failed to upload Genesis Block', e);
-                alert('Failed to upload Genesis Block');
-            }
-        }
-    };
+
 
     return (
         <div className="control-panel p-3">
@@ -248,7 +213,12 @@ export const ControlPanel: React.FC = () => {
 
             
 
-                        <CodexManagerModal show={showCodexManager} onClose={() => setShowCodexManager(false)} currentSessionId={currentSessionId} />
+            <CodexManagerModal 
+                show={showCodexManager} 
+                onClose={() => setShowCodexManager(false)} 
+                currentSessionId={currentSessionId} 
+                currentSessionCodexCollectionName={sessions.find(s => s.id === currentSessionId)?.codexCollectionName || null}
+            />
 
                     </div>
     )

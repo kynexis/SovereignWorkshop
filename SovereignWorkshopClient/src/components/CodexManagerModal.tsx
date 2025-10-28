@@ -5,6 +5,7 @@ interface CodexManagerModalProps {
     show: boolean;
     onClose: () => void;
     currentSessionId: string | null;
+    currentSessionCodexCollectionName: string | null;
 }
 
 export const CodexManagerModal: React.FC<CodexManagerModalProps> = ({ show, onClose, currentSessionId }) => {

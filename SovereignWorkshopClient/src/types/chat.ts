@@ -78,6 +78,7 @@ export interface SessionResponseDto {
     topP?: number;
     selectedModel?: string;
     attachments?: AttachmentMetadata[];
+    codexCollectionName?: string;
 }
 
 export interface UiMessage {
@@ -94,4 +95,5 @@ export interface SessionSummary {
     id: string;
     name: string;
     createdUtc: string;
+    codexCollectionName?: string;
 }

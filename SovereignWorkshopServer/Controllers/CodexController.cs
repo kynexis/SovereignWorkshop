@@ -1,6 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using SovereignWorkshopServer.Services;
-using SovereignWorkshopServer.Data.Entities;
+using SovereignWorkshopServer.Models;
 
 namespace SovereignWorkshopServer.Controllers;
 
@@ -18,24 +18,24 @@ public class CodexController : ControllerBase
     }
 
     [HttpPost("upload") ]
-    public async Task<IActionResult> Upload([FromForm] IFormFile file, [FromForm] string collectionName)
+    public async Task<IActionResult> Upload([FromForm] CodexUploadRequest request)
     {
-        if (file == null || file.Length == 0)
+        if (request.File == null || request.File.Length == 0)
         {
             return BadRequest("File is required.");
         }
 
-        if (string.IsNullOrWhiteSpace(collectionName))
+        if (string.IsNullOrWhiteSpace(request.CollectionName))
         {
             return BadRequest("Collection name is required.");
         }
 
-        using var reader = new StreamReader(file.OpenReadStream());
+        using var reader = new StreamReader(request.File.OpenReadStream());
         var content = await reader.ReadToEndAsync();
 
-        await _codexService.EmbedDocumentAsync(collectionName, file.FileName, content, CancellationToken.None);
+        await _codexService.EmbedDocumentAsync(request.CollectionName, request.File.FileName, content, CancellationToken.None);
 
-        return Ok(new { message = $"File embedded successfully into collection '{collectionName}'." });
+        return Ok(new { message = $"File embedded successfully into collection '{request.CollectionName}'." });
     }
 
     [Obsolete("This endpoint is session-bound and will be removed. Use the new /api/codex/upload endpoint instead.")]
