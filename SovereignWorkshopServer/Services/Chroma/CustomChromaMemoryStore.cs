@@ -1,4 +1,5 @@
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json;
 
 namespace SovereignWorkshopServer.Services.Chroma;
 
@@ -25,7 +26,7 @@ public class CustomChromaMemoryStore : IMemoryStore
         var collection = await _chromaClient.GetOrCreateCollectionAsync(collectionName, cancellationToken);
         if (collection != null)
         {
-            int? dim = collection.Dimension > 0 ? collection.Dimension : (int?)null;
+            var dim = collection.Dimension is > 0 ? collection.Dimension : null;
             _collectionNameToIdMap[collectionName] = (collection.Id, dim);
             _logger?.LogInformation("CreateCollection: cached collection {Name} -> id={Id}, dimension={Dim}",
                 collectionName, collection.Id, dim);
@@ -38,7 +39,7 @@ public class CustomChromaMemoryStore : IMemoryStore
         var outMap = new Dictionary<string, object>();
         foreach (var kvp in _collectionNameToIdMap)
         {
-            outMap[kvp.Key] = new { Id = kvp.Value.Id, ExpectedDimension = kvp.Value.ExpectedDimension };
+            outMap[kvp.Key] = new { kvp.Value.Id, kvp.Value.ExpectedDimension };
         }
 
         return outMap;
@@ -50,6 +51,7 @@ public class CustomChromaMemoryStore : IMemoryStore
         CancellationToken cancellationToken = default)
     {
         var cols = await _chromaClient.ListCollectionsAsync(cancellationToken);
+        // Return Dimension safely (null allowed) so diagnostics UI won't crash on deserialization.
         return cols.Select(c => new { c.Id, c.Name, c.Dimension });
     }
                 
@@ -100,7 +102,7 @@ public class CustomChromaMemoryStore : IMemoryStore
                 string.Equals(c.Name, collectionName, StringComparison.OrdinalIgnoreCase));
             if (existing != null)
             {
-                var dim = existing.Dimension > 0 ? existing.Dimension : (int?)null;
+                var dim = existing.Dimension is > 0 ? existing.Dimension : null;
                 _collectionNameToIdMap[collectionName] = (existing.Id, dim);
                 _logger?.LogInformation(
                     "Discovered existing Chroma collection for session {CollectionName} -> id={CollectionId}, dimension={Dim}",
@@ -376,8 +378,8 @@ public class CustomChromaMemoryStore : IMemoryStore
                 text: textValue,
                 description: string.Empty,
                 externalSourceName: null!,
-                additionalMetadata: System.Text.Json.JsonSerializer.Serialize(queryResult.Metadatas?[0]?[i] ??
-                                                                              new Dictionary<string, object>())
+                additionalMetadata: JsonSerializer.Serialize(queryResult.Metadatas?[0]?[i] ??
+                                                             new Dictionary<string, object>())
             );
 
             yield return (new MemoryRecord(metadata, null, null), relevance);

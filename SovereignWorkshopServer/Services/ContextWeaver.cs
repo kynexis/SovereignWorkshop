@@ -170,7 +170,7 @@ public class ContextWeaver : IContextWeaver
                                 // TODO: Use a more descriptive name for the collection.
                                 var collectionName = $"weave-summary-{sessionId}";
                                 
-                                await codexService.SaveAndEmbedCodexAsync(sessionId, collectionName, summaryFileName, batchSummary!, ct)
+                                await codexService.SaveAndEmbedCodexAsync(sessionId, collectionName, summaryFileName, batchSummary!, ct: ct)
                                     .ConfigureAwait(false);
 
 

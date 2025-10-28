@@ -30,7 +30,7 @@ public class CodexService : ICodexService
 
     public async Task<CodexEntity> SaveAndEmbedCodexAsync(Guid sessionId, string collectionName, string fileName,
         string content,
-        CancellationToken ct = default)
+        int dimension = 512, CancellationToken ct = default)
     {
         var existingCodex = await _db.Codexes.FirstOrDefaultAsync(c => c.SessionId == sessionId, ct);
 
@@ -83,10 +83,11 @@ public class CodexService : ICodexService
         var chunks = ChunkContent(content);
         var options = new MEA.EmbeddingGenerationOptions
         {
-            Dimensions = 512,
+            Dimensions = dimension,
             AdditionalProperties = new MEA.AdditionalPropertiesDictionary
                 { { "TaskType", Mscc.GenerativeAI.TaskType.RetrievalDocument } }
         };
+
 
         var allEmbeddings = new List<MEA.Embedding<float>>();
         const int batchSize = 100; // Gemini API limit
@@ -245,7 +246,7 @@ public class CodexService : ICodexService
             queryLen);
 
         // Read min relevance score from configuration or default to 0.75
-        var relevanceScore = 0.25;
+        var relevanceScore = 0.75;
         if (minRelevanceScore.HasValue)
         {
             relevanceScore = minRelevanceScore.Value;

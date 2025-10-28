@@ -127,7 +127,9 @@ public class ChromaClient
     {
         public string Id { get; set; } = string.Empty;
         public string Name { get; set; } = string.Empty;
-        public int Dimension { get; set; } = 0;
+        // Some Chroma instances may return null for dimension on existing collections;
+        // use nullable int to avoid deserialization errors when dimension == null.
+        public int? Dimension { get; set; }
     }
 
     public class ChromaQueryResult
