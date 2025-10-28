@@ -1,0 +1,144 @@
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using SovereignWorkshopServer.Data;
+using SovereignWorkshopServer.Interfaces;
+using SovereignWorkshopServer.Models;
+using SovereignWorkshopServer.Services;
+using SovereignWorkshopServer.Utils.BackgroundQueue;
+using Microsoft.Extensions.Hosting;
+using Microsoft.SemanticKernel.Memory;
+using SovereignWorkshopServer.Services.Chroma;
+
+# pragma warning disable SKEXP0001
+
+namespace SovereignWorkshopServer.Controllers;
+
+[ApiController]
+[Route("api/[controller]")]
+public class DiagnosticsController : ControllerBase
+{
+    private readonly IDiagnosticsService _diagnosticsService;
+    private readonly IBackgroundTaskQueue _queue;
+    private readonly ApplicationDbContext _db;
+    private readonly IHostEnvironment _env;
+    private readonly IMemoryStore _memoryStore;
+    private readonly IContextWeaver _weaver;
+    private readonly ILogger<DiagnosticsController> _logger;
+
+    public DiagnosticsController(IDiagnosticsService diagnosticsService, IBackgroundTaskQueue queue, ApplicationDbContext db, IHostEnvironment env, IMemoryStore memoryStore, IContextWeaver weaver, ILogger<DiagnosticsController> logger)
+    {
+        _diagnosticsService = diagnosticsService;
+        _queue = queue;
+        _db = db;
+        _env = env;
+        _memoryStore = memoryStore;
+        _weaver = weaver;
+        _logger = logger;
+    }
+
+    [HttpGet("latest-rag-operation")]
+    public IActionResult GetLatestRagOperation()
+    {
+        var details = _diagnosticsService.GetLatestRagOperation();
+        if (details == null)
+        {
+            return NotFound("No RAG operation has been recorded yet.");
+        }
+        return Ok(details);
+    }
+
+    [HttpGet("queue-status")]
+    public async Task<IActionResult> GetQueueStatus()
+    {
+        var queued = _queue.GetQueuedCount();
+        var sessionsCount = await _db.Sessions.CountAsync().ConfigureAwait(false);
+        var messagesCount = await _db.Messages.CountAsync().ConfigureAwait(false);
+        var partsCount = await _db.MessageParts.CountAsync().ConfigureAwait(false);
+        var recentErrors = _queue.GetRecentErrors();
+
+        return Ok(new
+        {
+            queued,
+            sessions = sessionsCount,
+            messages = messagesCount,
+            messageParts = partsCount,
+            recentErrors
+        });
+    }
+
+    [HttpPost("clear-errors")]
+    public IActionResult ClearRecentErrors()
+    {
+        _queue.ClearRecentErrors();
+        return NoContent();
+    }
+
+    [HttpGet("chroma-collections")]
+    public async Task<IActionResult> GetChromaCollections([FromQuery] bool refreshFromChroma = false, CancellationToken ct = default)
+    {
+        if (!_env.IsDevelopment())
+        {
+            return Forbid();
+        }
+
+        object? cached = null;
+        object? live = null;
+
+        if (_memoryStore is CustomChromaMemoryStore chromaStore)
+        {
+            cached = chromaStore.GetCachedCollectionsForDebug();
+            if (refreshFromChroma)
+            {
+                live = await chromaStore.GetLiveCollectionsForDebugAsync(ct);
+            }
+        }
+        else
+        {
+            cached = "Memory store is not CustomChromaMemoryStore";
+        }
+
+        return Ok(new { Cached = cached, Live = live });
+    }
+
+    [HttpPost("trigger-weave")]
+    public async Task<IActionResult> TriggerWeave([FromBody] List<GhostChatMessageDto>? messages, [FromQuery] string? conversationId = null)
+    {
+        if (messages == null || messages.Count == 0)
+            return BadRequest("Provide one or more GhostChatMessageDto in the request body.");
+
+        Func<List<GhostChatMessageDto>, string?, int?, Task> onArchived = (archived, summary, tokenCount) =>
+        {
+            _logger.LogInformation("Weaver callback: archived={Count} messages, conversationId={ConversationId}, tokens={Tokens}", archived.Count, conversationId, tokenCount);
+            if (!string.IsNullOrWhiteSpace(summary))
+                _logger.LogInformation("Weaver callback: batch summary: {Summary}", summary);
+            return Task.CompletedTask;
+        };
+
+        await _weaver.TriggerWeaveInBackgroundAsync(messages, conversationId, onArchived, HttpContext.RequestAborted);
+
+        return Ok(new { Message = "Weaver triggered", MessageCount = messages.Count, ConversationId = conversationId });
+    }
+
+    [HttpGet("trigger-weave/demo")]
+    public async Task<IActionResult> TriggerWeaveDemo([FromQuery] string? conversationId = null)
+    {
+        var demo = new List<GhostChatMessageDto>
+        {
+            new() { SemanticRole = "system", Contents = new List<ChatMessageContentPartDto> { new("System: Begin Demo Session") } },
+            new() { SemanticRole = "user", Contents = new List<ChatMessageContentPartDto> { new("User: This is a short test of the context weaver archive pipeline.") } },
+            new() { SemanticRole = "assistant", Contents = new List<ChatMessageContentPartDto> { new("Assistant: Acknowledged. Creating an archival summary for testing purposes.") } }
+        };
+
+        Func<List<GhostChatMessageDto>, string?, int?, Task> onArchived = (archived, summary, tokenCount) =>
+        {
+            _logger.LogInformation("Demo weaver callback: archived {Count} messages for conversation {ConversationId}. Tokens: {Tokens}", archived.Count, conversationId, tokenCount);
+            if (!string.IsNullOrWhiteSpace(summary))
+                _logger.LogInformation("Demo weaver callback: summary: {Summary}", summary);
+            return Task.CompletedTask;
+        };
+
+        await _weaver.TriggerWeaveInBackgroundAsync(demo, conversationId, onArchived, HttpContext.RequestAborted);
+
+        return Ok(new { Message = "Demo weave scheduled", ConversationId = conversationId, DemoCount = demo.Count });
+    }
+}

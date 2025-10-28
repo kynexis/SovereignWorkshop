@@ -16,6 +16,7 @@ using SovereignWorkshopServer.Interfaces;
 using SovereignWorkshopServer.Interfaces.Gemini;
 using SovereignWorkshopServer.Policies;
 using SovereignWorkshopServer.Services;
+using SovereignWorkshopServer.Services.BackgroundWorkers;
 using SovereignWorkshopServer.Services.Gemini;
 using SovereignWorkshopServer.Utils.BackgroundQueue;
 
@@ -96,12 +97,11 @@ builder.Services.AddScoped<ISessionRepository, EfSessionRepository>();
 builder.Services.AddScoped<IArchiveStore, EfArchiveStore>();
 
 // Register background queue and worker for session persistence
-builder.Services.AddSingleton<IBackgroundTaskQueue, BackgroundTaskQueue>(sp =>
-{
-    // small bounded capacity to provide backpressure; null/unbounded if you prefer
-    return new BackgroundTaskQueue(capacity: 1000);
-});
-builder.Services.AddHostedService<SovereignWorkshopServer.Services.BackgroundWorkers.SessionPersistenceWorker>();
+builder.Services.AddSingleton<IBackgroundTaskQueue, BackgroundTaskQueue>();
+builder.Services.AddSingleton<IDiagnosticsService, DiagnosticsService>();
+
+// Add hosted services
+builder.Services.AddHostedService<SessionPersistenceWorker>();
 
 
 // Register the concrete GeminiChatClient so controllers/services can resolve it.

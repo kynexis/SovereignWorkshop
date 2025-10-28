@@ -5,12 +5,12 @@ using SovereignWorkshopServer.Data;
 namespace SovereignWorkshopServer.Controllers;
 
 [ApiController]
-[Route("api/admin/archive")]
-public class ArchiveAdminController : ControllerBase
+[Route("api/archive-browser")]
+public class ArchiveBrowserController : ControllerBase
 {
     private readonly ApplicationDbContext _db;
 
-    public ArchiveAdminController(ApplicationDbContext db)
+    public ArchiveBrowserController(ApplicationDbContext db)
     {
         _db = db;
     }

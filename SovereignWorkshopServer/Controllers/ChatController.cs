@@ -30,11 +30,12 @@ public class ChatController : ControllerBase
     private readonly ApplicationDbContext _db;
     private readonly ICodexService _codexService;
     private readonly IContextWeaver _contextWeaver;
+    private readonly IDiagnosticsService _diagnosticsService;
 
     public ChatController(GeminiChatClient chatClient, ILogger<ChatController> logger,
         ISessionRepository sessionRepo, IHubContext<ChatHub> hub,
         IAttachmentStore attachmentStore, AttachmentsOptions attachOpts, IBackgroundTaskQueue bgQueue,
-        IServiceScopeFactory scopeFactory, ApplicationDbContext db, ICodexService codexService, IContextWeaver contextWeaver)
+        IServiceScopeFactory scopeFactory, ApplicationDbContext db, ICodexService codexService, IContextWeaver contextWeaver, IDiagnosticsService diagnosticsService)
     {
         _chatClient = chatClient;
         _logger = logger;
@@ -47,6 +48,7 @@ public class ChatController : ControllerBase
         _db = db;
         _codexService = codexService;
         _contextWeaver = contextWeaver;
+        _diagnosticsService = diagnosticsService;
     }
 
     [HttpPost]
@@ -85,12 +87,21 @@ public class ChatController : ControllerBase
         // RAG: Retrieve context from Codex and process it with ContextWeaver
         var userMessageText = string.Join(" ", req.Contents.Select(c => c.Text));
         var rawRetrievedContextChunks = await _codexService.GetContextForMessageAsync(sessionDataDto.Id, userMessageText, req.MinRelevanceScore, ct);
+        var processedContext = string.Empty;
+
         if (rawRetrievedContextChunks != null && rawRetrievedContextChunks.Any())
         {
-            var processedContext = await _contextWeaver.ProcessAndInjectContextAsync(rawRetrievedContextChunks, userMessageText, sessionDataDto.Messages, ct);
+            processedContext = await _contextWeaver.ProcessAndInjectContextAsync(rawRetrievedContextChunks, userMessageText, sessionDataDto.Messages, ct);
             var contextPart = new ChatMessageContentPartDto { Text = processedContext };
             req.Contents.Insert(0, contextPart);
         }
+
+        _diagnosticsService.LogRagOperation(new RagOperationDetails
+        {
+            UserQuery = userMessageText,
+            RawChunks = rawRetrievedContextChunks ?? new List<string>(),
+            ProcessedContext = processedContext
+        });
 
         // Build the request for the Gemini API
         var geminiRequest = await RequestConverter.ToGenerateContentRequestAsync(req, sessionDataDto.Messages, _attachmentStore, _attachOpts.BasePath, _logger);
