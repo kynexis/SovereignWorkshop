@@ -35,9 +35,13 @@ public class CodexController : ControllerBase
             using var reader = new StreamReader(file.OpenReadStream());
             var content = await reader.ReadToEndAsync();
 
-            var codex = await _codexService.SaveAndEmbedCodexAsync(sessionId, file.FileName, content, ct);
+        // For now, we'll use the session ID as the collection name, maintaining the old behavior for this endpoint.
+        // TODO: A more advanced implementation would allow the user to specify a collection name.
+        var collectionName = sessionId.ToString();
 
-            return Ok(codex);
+        var result = await _codexService.SaveAndEmbedCodexAsync(sessionId, collectionName, file.FileName, content, CancellationToken.None);
+
+            return Ok(result);
         }
         catch (Exception ex)
         {

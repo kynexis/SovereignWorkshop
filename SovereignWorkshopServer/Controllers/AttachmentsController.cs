@@ -1,6 +1,7 @@
 using SovereignWorkshopServer.Configuration;
 using SovereignWorkshopServer.Repositories;
 using SovereignWorkshopServer.Storage;
+using SovereignWorkshopServer.Models;
 
 namespace SovereignWorkshopServer.Controllers;
 
@@ -31,7 +32,7 @@ public class AttachmentsController : ControllerBase
         // Ensure session exists before saving attachment
         if (!sessionId.HasValue || await _sessionRepo.GetByIdAsync(sessionId.Value) == null)
         {
-            var newSession = await _sessionRepo.CreateAsync(new Repositories.SessionInternalDto
+            var newSession = await _sessionRepo.CreateAsync(new SessionInternalDto
             {
                 Id = sessionId ?? Guid.NewGuid(),
                 Name = $"session-{DateTime.UtcNow:yyyyMMddHHmmss}",

@@ -141,4 +141,46 @@ public class DiagnosticsController : ControllerBase
 
         return Ok(new { Message = "Demo weave scheduled", ConversationId = conversationId, DemoCount = demo.Count });
     }
+
+    [HttpGet("codex-collections")]
+    public async Task<IActionResult> GetCodexCollections(CancellationToken ct = default)
+    {
+        if (!_env.IsDevelopment())
+        {
+            return Forbid();
+        }
+
+        if (_memoryStore is not CustomChromaMemoryStore chromaStore)
+        {
+            return BadRequest("Memory store is not CustomChromaMemoryStore.");
+        }
+
+        var collections = new List<string>();
+        await foreach (var collection in chromaStore.GetCollectionsAsync(ct))
+        {
+            collections.Add(collection);
+        }
+        return Ok(collections);
+    }
+
+    [HttpPut("sessions/{sessionId:guid}/collection")]
+    public async Task<IActionResult> LinkSessionToCollection([FromRoute] Guid sessionId, [FromBody] LinkCollectionRequest request, CancellationToken ct = default)
+    {
+        if (!_env.IsDevelopment())
+        {
+            return Forbid();
+        }
+
+        var session = await _db.Sessions.FindAsync(new object[] { sessionId }, ct);
+        if (session == null)
+        {
+            return NotFound($"Session with ID {sessionId} not found.");
+        }
+
+        session.CodexCollectionName = request.CollectionName;
+        _db.Sessions.Update(session);
+        await _db.SaveChangesAsync(ct);
+
+        return Ok(new { Message = $"Session {sessionId} linked to collection {request.CollectionName}" });
+    }
 }

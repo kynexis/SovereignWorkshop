@@ -84,7 +84,7 @@ public class ChatHub : Hub
 
         // Retrieve or create session
         SessionEntityDto? sessionEntity;
-        SovereignWorkshopServer.Repositories.SessionInternalDto sessionDataDto; // Fully qualify the type
+        SessionInternalDto sessionDataDto; // Fully qualify the type
 
         if (sessionId.HasValue)
         {
@@ -92,7 +92,7 @@ public class ChatHub : Hub
             if (sessionEntity == null)
             {
                 // If session not found, create a new one
-                sessionDataDto = new SovereignWorkshopServer.Repositories.SessionInternalDto // Fully qualify
+                sessionDataDto = new SessionInternalDto // Fully qualify
                 {
                     Id = sessionId.Value,
                     Name = $"session-{DateTime.UtcNow:yyyyMMddHHmmss}",
@@ -109,7 +109,7 @@ public class ChatHub : Hub
         else
         {
             // Create a new session if no sessionId is provided
-            sessionDataDto = new SovereignWorkshopServer.Repositories.SessionInternalDto // Fully qualify
+            sessionDataDto = new SessionInternalDto // Fully qualify
             {
                 Id = Guid.NewGuid(),
                 Name = $"session-{DateTime.UtcNow:yyyyMMddHHmmss}",

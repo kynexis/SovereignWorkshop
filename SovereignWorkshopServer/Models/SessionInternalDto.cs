@@ -2,7 +2,7 @@ using SovereignWorkshopServer.Models;
 using SovereignWorkshopServer.Storage;
 using System.ComponentModel.DataAnnotations.Schema;
 
-namespace SovereignWorkshopServer.Repositories;
+namespace SovereignWorkshopServer.Models;
 
 public sealed record SessionInternalDto
 {

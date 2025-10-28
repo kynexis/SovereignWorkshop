@@ -167,7 +167,10 @@ public class ContextWeaver : IContextWeaver
                                 // ICodexService.SaveAndEmbedCodexAsync requires (sessionId, fileName, content, CancellationToken).
                                 // Generate a deterministic filename for this rolling summary and pass the cancellation token.
                                 var summaryFileName = $"weave-summary-{DateTime.UtcNow:yyyyMMddHHmmss}.md";
-                                await codexService.SaveAndEmbedCodexAsync(sessionId, summaryFileName, batchSummary!, ct)
+                                // TODO: Use a more descriptive name for the collection.
+                                var collectionName = $"weave-summary-{sessionId}";
+                                
+                                await codexService.SaveAndEmbedCodexAsync(sessionId, collectionName, summaryFileName, batchSummary!, ct)
                                     .ConfigureAwait(false);
 
 

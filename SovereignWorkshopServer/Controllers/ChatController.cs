@@ -65,16 +65,20 @@ public class ChatController : ControllerBase
         var clientMessageId = string.IsNullOrWhiteSpace(req.ClientMessageId) ? null : req.ClientMessageId;
 
         // Retrieve or create session
-        SessionInternalDto sessionDataDto;
+        SessionEntityDto? sessionDto = null;
         if (sessionId.HasValue)
         {
-            var sessionEntity = await _sessionRepo.GetByIdAsync(sessionId.Value);
-            sessionDataDto = sessionEntity?.SessionData ?? await CreateNewSessionAsync(sessionId.Value);
+            sessionDto = await _sessionRepo.GetByIdAsync(sessionId.Value);
         }
-        else
+
+        // If session doesn't exist, or no ID was provided, create a new one.
+        if (sessionDto == null)
         {
-            sessionDataDto = await CreateNewSessionAsync();
+            var newSessionInternalDto = await CreateNewSessionInternalDtoAsync(sessionId);
+            sessionDto = await _sessionRepo.CreateAsync(newSessionInternalDto);
         }
+
+        var sessionDataDto = sessionDto.SessionData;
 
         // Process attachments and create the user message DTO
         var (userDto, processedContents) = await ProcessAttachmentsAndCreateUserDto(req, sessionDataDto.Id, clientMessageId, ct);
@@ -86,14 +90,20 @@ public class ChatController : ControllerBase
 
         // RAG: Retrieve context from Codex and process it with ContextWeaver
         var userMessageText = string.Join(" ", req.Contents.Select(c => c.Text));
-        var rawRetrievedContextChunks = await _codexService.GetContextForMessageAsync(sessionDataDto.Id, userMessageText, req.MinRelevanceScore, ct);
-        var processedContext = string.Empty;
+        List<string>? rawRetrievedContextChunks = null;
+        string processedContext = string.Empty;
 
-        if (rawRetrievedContextChunks != null && rawRetrievedContextChunks.Any())
+        // Only perform RAG if a CodexCollectionName is linked to the session
+        if (!string.IsNullOrWhiteSpace(sessionDto.CodexCollectionName))
         {
-            processedContext = await _contextWeaver.ProcessAndInjectContextAsync(rawRetrievedContextChunks, userMessageText, sessionDataDto.Messages, ct);
-            var contextPart = new ChatMessageContentPartDto { Text = processedContext };
-            req.Contents.Insert(0, contextPart);
+            rawRetrievedContextChunks = await _codexService.GetContextForMessageAsync(sessionDto.CodexCollectionName, userMessageText, req.MinRelevanceScore, ct);
+
+            if (rawRetrievedContextChunks != null && rawRetrievedContextChunks.Any())
+            {
+                processedContext = await _contextWeaver.ProcessAndInjectContextAsync(rawRetrievedContextChunks, userMessageText, sessionDataDto.Messages, ct);
+                var contextPart = new ChatMessageContentPartDto { Text = processedContext };
+                req.Contents.Insert(0, contextPart);
+            }
         }
 
         _diagnosticsService.LogRagOperation(new RagOperationDetails
@@ -177,17 +187,15 @@ public class ChatController : ControllerBase
         return StatusCode(502, new { error = "No reply from chat service." });
     }
 
-    private async Task<SessionInternalDto> CreateNewSessionAsync(Guid? id = null)
+    private async Task<SessionInternalDto> CreateNewSessionInternalDtoAsync(Guid? id = null)
     {
-        var newSessionDto = new SessionInternalDto
+        return await Task.FromResult(new SessionInternalDto
         {
             Id = id ?? Guid.NewGuid(),
             Name = $"session-{DateTime.UtcNow:yyyyMMddHHmmss}",
             CreatedUtc = DateTime.UtcNow,
             Messages = new List<GhostChatMessageDto>()
-        };
-        await _sessionRepo.CreateAsync(newSessionDto);
-        return newSessionDto;
+        });
     }
 
     private async Task<(GhostChatMessageDto, List<ChatMessageContentPartDto>)> ProcessAttachmentsAndCreateUserDto(CreateMessageRequest req, Guid sessionId, string? clientMessageId, CancellationToken ct)
