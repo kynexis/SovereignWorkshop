@@ -35,6 +35,7 @@ export interface CreateMessageRequest {
     topK?: number
     presencePenalty?: number
     frequencyPenalty?: number
+    minRelevanceScore: number
     useGoogleSearch?: boolean
     useCodeExecution?: boolean
     useGrounding?: boolean

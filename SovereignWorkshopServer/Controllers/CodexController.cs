@@ -30,46 +30,18 @@ public class CodexController : ControllerBase
             return BadRequest("Collection name is required.");
         }
 
+        if (request.Dimension <= 0)
+        {
+            return BadRequest("Dimension must be a positive integer.");
+        }
+
         using var reader = new StreamReader(request.File.OpenReadStream());
         var content = await reader.ReadToEndAsync();
-
-        await _codexService.EmbedDocumentAsync(request.CollectionName, request.File.FileName, content, CancellationToken.None);
+        
+        // Pass the requested dimension through to the embedding logic
+        await _codexService.EmbedDocumentAsync(request.CollectionName, request.File.FileName, content, request.Dimension, CancellationToken.None);
 
         return Ok(new { message = $"File embedded successfully into collection '{request.CollectionName}'." });
-    }
-
-    [Obsolete("This endpoint is session-bound and will be removed. Use the new /api/codex/upload endpoint instead.")]
-    [HttpPost("{sessionId}")]
-    public async Task<IActionResult> UploadCodex(Guid sessionId, IFormFile file, CancellationToken ct)
-    {
-        if (file == null || file.Length == 0)
-        {
-            return BadRequest("No file uploaded.");
-        }
-
-        if (sessionId == Guid.Empty)
-        {
-            return BadRequest("Invalid Session ID.");
-        }
-
-        try
-        {
-            using var reader = new StreamReader(file.OpenReadStream());
-            var content = await reader.ReadToEndAsync();
-
-        // For now, we'll use the session ID as the collection name, maintaining the old behavior for this endpoint.
-        // TODO: A more advanced implementation would allow the user to specify a collection name.
-        var collectionName = sessionId.ToString();
-
-        var result = await _codexService.SaveAndEmbedCodexAsync(sessionId, collectionName, file.FileName, content, CancellationToken.None);
-
-            return Ok(result);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Error uploading codex for session {SessionId}", sessionId);
-            return StatusCode(500, new { error = "Error uploading codex", details = ex.Message });
-        }
     }
 
     [HttpGet("{sessionId}")]

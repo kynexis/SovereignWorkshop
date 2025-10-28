@@ -26,8 +26,6 @@ public sealed record CreateMessageRequest
     public bool? UseCodeExecution { get; init; }
     public bool? UseGrounding { get; init; }
     public string? SelectedModel { get; init; }
-
-    // New Tool Flags
     public bool? UseUrlContext { get; init; }
     public bool? UseComputerUse { get; init; }
     public bool? UseFileSearch { get; init; }

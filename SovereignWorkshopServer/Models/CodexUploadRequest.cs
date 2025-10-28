@@ -6,8 +6,10 @@ namespace SovereignWorkshopServer.Models;
 public class CodexUploadRequest
 {
     [Required]
-    public IFormFile File { get; set; }
+    public required IFormFile File { get; set; }
 
     [Required]
-    public string CollectionName { get; set; }
+    public required string CollectionName { get; set; }
+    [Required]
+    public required int Dimension { get; set; }
 }

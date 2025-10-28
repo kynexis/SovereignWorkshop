@@ -106,15 +106,16 @@ export async function appendMessagesToSession(sessionId: string, messages: Ghost
 }
 
 export async function uploadCodex(collectionName: string, file: File): Promise<void> {
-  const formData = new FormData();
-  formData.append('file', file);
-  formData.append('collectionName', collectionName);
-  
-  await api.post(`/api/codex/upload`, formData, {
-    headers: {
-      'Content-Type': 'multipart/form-data'
-    }
-  });
+    const formData = new FormData();
+    formData.append('file', file);
+    formData.append('collectionName', collectionName);
+    formData.append('dimension', '512'); // ensure dimension is sent (required by Chroma)
+
+    await api.post(`/api/codex/upload`, formData, {
+        headers: {
+            'Content-Type': 'multipart/form-data'
+        }
+    });
 }
 
 export async function getCodex(sessionId: string): Promise<{ id: string; fileName: string; originalContent: string; importedUtc: string; updatedUtc: string } | null> {
