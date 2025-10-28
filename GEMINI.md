@@ -12,8 +12,7 @@ The Sovereign Workshop is a full-stack application comprising a .NET (C#) backen
 *   **Entity Framework Core:** ORM for database interactions.
 *   **SignalR:** Real-time communication.
 *   **Mscc.GenerativeAI:** Direct integration with Gemini API for AI functionalities.
-*   **Semantic Kernel:** Orchestration framework for AI plugins and planning.
-    *   **Handlebars Planner:** Used for dynamic plan creation to process RAG context.
+*   **Semantic Kernel:** Orchestration framework for AI plugins and planning (now using Auto Function Calling).
 *   **Gemini API:** AI integration for chat, summarization, and **embeddings (RAG)**.
 *   **ChromaDB:** Vector database for Retrieval Augmented Generation (RAG).
 *   **SQLite (default):** Relational database.
@@ -29,17 +28,24 @@ The Sovereign Workshop is a full-stack application comprising a .NET (C#) backen
 *   **Location:** `/home/founder/SovereignKingdom/SovereignWorkshop/SovereignWorkshopServer/`
 *   **Purpose:** Provides RESTful APIs, manages chat sessions, messages, and attachments, and integrates with Gemini for AI functionalities, now including RAG.
 *   **Key Components:**
-    *   `Controllers/`: API endpoints. `ChatController` is the main entry point for new messages, triggers the `ContextWeaver`, and injects processed RAG context. `SessionsController` handles session lifecycle. `CodexController` handles RAG document uploads.
+    *   `Controllers/`: API endpoints.
+        *   `ChatController`: The main entry point for new messages. It now retrieves the `CodexCollectionName` from the `SessionEntity` to determine which RAG collection to query. It triggers the `ContextWeaver` and injects processed RAG context.
+        *   `SessionsController`: Handles session lifecycle.
+        *   `CodexController`: Handles RAG document uploads.
+        *   `DiagnosticsController`: Consolidates monitoring, debugging, and testing endpoints. Includes `latest-rag-operation` (for RAG pipeline observability), `queue-status`, `clear-errors`, `chroma-collections`, `trigger-weave`, and `trigger-weave/demo`.
+        *   `ArchiveBrowserController`: (Formerly `ArchiveAdminController`) Provides endpoints for browsing persisted archive volumes and summaries.
     *   `Hubs/ChatHub.cs`: SignalR hub for real-time chat.
     *   `Repositories/`: Data access abstractions. `EfSessionRepository` contains the core logic for session and message persistence.
     *   `Data/`: EF Core `DbContext` and entities.
+        *   `SessionEntity`: Now includes `CodexCollectionName` to link a session to a specific RAG collection.
     *   `Services/Gemini/GeminiChatClient.cs`: Concrete client for direct interaction with the Gemini API for chat.
     *   `Services/Gemini/GeminiEmbeddingGenerator.cs`: Concrete client for direct interaction with the Gemini API for embeddings.
     *   `Services/Chroma/ChromaClient.cs`: Client for interacting with the ChromaDB vector store.
     *   `Services/Chroma/CustomChromaMemoryStore.cs`: Implementation of `IMemoryStore` for ChromaDB.
-    *   `Services/CodexService.cs`: Manages document chunking, embedding, and retrieval for RAG.
-    *   `Services/ContextWeaver.cs`: The central orchestrator for memory management. Uses Semantic Kernel to intelligently process retrieved context and triggers background archival/summarization of long conversations.
+    *   `Services/CodexService.cs`: Manages document chunking, embedding, and retrieval for RAG. Now uses a `collectionName` directly for ChromaDB operations, allowing collections to be shared across sessions.
+    *   `Services/ContextWeaver.cs`: The central orchestrator for memory management. Uses Semantic Kernel's **Auto Function Calling** to intelligently process retrieved context and triggers background archival/summarization of long conversations.
     *   `Services/Plugins/ContextProcessingPlugin.cs`: A Semantic Kernel plugin containing functions for processing retrieved context (e.g., synthesis).
+    *   `Services/DiagnosticsService.cs`: A singleton service to cache and provide the latest RAG operation details for the `DiagnosticsController`.
     *   `Utils/Gemini/RequestConverter.cs`: Handles conversion from application DTOs to `Mscc.GenerativeAI.GenerateContentRequest`.
     *   `Utils/Gemini/TokenCounter.cs`: Provides token counting and caching functionality.
     *   `Utils/BackgroundQueue/`: Provides a robust background task queue for asynchronous operations like the `ContextWeaver`'s archival process.
@@ -64,9 +70,10 @@ The Sovereign Workshop is a full-stack application comprising a .NET (C#) backen
 *   **Attachment Handling:** When attachments are uploaded, the server saves the physical file and stores a reference (`AttachmentId`) in the `MessagePartEntity` instead of the large base64 `DataUri`, optimizing database storage.
 *   **Session Deletion:** When a session is deleted, the server uses a cascade delete in the database to remove all associated messages and attachments. It then deletes the corresponding session directory from the `Attachments` folder on the file system.
 *   **Direct Gemini API Interaction:** The application now directly constructs `Mscc.GenerativeAI.GenerateContentRequest` objects using a custom `RequestConverter` and sends them to the `GeminiChatClient`, bypassing the `Microsoft.Extensions.AI` abstraction layer and the `AbstractionMapper`.
-*   **Intelligent RAG & Context Weaving:**
-    *   **Retrieval:** When a user sends a message, the `CodexService` retrieves relevant raw context chunks from ChromaDB.
-    *   **Processing:** The `ChatController` passes these raw chunks to the `ContextWeaver`. The `ContextWeaver` then uses the **Semantic Kernel HandlebarsPlanner** to create and execute a plan. This plan leverages functions in the `ContextProcessingPlugin` to intelligently synthesize, condense, and format the raw chunks into a single, coherent context block.
+*   **Intelligent RAG & Context Weaving (Linked Collections):**
+    *   **Collection Linking:** Sessions can now be explicitly linked to a named ChromaDB collection via the `SessionEntity.CodexCollectionName` property. This allows multiple sessions to share the same RAG knowledge base.
+    *   **Retrieval:** When a user sends a message, the `ChatController` retrieves the `CodexCollectionName` from the current `SessionEntity`. If a collection is linked, the `CodexService` retrieves relevant raw context chunks from that specific ChromaDB collection.
+    *   **Processing:** The `ChatController` passes these raw chunks to the `ContextWeaver`. The `ContextWeaver` then uses **Semantic Kernel's Auto Function Calling** with `FunctionChoiceBehavior.Auto` to intelligently process (synthesize, condense, filter, prioritize) the raw chunks into a single, coherent context block.
     *   **Injection:** This final, processed context block is prepended to the user's message before being sent to the Gemini chat model.
 *   **Automatic Conversation Archival:**
     *   **Trigger:** After each turn, the `ChatController` checks the total token count of the conversation history.
@@ -106,6 +113,7 @@ The project has undergone significant refactoring to fix a cascade of bugs and i
 *   **Implemented robust Gemini Embedding:** Addressed numerous issues including `oneof field '_model' is already set` errors, `NullReferenceException`, and `403 Forbidden` by implementing manual JSON construction, proper API key handling, and client-side batching.
 *   **Integrated ChromaDB:** Successfully integrated ChromaDB as a vector store, resolving `Collection ID is not a valid UUIDv4` errors, `400 Bad Request` during upsert, and race conditions during collection creation by correctly handling collection IDs, implementing robust "get or create" logic, and addressing case sensitivity in JSON serialization/deserialization.
 *   **Optimized RAG Pipeline:** Ensured efficient and reliable RAG by implementing client-side batching for embeddings, caching embeddings to prevent re-processing, and refining asynchronous operations.
-*   **Integrated Semantic Kernel:** Implemented the `HandlebarsPlanner` to intelligently process and synthesize retrieved RAG context before injection into the primary LLM.
+*   **Integrated Semantic Kernel:** Implemented **Auto Function Calling** with `FunctionChoiceBehavior.Auto` to intelligently process and synthesize retrieved RAG context before injection into the primary LLM.
 *   **Automated Memory Management:** The `ContextWeaver` is now automatically triggered by the `ChatController` based on conversation token thresholds, and it uses a robust `IBackgroundTaskQueue` for its archival and summarization duties.
 *   **Enhanced Token Counting:** The `GeminiChatClient`'s token counting was improved to correctly account for attachments.
+*   **Refactored Diagnostics & Monitoring:** Consolidated various administrative and monitoring endpoints into a new `DiagnosticsController` (`/api/diagnostics`). Added a new endpoint (`/api/diagnostics/latest-rag-operation`) for real-time observability into the RAG pipeline. Renamed `ArchiveAdminController` to `ArchiveBrowserController` (`/api/archive-browser`) for clearer separation of concerns.

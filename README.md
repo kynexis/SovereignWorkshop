@@ -1,6 +1,6 @@
 # Sovereign Workshop
 
-Sovereign Workshop is a full-stack, AI-powered chat application designed for robust, real-time conversations, now featuring Retrieval Augmented Generation (RAG) capabilities. It features a .NET (C#) backend with SignalR and a React (TypeScript) frontend, leveraging the Gemini API for advanced AI capabilities.
+Sovereign Workshop is a full-stack, AI-powered chat application designed for robust, real-time conversations, now featuring a highly configurable and observable Retrieval Augmented Generation (RAG) system. It features a .NET (C#) backend with SignalR and a React (TypeScript) frontend, leveraging the Gemini API for advanced AI capabilities.
 
 The system is built for stability and extensibility, featuring persistent session storage, file attachments, and a clear separation between conversational and system-level messages.
 
@@ -16,8 +16,9 @@ The system is built for stability and extensibility, featuring persistent sessio
 ## Core Features
 
 *   **Real-time Chat:** Instant message delivery and UI updates via SignalR.
-*   **Intelligent RAG:** Utilizes Semantic Kernel to intelligently synthesize and inject context from uploaded documents and conversation history, providing more relevant and accurate AI responses.
+*   **Intelligent RAG with Linked Collections:** Utilizes Semantic Kernel's Auto Function Calling to intelligently synthesize and inject context. Sessions can now be linked to reusable RAG collections (Codexes), allowing multiple conversations to draw from the same knowledge base.
 *   **Automated Conversation Memory:** A `ContextWeaver` service automatically monitors conversation length, archives older parts of the discussion, and embeds summaries back into the vector database. This ensures a long-term, retrievable memory while keeping the active context window efficient.
+*   **Enhanced Diagnostics & Monitoring:** Dedicated diagnostic endpoints provide real-time visibility into the RAG pipeline's operation (retrieved chunks, processed context) and overall system health.
 *   **Session Persistence:** Chat history is saved to a database.
 *   **File Attachments:** Users can attach files (e.g., images) to messages. These are stored on the server's file system, with metadata in the database.
 *   **Metadata & Context Control:** A role-based system (`user`, `assistant`, `tool`, `system`, `developer`) with flags ensures that only relevant messages are sent to the AI, preventing context pollution from system or developer messages.
