@@ -6,7 +6,6 @@ using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Scalar.AspNetCore;
-using MEA = Microsoft.Extensions.AI;
 using SovereignWorkshopServer.Hubs;
 using SovereignWorkshopServer.Configuration;
 using SovereignWorkshopServer.Repositories;
@@ -137,7 +136,14 @@ builder.Services.AddSingleton<Kernel>(sp =>
     // Build kernel with Google connector using model + api key from GeminiChatClient
     var kernelBuilder = Kernel.CreateBuilder()
         .AddGoogleAIGeminiChatCompletion(gemini.Model, gemini.ApiKey);
-    return kernelBuilder.Build();
+
+    var kernel = kernelBuilder.Build();
+
+    // Import the lightweight native plugin once during Kernel construction.
+    // This avoids re-importing the plugin on every request and prevents duplicate key exceptions.
+    kernel.ImportPluginFromObject(new SovereignWorkshopServer.Services.Plugins.ContextProcessingPlugin(), "ContextProcessing");
+
+    return kernel;
 });
 
 

@@ -8,9 +8,8 @@ using SovereignWorkshopServer.Interfaces;
 using SovereignWorkshopServer.Models;
 using SovereignWorkshopServer.Utils.BackgroundQueue;
 using Microsoft.SemanticKernel;
-using Microsoft.SemanticKernel.Planning.Handlebars;
+using Microsoft.SemanticKernel.Connectors.Google;
 using SovereignWorkshopServer.Services.Gemini;
-using SovereignWorkshopServer.Services.Plugins;
 
 #pragma warning disable SKEXP0060
 
@@ -30,14 +29,14 @@ public class ContextWeaver : IContextWeaver
     private readonly GeminiChatClient _chatClient;
     private readonly Kernel _kernel;
     private const int DefaultArchiveRotationTokenLimit = 250_000;
- 
+
     public ContextWeaver(
-            IServiceScopeFactory scopeFactory,
-            ISummarizer summarizer,
-            ILogger<ContextWeaver> logger,
-            IBackgroundTaskQueue backgroundTaskQueue,
-            GeminiChatClient chatClient,
-            Kernel kernel)
+        IServiceScopeFactory scopeFactory,
+        ISummarizer summarizer,
+        ILogger<ContextWeaver> logger,
+        IBackgroundTaskQueue backgroundTaskQueue,
+        GeminiChatClient chatClient,
+        Kernel kernel)
     {
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
         _summarizer = summarizer ?? throw new ArgumentNullException(nameof(summarizer));
@@ -70,15 +69,20 @@ public class ContextWeaver : IContextWeaver
                 int overallTokenCount = -1;
                 try
                 {
-                    overallTokenCount = await _summarizer.CountTokensForMessagesAsync(currentConversation, conversationId, ct).ConfigureAwait(false);
+                    overallTokenCount = await _summarizer
+                        .CountTokensForMessagesAsync(currentConversation, conversationId, ct).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
                     _logger.LogWarning(ex, "Token counting failed; fallback selection will be used.");
                 }
 
-                var targetTokens = overallTokenCount > 0 ? Math.Max(1, overallTokenCount / 2) : DefaultArchiveRotationTokenLimit / 10;
-                var toArchive = await SelectArchiveBatchByTokenBudgetAsync(currentConversation, targetTokens, conversationId, ct).ConfigureAwait(false);
+                var targetTokens = overallTokenCount > 0
+                    ? Math.Max(1, overallTokenCount / 2)
+                    : DefaultArchiveRotationTokenLimit / 10;
+                var toArchive =
+                    await SelectArchiveBatchByTokenBudgetAsync(currentConversation, targetTokens, conversationId, ct)
+                        .ConfigureAwait(false);
 
                 if (!toArchive.Any())
                 {
@@ -101,7 +105,10 @@ public class ContextWeaver : IContextWeaver
                     // Create volume (resolved archiveStore will use the same scoped DbContext instance)
                     volumeInfo = await archiveStore.CreateArchiveVolumeAsync(conversationId, ct).ConfigureAwait(false);
 
-                    var jsonOptions = new System.Text.Json.JsonSerializerOptions { DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull };
+                    var jsonOptions = new System.Text.Json.JsonSerializerOptions
+                    {
+                        DefaultIgnoreCondition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingNull
+                    };
 
                     foreach (var msg in toArchive)
                     {
@@ -120,13 +127,15 @@ public class ContextWeaver : IContextWeaver
                     int? archivedTokenCount = null;
                     try
                     {
-                        var (summaryText, tokenCount) = await _summarizer.SummarizeBatchAsync(toArchive, conversationId, ct).ConfigureAwait(false);
+                        var (summaryText, tokenCount) = await _summarizer
+                            .SummarizeBatchAsync(toArchive, conversationId, ct).ConfigureAwait(false);
                         batchSummary = summaryText;
                         archivedTokenCount = tokenCount;
 
                         if (!string.IsNullOrWhiteSpace(batchSummary))
                         {
-                            await archiveStore.AppendRollingSummaryAsync(conversationId, batchSummary, ct).ConfigureAwait(false);
+                            await archiveStore.AppendRollingSummaryAsync(conversationId, batchSummary, ct)
+                                .ConfigureAwait(false);
                         }
                     }
                     catch (Exception ex)
@@ -134,87 +143,75 @@ public class ContextWeaver : IContextWeaver
                         _logger.LogWarning(ex, "Batch summarization failed; continuing without summary.");
                     }
 
-                                        // Commit transaction only after all writes succeed
+                    // Commit transaction only after all writes succeed
 
-                                        await tx.CommitAsync(ct).ConfigureAwait(false);
-
-                    
-
-                                        // 3) Embed the summary and store it in the vector database
-
-                                        if (!string.IsNullOrWhiteSpace(batchSummary))
-
-                                        {
-
-                                            if (Guid.TryParse(conversationId, out var sessionId))
-
-                                            {
-
-                                                try
-
-                                                {
-
-                                                    _logger.LogInformation("ContextWeaver: Embedding summary for session {SessionId}", sessionId);
-
-                                                    var codexService = scope.ServiceProvider.GetRequiredService<ICodexService>();
-
-                                                    // ICodexService.SaveAndEmbedCodexAsync requires (sessionId, fileName, content, CancellationToken).
-                                                    // Generate a deterministic filename for this rolling summary and pass the cancellation token.
-                                                    var summaryFileName = $"weave-summary-{DateTime.UtcNow:yyyyMMddHHmmss}.md";
-                                                    await codexService.SaveAndEmbedCodexAsync(sessionId, summaryFileName, batchSummary!, ct).ConfigureAwait(false);
+                    await tx.CommitAsync(ct).ConfigureAwait(false);
 
 
-                                                    _logger.LogInformation("ContextWeaver: Successfully embedded summary for session {SessionId}", sessionId);
+                    // 3) Embed the summary and store it in the vector database
 
-                                                }
+                    if (!string.IsNullOrWhiteSpace(batchSummary))
 
-                                                catch (Exception ex)
+                    {
+                        if (Guid.TryParse(conversationId, out var sessionId))
 
-                                                {
+                        {
+                            try
 
-                                                    _logger.LogError(ex, "ContextWeaver: Failed to embed summary for session {SessionId}", sessionId);
+                            {
+                                _logger.LogInformation("ContextWeaver: Embedding summary for session {SessionId}",
+                                    sessionId);
 
-                                                    // Do not rethrow; the archival was successful, and we don't want to fail the whole background task.
+                                var codexService = scope.ServiceProvider.GetRequiredService<ICodexService>();
 
-                                                }
+                                // ICodexService.SaveAndEmbedCodexAsync requires (sessionId, fileName, content, CancellationToken).
+                                // Generate a deterministic filename for this rolling summary and pass the cancellation token.
+                                var summaryFileName = $"weave-summary-{DateTime.UtcNow:yyyyMMddHHmmss}.md";
+                                await codexService.SaveAndEmbedCodexAsync(sessionId, summaryFileName, batchSummary!, ct)
+                                    .ConfigureAwait(false);
 
-                                            }
 
-                                            else
+                                _logger.LogInformation(
+                                    "ContextWeaver: Successfully embedded summary for session {SessionId}", sessionId);
+                            }
 
-                                            {
+                            catch (Exception ex)
 
-                                                _logger.LogWarning("ContextWeaver: Could not embed summary because conversationId '{ConversationId}' is not a valid Guid.", conversationId);
+                            {
+                                _logger.LogError(ex, "ContextWeaver: Failed to embed summary for session {SessionId}",
+                                    sessionId);
 
-                                            }
+                                // Do not rethrow; the archival was successful, and we don't want to fail the whole background task.
+                            }
+                        }
 
-                                        }
+                        else
 
-                    
+                        {
+                            _logger.LogWarning(
+                                "ContextWeaver: Could not embed summary because conversationId '{ConversationId}' is not a valid Guid.",
+                                conversationId);
+                        }
+                    }
 
-                                        // Invoke callback outside transaction
 
-                                        if (onArchived != null)
+                    // Invoke callback outside transaction
 
-                                        {
+                    if (onArchived != null)
 
-                                            try
+                    {
+                        try
 
-                                            {
+                        {
+                            await onArchived(toArchive, batchSummary, archivedTokenCount).ConfigureAwait(false);
+                        }
 
-                                                await onArchived(toArchive, batchSummary, archivedTokenCount).ConfigureAwait(false);
+                        catch (Exception cbEx)
 
-                                            }
-
-                                            catch (Exception cbEx)
-
-                                            {
-
-                                                _logger.LogWarning(cbEx, "onArchived callback failed.");
-
-                                            }
-
-                                        }
+                        {
+                            _logger.LogWarning(cbEx, "onArchived callback failed.");
+                        }
+                    }
                 }
                 catch
                 {
@@ -235,45 +232,44 @@ public class ContextWeaver : IContextWeaver
         });
     }
 
-    public async Task<string> ProcessAndInjectContextAsync(List<string> rawContextChunks, string userQuery, IReadOnlyList<GhostChatMessageDto> currentConversation, CancellationToken ct = default)
-     {
-         if (rawContextChunks == null || !rawContextChunks.Any()) return string.Empty;
-         
-        // Reuse the Kernel instance injected from DI (configured with the Google Gemini connector).
-        var kernel = _kernel;
-        kernel.ImportPluginFromObject(new ContextProcessingPlugin(), "ContextProcessing");
- 
-         var planner = new HandlebarsPlanner(new HandlebarsPlannerOptions { AllowLoops = true });
- 
-         var goal = """
-             Given a user's query and a list of retrieved context chunks, your goal is to create a single, concise, and relevant context block to help answer the query.
-             You must first synthesize the chunks into a coherent narrative, then condense the result to be under 1500 tokens, and finally format it as a single block of text.
-             """;
- 
-         try
-         {
-             // CreatePlanAsync expects KernelArguments (or null) as the 3rd param and CancellationToken as the 4th.
-             var plan = await planner.CreatePlanAsync(kernel, goal, arguments: new KernelArguments(), cancellationToken: ct).ConfigureAwait(false);
- 
-             _logger.LogInformation("ContextWeaver Plan: {Plan}", plan);
- 
-             var invokeArgs = new KernelArguments
-             {
-                 { "userQuery", userQuery },
-                 { "contextChunks", rawContextChunks }
-             };
- 
-             // HandlebarsPlan.InvokeAsync returns Task<string>.
-             var textResult = await plan.InvokeAsync(kernel, invokeArgs, ct).ConfigureAwait(false);
-             return textResult;
-         }
+    public async Task<string> ProcessAndInjectContextAsync(List<string> rawContextChunks, string userQuery,
+        IReadOnlyList<GhostChatMessageDto> currentConversation, CancellationToken ct = default)
+    {
+        if (rawContextChunks == null || !rawContextChunks.Any()) return string.Empty;
+
+        const string goal = """
+                            Given a user's query and a list of retrieved context chunks, your goal is to create a single, concise, and relevant context block to help answer the query.
+                            You must first synthesize the chunks into a coherent narrative, then condense the result to be under 1500 tokens, and finally format it as a single block of text.
+                            """;
+
+        var executionSettings = new GeminiPromptExecutionSettings
+        {
+            FunctionChoiceBehavior = FunctionChoiceBehavior.Auto()
+        };
+
+        var arguments = new KernelArguments(executionSettings)
+        {
+            { "userQuery", userQuery },
+            { "contextChunks", rawContextChunks }
+        };
+
+        try
+        {
+            var result = await _kernel.InvokePromptAsync(goal, arguments, cancellationToken: ct).ConfigureAwait(false);
+            var processedContent = result.GetValue<string>();
+
+            _logger.LogInformation("ContextWeaver successfully processed context using auto function calling.");
+
+            return processedContent ?? string.Empty;
+        }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "ContextWeaver failed to create or execute SK plan.");
+            _logger.LogError(ex, "ContextWeaver failed to process context with auto function calling.");
             // Fallback to simple concatenation
             return $"--- Retrieved Context ---\n{string.Join("\n---\n", rawContextChunks)}\n--- End Context ---";
         }
     }
+
     // Select a contiguous batch of messages from the start of the provided conversation
     // whose estimated token count is approximately limited by targetTokens.
     private async Task<List<GhostChatMessageDto>> SelectArchiveBatchByTokenBudgetAsync(
@@ -296,7 +292,8 @@ public class ContextWeaver : IContextWeaver
             {
                 // _summarizer expects an IReadOnlyList or a List depending on implementation.
                 // We pass a list with a single item to be safe.
-                tokensForMsg = await _summarizer.CountTokensForMessagesAsync(new List<GhostChatMessageDto> { msg }, conversationId, ct)
+                tokensForMsg = await _summarizer
+                    .CountTokensForMessagesAsync(new List<GhostChatMessageDto> { msg }, conversationId, ct)
                     .ConfigureAwait(false);
             }
             catch
