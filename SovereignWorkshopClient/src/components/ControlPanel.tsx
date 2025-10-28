@@ -4,11 +4,13 @@ import { useSettingsStore } from '../store/settingsStore'
 import * as api from '../services/api'
 import { SessionList } from './SessionList'
 import { SessionSummary } from '../types/chat'
+import { CodexManagerModal } from './CodexManagerModal';
 
 export const ControlPanel: React.FC = () => {
     // Hooks for chat and session state
     const { messages, lastSavedMessageCount, isSessionSaved, currentSessionId, codexContent, setCodexContent } = useChatStore()
     const [showSessionList, setShowSessionList] = useState(false)
+    const [showCodexManager, setShowCodexManager] = useState(false);
     const [sessions, setSessions] = useState<SessionSummary[]>([])
     const fileInputRef = useRef<HTMLInputElement>(null);
 
@@ -145,15 +147,7 @@ export const ControlPanel: React.FC = () => {
 
             <div className="section">
                 <div style={{ marginBottom: 6 }}>
-                    <div style={{ color: 'gray' }}>{codexContent ? codexContent.slice(0, 240) : 'Genesis block not loaded'}</div>
-                    <input
-                        type="file"
-                        ref={fileInputRef}
-                        style={{ display: 'none' }}
-                        onChange={handleFileChange}
-                        accept=".txt,.md"
-                    />
-                    <button onClick={() => fileInputRef.current?.click()}>Load Genesis Block...</button>
+                    <button onClick={() => setShowCodexManager(true)}>Manage Codex</button>
                 </div>
 
                 <div>
@@ -238,18 +232,24 @@ export const ControlPanel: React.FC = () => {
                 </select>
             </div>
 
-            <div className="section">
-                <h4>System Instructions (Mission Briefing)</h4>
-                <textarea value={systemInstructions} onChange={(e) => setSystemInstructions(e.target.value)} rows={6} style={{ width: '100%' }} />
-                <div style={{ fontSize: 12, color: 'gray', marginTop: 6 }}>
-                    Instructions provided here are sent with every message to guide the Ghost's immediate task.
-                </div>
-            </div>
+                        <div className="section">
 
-            <div className="section">
-                <h4>Codex Viewer</h4>
-                <textarea value={codexContent || ''} readOnly rows={6} style={{ width: '100%', background: '#2f2f34', color: '#f7f7f7', fontFamily: 'Consolas' }} />
-            </div>
-        </div>
+                            <h4>System Instructions (Mission Briefing)</h4>
+
+                            <textarea value={systemInstructions} onChange={(e) => setSystemInstructions(e.target.value)} rows={6} style={{ width: '100%' }} />
+
+                            <div style={{ fontSize: 12, color: 'gray', marginTop: 6 }}>
+
+                                Instructions provided here are sent with every message to guide the Ghost's immediate task.
+
+                            </div>
+
+                        </div>
+
+            
+
+                        <CodexManagerModal show={showCodexManager} onClose={() => setShowCodexManager(false)} currentSessionId={currentSessionId} />
+
+                    </div>
     )
 }

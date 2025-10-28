@@ -105,18 +105,28 @@ export async function appendMessagesToSession(sessionId: string, messages: Ghost
   await api.post(`/api/Sessions/${sessionId}/messages`, messages)
 }
 
-export async function uploadCodex(sessionId: string, file: File): Promise<{ id: string; fileName: string; originalContent: string; importedUtc: string; updatedUtc: string } | null> {
+export async function uploadCodex(collectionName: string, file: File): Promise<void> {
   const formData = new FormData();
   formData.append('file', file);
-  const res = await api.post(`/api/Codex/${sessionId}`, formData, {
+  formData.append('collectionName', collectionName);
+  
+  await api.post(`/api/codex/upload`, formData, {
     headers: {
       'Content-Type': 'multipart/form-data'
     }
   });
-  return res.data;
 }
 
 export async function getCodex(sessionId: string): Promise<{ id: string; fileName: string; originalContent: string; importedUtc: string; updatedUtc: string } | null> {
   const res = await api.get(`/api/Codex/${sessionId}`);
   return res.data;
+}
+
+export async function listCodexCollections(): Promise<string[]> {
+    const res = await api.get('/api/diagnostics/codex-collections');
+    return res.data as string[];
+}
+
+export async function linkSessionToCollection(sessionId: string, collectionName: string): Promise<void> {
+    await api.put(`/api/diagnostics/sessions/${sessionId}/collection`, { collectionName });
 }
