@@ -131,11 +131,81 @@ public class CodexService : ICodexService
                     chunks.Count, allEmbeddings.Count, sessionId);
             }
     
-            return existingCodex;
-        }
-    
-        public async Task<CodexEntity?> GetCodexBySessionIdAsync(Guid sessionId, CancellationToken ct = default)
-        {
+                    return existingCodex;
+                }
+            
+                public async Task EmbedDocumentAsync(string collectionName, string fileName, string content, CancellationToken ct = default)
+                {
+                    // This will either create the collection or do nothing if it already exists.
+                    await _memoryStore.CreateCollectionAsync(collectionName, ct);
+            
+                    // Now, retrieve the ID that was cached during the GetOrCreate call.
+                    string? collectionId = null;
+                    if (_memoryStore is CustomChromaMemoryStore chromaMemoryStore)
+                    {
+                        collectionId = await chromaMemoryStore.GetCollectionIdAsync(collectionName, ct);
+                    }
+            
+                    if (string.IsNullOrEmpty(collectionId))
+                    {
+                        throw new InvalidOperationException(
+                            $"Could not retrieve ChromaDB collection ID for collection name '{collectionName}'.");
+                    }
+            
+                    var chunks = ChunkContent(content);
+                    var options = new MEA.EmbeddingGenerationOptions
+                    {
+                        Dimensions = 512,
+                        AdditionalProperties = new MEA.AdditionalPropertiesDictionary
+                            { { "TaskType", Mscc.GenerativeAI.TaskType.RetrievalDocument } }
+                    };
+            
+                    var allEmbeddings = new List<MEA.Embedding<float>>();
+                    const int batchSize = 100; // Gemini API limit
+            
+                    for (int i = 0; i < chunks.Count; i += batchSize)
+                    {
+                        var batchChunks = chunks.Skip(i).Take(batchSize).ToList();
+                        var batchEmbeddings = await _embeddingGenerator.GenerateBatchEmbeddingsAsync(batchChunks, options, ct);
+                        allEmbeddings.AddRange(batchEmbeddings);
+            
+                        // Log embedding batch info for debugging dimensionality mismatches
+                        var firstLen = batchEmbeddings.FirstOrDefault()?.Vector.Length ?? 0;
+                        _logger.LogInformation(
+                            "Generated {BatchCount} embeddings for collection {CollectionName} (batch starting at index {StartIndex}). First embedding length = {Len}",
+                            batchEmbeddings.Count, collectionName, i, firstLen);
+                    }
+            
+                    if (allEmbeddings.Count == chunks.Count)
+                    {
+                        var memoryRecords = new List<MemoryRecord>();
+                        for (int i = 0; i < chunks.Count; i++)
+                        {
+                            memoryRecords.Add(MemoryRecord.LocalRecord(
+                                id: $"chunk-{i}",
+                                text: chunks[i],
+                                embedding: allEmbeddings[i].Vector,
+                                description: null
+                            ));
+                        }
+            
+                        await foreach (var id in _memoryStore.UpsertBatchAsync(collectionName, memoryRecords, ct))
+                        {
+                            // Process IDs if needed, otherwise just iterate to ensure completion
+                        }
+            
+                        _logger.LogInformation("Saved {ChunkCount} chunks to memory for collection {CollectionName}", chunks.Count,
+                            collectionName);
+                    }
+                    else
+                    {
+                        _logger.LogWarning(
+                            "Mismatch between chunk count ({ChunkCount}) and embedding count ({EmbeddingCount}) for collection {CollectionName}. Aborting upsert.",
+                            chunks.Count, allEmbeddings.Count, collectionName);
+                    }
+                }
+            
+                public async Task<CodexEntity?> GetCodexBySessionIdAsync(Guid sessionId, CancellationToken ct = default)        {
             return await _db.Codexes.AsNoTracking().FirstOrDefaultAsync(c => c.SessionId == sessionId, ct);
         }
     

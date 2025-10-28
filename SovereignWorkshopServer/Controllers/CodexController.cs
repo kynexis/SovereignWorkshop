@@ -17,6 +17,28 @@ public class CodexController : ControllerBase
         _logger = logger;
     }
 
+    [HttpPost("upload") ]
+    public async Task<IActionResult> Upload([FromForm] IFormFile file, [FromForm] string collectionName)
+    {
+        if (file == null || file.Length == 0)
+        {
+            return BadRequest("File is required.");
+        }
+
+        if (string.IsNullOrWhiteSpace(collectionName))
+        {
+            return BadRequest("Collection name is required.");
+        }
+
+        using var reader = new StreamReader(file.OpenReadStream());
+        var content = await reader.ReadToEndAsync();
+
+        await _codexService.EmbedDocumentAsync(collectionName, file.FileName, content, CancellationToken.None);
+
+        return Ok(new { message = $"File embedded successfully into collection '{collectionName}'." });
+    }
+
+    [Obsolete("This endpoint is session-bound and will be removed. Use the new /api/codex/upload endpoint instead.")]
     [HttpPost("{sessionId}")]
     public async Task<IActionResult> UploadCodex(Guid sessionId, IFormFile file, CancellationToken ct)
     {
