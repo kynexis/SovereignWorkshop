@@ -1,3 +1,4 @@
+using System.ClientModel;
 using DotNetEnv;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -5,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using OpenAI;
 using Polly;
 using Scalar.AspNetCore;
 using SovereignWorkshopServer.Hubs;
@@ -21,6 +23,8 @@ using SovereignWorkshopServer.Services.BackgroundWorkers;
 using SovereignWorkshopServer.Services.Gemini;
 using SovereignWorkshopServer.Utils;
 using SovereignWorkshopServer.Utils.BackgroundQueue;
+
+#pragma warning disable SKEXP0010
 
 Env.Load();
 
@@ -111,19 +115,43 @@ builder.Services.AddHttpClient<GeminiChatClient>()
     .AddPolicyHandler((sp, request) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
 
 // Register a singleton Kernel instance so ContextWeaver and others can reuse it.
-// The Kernel is configured with the Google Gemini connector using the same GeminiChatClient settings.
 builder.Services.AddSingleton<Kernel>(sp =>
 {
-    var gemini = sp.GetRequiredService<GeminiChatClient>(); // ensure GeminiChatClient registered earlier
+    var kernelBuilder = Kernel.CreateBuilder();
 
-    // Build kernel with Google connector using model + api key from GeminiChatClient
-    var kernelBuilder = Kernel.CreateBuilder()
-        .AddGoogleAIGeminiChatCompletion(gemini.Model, gemini.ApiKey);
+    var config = sp.GetRequiredService<IConfiguration>();
+    var llmSettings = config.GetSection("LLMSettings").Get<LLMSettings>() ?? new LLMSettings();
+
+    if (llmSettings.UseGemini)
+    {
+        kernelBuilder.AddGoogleAIGeminiChatCompletion(llmSettings.GeminiModelName ?? "gemini-pro", llmSettings.GeminiApiKey ?? string.Empty);
+    }
+
+    if (llmSettings.UseLocalLLM)
+    {
+        kernelBuilder.AddOpenAIChatCompletion(
+            modelId: llmSettings.LocalLLMModelName ?? "llama3",
+            apiKey: "sk-no-key-required",
+            endpoint: new Uri(llmSettings.LocalLLMEndpoint ?? "http://localhost:11434/v1"));
+
+        if (llmSettings.UseLocalEmbedding)
+        {
+            var clientOptions = new OpenAIClientOptions
+            {
+                Endpoint = new Uri(llmSettings.LocalLLMEndpoint ?? "http://localhost:11434/v1")
+            };
+            var credential = new ApiKeyCredential("sk-no-key-required");
+            var openAIEmbeddingClient = new OpenAIClient(credential, clientOptions);
+
+            kernelBuilder.AddOpenAIEmbeddingGenerator(
+                modelId: llmSettings.LocalEmbeddingModelName ?? "nomic-embed-text",
+                openAIClient: openAIEmbeddingClient);
+        }
+    }
 
     var kernel = kernelBuilder.Build();
 
     // Import the lightweight native plugin once during Kernel construction.
-    // This avoids re-importing the plugin on every request and prevents duplicate key exceptions.
     kernel.ImportPluginFromObject(new SovereignWorkshopServer.Services.Plugins.ContextProcessingPlugin(), "ContextProcessing");
 
     return kernel;
@@ -132,6 +160,24 @@ builder.Services.AddSingleton<Kernel>(sp =>
 
 // Register the ITokenCountingChatClient so consumers can depend on the interface.
 builder.Services.AddSingleton<ITokenCountingChatClient>(sp => sp.GetRequiredService<GeminiChatClient>());
+
+// Register the new abstracted LLM client based on configuration
+builder.Services.AddSingleton<ILLMClient>(sp =>
+{
+    var config = sp.GetRequiredService<IConfiguration>();
+    var llmSettings = config.GetSection("LLMSettings").Get<LLMSettings>() ?? new LLMSettings();
+
+    if (llmSettings.UseLocalLLM)
+    {
+        var kernel = sp.GetRequiredService<Kernel>();
+        var logger = sp.GetRequiredService<ILogger<SKLLMClientAdapter>>();
+        return new SKLLMClientAdapter(kernel, logger);
+    }
+    else
+    {
+        return sp.GetRequiredService<GeminiChatClient>();
+    }
+});
 
 // Register Codex service
 builder.Services.AddScoped<ICodexService, CodexService>();

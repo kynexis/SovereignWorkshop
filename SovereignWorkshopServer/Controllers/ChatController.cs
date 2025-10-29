@@ -19,7 +19,7 @@ namespace SovereignWorkshopServer.Controllers;
 [Route("api/[controller]")]
 public class ChatController : ControllerBase
 {
-    private readonly GeminiChatClient _chatClient;
+    private readonly ILLMClient _chatClient;
     private readonly ILogger<ChatController> _logger;
     private readonly ISessionRepository _sessionRepo;
     private readonly IServiceScopeFactory _scopeFactory;
@@ -32,7 +32,7 @@ public class ChatController : ControllerBase
     private readonly IContextWeaver _contextWeaver;
     private readonly IDiagnosticsService _diagnosticsService;
 
-    public ChatController(GeminiChatClient chatClient, ILogger<ChatController> logger,
+    public ChatController(ILLMClient chatClient, ILogger<ChatController> logger,
         ISessionRepository sessionRepo, IHubContext<ChatHub> hub,
         IAttachmentStore attachmentStore, AttachmentsOptions attachOpts, IBackgroundTaskQueue bgQueue,
         IServiceScopeFactory scopeFactory, ApplicationDbContext db, ICodexService codexService, IContextWeaver contextWeaver, IDiagnosticsService diagnosticsService)
@@ -114,13 +114,21 @@ public class ChatController : ControllerBase
         });
 
         // Build the request for the Gemini API
-        var geminiRequest = await RequestConverter.ToGenerateContentRequestAsync(req, sessionDataDto.Messages, _attachmentStore, _attachOpts.BasePath, _logger);
+        var llmRequest = new LLMRequest();
+        foreach (var message in sessionDataDto.Messages)
+        {
+            llmRequest.History.Add(new LLMMessage
+            {
+                Role = message.SemanticRole.Equals("Assistant", StringComparison.OrdinalIgnoreCase) ? "model" : "user",
+                Content = string.Join(" ", message.Contents.Select(c => c.Text))
+            });
+        }
 
-        // Get the response from the Gemini API
-        GenerateContentResponse chatResponse;
+        // Get the response from the LLM
+        LLMResponse chatResponse;
         try
         {
-            chatResponse = await _chatClient.GetResponseAsync(geminiRequest, null, ct).ConfigureAwait(false);
+            chatResponse = await _chatClient.GetResponseAsync(llmRequest, ct).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -129,9 +137,9 @@ public class ChatController : ControllerBase
         }
 
         // Process and persist the assistant's response
-        if (chatResponse.Candidates != null)
+        if (chatResponse != null)
         {
-            var assistantText = chatResponse.Candidates.FirstOrDefault()?.Content?.Parts.FirstOrDefault()?.Text ?? string.Empty;
+            var assistantText = chatResponse.Content;
             var assistantDto = CreateAssistantDto(sessionDataDto.Id, assistantText);
             sessionDataDto.Messages.Add(assistantDto);
             await PersistAndBroadcastAssistantMessage(sessionDataDto.Id, assistantDto, ct);

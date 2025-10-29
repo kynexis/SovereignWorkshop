@@ -2,6 +2,7 @@ using System.Collections;
 using System.Collections.Concurrent;
 using Mscc.GenerativeAI;
 using SovereignWorkshopServer.Interfaces.Gemini;
+using SovereignWorkshopServer.Interfaces;
 using SovereignWorkshopServer.Models;
 using SovereignWorkshopServer.Utils;
 using JsonSerializer = System.Text.Json.JsonSerializer;
@@ -9,7 +10,7 @@ using SovereignWorkshopServer.Utils.Gemini;
 
 namespace SovereignWorkshopServer.Services.Gemini;
 
-public sealed class GeminiChatClient : ITokenCountingChatClient
+public sealed class GeminiChatClient : ITokenCountingChatClient, ILLMClient
 {
     /// <summary>
     /// Gets the Gemini model that is used to communicate with.
@@ -94,6 +95,28 @@ public sealed class GeminiChatClient : ITokenCountingChatClient
         }
     }
 
+    public async Task<LLMResponse> GetResponseAsync(
+        LLMRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (_client == null) throw new InvalidOperationException();
+
+        var geminiRequest = new GenerateContentRequest();
+        foreach (var message in request.History)
+        {
+            geminiRequest.Contents.Add(new Content
+            {
+                Role = message.Role,
+                Parts = new List<IPart> { new TextData { Text = message.Content } }
+            });
+        }
+
+        var response = await _client.GenerateContent(geminiRequest, null, cancellationToken);
+        var content = response.Candidates.FirstOrDefault()?.Content?.Parts.FirstOrDefault()?.Text ?? string.Empty;
+
+        return new LLMResponse { Content = content };
+    }
+
     public async Task<GenerateContentResponse> GetResponseAsync(
         GenerateContentRequest request,
         RequestOptions? requestOptions = null,
@@ -113,18 +136,13 @@ public sealed class GeminiChatClient : ITokenCountingChatClient
         return await TokenCounter.CountTokensAsync(_client, request, cancellationToken);
     }
 
-    public async Task<int> CountTokensForMessagesAsync(IEnumerable<GhostChatMessageDto> messages,
-        string? conversationId, CancellationToken cancellationToken = default)
+    public async Task<int> CountTokensForMessagesAsync(IEnumerable<GhostChatMessageDto> messages, string? conversationId, CancellationToken cancellationToken = default)
     {
         if (messages == null) return 0;
 
         var contents = messages.Select(dto =>
         {
-            // Build parts from textual content and include lightweight placeholders for attachments so token
-            // counting accounts for them but we don't embed full base64/data in the request.
             var parts = new List<IPart>();
-
-            // Add each text part as usual
             if (dto.Contents != null)
             {
                 foreach (var p in dto.Contents)
@@ -133,20 +151,13 @@ public sealed class GeminiChatClient : ITokenCountingChatClient
                     {
                         parts.Add(new TextData { Text = p.Text });
                     }
-
-                    // If the part refers to an attachment (client-side attachmentId or dataUri), add a short placeholder.
-                    // This ensures token counting includes a small footprint for attachments without embedding binary data.
-                    if (!string.IsNullOrWhiteSpace(p.AttachmentId) || !string.IsNullOrWhiteSpace(p.DataUri) ||
-                        !string.IsNullOrWhiteSpace(p.MediaType))
+                    if (!string.IsNullOrWhiteSpace(p.AttachmentId) || !string.IsNullOrWhiteSpace(p.DataUri) || !string.IsNullOrWhiteSpace(p.MediaType))
                     {
-                        // Use an intentionally small, predictable tokenizable placeholder.
                         var placeholder = $"[attachment:{(p.AttachmentId ?? p.MediaType ?? "file")}]";
                         parts.Add(new TextData { Text = placeholder });
                     }
                 }
             }
-
-            // If there were no textual nor attachment parts, include an empty text part to avoid zero-length contents.
             if (parts.Count == 0) parts.Add(new TextData { Text = string.Empty });
 
             return new Content
@@ -164,14 +175,12 @@ public sealed class GeminiChatClient : ITokenCountingChatClient
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Token counting failed in GeminiSummarizer; falling back to length heuristic.");
+            _logger.LogWarning(ex, "Token counting failed; falling back to length heuristic.");
             var approx = string.Join("\n", messages.SelectMany(m => m.Contents.Select(c => c.Text ?? string.Empty)));
-            // Estimate includes attachments as small placeholders: add a small amount per attachment
             var attachmentCount = messages.Sum(m => m.Contents.Count(p =>
                 !string.IsNullOrWhiteSpace(p.AttachmentId) || !string.IsNullOrWhiteSpace(p.DataUri) ||
                 !string.IsNullOrWhiteSpace(p.MediaType)));
-            var approxWithAttachments =
-                approx.Length + (attachmentCount * 32); // rough additional char cost per attachment
+            var approxWithAttachments = approx.Length + (attachmentCount * 32);
             return Math.Max(1, approxWithAttachments / 4);
         }
     }
