@@ -40,18 +40,19 @@ public sealed class GeminiChatClient : ITokenCountingChatClient
     /// <param name="apiKey">API key provided by Google AI Studio (may be null).</param>
     /// <param name="model">Model to use (optional).</param>
     /// <param name="logger">Logger injected from DI.</param>
-    public GeminiChatClient(string? apiKey = null, string? model = null, ILogger<GeminiChatClient>? logger = null)
+    public GeminiChatClient(string? apiKey = null, string? model = null, ILogger<GeminiChatClient>? logger = null, IHttpClientFactory? httpClientFactory = null)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         Model = model ?? DefaultFlashModel;
         ApiKey = apiKey ?? string.Empty;
         var chosenModel = model ?? DefaultFlashModel;
+        _injectedHttpClientFactory = httpClientFactory;
+
         try
         {
             if (!string.IsNullOrWhiteSpace(apiKey))
             {
-                // Try GoogleAI with apiKey first.
-                var genAi = new GoogleAI(apiKey);
+                var genAi = new GoogleAI(apiKey, httpClientFactory: _injectedHttpClientFactory);
                 _client = genAi.GenerativeModel(chosenModel);
                 _logger.LogDebug("SovereignGeminiClient created using GoogleAI apiKey. Model={Model}", chosenModel);
             }
@@ -62,65 +63,17 @@ public sealed class GeminiChatClient : ITokenCountingChatClient
             _client = null;
         }
 
-        // If _client wasn't initialized with apiKey, attempt VertexAI fallback using env vars.
         if (_client == null)
         {
             if (!string.IsNullOrWhiteSpace(GcpProjectId))
             {
                 try
                 {
-                    // Acquire ADC credential so we can explicitly refresh later or use it inside handler.
-                    try
-                    {
-                        _googleCredential = GoogleCredential.GetApplicationDefaultAsync().GetAwaiter().GetResult();
-                    }
-                    catch (Exception credEx)
-                    {
-                        _logger.LogDebug(credEx, "Failed to get ADC credential.");
-                    }
-
-                    // Build an IHttpClientFactory that will provide HttpClients which refresh Authorization per-request.
-                    IHttpClientFactory? customFactory = null;
-                    if (_googleCredential != null)
-                    {
-                        var handler = new RefreshingAuthHandler(_googleCredential);
-                        // Set HttpClient timeout to 3 minutes (180 seconds)
-                        customFactory = new SingleClientFactory(handler, timeout: TimeSpan.FromSeconds(180));
-                        _injectedHttpClientFactory = customFactory;
-                    }
-
-                    // Pass the factory into the VertexAI ctor (preferred) so it is used when building GenerativeModel.
-                    var genAi = customFactory != null
-                        ? new VertexAI(projectId: GcpProjectId, region: GcpRegion, endpointId: null, apiVersion: null,
-                            httpClientFactory: customFactory)
-                        : new VertexAI(projectId: GcpProjectId, region: GcpRegion);
-
+                    var genAi = new VertexAI(projectId: GcpProjectId, region: GcpRegion, httpClientFactory: _injectedHttpClientFactory);
                     _client = genAi.GenerativeModel(chosenModel);
                     _logger.LogDebug(
                         "SovereignGeminiClient created using VertexAI fallback. Project={ProjectId}, Region={Region}, Model={Model}",
                         GcpProjectId, GcpRegion, chosenModel);
-
-
-                    // Start a periodic timer to refresh ADC token if we have a credential.
-                    if (_googleCredential != null)
-                    {
-                        // Schedule the timer to call RefreshAdcToken periodically.
-                        _tokenRefreshTimer = new Timer(
-                            async void (_) =>
-                            {
-                                try
-                                {
-                                    await RefreshAdcTokenAsync().ConfigureAwait(false);
-                                }
-                                catch (Exception tEx)
-                                {
-                                    _logger.LogWarning(tEx, "ADC token refresh timer callback failed.");
-                                }
-                            },
-                            null,
-                            _tokenRefreshInterval,
-                            _tokenRefreshInterval);
-                    }
                 }
                 catch (Exception e)
                 {

@@ -34,13 +34,6 @@ global using Microsoft.AspNetCore.SignalR; // SignalR
 global using Microsoft.AspNetCore.Authorization; // Authorization
 global using Microsoft.AspNetCore.Http; // HTTP
 
-// --- Polly (Policies) ---
-global using Polly; // Polly
-global using Polly.Bulkhead; // Bulkhead
-global using Polly.CircuitBreaker; // Circuit Breaker
-global using Polly.Timeout; // Timeout
-global using Polly.Retry; // Retry
-
 
 // --- Google APIs ---
 global using Google.Apis.Auth.OAuth2; // Google authentication
@@ -78,8 +71,3 @@ global using Microsoft.SemanticKernel.AudioToText; // audio-to-text
 global using Microsoft.SemanticKernel.TextToAudio; // text-to-audio
 global using Microsoft.SemanticKernel.ImageToText; // image-to-text
 global using Microsoft.SemanticKernel.TextToImage; // text-to-image
-
-// --- Third-Party Libraries ---
-// global using Newtonsoft.Json; // JSON serialization/deserialization
-// global using Newtonsoft.Json.Linq; // working with JSON objects
-// global using Newtonsoft.Json.Serialization; // JSON serialization settings

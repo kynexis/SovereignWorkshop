@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using Polly;
 using Scalar.AspNetCore;
 using SovereignWorkshopServer.Hubs;
 using SovereignWorkshopServer.Configuration;
@@ -18,6 +19,7 @@ using SovereignWorkshopServer.Policies;
 using SovereignWorkshopServer.Services;
 using SovereignWorkshopServer.Services.BackgroundWorkers;
 using SovereignWorkshopServer.Services.Gemini;
+using SovereignWorkshopServer.Utils;
 using SovereignWorkshopServer.Utils.BackgroundQueue;
 
 Env.Load();
@@ -104,28 +106,9 @@ builder.Services.AddSingleton<IDiagnosticsService, DiagnosticsService>();
 builder.Services.AddHostedService<SessionPersistenceWorker>();
 
 
-// Register the concrete GeminiChatClient so controllers/services can resolve it.
-// Reads config keys from "Gemini:ApiKey" and "Gemini:GcpProjectId"/"Gemini:GcpRegion"/"Gemini:Model" if present.
-builder.Services.AddSingleton<GeminiChatClient>(sp =>
-{
-    var cfg = sp.GetRequiredService<IConfiguration>();
-    var logger = sp.GetRequiredService<ILogger<GeminiChatClient>>();
-    var apiKey = cfg.GetValue<string?>("GeminiChat:ApiKey");
-    var model = cfg.GetValue<string?>("GeminiChat:Model");
-    try
-    {
-        // Pass the DI logger into the client so it uses structured logging.
-        var client = new GeminiChatClient(apiKey, model, logger);
-        return client;
-    }
-    catch (Exception ex)
-    {
-        // If the real Gemini client cannot be initialized (credentials missing), log and rethrow.
-        logger.LogError(ex,
-            "Failed to create SovereignGeminiClient. Set Gemini:ApiKey or GcpProject settings in configuration if you want real model access.");
-        throw;
-    }
-});
+builder.Services.AddHttpClient<GeminiChatClient>()
+    .AddHttpMessageHandler<RefreshingAuthHandler>()
+    .AddPolicyHandler((sp, request) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
 
 // Register a singleton Kernel instance so ContextWeaver and others can reuse it.
 // The Kernel is configured with the Google Gemini connector using the same GeminiChatClient settings.
@@ -200,6 +183,12 @@ builder.Services.AddToolExecutionPolicies(opts =>
 
 // Register MCP service (WorkshopServer-side)
 builder.Services.AddScoped<IMcpService, McpService>();
+
+// Register the custom handler for DI
+builder.Services.AddTransient<RefreshingAuthHandler>();
+
+// Add resilience policies for Gemini client
+builder.Services.AddGeminiResiliencePolicies();
 
 // Register Workshop Memory (Gemini embeddings + Chroma) on server
 builder.Services.AddWorkshopMemory(builder.Configuration);
