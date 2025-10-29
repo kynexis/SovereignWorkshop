@@ -110,8 +110,12 @@ builder.Services.AddSingleton<IDiagnosticsService, DiagnosticsService>();
 builder.Services.AddHostedService<SessionPersistenceWorker>();
 
 
+// Configure a named HttpClient with the Polly resilience policies
+builder.Services.AddHttpClient("GeminiResilientClient")
+    .AddPolicyHandler((sp, request) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
+
+// Register the concrete GeminiChatClient with HttpClientFactory and resilience policies
 builder.Services.AddHttpClient<GeminiChatClient>()
-    .AddHttpMessageHandler<RefreshingAuthHandler>()
     .AddPolicyHandler((sp, request) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
 
 // Register a singleton Kernel instance so ContextWeaver and others can reuse it.
@@ -229,9 +233,6 @@ builder.Services.AddToolExecutionPolicies(opts =>
 
 // Register MCP service (WorkshopServer-side)
 builder.Services.AddScoped<IMcpService, McpService>();
-
-// Register the custom handler for DI
-builder.Services.AddTransient<RefreshingAuthHandler>();
 
 // Add resilience policies for Gemini client
 builder.Services.AddGeminiResiliencePolicies();

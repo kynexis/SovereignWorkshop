@@ -1,98 +1,34 @@
-using System.Collections;
 using System.Collections.Concurrent;
 using Mscc.GenerativeAI;
-using SovereignWorkshopServer.Interfaces.Gemini;
 using SovereignWorkshopServer.Interfaces;
+using SovereignWorkshopServer.Interfaces.Gemini;
 using SovereignWorkshopServer.Models;
-using SovereignWorkshopServer.Utils;
-using JsonSerializer = System.Text.Json.JsonSerializer;
 using SovereignWorkshopServer.Utils.Gemini;
 
 namespace SovereignWorkshopServer.Services.Gemini;
 
-public sealed class GeminiChatClient : ITokenCountingChatClient, ILLMClient
+public sealed class GeminiChatClient : ITokenCountingChatClient, ILLMClient, IDisposable
 {
-    /// <summary>
-    /// Gets the Gemini model that is used to communicate with.
-    /// </summary>
-    private GenerativeModel? _client;
-
-    // ADC credential stored when using VertexAI fallback so we can refresh access tokens.
-    private readonly GoogleCredential? _googleCredential;
-
-    // The factory we will pass into GenerativeModel so HTTP calls use per-request token refresh.
-    private readonly IHttpClientFactory? _injectedHttpClientFactory;
-    private readonly Timer? _tokenRefreshTimer;
-    private readonly TimeSpan _tokenRefreshInterval = TimeSpan.FromMinutes(55);
-
-    // per-instance token count cache keyed by (model + request hash)
-    private readonly ConcurrentDictionary<string, int> _tokenCountCache = new();
-
-    // logger (replace Console.WriteLine with structured logging)
+    private readonly GenerativeModel _client;
     private readonly ILogger<GeminiChatClient> _logger;
 
     public string Model { get; }
     public string ApiKey { get; }
 
-    /// <summary>
-    /// Creates an instance of the Gemini API client using Google AI Studio API key.
-    /// Falls back to VertexAI (project/region) if apiKey is null/empty or client creation fails.
-    /// </summary>
-    /// <param name="apiKey">API key provided by Google AI Studio (may be null).</param>
-    /// <param name="model">Model to use (optional).</param>
-    /// <param name="logger">Logger injected from DI.</param>
     public GeminiChatClient(string? apiKey = null, string? model = null, ILogger<GeminiChatClient>? logger = null, IHttpClientFactory? httpClientFactory = null)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        Model = model ?? DefaultFlashModel;
+        Model = model ?? "gemini-2.5-flash";
         ApiKey = apiKey ?? string.Empty;
-        var chosenModel = model ?? DefaultFlashModel;
-        _injectedHttpClientFactory = httpClientFactory;
 
-        try
+        if (string.IsNullOrWhiteSpace(ApiKey))
         {
-            if (!string.IsNullOrWhiteSpace(apiKey))
-            {
-                var genAi = new GoogleAI(apiKey, httpClientFactory: _injectedHttpClientFactory);
-                _client = genAi.GenerativeModel(chosenModel);
-                _logger.LogDebug("SovereignGeminiClient created using GoogleAI apiKey. Model={Model}", chosenModel);
-            }
-        }
-        catch (Exception e)
-        {
-            _logger.LogDebug(e, "GoogleAI initialization failed.");
-            _client = null;
+            throw new InvalidOperationException("Gemini API key is not configured. Please set the GEMINICHAT__APIKEY environment variable.");
         }
 
-        if (_client == null)
-        {
-            if (!string.IsNullOrWhiteSpace(GcpProjectId))
-            {
-                try
-                {
-                    var genAi = new VertexAI(projectId: GcpProjectId, region: GcpRegion, httpClientFactory: _injectedHttpClientFactory);
-                    _client = genAi.GenerativeModel(chosenModel);
-                    _logger.LogDebug(
-                        "SovereignGeminiClient created using VertexAI fallback. Project={ProjectId}, Region={Region}, Model={Model}",
-                        GcpProjectId, GcpRegion, chosenModel);
-                }
-                catch (Exception e)
-                {
-                    _logger.LogDebug(e, "VertexAI fallback failed.");
-                    _client = null;
-                }
-            }
-            else
-            {
-                _logger.LogDebug("No GEMINI_API_KEY and no GCP_PROJECT_ID available for VertexAI fallback.");
-            }
-        }
-
-        if (_client == null)
-        {
-            // Keep behavior explicit: throw so failures are visible during debugging.
-            throw new InvalidOperationException("Failed to initialize Gemini client via API key or VertexAI fallback.");
-        }
+        var genAi = new GoogleAI(ApiKey, httpClientFactory: httpClientFactory);
+        _client = genAi.GenerativeModel(Model);
+        _logger.LogDebug("GeminiChatClient created using GoogleAI apiKey. Model={Model}", Model);
     }
 
     public async Task<LLMResponse> GetResponseAsync(
@@ -185,81 +121,11 @@ public sealed class GeminiChatClient : ITokenCountingChatClient, ILLMClient
         }
     }
 
-    // expose a method to clear cache for this instance (not required, but useful).
-    public void ClearTokenCountCache() => TokenCounter.ClearCache();
-
-    // Helper: try to map arbitrary object -> Mscc.GenerativeAI.SafetySetting
-    private static SafetySetting? MapToSafetySetting(object? item)
-    {
-        if (item is null) return null;
-
-        // Already the correct type
-        if (item is SafetySetting ss) return ss;
-
-        try
-        {
-            // If the caller passed a JsonElement, Dictionary, anonymous object, or strongly-typed DTO,
-            // serializing then deserializing is a pragmatic way to map shapes without many special cases.
-            var json = JsonSerializer.Serialize(item);
-            var deserialized = JsonSerializer.Deserialize<SafetySetting>(json);
-            return deserialized;
-        }
-        catch
-        {
-            // best-effort: return null on failure (caller will skip unmapped items)
-            return null;
-        }
-    }
-
     public void Dispose()
     {
-        try
-        {
-            _tokenRefreshTimer?.Dispose();
-        }
-        catch
-        {
-            /* ignore */
-        }
-
-        if (_client is not IDisposable disp) return;
-        try
+        if (_client is IDisposable disp)
         {
             disp.Dispose();
-        }
-        catch
-        {
-            /* ignore */
-        }
-    }
-
-    // Calls the ADC credential refresh (GetAccessTokenForRequestAsync triggers refresh if needed).
-    private async Task RefreshAdcTokenAsync()
-    {
-        try
-        {
-            switch (_googleCredential)
-            {
-                case null:
-                    return;
-                // GetAccessTokenForRequestAsync will trigger a refresh when necessary.
-                // Optionally provide an audience/uri for request; null is fine for standard OAuth2 access token.
-                case ITokenAccess tokenAccess:
-                {
-                    var token = await tokenAccess.GetAccessTokenForRequestAsync(null, CancellationToken.None)
-                        .ConfigureAwait(false);
-                    break;
-                }
-            }
-
-            // token is a string (the access token). Logging for diagnostics is OK but avoid writing secrets in prod logs.
-            Console.WriteLine("[DEBUG] ADC access token refreshed successfully.");
-        }
-        catch (Exception ex)
-        {
-            Console.WriteLine($"[DEBUG] ADC token refresh failed: {ex.Message}");
-            // If refresh fails repeatedly, you can optionally recreate the _client here as a fallback:
-            // await RefreshClientAsync().ConfigureAwait(false);
         }
     }
 }
