@@ -114,9 +114,23 @@ builder.Services.AddHostedService<SessionPersistenceWorker>();
 builder.Services.AddHttpClient("GeminiResilientClient")
     .AddPolicyHandler((sp, request) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
 
-// Register the concrete GeminiChatClient with HttpClientFactory and resilience policies
-builder.Services.AddHttpClient<GeminiChatClient>()
-    .AddPolicyHandler((sp, request) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
+// Register the concrete GeminiChatClient with a resilient HttpClient pipeline
+builder.Services.AddSingleton<GeminiChatClient>(sp =>
+{
+    var cfg = sp.GetRequiredService<IConfiguration>();
+    var logger = sp.GetRequiredService<ILogger<GeminiChatClient>>();
+    var apiKey = cfg.GetValue<string?>("GeminiChat:ApiKey");
+    var model = cfg.GetValue<string?>("GeminiChat:Model");
+
+    // Get the main factory from DI
+    var mainHttpClientFactory = sp.GetRequiredService<IHttpClientFactory>();
+
+    // Create our special factory that forces the creation of the named client with our policies
+    var resilientFactory = new ResilientHttpClientFactory(mainHttpClientFactory, "GeminiResilientClient");
+
+    // Pass the resilient factory into the client so it's used by the underlying GenerativeModel.
+    return new GeminiChatClient(apiKey, model, logger, resilientFactory);
+});
 
 // Register a singleton Kernel instance so ContextWeaver and others can reuse it.
 builder.Services.AddSingleton<Kernel>(sp =>

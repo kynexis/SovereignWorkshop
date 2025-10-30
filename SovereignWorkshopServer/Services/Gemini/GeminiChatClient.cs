@@ -18,7 +18,7 @@ public sealed class GeminiChatClient : ITokenCountingChatClient, ILLMClient, IDi
     public GeminiChatClient(string? apiKey = null, string? model = null, ILogger<GeminiChatClient>? logger = null, IHttpClientFactory? httpClientFactory = null)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        Model = model ?? "gemini-2.5-flash";
+        Model = model ?? "gemini-pro";
         ApiKey = apiKey ?? string.Empty;
 
         if (string.IsNullOrWhiteSpace(ApiKey))

@@ -61,7 +61,6 @@
 
     <ItemGroup>
       <Compile Remove="Utils\AbstractionMapper.cs" />
-      <Compile Remove="Utils\ResilientHttpClientFactory.cs" />
       <Compile Remove="Utils\RefreshingAuthHandler.cs" />
     </ItemGroup>
 
