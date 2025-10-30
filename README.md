@@ -1,20 +1,23 @@
 # Sovereign Workshop
 
-Sovereign Workshop is a full-stack, AI-powered chat application designed for robust, real-time conversations, now featuring a highly configurable and observable Retrieval Augmented Generation (RAG) system. It features a .NET (C#) backend with SignalR and a React (TypeScript) frontend, leveraging the Gemini API for advanced AI capabilities.
+Sovereign Workshop is a full-stack, AI-powered chat application designed for robust, real-time conversations. It now features a highly configurable and observable Retrieval Augmented Generation (RAG) system, with flexible support for both cloud-based (Google Gemini) and local (OpenAI-compatible) Large Language Models (LLMs).
 
-The system is built for stability and extensibility, featuring persistent session storage, file attachments, and a clear separation between conversational and system-level messages.
+It features a .NET (C#) backend with SignalR and a React (TypeScript) frontend, built for stability, extensibility, and autonomy. Key capabilities include persistent session storage, file attachments, and a clear separation between conversational and system-level messages.
 
 ## Key Technologies
 
 *   **Backend:** .NET 8, ASP.NET Core, SignalR, Entity Framework Core
-*   **AI Orchestration:** Semantic Kernel
+*   **AI Orchestration:** Semantic Kernel (for LLM abstraction, plugins, and memory)
+*   **Resilience:** Polly (v7) for transient fault handling and API call protection
 *   **Frontend:** React, TypeScript, Vite, Zustand, SignalR Client
 *   **Database:** SQLite (default, easily configurable)
-*   **AI:** Google Gemini API (Chat and Embeddings)
+*   **AI Models:** Google Gemini API (Chat and Embeddings), OpenAI-compatible Local LLMs (e.g., Llama, Mistral via Ollama/KoboldCpp)
 *   **Vector Database:** ChromaDB
 
 ## Core Features
 
+*   **Flexible LLM Backend:** Dynamically switch between Google Gemini and local OpenAI-compatible LLMs (like those served by Ollama or KoboldCpp) via simple configuration settings, enabling cost-effective and private AI interactions.
+*   **Robust API Resilience:** Cloud-based LLM calls (e.g., Gemini) are protected by advanced Polly policies (Retry, Timeout, Circuit Breaker) to ensure stability and prevent runaway API usage.
 *   **Real-time Chat:** Instant message delivery and UI updates via SignalR.
 *   **Intelligent RAG with Linked Collections:** Utilizes Semantic Kernel's Auto Function Calling to intelligently synthesize and inject context. Sessions can now be linked to reusable RAG collections (Codexes), allowing multiple conversations to draw from the same knowledge base.
 *   **Automated Conversation Memory:** A `ContextWeaver` service automatically monitors conversation length, archives older parts of the discussion, and embeds summaries back into the vector database. This ensures a long-term, retrievable memory while keeping the active context window efficient.
@@ -30,8 +33,8 @@ The system is built for stability and extensibility, featuring persistent sessio
 
 *   **.NET SDK 8.0** or later
 *   **Node.js 20** or later
-*   **Gemini API Key:** You must have a valid API key from Google AI Studio for both chat and embedding.
 *   **ChromaDB:** A running instance of ChromaDB (e.g., via Docker).
+*   **LLM Backend:** Either a **Google Gemini API Key** (for cloud-based AI) or a **local OpenAI-compatible LLM server** (e.g., Ollama, KoboldCpp) running with your preferred model.
 
 ### 1. Configure the Backend
 
@@ -39,17 +42,49 @@ The system is built for stability and extensibility, featuring persistent sessio
     ```bash
     cd SovereignWorkshopServer
     ```
-2.  Create a `.env` file by copying the example:
-    ```bash
-    cp .env.example .env
+2.  Create an `appsettings.json` file (or modify `appsettings.Development.json`) to configure your LLM backend. You can choose between Google Gemini or a local OpenAI-compatible server.
+
+    **Option A: Using Google Gemini (Cloud-based)**
+    Add the following to your `appsettings.json`:
+    ```json
+    {
+      "LLMSettings": {
+        "UseGemini": true,
+        "GeminiApiKey": "YOUR_GEMINI_CHAT_API_KEY_HERE",
+        "GeminiModelName": "gemini-pro", // or "gemini-2.5-flash"
+        "UseLocalLLM": false
+      }
+    }
     ```
-3.  Edit the `.env` file and add your Gemini API keys and ChromaDB endpoint:
+    *Note: You may also need to configure `GeminiEmbed:ApiKey` and `GeminiEmbed:Model` if you plan to use Gemini for embeddings.*
+
+    **Option B: Using a Local OpenAI-compatible LLM (e.g., Ollama, KoboldCpp)**
+    Add the following to your `appsettings.json`:
+    ```json
+    {
+      "LLMSettings": {
+        "UseLocalLLM": true,
+        "LocalLLMEndpoint": "http://localhost:11434/v1", // Adjust to your local server's OpenAI-compatible endpoint
+        "LocalLLMModelName": "llama3", // The model name exposed by your local server
+        "UseLocalEmbedding": false, // Set to true if your local server also provides embeddings
+        "LocalEmbeddingModelName": "nomic-embed-text", // The embedding model name exposed by your local server
+        "UseGemini": false
+      }
+    }
     ```
-    GEMINICHAT__APIKEY="YOUR_GEMINI_CHAT_API_KEY_HERE"
-    GEMINIEMBED__APIKEY="YOUR_GEMINI_EMBED_API_KEY_HERE"
-    CHROMA__ENDPOINT="http://localhost:8000" # Or your ChromaDB instance URL
+    *Ensure your local LLM server (e.g., Ollama or KoboldCpp) is running and accessible at the specified `LocalLLMEndpoint`.*
+
+3.  Configure your database connection string and ChromaDB endpoint in `appsettings.json` (or `.env` if preferred):
+    ```json
+    {
+      "ConnectionStrings": {
+        "DefaultConnection": "Data Source=SovereignWorkshop.db"
+      },
+      "Chroma": {
+        "Endpoint": "http://localhost:8000" // Or your ChromaDB instance URL
+      }
+    }
     ```
-    *Note: The double underscore `__` is used to map to the `:` in the C# configuration (`GeminiChat:ApiKey`, `GeminiEmbed:ApiKey`, `Chroma:Endpoint`).*
 
 ### 2. Run the Backend
 
