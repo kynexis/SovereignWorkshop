@@ -2,11 +2,11 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.SemanticKernel.Connectors.Google;
 using SovereignWorkshopServer.Storage;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Interfaces;
 using SovereignWorkshopServer.Utils.BackgroundQueue;
-using Microsoft.SemanticKernel.Connectors.Google;
 using SovereignWorkshopServer.Models.Domain;
 using SovereignWorkshopServer.Services.Adapters;
 
@@ -14,10 +14,9 @@ using SovereignWorkshopServer.Services.Adapters;
 
 namespace SovereignWorkshopServer.Services;
 
-/* TODO: 1) [DONE] Refactor TriggerWeaveInBackgroundAsync to use BackgroundQueue instead of Task.Run.
-         2) Change Database Schema from ConversationId = SessionId to something more specific/understandable
-            Add ForeignKey relationship between ConversationId and SessionId?
-         3) Update chunking logic */
+/* TODO: Change Database Schema from ConversationId = SessionId to something more specific/understandable
+         Add ForeignKey relationship between ConversationId and SessionId?
+         Update chunking logic */
 
 public class ContextWeaver : IContextWeaver
 {
