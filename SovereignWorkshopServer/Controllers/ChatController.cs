@@ -4,11 +4,11 @@ using SovereignWorkshopServer.Repositories;
 using SovereignWorkshopServer.Hubs;
 using SovereignWorkshopServer.Configuration;
 using SovereignWorkshopServer.Data;
-using SovereignWorkshopServer.Data.Entities;
 using SovereignWorkshopServer.Interfaces;
 using SovereignWorkshopServer.Models.Domain;
 using SovereignWorkshopServer.Models.DTOs;
 using SovereignWorkshopServer.Models.Internal;
+using SovereignWorkshopServer.Models.Mappers;
 using SovereignWorkshopServer.Models.Responses;
 using SovereignWorkshopServer.Services.Adapters;
 using SovereignWorkshopServer.Storage;
@@ -228,23 +228,12 @@ public class ChatController : ControllerBase
 
     private async Task<(ServerMessage, List<ServerMessageContentPart>)> ProcessAttachmentsAndCreateUserDto(CreateMessageRequest req, Guid sessionId, string? clientMessageId, CancellationToken ct)
     {
-        // Delegate attachment processing to the processor (which now persists AttachmentEntity rows)
+        // Delegate attachment processing to the processor (which persists AttachmentEntity rows)
         var processedContents = await _attachmentProcessor.ProcessAsync(req, sessionId, ct).ConfigureAwait(false);
 
-        var userDto = new ServerMessage
-        {
-            Id = Guid.NewGuid(),
-            SessionId = sessionId,
-            SemanticRole = string.IsNullOrWhiteSpace(req.SemanticRole) ? "User" : req.SemanticRole,
-            Contents = processedContents,
-            GhostIdentity = req.GhostIdentity,
-            IsTransient = req.IsTransient,
-            DoNotSummarize = false,
-            IsForModel = req.IsForModel,
-            AttachmentBookmarks = req.AttachmentBookmarks != null ? new List<string>(req.AttachmentBookmarks) : null,
-            CreatedUtc = req.CreatedUtc ?? DateTime.UtcNow,
-            ClientMessageId = clientMessageId
-        };
+        // Build the ServerMessage using the centralized MessageMapper
+        var userDto = MessageMapper.FromCreateMessageRequest(req, sessionId, processedContents, clientMessageId);
+
         return (userDto, processedContents);
     }
 

@@ -44,4 +44,31 @@ public static class MessageMapper
             UpdatedUtc = s.UpdatedUtc
         };
     }
+
+    // New: build a ServerMessage for persistence from a CreateMessageRequest and processed content parts.
+    // processedContents should already have AttachmentId populated for saved attachments (if any).
+    public static ServerMessage FromCreateMessageRequest(
+        CreateMessageRequest req,
+        Guid sessionId,
+        List<ServerMessageContentPart> processedContents,
+        string? clientMessageId = null)
+    {
+        if (req == null) throw new ArgumentNullException(nameof(req));
+        if (processedContents == null) processedContents = new List<ServerMessageContentPart>();
+
+        return new ServerMessage
+        {
+            Id = Guid.NewGuid(),
+            SessionId = sessionId,
+            SemanticRole = string.IsNullOrWhiteSpace(req.SemanticRole) ? "User" : req.SemanticRole,
+            Contents = processedContents,
+            GhostIdentity = req.GhostIdentity,
+            IsTransient = req.IsTransient,
+            DoNotSummarize = req.DoNotSummarize,
+            IsForModel = req.IsForModel,
+            AttachmentBookmarks = req.AttachmentBookmarks != null ? new List<string>(req.AttachmentBookmarks) : null,
+            ClientMessageId = string.IsNullOrWhiteSpace(clientMessageId) ? req.ClientMessageId : clientMessageId,
+            CreatedUtc = req.CreatedUtc ?? DateTime.UtcNow
+        };
+    }
 }
