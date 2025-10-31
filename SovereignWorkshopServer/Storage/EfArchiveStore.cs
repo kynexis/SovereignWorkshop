@@ -1,14 +1,15 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
-using SovereignWorkshopServer.Models;
 using SovereignWorkshopServer.Data;
+using SovereignWorkshopServer.Models.DTOs;
+using SovereignWorkshopServer.Models.Requests;
 
 namespace SovereignWorkshopServer.Storage;
 
 /// <summary>
 /// EF Core implementation of IArchiveStore.
-/// Stores ArchiveVolume rows, ArchiveLine rows (one JSON line per archived message),
-/// and RollingSummary rows for session summaries.
+/// Stores ArchiveVolumeDto rows, ArchiveLineDto rows (one JSON line per archived message),
+/// and RollingSummaryDto rows for session summaries.
 /// </summary>
 public class EfArchiveStore : IArchiveStore
 {
@@ -23,7 +24,7 @@ public class EfArchiveStore : IArchiveStore
 
     public async Task<ArchiveVolumeInfo> CreateArchiveVolumeAsync(string? conversationId, CancellationToken cancellationToken = default)
     {
-        var vol = new ArchiveVolume
+        var vol = new ArchiveVolumeDto
         {
             Id = Guid.NewGuid(),
             ConversationId = conversationId,
@@ -48,7 +49,7 @@ public class EfArchiveStore : IArchiveStore
             .MaxAsync(l => (int?)l.Sequence, cancellationToken).ConfigureAwait(false) ?? 0;
         seq++;
 
-        var line = new ArchiveLine
+        var line = new ArchiveLineDto
         {
             Id = Guid.NewGuid(),
             VolumeId = volumeId,
@@ -65,7 +66,7 @@ public class EfArchiveStore : IArchiveStore
 
     public async Task AppendRollingSummaryAsync(string? conversationId, string summaryText, CancellationToken cancellationToken = default)
     {
-        var entry = new RollingSummary
+        var entry = new RollingSummaryDto
         {
             Id = Guid.NewGuid(),
             ConversationId = conversationId,

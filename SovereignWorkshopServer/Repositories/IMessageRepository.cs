@@ -1,13 +1,14 @@
 using SovereignWorkshopServer.Models;
+using SovereignWorkshopServer.Models.Domain;
 
 namespace SovereignWorkshopServer.Repositories;
 
 public interface IMessageRepository
 {
-    Task<GhostChatMessageDto> CreateAsync(GhostChatMessageDto message);
-    Task<IEnumerable<GhostChatMessageDto>> ListAsync(int skip = 0, int take = 100);
-    Task<GhostChatMessageDto?> GetByIdAsync(Guid id);
-    Task<bool> UpdateAsync(GhostChatMessageDto message);
+    Task<ServerMessage> CreateAsync(ServerMessage serverMessage);
+    Task<IEnumerable<ServerMessage>> ListAsync(int skip = 0, int take = 100);
+    Task<ServerMessage?> GetByIdAsync(Guid id);
+    Task<bool> UpdateAsync(ServerMessage serverMessage);
     Task<bool> DeleteAsync(Guid id);
     Task<int> CountAsync();
 }

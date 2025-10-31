@@ -3,6 +3,8 @@ using Microsoft.EntityFrameworkCore;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Data.Entities;
 using SovereignWorkshopServer.Models;
+using SovereignWorkshopServer.Models.Domain;
+using SovereignWorkshopServer.Models.Internal;
 using SovereignWorkshopServer.Storage;
 
 namespace SovereignWorkshopServer.Repositories;
@@ -33,7 +35,6 @@ public class EfSessionRepository : ISessionRepository
             CurrentGhostIdentity = dto.CurrentGhostIdentity,
             Temperature = dto.Temperature,
             TopP = dto.TopP,
-            SelectedModel = dto.SelectedModel ?? string.Empty
         };
 
         _db.Sessions.Add(entity);
@@ -50,7 +51,7 @@ public class EfSessionRepository : ISessionRepository
         if (e == null) return null;
 
         // Load messages from the new Messages / MessageParts tables (authoritative).
-        var messages = new List<GhostChatMessageDto>();
+        var messages = new List<ServerMessage>();
 
         var rows = await _db.Messages
             .Where(m => m.SessionId == id)
@@ -70,8 +71,8 @@ public class EfSessionRepository : ISessionRepository
 
         foreach (var r in rows)
         {
-            var parts = r.Parts.Select(p => new ChatMessageContentPartDto(p.Text, p.DataUri, p.MediaType)).ToList();
-            messages.Add(new GhostChatMessageDto
+            var parts = r.Parts.Select(p => new ServerMessageContentPart(p.Text, p.DataUri, p.MediaType)).ToList();
+            messages.Add(new ServerMessage
             {
                 Id = r.Id,
                 SessionId = id, // Add the session id here
@@ -98,7 +99,6 @@ public class EfSessionRepository : ISessionRepository
             CurrentGhostIdentity = e.CurrentGhostIdentity,
             Temperature = e.Temperature,
             TopP = e.TopP,
-            SelectedModel = e.SelectedModel,
             Attachments = attachments // Include attachments in SessionInternalDto
         };
         return new SessionEntityDto(e.Id, e.Name, e.CreatedUtc, e.UpdatedUtc, e.CodexCollectionName, sessionData);
@@ -111,11 +111,10 @@ public class EfSessionRepository : ISessionRepository
         {
             var sessionData = new SessionInternalDto
             {
-                Messages = new List<GhostChatMessageDto>(), // Messages are not loaded in ListAsync
+                Messages = new List<ServerMessage>(), // Messages are not loaded in ListAsync
                 CurrentGhostIdentity = e.CurrentGhostIdentity,
                 Temperature = e.Temperature,
                 TopP = e.TopP,
-                SelectedModel = e.SelectedModel
             };
             return new SessionEntityDto(e.Id, e.Name, e.CreatedUtc, e.UpdatedUtc, e.CodexCollectionName, sessionData);
         });
@@ -129,7 +128,7 @@ public class EfSessionRepository : ISessionRepository
 
         // Remove the session from the database.
         // EF Core's cascade delete will handle removing all associated
-        // Attachment, Message, and MessagePart records.
+        // Attachment, ServerMessage, and MessagePart records.
         _db.Sessions.Remove(session);
         await _db.SaveChangesAsync();
 
@@ -152,20 +151,20 @@ public class EfSessionRepository : ISessionRepository
         return true;
     }
 
-    public async Task<bool> UpdateAsync(Guid id, string newName) // Modified signature
+    public async Task<bool> UpdateAsync(Guid id, string newName, string? newCurrentGhostIdentity)
     {
         var e = await _db.Sessions.FindAsync(id);
         if (e == null) return false;
         e.UpdatedUtc = DateTime.UtcNow;
-        e.Name = newName; // Update only the name
-        // Other fields are not updated via this method
+        e.Name = newName;
+        e.CurrentGhostIdentity = newCurrentGhostIdentity;
         await _db.SaveChangesAsync();
         return true;
     }
 
     // Efficient append: deserialize existing messages, append the single message, reserialize.
     // This is cheaper in practice than building the whole SessionInternalDto on the controller side.
-    public async Task<bool> AppendMessageAsync(Guid sessionId, GhostChatMessageDto message)
+    public async Task<bool> AppendMessageAsync(Guid sessionId, ServerMessage serverMessage)
     {
         // Ensure session exists
         var session = await _db.Sessions.FindAsync(sessionId);
@@ -174,23 +173,23 @@ public class EfSessionRepository : ISessionRepository
         // Create MessageEntity (append-only)
         var msgEntity = new MessageEntity
         {
-            Id = message.Id == Guid.Empty ? Guid.NewGuid() : message.Id,
+            Id = serverMessage.Id == Guid.Empty ? Guid.NewGuid() : serverMessage.Id,
             SessionId = sessionId,
-            SemanticRole = message.SemanticRole ?? "other",
-            GhostIdentity = message.GhostIdentity,
-            IsTransient = message.IsTransient,
-            DoNotSummarize = message.DoNotSummarize,
-            IsForModel = message.IsForModel,
-            ClientMessageId = message.ClientMessageId,
-            CreatedUtc = message.CreatedUtc == default ? DateTime.UtcNow : message.CreatedUtc
+            SemanticRole = serverMessage.SemanticRole ?? "other",
+            GhostIdentity = serverMessage.GhostIdentity,
+            IsTransient = serverMessage.IsTransient,
+            DoNotSummarize = serverMessage.DoNotSummarize,
+            IsForModel = serverMessage.IsForModel,
+            ClientMessageId = serverMessage.ClientMessageId,
+            CreatedUtc = serverMessage.CreatedUtc == default ? DateTime.UtcNow : serverMessage.CreatedUtc
         };
 
         // Add part rows if present
-        if (message.Contents != null && message.Contents.Count > 0)
+        if (serverMessage.Contents != null && serverMessage.Contents.Count > 0)
         {
-            for (int i = 0; i < message.Contents.Count; i++)
+            for (int i = 0; i < serverMessage.Contents.Count; i++)
             {
-                var p = message.Contents[i];
+                var p = serverMessage.Contents[i];
                 var part = new MessagePartEntity
                 {
                     Id = Guid.NewGuid(),

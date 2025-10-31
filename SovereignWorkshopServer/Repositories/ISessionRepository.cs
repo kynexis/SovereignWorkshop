@@ -1,4 +1,5 @@
-using SovereignWorkshopServer.Models;
+using SovereignWorkshopServer.Models.Domain;
+using SovereignWorkshopServer.Models.Internal;
 
 namespace SovereignWorkshopServer.Repositories;
 
@@ -8,11 +9,11 @@ public interface ISessionRepository
     Task<SessionEntityDto?> GetByIdAsync(Guid id);
     Task<IEnumerable<SessionEntityDto>> ListAsync(int skip = 0, int take = 100);
     Task<bool> DeleteAsync(Guid id);
-    Task<bool> UpdateAsync(Guid id, string newName); // Modified signature
+    Task<bool> UpdateAsync(Guid id, string newName, string? newCurrentGhostIdentity);
 
     // Append a single message to the session in an append-only way.
     // Returns true if the append succeeded.
-    Task<bool> AppendMessageAsync(Guid sessionId, GhostChatMessageDto message);
+    Task<bool> AppendMessageAsync(Guid sessionId, ServerMessage serverMessage);
 }
 
 // Small DTO used between controller and repo to avoid exposing EF types externally.
