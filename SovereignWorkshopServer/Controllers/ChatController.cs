@@ -117,23 +117,41 @@ public class ChatController : ControllerBase
         });
 
         // Build the request for the LLM
-        var llmRequest = new LLMRequest();
+        var llmRequest = new LLMRequest
+        {
+            // AI Generation Settings
+            Temperature = req.Temperature,
+            TopP = req.TopP,
+            TopK = req.TopK,
+            PresencePenalty = req.PresencePenalty,
+            FrequencyPenalty = req.FrequencyPenalty,
+            MinRelevanceScore = req.MinRelevanceScore,
+            
+            // Gemini Tooling flags
+            UseGoogleSearch = req.UseGoogleSearch,
+            UseCodeExecution = req.UseCodeExecution,
+            UseGrounding = req.UseGrounding,
+            UseUrlContext = req.UseUrlContext,
+            UseComputerUse = req.UseComputerUse,
+            UseFileSearch = req.UseFileSearch
+        };
 
         // Handle System Instructions
         if (!string.IsNullOrWhiteSpace(req.SystemInstructions))
         {
             llmRequest.History.Add(new LLMMessage
             {
-                Role = "system",
+                Role = MessageMapper.ToLlmRole("System"),
                 Content = req.SystemInstructions
             });
         }
 
-        foreach (var message in sessionDataDto.Messages)
+        // Add the rest of the message history, filtering out non-model messages
+        foreach (var message in sessionDataDto.Messages.Where(m => m.IsForModel))
         {
             llmRequest.History.Add(new LLMMessage
             {
-                Role = message.SemanticRole.Equals("Assistant", StringComparison.OrdinalIgnoreCase) ? "model" : "user",
+                Role = MessageMapper.ToLlmRole(message.SemanticRole),
                 Content = string.Join(" ", message.Contents.Select(c => c.Text))
             });
         }
