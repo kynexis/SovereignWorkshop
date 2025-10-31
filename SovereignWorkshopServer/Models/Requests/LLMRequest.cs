@@ -6,12 +6,23 @@ public class LLMRequest
 {
     public List<LLMMessage> History { get; set; } = new();
 
-    // AI Generation Settings
+    // OpenAI Prompt Generation flags
     public float? Temperature { get; init; }
     public float? TopP { get; init; }
-    public int? TopK { get; init; }
+    public string? Verbosity { get; init; }
+    public string? ReasoningEffort { get; set; } 
     public float? PresencePenalty { get; init; }
     public float? FrequencyPenalty { get; set; }
+    public float? MaxCompletionTokens { get; set; }
+    public bool? Stream { get; set; }
+    public string[]? Stop { get; set; }
+    public string[]? Modalities { get; set; }
+    public Dictionary<string, string>? Metadata { get; set; }
+    
+    // Custom Prompt Generation flags
+    public int? TopK { get; init; }
+    
+    // RAG-specific flags
     public double? MinRelevanceScore { get; set; }
 
     // Gemini Tooling flags

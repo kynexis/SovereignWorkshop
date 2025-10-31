@@ -72,13 +72,12 @@ public static class MessageMapper
             };
         }
     
-        public static string ToLlmRole(string semanticRole)
-        {
-            return semanticRole.ToLowerInvariant() switch
+            public static string ToLlmRole(string semanticRole)
             {
-                "assistant" => "model",
-                "system" => "system",
-                _ => "user" // Default for User, Tool, Developer, etc.
-            };
-        }
-    }
+                return semanticRole.ToLowerInvariant() switch
+                {
+                    "assistant" => "assistant",
+                    "system" => "developer",
+                    _ => "user" // Default for User, Tool, etc.
+                };
+            }    }

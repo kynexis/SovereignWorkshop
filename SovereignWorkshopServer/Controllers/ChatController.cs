@@ -119,12 +119,23 @@ public class ChatController : ControllerBase
         // Build the request for the LLM
         var llmRequest = new LLMRequest
         {
-            // AI Generation Settings
+            // OpenAI Prompt Generation flags
             Temperature = req.Temperature,
             TopP = req.TopP,
-            TopK = req.TopK,
+            Verbosity = req.Verbosity,
+            ReasoningEffort = req.ReasoningEffort,
             PresencePenalty = req.PresencePenalty,
             FrequencyPenalty = req.FrequencyPenalty,
+            MaxCompletionTokens = req.MaxCompletionTokens,
+            Stream = req.Stream,
+            Stop = req.Stop,
+            Modalities = req.Modalities,
+            Metadata = req.Metadata,
+            
+            // Custom Prompt Generation flags
+            TopK = req.TopK,
+            
+            // RAG-specific flags
             MinRelevanceScore = req.MinRelevanceScore,
             
             // Gemini Tooling flags
@@ -141,7 +152,7 @@ public class ChatController : ControllerBase
         {
             llmRequest.History.Add(new LLMMessage
             {
-                Role = MessageMapper.ToLlmRole("System"),
+                Role = MessageMapper.ToLlmRole("system"),
                 Content = req.SystemInstructions
             });
         }
