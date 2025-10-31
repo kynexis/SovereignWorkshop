@@ -1,12 +1,13 @@
 import React, { useEffect, useRef } from 'react'
 import { useChatStore } from '../store/chatStore'
+import { ChatHeader } from './ChatHeader'
 import { ChatWindow } from './ChatWindow'
 import { MessageInput } from './MessageInput'
-import { ChatHeader } from './ChatHeader'
-import { buildCreateMessageRequest, sendChat } from '../services/api'
 import { startHub, stopHub } from '../services/hub'
+import { sendChat, buildCreateMessageRequest } from '../services/api'
 import * as api from '../services/api'
-import type { GhostChatMessageDto, UiMessage, ClientAttachment } from '../types/chat'
+import { useSettingsStore } from '../store/settingsStore'
+import type { MessageDto, UiMessage, ClientAttachment } from '../types/chat'
 import { mapDtoToUi } from '../types/mappers'
 
 function newId() {
@@ -36,7 +37,7 @@ export default function Chat() {
 
         const initHub = async () => {
             try {
-                const onMessageAdded = async (dto: GhostChatMessageDto, sessionId: string) => {
+                const onMessageAdded = async (dto: MessageDto, sessionId: string) => {
                     const store = useChatStore.getState();
 
                     // If this is the first message of a new session, adopt the session ID
@@ -67,11 +68,11 @@ export default function Chat() {
                 }
                 const onMessageReceived = (user: string, message: string) => {
                     const store = useChatStore.getState();
-                    const m: UiMessage = { id: newId(), role: 'developer', text: `${user}: ${message}`, createdAt: new Date().toISOString(), doNotSummarize: true, isTransient: true }
+                    const m: UiMessage = { id: newId(), role: 'developer', text: `${user}: ${message}`, createdAt: new Date().toISOString(), doNotSummarize: true }
                     store.addUiMessage(m)
                     store.setLastActivityTime(Date.now())
                 }
-                const onMessageUpdated = (dto: GhostChatMessageDto, sessionId: string) => {
+                const onMessageUpdated = (dto: MessageDto, sessionId: string) => {
                     const store = useChatStore.getState();
                     if (sessionId === store.currentSessionId) {
                         store.updateMessage(dto.id, dto.contents[0]?.text ?? '')
@@ -122,6 +123,13 @@ export default function Chat() {
 
     async function handleSend(text: string, attachments: ClientAttachment[]) {
         const { setIsSending, currentSessionId, addUiMessage, updateMessageByClientMessageId } = useChatStore.getState();
+        const { settingsLoaded } = useSettingsStore.getState();
+
+        if (!settingsLoaded) {
+            addUiMessage({ id: newId(), role: 'system', text: "Settings are still loading, please wait...", createdAt: new Date().toISOString(), doNotSummarize: true, isTransient: true });
+            return;
+        }
+
         const clientMessageId = newId()
 
         // Optimistically add user message to UI

@@ -1,5 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react'
 import { useChatStore } from '../store/chatStore'
+import { useSettingsStore } from '../store/settingsStore'
 import { listSessions, getSession, deleteSession, updateSessionMetadata } from '../services/api'
 import { mapDtoToUi } from '../types/mappers'
 import { SessionSummary } from '../types/chat'
@@ -13,6 +14,7 @@ export const SessionList: React.FC<SessionListProps> = ({ onClose }) => {
     const [closing, setClosing] = useState(false) // closing animation state
     const listRef = useRef<HTMLUListElement | null>(null) // focus target
     const { setCurrentSessionId, setMessages, setIsSessionSaved, setSessionName, resetSession } = useChatStore()
+    const { set: setSettings } = useSettingsStore() // Get the set function from settingsStore
 
     useEffect(() => {
         fetchSessions()
@@ -52,6 +54,10 @@ export const SessionList: React.FC<SessionListProps> = ({ onClose }) => {
                 store.setSessionName(session.name || `Session ${session.id.substring(0, 8)}`)
                 try { localStorage.setItem('currentChatSessionId', session.id) } catch { /* ignore */ }
                 store.setLastSavedMessageCount(session.messages.length)
+
+                // Update settings store with loaded session's ghost identity and model
+                setSettings('currentGhostIdentity', session.currentGhostIdentity || useSettingsStore.getState().availableGhostIdentities[0]);
+
                 onClose() // Close the session list after loading
             }
         } catch (e) {
@@ -81,7 +87,8 @@ export const SessionList: React.FC<SessionListProps> = ({ onClose }) => {
         const newName = prompt('Enter a new name for the session:', currentName);
         if (newName && newName !== currentName) {
             try {
-                await updateSessionMetadata(sessionId, newName);
+                const { currentGhostIdentity, activeModelName } = useSettingsStore.getState();
+                await updateSessionMetadata(sessionId, newName, currentGhostIdentity);
                 fetchSessions(); // Refresh the list to show the new name
                 // If the renamed session is the current one, update the name in the chat store
                 if (useChatStore.getState().currentSessionId === sessionId) {

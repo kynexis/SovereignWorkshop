@@ -1,6 +1,6 @@
-import type { GhostChatMessageDto, UiMessage } from './chat'
+import type { MessageDto, UiMessage } from './chat'
 
-export function mapDtoToUi(m: GhostChatMessageDto): UiMessage {
+export function mapDtoToUi(m: MessageDto): UiMessage {
   const firstText = m.contents?.find(c => !!c.text)?.text ?? ''
   const semantic = (m.semanticRole || '').toLowerCase()
   const role: UiMessage['role'] =

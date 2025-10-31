@@ -1,14 +1,14 @@
-export interface ChatMessageContentPartDto {
+export interface ChatMessageContentPart {
     text?: string
     dataUri?: string | null
     mediaType?: string | null
     attachmentId?: string | null
 }
 
-export interface GhostChatMessageDto {
+export interface MessageDto {
     id: string
     semanticRole: string
-    contents: ChatMessageContentPartDto[]
+    contents: ChatMessageContentPart[]
     ghostIdentity?: string | null
     isTransient: boolean
     doNotSummarize: boolean
@@ -20,7 +20,7 @@ export interface GhostChatMessageDto {
 }
 
 export interface CreateMessageRequest {
-    contents: ChatMessageContentPartDto[]
+    contents: ChatMessageContentPart[]
     ghostIdentity?: string | null
     semanticRole?: string
     attachmentBookmarks?: string[] | null
@@ -39,7 +39,6 @@ export interface CreateMessageRequest {
     useGoogleSearch?: boolean
     useCodeExecution?: boolean
     useGrounding?: boolean
-    selectedModel?: string
     useUrlContext?: boolean
     useComputerUse?: boolean
     useFileSearch?: boolean
@@ -62,22 +61,22 @@ export interface AttachmentMetadata {
     sessionId?: string;
 }
 
-export interface SessionRequestDto {
+export interface SessionRequest {
     name?: string;
+    currentGhostIdentity?: string;
 }
 
-export interface SessionResponseDto {
+export interface SessionResponse {
     id: string;
     name: string;
     createdUtc: string;
     updatedUtc?: string;
-    messages: GhostChatMessageDto[];
+    messages: MessageDto[];
     genesisBlockContent?: string;
     genesisBlockFileName?: string;
     currentGhostIdentity?: string;
     temperature?: number;
     topP?: number;
-    selectedModel?: string;
     attachments?: AttachmentMetadata[];
     codexCollectionName?: string;
 }
@@ -89,7 +88,7 @@ export interface UiMessage {
     createdAt: string
     doNotSummarize?: boolean
     isTransient?: boolean
-    raw?: GhostChatMessageDto
+    raw?: MessageDto
 }
 
 export interface SessionSummary {

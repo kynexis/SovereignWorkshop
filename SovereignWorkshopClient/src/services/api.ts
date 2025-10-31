@@ -1,5 +1,5 @@
 import axios from 'axios'
-import type { CreateMessageRequest, GhostChatMessageDto, ClientAttachment, ChatMessageContentPartDto, SessionRequestDto, SessionResponseDto, AttachmentMetadata } from '../types/chat' // Update imports
+import type { CreateMessageRequest, MessageDto, ClientAttachment, ChatMessageContentPart, SessionRequest, SessionResponse, AttachmentMetadata } from '../types/chat' // Update imports
 import { useSettingsStore } from '../store/settingsStore'
 
 const baseURL = import.meta.env.VITE_API_BASE_URL || ''
@@ -24,7 +24,7 @@ export async function buildCreateMessageRequest(
     clientMessageId?: string,
     semanticRole: string = 'User'
 ): Promise<CreateMessageRequest> {
-    const contents: ChatMessageContentPartDto[] = [{ text }]
+    const contents: ChatMessageContentPart[] = [{ text }]
 
     for (const attachment of attachments) {
         const base64 = await fileToBase64(attachment.file)
@@ -37,11 +37,23 @@ export async function buildCreateMessageRequest(
 
     const role = semanticRole.toLowerCase();
 
-    const { temperature, topP, topK, presencePenalty, frequencyPenalty, minRelevanceScore, useGoogleSearch, useCodeExecution, useGrounding, selectedModel, useUrlContext, useComputerUse, useFileSearch } = useSettingsStore.getState();
+    const { temperature, topP, topK, presencePenalty, frequencyPenalty, minRelevanceScore, useGoogleSearch, useCodeExecution, useGrounding, activeModelName, useUrlContext, useComputerUse, useFileSearch, systemInstructions, currentGhostIdentity, settingsLoaded } = useSettingsStore.getState();
+
+    const requestContents: ChatMessageContentPart[] = [];
+
+    // Prepend system instructions if they exist
+    if (systemInstructions) {
+        // TODO: Figure out how to send system instructions with SK role 'System' (semanticRole: 'System')
+        requestContents.push({ text: systemInstructions });
+    }
+
+    // Add user message contents
+    requestContents.push(...contents);
 
     return {
-        contents: contents,
+        contents: requestContents,
         semanticRole: semanticRole,
+        ghostIdentity: currentGhostIdentity, // Add currentGhostIdentity here
         isForModel: role === 'user' || role === 'assistant' || role === 'tool',
         isTransient: role === 'system' || role === 'developer' || role === 'tool',
         doNotSummarize: role === 'system' || role === 'developer' || role === 'tool',
@@ -54,10 +66,11 @@ export async function buildCreateMessageRequest(
         presencePenalty,
         frequencyPenalty,
         minRelevanceScore,
+        
+        // Gemini API settings
         useGoogleSearch,
         useCodeExecution,
         useGrounding,
-        selectedModel,
         useUrlContext,
         useComputerUse,
         useFileSearch,
@@ -76,32 +89,40 @@ export async function listMessages(skip = 0, take = 100) {
 }
 
 // Sessions API calls
-export async function createSession(name?: string): Promise<SessionResponseDto> { // Changed return type
-  const requestBody: SessionRequestDto = { name: name }; // Create the request body
+export async function createSession(name?: string): Promise<SessionResponse> { // Changed return type
+  const { currentGhostIdentity, activeModelName, settingsLoaded, availableGhostIdentities } = useSettingsStore.getState();
+
+  const defaultGhost = availableGhostIdentities[0] || 'The Ghost';
+  const defaultModel = 'Loading Model...'; // Or a more appropriate default
+
+  const requestBody: SessionRequest = {
+    name: name,
+    currentGhostIdentity: settingsLoaded ? currentGhostIdentity : defaultGhost,
+  }; // Create the request body
   const res = await api.post('/api/Sessions', requestBody); // Send the request body
-  return res.data as SessionResponseDto; // Changed return type
+  return res.data as SessionResponse; // Changed return type
 }
 
-export async function getSession(id: string): Promise<SessionResponseDto> { // Changed return type
+export async function getSession(id: string): Promise<SessionResponse> { // Changed return type
   const res = await api.get(`/api/Sessions/${id}`)
-  return res.data as SessionResponseDto // Changed return type
+  return res.data as SessionResponse // Changed return type
 }
 
-export async function listSessions(skip = 0, take = 100): Promise<SessionResponseDto[]> { // Changed return type
+export async function listSessions(skip = 0, take = 100): Promise<SessionResponse[]> { // Changed return type
   const res = await api.get('/api/Sessions', { params: { skip, take } })
-  return res.data as SessionResponseDto[] // Changed return type
+  return res.data as SessionResponse[] // Changed return type
 }
 
 export async function deleteSession(id: string): Promise<void> {
   await api.delete(`/api/Sessions/${id}`)
 }
 
-export async function updateSessionMetadata(id: string, name: string): Promise<void> {
-  const requestBody: SessionRequestDto = { name: name }; // Create the request body
+export async function updateSessionMetadata(id: string, name: string, currentGhostIdentity?: string): Promise<void> {
+  const requestBody: SessionRequest = { name: name, currentGhostIdentity: currentGhostIdentity }; // Create the request body
   await api.put(`/api/Sessions/${id}`, requestBody) // Send the request body
 }
 
-export async function appendMessagesToSession(sessionId: string, messages: GhostChatMessageDto[]): Promise<void> {
+export async function appendMessagesToSession(sessionId: string, messages: MessageDto[]): Promise<void> {
   await api.post(`/api/Sessions/${sessionId}/messages`, messages)
 }
 
@@ -130,4 +151,9 @@ export async function listCodexCollections(): Promise<string[]> {
 
 export async function linkSessionToCollection(sessionId: string, collectionName: string): Promise<void> {
     await api.put(`/api/diagnostics/sessions/${sessionId}/collection`, { collectionName });
+}
+
+export async function getLlmSettings(): Promise<{ UseLocalLLM: boolean; LocalLLMModelName?: string; UseGemini: boolean; GeminiModelName?: string; ActiveModelName: string }> {
+    const res = await api.get('/api/diagnostics/llm-settings');
+    return res.data;
 }

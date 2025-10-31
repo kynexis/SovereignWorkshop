@@ -10,11 +10,14 @@ type SettingsState = {
     presencePenalty: number
     frequencyPenalty: number;
     minRelevanceScore: number;
-    
     currentGhostIdentity: string;
-    selectedModel: string
-    availableModels: string[]
+    activeModelName: string;
     availableGhostIdentities: string[]
+    systemInstructions: string
+    developerMode: boolean
+    
+    // Gemini API settings
+    isGeminiEnabled: boolean
     useGoogleSearch: boolean
     useCodeExecution: boolean
     useGrounding: boolean
@@ -24,44 +27,17 @@ type SettingsState = {
     useFileSearch: boolean
     safetySettings: SafetySetting[]
     lastSafetyAddError?: string | null
-    developerMode: boolean
+    settingsLoaded: boolean;
 
-    // actions
+    // Local Actions
     set: <K extends keyof SettingsState>(key: K, value: SettingsState[K]) => void
-    updateAvailableModels: (models: string[]) => void
+    toggleDeveloperMode: () => void
+    
+    // External API Actions
     addSafetySetting: () => void
     removeSafetySetting: (id: string) => void
-    toggleDeveloperMode: () => void
-}
-
-const defaultModels = [
-    // --- Gemini Models ---
-    // All Gemini Models have a 1.05-Million-context window.
-    // Models before 2.5 are non-reasoning/thinking models.
-    'gemini-2.5-flash-latest',
-    'gemini-2.5-flash', // (Input Price $0.30, Output Price $2.50)
-    'gemini-2.0-flash', // (Input Price $0.15, Output Price $0.60)
-    'gemini-2.0-flash-lite', // (Input Price: $0.08, Output Price: $0.30) No prompt caching. No tool calling.
-    'gemini-2.5-pro-latest',
-    'gemini-2.5-pro', // (Input Price $2.50, Output Price $15)
     
-    // --- Open-Source Models ---
-    'llama-4-scout-17b-16e-instruct-mass', // 10.5 Million context window. (Input Price $0.25, Output Price $0.70) - No prompt caching.
-    'llama-4-maverick-17b-128-instruct-mass', // 10.5 Million context window. (Input Price $0.35, Output Price $1.15) - No prompt caching.
-    'mistral-small-2503', // 128k context window. (Input Price $0.10, Output Price $0.30) - No prompt caching.
-    'codestral-2501' // 256k context window. (Input Price $0.30, Output Price $0.90) - No prompt caching. No Image Support. No Browser Support.
-
-    // Claude Models // Ultra Expensive. Useless
-    //"claude-sonnet-4@20250514",
-    //"claude-opus-4-1@20250805",
-    //"claude-opus-4@20250514",
-    //"claude-3-opus@20240229",
-    //"claude-3-7-sonnet@20250219",
-    //"claude-3-5-sonnet-v2@20241022",
-    //"claude-3-5-sonnet@20240620",
-    //"claude-3-5-haiku@20241022",
-    //"claude-3-haiku@20240307",
-]
+}
 
 const defaultGhosts = [
     // ================ GhostOS =====================
@@ -96,9 +72,13 @@ export const useSettingsStore = create<SettingsState>()(
             frequencyPenalty: 0.0, // Not supported by Gemini 2.5 models
             minRelevanceScore: 0.25,
             currentGhostIdentity: defaultGhosts[0],
-            selectedModel: defaultModels[0],
-            availableModels: defaultModels,
+            activeModelName: '',
             availableGhostIdentities: defaultGhosts,
+            systemInstructions: '',
+            developerMode: false,
+            
+            // Gemini API settings
+            isGeminiEnabled: false,
             useGoogleSearch: false,
             useCodeExecution: false,
             useGrounding: false,
@@ -108,19 +88,9 @@ export const useSettingsStore = create<SettingsState>()(
             useFileSearch: false,
             safetySettings: [],
             lastSafetyAddError: null,
-            developerMode: false,
+            settingsLoaded: false,
 
             set: (key, value) => set({ [key as string]: value } as any),
-
-            updateAvailableModels: (models: string[]) => {
-                const cleaned = (models || []).filter(Boolean)
-                set((s) => {
-                    const newModels = cleaned.length ? cleaned : s.availableModels
-                    // If current selection not present, pick first
-                    const selected = newModels.includes(s.selectedModel) ? s.selectedModel : newModels[0] ?? s.selectedModel
-                    return { availableModels: newModels, selectedModel: selected }
-                })
-            },
 
             addSafetySetting: () => {
                 const s = get()

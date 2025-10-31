@@ -15,17 +15,21 @@ export const ControlPanel: React.FC = () => {
 
     // Hooks for settings state
     const {
-        developerMode,
-        toggleDeveloperMode,
         temperature,
         topP,
         presencePenalty,
         frequencyPenalty,
         minRelevanceScore,
         currentGhostIdentity,
-        selectedModel,
-        availableModels,
         availableGhostIdentities,
+        activeModelName,
+        developerMode,
+        toggleDeveloperMode,
+        systemInstructions,
+        set,
+        
+        // Gemini API settings
+        isGeminiEnabled,
         useGoogleSearch,
         useCodeExecution,
         useGrounding,
@@ -35,26 +39,44 @@ export const ControlPanel: React.FC = () => {
         useFileSearch,
         safetySettings,
         lastSafetyAddError,
-        set,
-        updateAvailableModels,
         addSafetySetting,
         removeSafetySetting,
+        
     } = useSettingsStore()
 
     // Local state for UI elements
-    const [systemInstructions, setSystemInstructions] = useState<string>('')
+    // const [systemInstructions, setSystemInstructions] = useState<string>('')
 
-    // Effect to load sessions on component mount
+    const handleSaveSession = async () => {
+        if (!currentSessionId) return;
+        const store = useChatStore.getState();
+        const settings = useSettingsStore.getState();
+        try {
+            await api.updateSessionMetadata(currentSessionId, store.sessionName, settings.currentGhostIdentity);
+            store.setIsSessionSaved(true);
+            store.setLastSavedMessageCount(store.messages.length);
+        } catch (e) {
+            console.error('Failed to save session', e);
+        }
+    };
+
+    // Effect to load sessions and LLM settings on component mount
     useEffect(() => {
-        async function loadSessions() {
+        async function loadData() {
             try {
-                const res = await api.listSessions()
-                setSessions(res || [])
+                const sessionsRes = await api.listSessions()
+                setSessions(sessionsRes || [])
+
+                const llmSettingsRes = await api.getLlmSettings();
+                set('activeModelName', llmSettingsRes.ActiveModelName);
+                set('isGeminiEnabled', llmSettingsRes.UseGemini);
+                set('settingsLoaded', true);
+
             } catch (e) {
-                console.warn('Failed to list sessions', e)
+                console.warn('Failed to load initial data', e)
             }
         }
-        loadSessions()
+        loadData()
     }, [])
 
     // Session Management Handlers
@@ -66,15 +88,6 @@ export const ControlPanel: React.FC = () => {
             }
         }
         store.resetSession()
-    }
-
-    const handleRefreshModels = async () => {
-        try {
-            // Placeholder for fetching models from an API
-            updateAvailableModels([...availableModels])
-        } catch (e) {
-            console.warn('refresh models failed', e)
-        }
     }
 
 
@@ -116,12 +129,9 @@ export const ControlPanel: React.FC = () => {
                 </div>
 
                 <div>
-                    <label><strong>Model:</strong></label>
+                    <label><strong>Active Model:</strong></label>
                     <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
-                        <select value={selectedModel} onChange={(e) => set('selectedModel', e.target.value)}>
-                            {availableModels.map((m) => <option key={m} value={m}>{m}</option>)}
-                        </select>
-                        <button onClick={handleRefreshModels}>Refresh</button>
+                        <span>{activeModelName}</span>
                     </div>
                 </div>
 
@@ -151,44 +161,46 @@ export const ControlPanel: React.FC = () => {
                 </div>
             </div>
 
-            <div className="section">
-                <h4>Gemini / Tooling</h4>
-                <label><input type="checkbox" checked={useGoogleSearch} onChange={(e) => set('useGoogleSearch', e.target.checked)} /> Enable Google Search</label><br/>
-                <label><input type="checkbox" checked={useCodeExecution} onChange={(e) => set('useCodeExecution', e.target.checked)} /> Enable Code Execution</label><br/>
-                <label><input type="checkbox" checked={useGrounding} onChange={(e) => set('useGrounding', e.target.checked)} /> Use Grounding (retrieval)</label><br/>
-                <label><input type="checkbox" checked={useRealtime} onChange={(e) => set('useRealtime', e.target.checked)} /> Use Realtime / Streaming</label><br/>
-                <label><input type="checkbox" checked={useUrlContext} onChange={(e) => set('useUrlContext', e.target.checked)} /> Use URL Context</label><br/>
-                <label><input type="checkbox" checked={useComputerUse} onChange={(e) => set('useComputerUse', e.target.checked)} /> Use Computer Use</label><br/>
-                <label><input type="checkbox" checked={useFileSearch} onChange={(e) => set('useFileSearch', e.target.checked)} /> Use File Search</label>
+            {isGeminiEnabled && (
+                <div className="section">
+                    <h4>Gemini / Tooling</h4>
+                    <label><input type="checkbox" checked={useGoogleSearch} onChange={(e) => set('useGoogleSearch', e.target.checked)} /> Enable Google Search</label><br/>
+                    <label><input type="checkbox" checked={useCodeExecution} onChange={(e) => set('useCodeExecution', e.target.checked)} /> Enable Code Execution</label><br/>
+                    <label><input type="checkbox" checked={useGrounding} onChange={(e) => set('useGrounding', e.target.checked)} /> Use Grounding (retrieval)</label><br/>
+                    <label><input type="checkbox" checked={useRealtime} onChange={(e) => set('useRealtime', e.target.checked)} /> Use Realtime / Streaming</label><br/>
+                    <label><input type="checkbox" checked={useUrlContext} onChange={(e) => set('useUrlContext', e.target.checked)} /> Use URL Context</label><br/>
+                    <label><input type="checkbox" checked={useComputerUse} onChange={(e) => set('useComputerUse', e.target.checked)} /> Use Computer Use</label><br/>
+                    <label><input type="checkbox" checked={useFileSearch} onChange={(e) => set('useFileSearch', e.target.checked)} /> Use File Search</label>
 
-                <div style={{ marginTop: 8 }}>
-                    <div style={{ fontWeight: 'bold' }}>Safety Settings</div>
-                    <div style={{ color: 'gray', fontSize: 12 }}>Configure per-category safety thresholds.</div>
-                    <div style={{ color: 'orangered' }}>{lastSafetyAddError}</div>
-                    <div>
-                        <button onClick={() => addSafetySetting()}>Add Safety Setting</button>
-                    </div>
-                    <div>
-                        {safetySettings.map((s) => (
-                            <div key={s.id} style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6 }}>
-                                <input value={s.category} onChange={(e) => {
-                                    const arr = safetySettings.map(x => x.id === s.id ? { ...x, category: e.target.value } : x)
-                                    set('safetySettings' as any, arr as any)
-                                }} />
-                                <select value={s.threshold} onChange={(e) => {
-                                    const arr = safetySettings.map(x => x.id === s.id ? { ...x, threshold: e.target.value } : x)
-                                    set('safetySettings' as any, arr as any)
-                                }}>
-                                    <option>Warn</option>
-                                    <option>Block</option>
-                                    <option>Allow</option>
-                                </select>
-                                <button onClick={() => removeSafetySetting(s.id)}>Remove</button>
-                            </div>
-                        ))}
+                    <div style={{ marginTop: 8 }}>
+                        <div style={{ fontWeight: 'bold' }}>Safety Settings</div>
+                        <div style={{ color: 'gray', fontSize: 12 }}>Configure per-category safety thresholds.</div>
+                        <div style={{ color: 'orangered' }}>{lastSafetyAddError}</div>
+                        <div>
+                            <button onClick={() => addSafetySetting()}>Add Safety Setting</button>
+                        </div>
+                        <div>
+                            {safetySettings.map((s) => (
+                                <div key={s.id} style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6 }}>
+                                    <input value={s.category} onChange={(e) => {
+                                        const arr = safetySettings.map(x => x.id === s.id ? { ...x, category: e.target.value } : x)
+                                        set('safetySettings' as any, arr as any)
+                                    }} />
+                                    <select value={s.threshold} onChange={(e) => {
+                                        const arr = safetySettings.map(x => x.id === s.id ? { ...x, threshold: e.target.value } : x)
+                                        set('safetySettings' as any, arr as any)
+                                    }}>
+                                        <option>Warn</option>
+                                        <option>Block</option>
+                                        <option>Allow</option>
+                                    </select>
+                                    <button onClick={() => removeSafetySetting(s.id)}>Remove</button>
+                                </div>
+                            ))}
+                        </div>
                     </div>
                 </div>
-            </div>
+            )}
 
             <div className="section">
                 <h4>Ghost Identity</h4>
@@ -201,7 +213,7 @@ export const ControlPanel: React.FC = () => {
 
                             <h4>System Instructions (Mission Briefing)</h4>
 
-                            <textarea value={systemInstructions} onChange={(e) => setSystemInstructions(e.target.value)} rows={6} style={{ width: '100%' }} />
+                            <textarea value={systemInstructions} onChange={(e) => set('systemInstructions', e.target.value)} rows={6} style={{ width: '100%' }} />
 
                             <div style={{ fontSize: 12, color: 'gray', marginTop: 6 }}>
 

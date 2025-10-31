@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { ClientAttachment } from '../types/chat'
+import EmojiPicker, { EmojiClickData } from 'emoji-picker-react'
 
 type Props = {
     onSend: (text: string, attachments: ClientAttachment[]) => Promise<void> | void
@@ -12,6 +13,7 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
     const [attachedFiles, setAttachedFiles] = useState<ClientAttachment[]>([])
     const fileRef = useRef<HTMLInputElement | null>(null)
     const textareaRef = useRef<HTMLTextAreaElement | null>(null)
+    const [showEmojiPicker, setShowEmojiPicker] = useState(false)
 
     const submit = async () => {
         if (!text.trim() && attachedFiles.length === 0) return
@@ -19,6 +21,7 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
             await onSend(text, attachedFiles)
             setText('')
             setAttachedFiles([])
+            setShowEmojiPicker(false) // Close picker after sending
         } catch (e) {
             console.error('send failed', e)
         }
@@ -46,6 +49,14 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
     const removeAttachment = (id: string) => {
         setAttachedFiles((prev) => prev.filter((att) => att.id !== id))
     }
+
+    const onEmojiClick = (emojiData: EmojiClickData) => {
+        const { selectionStart, selectionEnd } = textareaRef.current!;
+        const newText = text.substring(0, selectionStart) + emojiData.emoji + text.substring(selectionEnd);
+        setText(newText);
+        // Optionally, close the picker after selection
+        // setShowEmojiPicker(false);
+    };
 
     // Keyboard handling:
     // - Enter => newline
@@ -101,9 +112,16 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
                 <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
                     <button onClick={pickFiles} disabled={disabled} className="px-3 py-2" style={{ background: 'rgba(255,255,255,0.03)', color: '#e6eef8', borderRadius: 6 }}>Attach
                     </button>
+                    <button onClick={() => setShowEmojiPicker(!showEmojiPicker)} disabled={disabled} className="px-3 py-2" style={{ background: 'rgba(255,255,255,0.03)', color: '#e6eef8', borderRadius: 6 }}>Emoji
+                    </button>
                 </div>
                 <input ref={fileRef} type="file" hidden multiple onChange={handleFileChange} />
             </div>
+            {showEmojiPicker && (
+                <div style={{ position: 'absolute', bottom: '100px', right: '10px', zIndex: 1000 }}>
+                    <EmojiPicker onEmojiClick={onEmojiClick} />
+                </div>
+            )}
         </div>
     )
 }
