@@ -225,6 +225,8 @@ builder.Services.AddSingleton<IContextWeaver>(sp =>
     return new ContextWeaver(scopeFactory, summarizer, logger, backgroundQueue, chatClient, kernel);
 });
 
+// Register AttachmentProcessor
+builder.Services.AddScoped<IAttachmentProcessor, AttachmentProcessor>();
 
 // Register an HttpClient configured for the external MCP server.
 // Read base address from configuration key "McpServer:BaseAddress" (e.g. "http://localhost:5150/")

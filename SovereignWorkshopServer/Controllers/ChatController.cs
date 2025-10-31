@@ -26,6 +26,7 @@ public class ChatController : ControllerBase
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IHubContext<ChatHub> _hub;
     private readonly IAttachmentStore _attachmentStore;
+    private readonly IAttachmentProcessor _attachmentProcessor;
     private readonly AttachmentsOptions _attachOpts;
     private readonly IBackgroundTaskQueue _bgQueue;
     private readonly ApplicationDbContext _db;
@@ -36,13 +37,14 @@ public class ChatController : ControllerBase
     public ChatController(ILLMClient chatClient, ILogger<ChatController> logger,
         ISessionRepository sessionRepo, IHubContext<ChatHub> hub,
         IAttachmentStore attachmentStore, AttachmentsOptions attachOpts, IBackgroundTaskQueue bgQueue,
-        IServiceScopeFactory scopeFactory, ApplicationDbContext db, ICodexService codexService, IContextWeaver contextWeaver, IDiagnosticsService diagnosticsService)
+        IServiceScopeFactory scopeFactory, ApplicationDbContext db, ICodexService codexService, IContextWeaver contextWeaver, IDiagnosticsService diagnosticsService, IAttachmentProcessor attachmentProcessor)
     {
         _chatClient = chatClient;
         _logger = logger;
         _sessionRepo = sessionRepo;
         _hub = hub;
         _attachmentStore = attachmentStore;
+        _attachmentProcessor = attachmentProcessor;
         _attachOpts = attachOpts;
         _bgQueue = bgQueue;
         _scopeFactory = scopeFactory;
@@ -226,27 +228,30 @@ public class ChatController : ControllerBase
 
     private async Task<(ServerMessage, List<ServerMessageContentPart>)> ProcessAttachmentsAndCreateUserDto(CreateMessageRequest req, Guid sessionId, string? clientMessageId, CancellationToken ct)
     {
-        var processedContents = new List<ServerMessageContentPart>();
-        foreach (var contentPart in req.Contents)
+        // Delegate attachment processing to the new processor
+        var (processedContents, newAttachments) = await _attachmentProcessor.ProcessAsync(req, sessionId, ct).ConfigureAwait(false);
+
+        // Persist any newly created AttachmentEntity rows (preserve previous behavior)
+        if (newAttachments != null && newAttachments.Count > 0)
         {
-            if (!string.IsNullOrWhiteSpace(contentPart.DataUri) && contentPart.DataUri.StartsWith("data:"))
+            foreach (var meta in newAttachments)
             {
-                var attachmentMetadata = await _attachmentStore.SaveAttachmentAsync(contentPart.DataUri, contentPart.Text ?? Guid.NewGuid().ToString(), contentPart.MediaType ?? "application/octet-stream", sessionId);
-                var existingAttachment = _db.Attachments.Local.FirstOrDefault(a => a.Id == attachmentMetadata.Id);
+                var existingAttachment = _db.Attachments.Local.FirstOrDefault(a => a.Id == meta.Id);
                 if (existingAttachment == null)
                 {
                     _db.Attachments.Add(new AttachmentEntity
                     {
-                        Id = attachmentMetadata.Id, FileName = attachmentMetadata.FileName, ContentType = attachmentMetadata.ContentType, RelativePath = attachmentMetadata.RelativePath, Size = attachmentMetadata.Size, UploadedUtc = DateTime.UtcNow, SessionId = sessionId
+                        Id = meta.Id,
+                        FileName = meta.FileName,
+                        ContentType = meta.ContentType,
+                        RelativePath = meta.RelativePath,
+                        Size = meta.Size,
+                        UploadedUtc = DateTime.UtcNow,
+                        SessionId = sessionId
                     });
-                    await _db.SaveChangesAsync(ct);
                 }
-                processedContents.Add(new ServerMessageContentPart { AttachmentId = attachmentMetadata.Id, MediaType = contentPart.MediaType, Text = contentPart.Text, DataUri = null });
             }
-            else
-            {
-                processedContents.Add(contentPart);
-            }
+            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
         }
 
         var userDto = new ServerMessage
