@@ -1,10 +1,9 @@
 using SovereignWorkshopServer.Models.Domain;
 
-namespace SovereignWorkshopServer.Services;
+namespace SovereignWorkshopServer.Interfaces;
 
 /// <summary>
-/// Abstraction around your Gemini/Summarizer implementation.
-/// Implement using your existing Gemini client (SovereignGeminiClient or WorkshopLibrary.Shared.Services.Gemini).
+/// Abstraction around Gemini/Summarizer implementation.
 /// </summary>
 public interface ISummarizer
 {

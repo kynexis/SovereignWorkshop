@@ -203,14 +203,14 @@ builder.Services.AddSingleton<ILLMClient>(sp =>
 // Register Codex service
 builder.Services.AddScoped<ICodexService, CodexService>();
 
-// Register Summarizer service (wraps the existing GeminiClientAdapter)
+// Register Summarizer service (use the vendor-agnostic GenericSummarizer)
+// It will use the configured ITokenCountingClient and ILLMClient (these are already wired to GeminiClientAdapter or SKClientAdapter).
 builder.Services.AddSingleton<ISummarizer>(sp =>
 {
-    // Resolve the single GeminiClientAdapter instance and the token-counting abstraction
     var tokenCounter = sp.GetRequiredService<ITokenCountingClient>();
-    var geminiClient = sp.GetRequiredService<GeminiClientAdapter>();
-    var logger = sp.GetRequiredService<ILogger<GeminiSummarizer>>();
-    return new GeminiSummarizer(tokenCounter, geminiClient, logger);
+    var llmClient = sp.GetRequiredService<ILLMClient>();
+    var logger = sp.GetRequiredService<ILogger<GenericSummarizer>>();
+    return new GenericSummarizer(tokenCounter, llmClient, logger);
 });
 
 // Register Weaver service
