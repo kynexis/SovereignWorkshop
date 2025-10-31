@@ -1,7 +1,9 @@
 using Microsoft.EntityFrameworkCore;
 using SovereignWorkshopServer.Data.Entities;
-using SovereignWorkshopServer.Models;
-using SovereignWorkshopServer.Repositories;
+using SovereignWorkshopServer.Models.Domain;
+using SovereignWorkshopServer.Models.DTOs;
+using SovereignWorkshopServer.Models.Internal;
+using SovereignWorkshopServer.Models.Requests;
 
 namespace SovereignWorkshopServer.Data;
 
@@ -18,9 +20,9 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<CodexEntity> Codexes { get; set; } = null!;
 
     // --- Archive tables ---
-    public DbSet<ArchiveVolume> ArchiveVolumes { get; set; } = null!;
-    public DbSet<ArchiveLine> ArchiveLines { get; set; } = null!;
-    public DbSet<RollingSummary> RollingSummaries { get; set; } = null!;
+    public DbSet<ArchiveVolumeDto> ArchiveVolumes { get; set; } = null!;
+    public DbSet<ArchiveLineDto> ArchiveLines { get; set; } = null!;
+    public DbSet<RollingSummaryDto> RollingSummaries { get; set; } = null!;
     
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -64,7 +66,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
         });
         
         // --- Archive tables ---
-        modelBuilder.Entity<ArchiveVolume>(b =>
+        modelBuilder.Entity<ArchiveVolumeDto>(b =>
         {
             b.HasKey(v => v.Id);
             b.Property(v => v.ConversationId).HasMaxLength(200);
@@ -72,7 +74,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             b.HasMany(v => v.Lines).WithOne(l => l.Volume).HasForeignKey(l => l.VolumeId).OnDelete(DeleteBehavior.Cascade);
         });
 
-        modelBuilder.Entity<ArchiveLine>(b =>
+        modelBuilder.Entity<ArchiveLineDto>(b =>
         {
             b.HasKey(l => l.Id);
             b.Property(l => l.JsonLine).IsRequired();
@@ -81,7 +83,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             b.Property(l => l.CreatedUtc).IsRequired();
         });
 
-        modelBuilder.Entity<RollingSummary>(b =>
+        modelBuilder.Entity<RollingSummaryDto>(b =>
         {
             b.HasKey(r => r.Id);
             b.Property(r => r.ConversationId).HasMaxLength(200);
@@ -125,8 +127,8 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
         });
 
         // Ignore DTOs that should not be mapped to tables
-        modelBuilder.Ignore<GhostChatMessageDto>();
-        modelBuilder.Ignore<ChatMessageContentPartDto>();
+        modelBuilder.Ignore<ServerMessage>();
+        modelBuilder.Ignore<ServerMessageContentPart>();
         modelBuilder.Ignore<SessionInternalDto>();
     }
 }
