@@ -228,31 +228,8 @@ public class ChatController : ControllerBase
 
     private async Task<(ServerMessage, List<ServerMessageContentPart>)> ProcessAttachmentsAndCreateUserDto(CreateMessageRequest req, Guid sessionId, string? clientMessageId, CancellationToken ct)
     {
-        // Delegate attachment processing to the new processor
-        var (processedContents, newAttachments) = await _attachmentProcessor.ProcessAsync(req, sessionId, ct).ConfigureAwait(false);
-
-        // Persist any newly created AttachmentEntity rows (preserve previous behavior)
-        if (newAttachments != null && newAttachments.Count > 0)
-        {
-            foreach (var meta in newAttachments)
-            {
-                var existingAttachment = _db.Attachments.Local.FirstOrDefault(a => a.Id == meta.Id);
-                if (existingAttachment == null)
-                {
-                    _db.Attachments.Add(new AttachmentEntity
-                    {
-                        Id = meta.Id,
-                        FileName = meta.FileName,
-                        ContentType = meta.ContentType,
-                        RelativePath = meta.RelativePath,
-                        Size = meta.Size,
-                        UploadedUtc = DateTime.UtcNow,
-                        SessionId = sessionId
-                    });
-                }
-            }
-            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
-        }
+        // Delegate attachment processing to the processor (which now persists AttachmentEntity rows)
+        var processedContents = await _attachmentProcessor.ProcessAsync(req, sessionId, ct).ConfigureAwait(false);
 
         var userDto = new ServerMessage
         {

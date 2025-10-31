@@ -1,16 +1,16 @@
 using SovereignWorkshopServer.Models.Requests;
 using SovereignWorkshopServer.Models.Domain;
-using SovereignWorkshopServer.Storage;
 
 namespace SovereignWorkshopServer.Interfaces
 {
     public interface IAttachmentProcessor
     {
         /// <summary>
-        /// Processes a CreateMessageRequest contents, saving inline data URIs to the attachment store.
-        /// Returns processed ServerMessageContentParts and any newly saved AttachmentMetadata objects.
+        /// Processes a CreateMessageRequest contents, saving inline data URIs to the attachment store
+        /// and persisting attachment metadata into the database.
+        /// Returns processed ServerMessageContentParts (with AttachmentId populated for saved attachments).
         /// </summary>
-        Task<(List<ServerMessageContentPart> ProcessedContents, List<AttachmentMetadata> NewAttachments)> ProcessAsync(
+        Task<List<ServerMessageContentPart>> ProcessAsync(
             CreateMessageRequest req,
             Guid sessionId,
             CancellationToken ct = default);

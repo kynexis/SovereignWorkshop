@@ -2,6 +2,8 @@ using SovereignWorkshopServer.Interfaces;
 using SovereignWorkshopServer.Models.Requests;
 using SovereignWorkshopServer.Models.Domain;
 using SovereignWorkshopServer.Storage;
+using SovereignWorkshopServer.Data;
+using SovereignWorkshopServer.Data.Entities;
 
 namespace SovereignWorkshopServer.Services;
 
@@ -9,22 +11,23 @@ public class AttachmentProcessor : IAttachmentProcessor
 {
     private readonly IAttachmentStore _attachmentStore;
     private readonly ILogger<AttachmentProcessor> _logger;
+    private readonly ApplicationDbContext _db;
 
-    public AttachmentProcessor(IAttachmentStore attachmentStore, ILogger<AttachmentProcessor> logger)
+    public AttachmentProcessor(IAttachmentStore attachmentStore, ILogger<AttachmentProcessor> logger, ApplicationDbContext db)
     {
         _attachmentStore = attachmentStore ?? throw new ArgumentNullException(nameof(attachmentStore));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _db = db ?? throw new ArgumentNullException(nameof(db));
     }
 
-    public async Task<(List<ServerMessageContentPart> ProcessedContents, List<AttachmentMetadata> NewAttachments)> ProcessAsync(
+    public async Task<List<ServerMessageContentPart>> ProcessAsync(
         CreateMessageRequest req,
         Guid sessionId,
         CancellationToken ct = default)
     {
         var processedContents = new List<ServerMessageContentPart>();
-        var newAttachments = new List<AttachmentMetadata>();
 
-        if (req?.Contents == null) return (processedContents, newAttachments);
+        if (req?.Contents == null) return processedContents;
 
         foreach (var contentPart in req.Contents)
         {
@@ -43,7 +46,24 @@ public class AttachmentProcessor : IAttachmentProcessor
 
                     if (attachmentMetadata != null)
                     {
-                        newAttachments.Add(attachmentMetadata);
+                        // Persist AttachmentEntity into DB (single source of truth)
+                        var existingAttachment = await _db.Attachments.FindAsync(attachmentMetadata.Id);
+                        if (existingAttachment == null)
+                        {
+                            var entity = new AttachmentEntity
+                            {
+                                Id = attachmentMetadata.Id,
+                                FileName = attachmentMetadata.FileName,
+                                ContentType = attachmentMetadata.ContentType,
+                                RelativePath = attachmentMetadata.RelativePath,
+                                Size = attachmentMetadata.Size,
+                                UploadedUtc = DateTime.UtcNow,
+                                SessionId = sessionId
+                            };
+                            _db.Attachments.Add(entity);
+                            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+                        }
+
                         processedContents.Add(new ServerMessageContentPart
                         {
                             AttachmentId = attachmentMetadata.Id,
@@ -54,7 +74,6 @@ public class AttachmentProcessor : IAttachmentProcessor
                     }
                     else
                     {
-                        // If store didn't return metadata, fallback to including original content as text
                         _logger.LogWarning("AttachmentStore returned null metadata for a saved attachment (session {SessionId}).", sessionId);
                         processedContents.Add(new ServerMessageContentPart
                         {
@@ -88,6 +107,6 @@ public class AttachmentProcessor : IAttachmentProcessor
             }
         }
 
-        return (processedContents, newAttachments);
+        return processedContents;
     }
 }
