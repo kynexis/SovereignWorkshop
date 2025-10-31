@@ -1,14 +1,14 @@
-export interface ChatMessageContentPart {
+export interface ServerMessageContentPart {
     text?: string
     dataUri?: string | null
     mediaType?: string | null
     attachmentId?: string | null
 }
 
-export interface MessageDto {
+export interface ServerMessage {
     id: string
     semanticRole: string
-    contents: ChatMessageContentPart[]
+    contents: ServerMessageContentPart[]
     ghostIdentity?: string | null
     isTransient: boolean
     doNotSummarize: boolean
@@ -20,7 +20,8 @@ export interface MessageDto {
 }
 
 export interface CreateMessageRequest {
-    contents: ChatMessageContentPart[]
+    // Generic Message Properties
+    contents: ServerMessageContentPart[]
     ghostIdentity?: string | null
     semanticRole?: string
     attachmentBookmarks?: string[] | null
@@ -30,12 +31,18 @@ export interface CreateMessageRequest {
     createdUtc?: string
     sessionId?: string
     clientMessageId?: string
+    
+    // Generic Model Settings
     temperature?: number
     topP?: number
     topK?: number
     presencePenalty?: number
     frequencyPenalty?: number
+    
+    // RAG Settings
     minRelevanceScore: number
+    
+    // Gemini Tool Settings
     useGoogleSearch?: boolean
     useCodeExecution?: boolean
     useGrounding?: boolean
@@ -71,14 +78,14 @@ export interface SessionResponse {
     name: string;
     createdUtc: string;
     updatedUtc?: string;
-    messages: MessageDto[];
+    messages: ServerMessage[];
     genesisBlockContent?: string;
     genesisBlockFileName?: string;
+    codexCollectionName?: string;
     currentGhostIdentity?: string;
     temperature?: number;
     topP?: number;
     attachments?: AttachmentMetadata[];
-    codexCollectionName?: string;
 }
 
 export interface UiMessage {
@@ -88,7 +95,7 @@ export interface UiMessage {
     createdAt: string
     doNotSummarize?: boolean
     isTransient?: boolean
-    raw?: MessageDto
+    raw?: ServerMessage
 }
 
 export interface SessionSummary {

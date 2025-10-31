@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { UiMessage, GhostChatMessageDto } from '../types/chat'
+import { UiMessage, ServerMessage } from '../types/chat'
 import { mapDtoToUi } from '../types/mappers'
 import * as api from '../services/api'
 
@@ -28,7 +28,7 @@ const initialState: ChatState = {
 export type ChatActions = {
     setMessages: (messages: UiMessage[]) => void
     addUiMessage: (message: UiMessage) => void
-    addDtoMessage: (dto: GhostChatMessageDto) => void
+    addDtoMessage: (dto: ServerMessage) => void
     setCurrentSessionId: (sessionId: string | null) => void
     setIsSessionSaved: (isSaved: boolean) => void
     setSessionName: (name: string) => void
@@ -38,7 +38,7 @@ export type ChatActions = {
     setCodexContent: (content: string | null) => void
     resetSession: () => void
     updateMessage: (messageId: string, newText: string) => void
-    updateMessageByClientMessageId: (clientMessageId: string, newId: string, newText: string, rawDto: GhostChatMessageDto) => void
+    updateMessageByClientMessageId: (clientMessageId: string, newId: string, newText: string, rawDto: ServerMessage) => void
     removeMessage: (messageId: string) => void
     createAndSaveSessionFromCurrent: (name: string) => Promise<string | null>
 }
@@ -81,7 +81,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
             const created = await api.createSession(name)
             set({ currentSessionId: created.id, isSessionSaved: true, sessionName: created.name })
             try { localStorage.setItem('currentChatSessionId', created.id) } catch { /* ignore */ }
-            const dtoMessages: GhostChatMessageDto[] = store.messages.map((m) => ({
+            const dtoMessages: ServerMessage[] = store.messages.map((m) => ({
                 id: m.id,
                 semanticRole: m.role === 'user' ? 'User' : m.role === 'assistant' ? 'Assistant' : m.role === 'tool' ? 'Tool' : 'System',
                 contents: [{ text: m.text }],

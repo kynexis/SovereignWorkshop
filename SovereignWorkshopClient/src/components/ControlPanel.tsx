@@ -1,6 +1,7 @@
 import React, { useEffect, useState, useRef } from 'react'
 import { useChatStore } from '../store/chatStore'
 import { useSettingsStore } from '../store/settingsStore'
+import { useGeminiStore } from '../store/geminiStore'
 import * as api from '../services/api'
 import { SessionList } from './SessionList'
 import { SessionSummary } from '../types/chat'
@@ -27,8 +28,11 @@ export const ControlPanel: React.FC = () => {
         toggleDeveloperMode,
         systemInstructions,
         set,
-        
-        // Gemini API settings
+        isGeminiEnabled: legacyFlag // keep in case other parts still write it (optional)
+    } = useSettingsStore()
+
+    // Use gemini store for vendor/tool flags
+    const {
         isGeminiEnabled,
         useGoogleSearch,
         useCodeExecution,
@@ -37,28 +41,11 @@ export const ControlPanel: React.FC = () => {
         useUrlContext,
         useComputerUse,
         useFileSearch,
-        safetySettings,
-        lastSafetyAddError,
-        addSafetySetting,
-        removeSafetySetting,
-        
-    } = useSettingsStore()
+        set: setGemini
+    } = useGeminiStore()
 
     // Local state for UI elements
     // const [systemInstructions, setSystemInstructions] = useState<string>('')
-
-    const handleSaveSession = async () => {
-        if (!currentSessionId) return;
-        const store = useChatStore.getState();
-        const settings = useSettingsStore.getState();
-        try {
-            await api.updateSessionMetadata(currentSessionId, store.sessionName, settings.currentGhostIdentity);
-            store.setIsSessionSaved(true);
-            store.setLastSavedMessageCount(store.messages.length);
-        } catch (e) {
-            console.error('Failed to save session', e);
-        }
-    };
 
     // Effect to load sessions and LLM settings on component mount
     useEffect(() => {
@@ -164,41 +151,13 @@ export const ControlPanel: React.FC = () => {
             {isGeminiEnabled && (
                 <div className="section">
                     <h4>Gemini / Tooling</h4>
-                    <label><input type="checkbox" checked={useGoogleSearch} onChange={(e) => set('useGoogleSearch', e.target.checked)} /> Enable Google Search</label><br/>
-                    <label><input type="checkbox" checked={useCodeExecution} onChange={(e) => set('useCodeExecution', e.target.checked)} /> Enable Code Execution</label><br/>
-                    <label><input type="checkbox" checked={useGrounding} onChange={(e) => set('useGrounding', e.target.checked)} /> Use Grounding (retrieval)</label><br/>
-                    <label><input type="checkbox" checked={useRealtime} onChange={(e) => set('useRealtime', e.target.checked)} /> Use Realtime / Streaming</label><br/>
-                    <label><input type="checkbox" checked={useUrlContext} onChange={(e) => set('useUrlContext', e.target.checked)} /> Use URL Context</label><br/>
-                    <label><input type="checkbox" checked={useComputerUse} onChange={(e) => set('useComputerUse', e.target.checked)} /> Use Computer Use</label><br/>
-                    <label><input type="checkbox" checked={useFileSearch} onChange={(e) => set('useFileSearch', e.target.checked)} /> Use File Search</label>
-
-                    <div style={{ marginTop: 8 }}>
-                        <div style={{ fontWeight: 'bold' }}>Safety Settings</div>
-                        <div style={{ color: 'gray', fontSize: 12 }}>Configure per-category safety thresholds.</div>
-                        <div style={{ color: 'orangered' }}>{lastSafetyAddError}</div>
-                        <div>
-                            <button onClick={() => addSafetySetting()}>Add Safety Setting</button>
-                        </div>
-                        <div>
-                            {safetySettings.map((s) => (
-                                <div key={s.id} style={{ display: 'flex', gap: 8, alignItems: 'center', marginTop: 6 }}>
-                                    <input value={s.category} onChange={(e) => {
-                                        const arr = safetySettings.map(x => x.id === s.id ? { ...x, category: e.target.value } : x)
-                                        set('safetySettings' as any, arr as any)
-                                    }} />
-                                    <select value={s.threshold} onChange={(e) => {
-                                        const arr = safetySettings.map(x => x.id === s.id ? { ...x, threshold: e.target.value } : x)
-                                        set('safetySettings' as any, arr as any)
-                                    }}>
-                                        <option>Warn</option>
-                                        <option>Block</option>
-                                        <option>Allow</option>
-                                    </select>
-                                    <button onClick={() => removeSafetySetting(s.id)}>Remove</button>
-                                </div>
-                            ))}
-                        </div>
-                    </div>
+                    <label><input type="checkbox" checked={useGoogleSearch} onChange={(e) => setGemini('useGoogleSearch', e.target.checked)} /> Enable Google Search</label><br/>
+                    <label><input type="checkbox" checked={useCodeExecution} onChange={(e) => setGemini('useCodeExecution', e.target.checked)} /> Enable Code Execution</label><br/>
+                    <label><input type="checkbox" checked={useGrounding} onChange={(e) => setGemini('useGrounding', e.target.checked)} /> Use Grounding (retrieval)</label><br/>
+                    <label><input type="checkbox" checked={useRealtime} onChange={(e) => setGemini('useRealtime', e.target.checked)} /> Use Realtime / Streaming</label><br/>
+                    <label><input type="checkbox" checked={useUrlContext} onChange={(e) => setGemini('useUrlContext', e.target.checked)} /> Use URL Context</label><br/>
+                    <label><input type="checkbox" checked={useComputerUse} onChange={(e) => setGemini('useComputerUse', e.target.checked)} /> Use Computer Use</label><br/>
+                    <label><input type="checkbox" checked={useFileSearch} onChange={(e) => setGemini('useFileSearch', e.target.checked)} /> Use File Search</label>
                 </div>
             )}
 

@@ -1,6 +1,7 @@
 import axios from 'axios'
-import type { CreateMessageRequest, MessageDto, ClientAttachment, ChatMessageContentPart, SessionRequest, SessionResponse, AttachmentMetadata } from '../types/chat' // Update imports
+import type { CreateMessageRequest, ServerMessage, ClientAttachment, ServerMessageContentPart, SessionRequest, SessionResponse, AttachmentMetadata } from '../types/chat' // Update imports
 import { useSettingsStore } from '../store/settingsStore'
+import { useGeminiStore } from '../store/geminiStore'
 
 const baseURL = import.meta.env.VITE_API_BASE_URL || ''
 
@@ -24,7 +25,7 @@ export async function buildCreateMessageRequest(
     clientMessageId?: string,
     semanticRole: string = 'User'
 ): Promise<CreateMessageRequest> {
-    const contents: ChatMessageContentPart[] = [{ text }]
+    const contents: ServerMessageContentPart[] = [{ text }]
 
     for (const attachment of attachments) {
         const base64 = await fileToBase64(attachment.file)
@@ -37,13 +38,16 @@ export async function buildCreateMessageRequest(
 
     const role = semanticRole.toLowerCase();
 
-    const { temperature, topP, topK, presencePenalty, frequencyPenalty, minRelevanceScore, useGoogleSearch, useCodeExecution, useGrounding, activeModelName, useUrlContext, useComputerUse, useFileSearch, systemInstructions, currentGhostIdentity, settingsLoaded } = useSettingsStore.getState();
+    // Pull general model settings from the main settings store
+    const { temperature, topP, topK, presencePenalty, frequencyPenalty, minRelevanceScore, systemInstructions, currentGhostIdentity, settingsLoaded } = useSettingsStore.getState();
 
-    const requestContents: ChatMessageContentPart[] = [];
+    // Pull Gemini/tooling flags from the dedicated gemini store
+    const { isGeminiEnabled, useGoogleSearch, useCodeExecution, useGrounding, useUrlContext, useComputerUse, useFileSearch } = useGeminiStore.getState();
+
+    const requestContents: ServerMessageContentPart[] = [];
 
     // Prepend system instructions if they exist
     if (systemInstructions) {
-        // TODO: Figure out how to send system instructions with SK role 'System' (semanticRole: 'System')
         requestContents.push({ text: systemInstructions });
     }
 
@@ -53,7 +57,7 @@ export async function buildCreateMessageRequest(
     return {
         contents: requestContents,
         semanticRole: semanticRole,
-        ghostIdentity: currentGhostIdentity, // Add currentGhostIdentity here
+        ghostIdentity: currentGhostIdentity,
         isForModel: role === 'user' || role === 'assistant' || role === 'tool',
         isTransient: role === 'system' || role === 'developer' || role === 'tool',
         doNotSummarize: role === 'system' || role === 'developer' || role === 'tool',
@@ -66,8 +70,8 @@ export async function buildCreateMessageRequest(
         presencePenalty,
         frequencyPenalty,
         minRelevanceScore,
-        
-        // Gemini API settings
+
+        // Gemini / tooling flags (now read from the separate gemini store)
         useGoogleSearch,
         useCodeExecution,
         useGrounding,
@@ -122,7 +126,7 @@ export async function updateSessionMetadata(id: string, name: string, currentGho
   await api.put(`/api/Sessions/${id}`, requestBody) // Send the request body
 }
 
-export async function appendMessagesToSession(sessionId: string, messages: MessageDto[]): Promise<void> {
+export async function appendMessagesToSession(sessionId: string, messages: ServerMessage[]): Promise<void> {
   await api.post(`/api/Sessions/${sessionId}/messages`, messages)
 }
 

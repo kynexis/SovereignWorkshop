@@ -7,7 +7,7 @@ import { startHub, stopHub } from '../services/hub'
 import { sendChat, buildCreateMessageRequest } from '../services/api'
 import * as api from '../services/api'
 import { useSettingsStore } from '../store/settingsStore'
-import type { MessageDto, UiMessage, ClientAttachment } from '../types/chat'
+import type { ServerMessage, UiMessage, ClientAttachment } from '../types/chat'
 import { mapDtoToUi } from '../types/mappers'
 
 function newId() {
@@ -37,7 +37,7 @@ export default function Chat() {
 
         const initHub = async () => {
             try {
-                const onMessageAdded = async (dto: MessageDto, sessionId: string) => {
+                const onMessageAdded = async (dto: ServerMessage, sessionId: string) => {
                     const store = useChatStore.getState();
 
                     // If this is the first message of a new session, adopt the session ID
@@ -72,7 +72,7 @@ export default function Chat() {
                     store.addUiMessage(m)
                     store.setLastActivityTime(Date.now())
                 }
-                const onMessageUpdated = (dto: MessageDto, sessionId: string) => {
+                const onMessageUpdated = (dto: ServerMessage, sessionId: string) => {
                     const store = useChatStore.getState();
                     if (sessionId === store.currentSessionId) {
                         store.updateMessage(dto.id, dto.contents[0]?.text ?? '')
