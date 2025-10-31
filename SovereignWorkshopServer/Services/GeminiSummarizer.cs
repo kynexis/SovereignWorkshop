@@ -9,13 +9,13 @@ namespace SovereignWorkshopServer.Services;
 
 public class GeminiSummarizer : ISummarizer
 {
-    private readonly IGeminiTokenCountingClient _geminiTokenCountingClient;
+    private readonly ITokenCountingClient _tokenCountingClient;
     private readonly GeminiClientAdapter _clientAdapter;
     private readonly ILogger<GeminiSummarizer> _logger;
 
-    public GeminiSummarizer(IGeminiTokenCountingClient geminiTokenCountingClient, GeminiClientAdapter clientAdapter, ILogger<GeminiSummarizer> logger)
+    public GeminiSummarizer(ITokenCountingClient tokenCountingClient, GeminiClientAdapter clientAdapter, ILogger<GeminiSummarizer> logger)
     {
-        _geminiTokenCountingClient = geminiTokenCountingClient ?? throw new ArgumentNullException(nameof(geminiTokenCountingClient));
+        _tokenCountingClient = tokenCountingClient ?? throw new ArgumentNullException(nameof(tokenCountingClient));
         _clientAdapter = clientAdapter ?? throw new ArgumentNullException(nameof(clientAdapter));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
@@ -34,7 +34,7 @@ public class GeminiSummarizer : ISummarizer
 
         try
         {
-            return await _geminiTokenCountingClient.CountTokensAsync(request, cancellationToken).ConfigureAwait(false);
+            return await _tokenCountingClient.CountTokensAsync(request, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)
         {

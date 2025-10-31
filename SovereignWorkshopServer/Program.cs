@@ -179,8 +179,8 @@ builder.Services.AddSingleton<Kernel>(sp =>
 });
 
 
-// Register the IGeminiTokenCountingClient so consumers can depend on the interface.
-builder.Services.AddSingleton<IGeminiTokenCountingClient>(sp => sp.GetRequiredService<GeminiClientAdapter>());
+// Register the ITokenCountingClient so consumers can depend on the interface.
+builder.Services.AddSingleton<ITokenCountingClient>(sp => sp.GetRequiredService<GeminiClientAdapter>());
 
 // Register the new abstracted LLM client based on configuration
 builder.Services.AddSingleton<ILLMClient>(sp =>
@@ -207,7 +207,7 @@ builder.Services.AddScoped<ICodexService, CodexService>();
 builder.Services.AddSingleton<ISummarizer>(sp =>
 {
     // Resolve the single GeminiClientAdapter instance and the token-counting abstraction
-    var tokenCounter = sp.GetRequiredService<IGeminiTokenCountingClient>();
+    var tokenCounter = sp.GetRequiredService<ITokenCountingClient>();
     var geminiClient = sp.GetRequiredService<GeminiClientAdapter>();
     var logger = sp.GetRequiredService<ILogger<GeminiSummarizer>>();
     return new GeminiSummarizer(tokenCounter, geminiClient, logger);

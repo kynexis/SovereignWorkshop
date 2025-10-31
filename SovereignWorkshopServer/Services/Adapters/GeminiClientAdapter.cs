@@ -8,7 +8,7 @@ using SovereignWorkshopServer.Utils.Converters;
 
 namespace SovereignWorkshopServer.Services.Adapters;
 
-public sealed class GeminiClientAdapter : IGeminiTokenCountingClient, ILLMClient, IDisposable
+public sealed class GeminiClientAdapter : ITokenCountingClient, ILLMClient, IDisposable
 {
     private readonly GenerativeModel _client;
     private readonly ILogger<GeminiClientAdapter> _logger;
@@ -93,12 +93,13 @@ public sealed class GeminiClientAdapter : IGeminiTokenCountingClient, ILLMClient
         return response;
     }
 
+    // Implement new ITokenCountingClient.CountTokensAsync by delegating to GeminiTokenCounter
     public async Task<int> CountTokensAsync(GenerateContentRequest request,
         CancellationToken cancellationToken = default)
     {
         if (_client == null)
             throw new InvalidOperationException("GenerativeModel client is not available for token counting.");
-        return await GeminiTokenCounter.CountTokensAsync(_client, request, cancellationToken);
+        return await GeminiTokenCounter.CountTokensAsync(_client, request, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<int> CountTokensForMessagesAsync(IEnumerable<ServerMessage> messages, string? conversationId, CancellationToken cancellationToken = default)
