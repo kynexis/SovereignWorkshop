@@ -62,7 +62,7 @@ public class EfSessionRepository : ISessionRepository
                 m.SemanticRole,
                 m.GhostIdentity,
                 m.IsTransient,
-                IsSacred = m.DoNotSummarize,
+                m.DoNotSummarize,
                 m.IsForModel,
                 m.ClientMessageId,
                 m.CreatedUtc,
@@ -80,7 +80,7 @@ public class EfSessionRepository : ISessionRepository
                 Contents = parts,
                 GhostIdentity = r.GhostIdentity,
                 IsTransient = r.IsTransient,
-                DoNotSummarize = r.IsSacred,
+                DoNotSummarize = r.DoNotSummarize,
                 IsForModel = r.IsForModel,
                 ClientMessageId = r.ClientMessageId,
                 CreatedUtc = r.CreatedUtc

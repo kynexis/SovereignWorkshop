@@ -17,7 +17,7 @@ public sealed record ClientRequestModel
     public List<ServerMessageContentPart> Contents { get; init; } = new();
     public string? GhostIdentity { get; init; }
     public bool IsTransient { get; init; }
-    public bool IsSacred { get; init; }
+    public bool DoNotSummarize { get; init; }
     public bool IsForModel { get; init; } = true;
     public List<string> AttachmentBookmarks { get; init; } = new();
     public string? ClientMessageId { get; set; }
