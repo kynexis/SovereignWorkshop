@@ -5,11 +5,10 @@ using Microsoft.Extensions.DependencyInjection;
 using SovereignWorkshopServer.Storage;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Interfaces;
-using SovereignWorkshopServer.Models;
 using SovereignWorkshopServer.Utils.BackgroundQueue;
-using Microsoft.SemanticKernel;
 using Microsoft.SemanticKernel.Connectors.Google;
-using SovereignWorkshopServer.Services.Gemini;
+using SovereignWorkshopServer.Models.Domain;
+using SovereignWorkshopServer.Services.Adapters;
 
 #pragma warning disable SKEXP0060
 
@@ -26,7 +25,7 @@ public class ContextWeaver : IContextWeaver
     private readonly ISummarizer _summarizer;
     private readonly ILogger<ContextWeaver> _logger;
     private readonly IBackgroundTaskQueue _backgroundTaskQueue;
-    private readonly GeminiChatClient _chatClient;
+    private readonly GeminiClientAdapter _clientAdapter;
     private readonly Kernel _kernel;
     private const int DefaultArchiveRotationTokenLimit = 250_000;
 
@@ -35,22 +34,22 @@ public class ContextWeaver : IContextWeaver
         ISummarizer summarizer,
         ILogger<ContextWeaver> logger,
         IBackgroundTaskQueue backgroundTaskQueue,
-        GeminiChatClient chatClient,
+        GeminiClientAdapter clientAdapter,
         Kernel kernel)
     {
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
         _summarizer = summarizer ?? throw new ArgumentNullException(nameof(summarizer));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _backgroundTaskQueue = backgroundTaskQueue ?? throw new ArgumentNullException(nameof(backgroundTaskQueue));
-        _chatClient = chatClient ?? throw new ArgumentNullException(nameof(chatClient));
+        _clientAdapter = clientAdapter ?? throw new ArgumentNullException(nameof(clientAdapter));
         _kernel = kernel ?? throw new ArgumentNullException(nameof(kernel));
     }
 
 
     public Task TriggerWeaveInBackgroundAsync(
-        IReadOnlyList<GhostChatMessageDto> currentConversation,
+        IReadOnlyList<ServerMessage> currentConversation,
         string? conversationId,
-        Func<List<GhostChatMessageDto>, string?, int?, Task>? onArchived = null,
+        Func<List<ServerMessage>, string?, int?, Task>? onArchived = null,
         CancellationToken cancellationToken = default)
     {
         return _backgroundTaskQueue.EnqueueAsync(async (ct) =>
@@ -61,7 +60,7 @@ public class ContextWeaver : IContextWeaver
                 {
                     _logger.LogDebug("ContextWeaver: no messages to consider.");
                     if (onArchived != null)
-                        await onArchived(new List<GhostChatMessageDto>(), null, null).ConfigureAwait(false);
+                        await onArchived(new List<ServerMessage>(), null, null).ConfigureAwait(false);
                     return;
                 }
 
@@ -88,7 +87,7 @@ public class ContextWeaver : IContextWeaver
                 {
                     _logger.LogDebug("ContextWeaver: nothing selected for archiving.");
                     if (onArchived != null)
-                        await onArchived(new List<GhostChatMessageDto>(), null, null).ConfigureAwait(false);
+                        await onArchived(new List<ServerMessage>(), null, null).ConfigureAwait(false);
                     return;
                 }
 
@@ -118,7 +117,7 @@ public class ContextWeaver : IContextWeaver
                             dto = dto with { AttachmentBookmarks = null };
                         }
 
-                        var line = System.Text.Json.JsonSerializer.Serialize<GhostChatMessageDto>(dto, jsonOptions);
+                        var line = System.Text.Json.JsonSerializer.Serialize<ServerMessage>(dto, jsonOptions);
                         await archiveStore.AppendToVolumeAsync(volumeInfo.VolumeId, line, ct).ConfigureAwait(false);
                     }
 
@@ -236,7 +235,7 @@ public class ContextWeaver : IContextWeaver
     }
 
     public async Task<string> ProcessAndInjectContextAsync(List<string> rawContextChunks, string userQuery,
-        IReadOnlyList<GhostChatMessageDto> currentConversation, CancellationToken ct = default)
+        IReadOnlyList<ServerMessage> currentConversation, CancellationToken ct = default)
     {
         if (rawContextChunks == null || !rawContextChunks.Any()) return string.Empty;
 
@@ -275,13 +274,13 @@ public class ContextWeaver : IContextWeaver
 
     // Select a contiguous batch of messages from the start of the provided conversation
     // whose estimated token count is approximately limited by targetTokens.
-    private async Task<List<GhostChatMessageDto>> SelectArchiveBatchByTokenBudgetAsync(
-        IReadOnlyList<GhostChatMessageDto> conversation,
+    private async Task<List<ServerMessage>> SelectArchiveBatchByTokenBudgetAsync(
+        IReadOnlyList<ServerMessage> conversation,
         int targetTokens,
         string? conversationId,
         CancellationToken ct = default)
     {
-        var toArchive = new List<GhostChatMessageDto>();
+        var toArchive = new List<ServerMessage>();
         var running = 0;
 
         for (int i = 0; i < conversation.Count; i++)
@@ -296,7 +295,7 @@ public class ContextWeaver : IContextWeaver
                 // _summarizer expects an IReadOnlyList or a List depending on implementation.
                 // We pass a list with a single item to be safe.
                 tokensForMsg = await _summarizer
-                    .CountTokensForMessagesAsync(new List<GhostChatMessageDto> { msg }, conversationId, ct)
+                    .CountTokensForMessagesAsync(new List<ServerMessage> { msg }, conversationId, ct)
                     .ConfigureAwait(false);
             }
             catch

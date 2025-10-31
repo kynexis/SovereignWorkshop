@@ -1,21 +1,22 @@
 using System.Collections.Concurrent;
 using Mscc.GenerativeAI;
 using SovereignWorkshopServer.Interfaces;
-using SovereignWorkshopServer.Interfaces.Gemini;
-using SovereignWorkshopServer.Models;
-using SovereignWorkshopServer.Utils.Gemini;
+using SovereignWorkshopServer.Models.Domain;
+using SovereignWorkshopServer.Models.Requests;
+using SovereignWorkshopServer.Models.Responses;
+using SovereignWorkshopServer.Utils.Converters;
 
-namespace SovereignWorkshopServer.Services.Gemini;
+namespace SovereignWorkshopServer.Services.Adapters;
 
-public sealed class GeminiChatClient : ITokenCountingChatClient, ILLMClient, IDisposable
+public sealed class GeminiClientAdapter : IGeminiTokenCountingClient, ILLMClient, IDisposable
 {
     private readonly GenerativeModel _client;
-    private readonly ILogger<GeminiChatClient> _logger;
+    private readonly ILogger<GeminiClientAdapter> _logger;
 
     public string Model { get; }
     public string ApiKey { get; }
 
-    public GeminiChatClient(string? apiKey = null, string? model = null, ILogger<GeminiChatClient>? logger = null, IHttpClientFactory? httpClientFactory = null)
+    public GeminiClientAdapter(string? apiKey = null, string? model = null, ILogger<GeminiClientAdapter>? logger = null, IHttpClientFactory? httpClientFactory = null)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         Model = model ?? "gemini-pro";
@@ -28,7 +29,7 @@ public sealed class GeminiChatClient : ITokenCountingChatClient, ILLMClient, IDi
 
         var genAi = new GoogleAI(ApiKey, httpClientFactory: httpClientFactory);
         _client = genAi.GenerativeModel(Model);
-        _logger.LogDebug("GeminiChatClient created using GoogleAI apiKey. Model={Model}", Model);
+        _logger.LogDebug("GeminiClientAdapter created using GoogleAI apiKey. Model={Model}", Model);
     }
 
     public async Task<LLMResponse> GetResponseAsync(
@@ -37,6 +38,7 @@ public sealed class GeminiChatClient : ITokenCountingChatClient, ILLMClient, IDi
     {
         if (_client == null) throw new InvalidOperationException();
 
+        // Build a vendor request from the generic LLMRequest
         var geminiRequest = new GenerateContentRequest();
         foreach (var message in request.History)
         {
@@ -48,9 +50,36 @@ public sealed class GeminiChatClient : ITokenCountingChatClient, ILLMClient, IDi
         }
 
         var response = await _client.GenerateContent(geminiRequest, null, cancellationToken);
-        var content = response.Candidates.FirstOrDefault()?.Content?.Parts.FirstOrDefault()?.Text ?? string.Empty;
 
-        return new LLMResponse { Content = content };
+        // Use the new converter to produce a vendor-neutral LLMResponse
+        return GeminiResponseConverter.ToLLMResponse(response);
+    }
+
+    /// <summary>
+    /// Convenience helper that returns a ServerMessage assistant DTO directly
+    /// (useful for controllers that want to persist/broadcast the assistant message).
+    /// </summary>
+    public async Task<ServerMessage> GetAssistantServerMessageAsync(
+        LLMRequest request,
+        Guid sessionId,
+        string? ghostIdentity = null,
+        string? clientMessageId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var llmResponse = await GetResponseAsync(request, cancellationToken).ConfigureAwait(false);
+
+        // If we have a vendor response based flow we could avoid extra roundtrips by reusing the vendor response,
+        // but here we convert the LLMResponse -> ServerMessage. For richer metadata, consider returning vendor response as well.
+        return new ServerMessage
+        {
+            Id = Guid.NewGuid(),
+            SessionId = sessionId,
+            SemanticRole = "Assistant",
+            Contents = new List<ServerMessageContentPart> { new ServerMessageContentPart(llmResponse.Content) },
+            GhostIdentity = ghostIdentity,
+            ClientMessageId = clientMessageId,
+            CreatedUtc = DateTime.UtcNow
+        };
     }
 
     public async Task<GenerateContentResponse> GetResponseAsync(
@@ -69,10 +98,10 @@ public sealed class GeminiChatClient : ITokenCountingChatClient, ILLMClient, IDi
     {
         if (_client == null)
             throw new InvalidOperationException("GenerativeModel client is not available for token counting.");
-        return await TokenCounter.CountTokensAsync(_client, request, cancellationToken);
+        return await GeminiTokenCounter.CountTokensAsync(_client, request, cancellationToken);
     }
 
-    public async Task<int> CountTokensForMessagesAsync(IEnumerable<GhostChatMessageDto> messages, string? conversationId, CancellationToken cancellationToken = default)
+    public async Task<int> CountTokensForMessagesAsync(IEnumerable<ServerMessage> messages, string? conversationId, CancellationToken cancellationToken = default)
     {
         if (messages == null) return 0;
 

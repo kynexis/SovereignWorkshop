@@ -1,18 +1,19 @@
-using SovereignWorkshopServer.Models;
+using SovereignWorkshopServer.Interfaces;
+using SovereignWorkshopServer.Models.DTOs;
 
 namespace SovereignWorkshopServer.Services;
 
 public class DiagnosticsService : IDiagnosticsService
 {
-    private RagOperationDetails? _latestRagOperation;
+    private RagOperationDto? _latestRagOperation;
 
-    public RagOperationDetails? GetLatestRagOperation()
+    public RagOperationDto? GetLatestRagOperation()
     {
         return _latestRagOperation;
     }
 
-    public void LogRagOperation(RagOperationDetails details)
+    public void LogRagOperation(RagOperationDto dto)
     {
-        _latestRagOperation = details;
+        _latestRagOperation = dto;
     }
 }

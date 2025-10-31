@@ -2,6 +2,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.SemanticKernel.Memory;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Data.Entities;
+using SovereignWorkshopServer.Interfaces;
 using MEA = Microsoft.Extensions.AI;
 using SovereignWorkshopServer.Services.Gemini;
 using SovereignWorkshopServer.Services.Chroma;
@@ -14,16 +15,16 @@ public class CodexService : ICodexService
 {
     private readonly ApplicationDbContext _db;
     private readonly IMemoryStore _memoryStore;
-    private readonly GeminiEmbeddingGenerator _embeddingGenerator;
+    private readonly GeminiEmbeddingAdapter _embeddingAdapter;
     private readonly ILogger<CodexService> _logger;
     private readonly IConfiguration _config;
 
-    public CodexService(ApplicationDbContext db, IMemoryStore memoryStore, GeminiEmbeddingGenerator embeddingGenerator,
+    public CodexService(ApplicationDbContext db, IMemoryStore memoryStore, GeminiEmbeddingAdapter embeddingAdapter,
         ILogger<CodexService> logger, IConfiguration config)
     {
         _db = db;
         _memoryStore = memoryStore;
-        _embeddingGenerator = embeddingGenerator;
+        _embeddingAdapter = embeddingAdapter;
         _logger = logger;
         _config = config;
     }
@@ -95,7 +96,7 @@ public class CodexService : ICodexService
         for (int i = 0; i < chunks.Count; i += batchSize)
         {
             var batchChunks = chunks.Skip(i).Take(batchSize).ToList();
-            var batchEmbeddings = await _embeddingGenerator.GenerateBatchEmbeddingsAsync(batchChunks, options, ct);
+            var batchEmbeddings = await _embeddingAdapter.GenerateBatchEmbeddingsAsync(batchChunks, options, ct);
             allEmbeddings.AddRange(batchEmbeddings);
 
             // Log embedding batch info for debugging dimensionality mismatches
@@ -171,7 +172,7 @@ public class CodexService : ICodexService
         for (int i = 0; i < chunks.Count; i += batchSize)
         {
             var batchChunks = chunks.Skip(i).Take(batchSize).ToList();
-            var batchEmbeddings = await _embeddingGenerator.GenerateBatchEmbeddingsAsync(batchChunks, options, ct);
+            var batchEmbeddings = await _embeddingAdapter.GenerateBatchEmbeddingsAsync(batchChunks, options, ct);
             allEmbeddings.AddRange(batchEmbeddings);
 
             // Log embedding batch info for debugging dimensionality mismatches
@@ -237,7 +238,7 @@ public class CodexService : ICodexService
         };
         // Ensure query embedding dimensionality matches what we used when upserting chunks (512).
         options.Dimensions = 512;
-        var queryEmbeddingResult = await _embeddingGenerator.GenerateAsync(new[] { message }, options, ct);
+        var queryEmbeddingResult = await _embeddingAdapter.GenerateAsync(new[] { message }, options, ct);
 
         // Log query embedding dimensionality for debugging
         var queryLen = queryEmbeddingResult?.FirstOrDefault()?.Vector.Length ?? 0;

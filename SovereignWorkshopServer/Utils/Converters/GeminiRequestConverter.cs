@@ -1,15 +1,17 @@
 
 using Mscc.GenerativeAI;
 using SovereignWorkshopServer.Models;
+using SovereignWorkshopServer.Models.Domain;
+using SovereignWorkshopServer.Models.Requests;
 using SovereignWorkshopServer.Storage;
 
 namespace SovereignWorkshopServer.Utils.Gemini;
 
-public static class RequestConverter
+public static class GeminiRequestConverter
 {
     public static async Task<GenerateContentRequest> ToGenerateContentRequestAsync(
         CreateMessageRequest req,
-        List<GhostChatMessageDto> sessionMessages,
+        List<ServerMessage> sessionMessages,
         IAttachmentStore attachmentStore,
         string attachmentsBasePath,
         ILogger logger)
@@ -29,7 +31,7 @@ public static class RequestConverter
 
         // Add the current user message
         var currentUserParts = new List<IPart>();
-        foreach (var partDto in req.Contents ?? Enumerable.Empty<ChatMessageContentPartDto>())
+        foreach (var partDto in req.Contents ?? Enumerable.Empty<ServerMessageContentPart>())
         {
             if (!string.IsNullOrEmpty(partDto.Text))
             {
@@ -62,16 +64,13 @@ public static class RequestConverter
         {
             Temperature = req.Temperature,
             TopP = req.TopP,
-            TopK = req.TopK,
-            PresencePenalty = req.PresencePenalty,
-            FrequencyPenalty = req.FrequencyPenalty
         };
 
         var request = new GenerateContentRequest
         {
             Contents = contents,
             GenerationConfig = generationConfig,
-            Model = req.SelectedModel ?? DefaultFlashModel
+            Model = DefaultFlashModel
         };
 
         var tools = new Tools();
@@ -92,13 +91,13 @@ public static class RequestConverter
     }
 
     private static async Task<List<IPart>> BuildPartsForMessageAsync(
-        GhostChatMessageDto message,
+        ServerMessage serverMessage,
         IAttachmentStore attachmentStore,
         string attachmentsBasePath,
         ILogger logger)
     {
         var parts = new List<IPart>();
-        foreach (var partDto in message.Contents ?? Enumerable.Empty<ChatMessageContentPartDto>())
+        foreach (var partDto in serverMessage.Contents ?? Enumerable.Empty<ServerMessageContentPart>())
         {
             if (!string.IsNullOrEmpty(partDto.Text))
             {

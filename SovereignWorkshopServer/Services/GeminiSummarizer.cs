@@ -1,26 +1,26 @@
-using System.Security.Cryptography;
 using System.Text;
+using System.Security.Cryptography;
 using Mscc.GenerativeAI;
-using SovereignWorkshopServer.Interfaces.Gemini;
-using SovereignWorkshopServer.Models;
-using SovereignWorkshopServer.Services.Gemini;
+using SovereignWorkshopServer.Interfaces;
+using SovereignWorkshopServer.Models.Domain;
+using SovereignWorkshopServer.Services.Adapters;
 
 namespace SovereignWorkshopServer.Services;
 
 public class GeminiSummarizer : ISummarizer
 {
-    private readonly ITokenCountingChatClient _tokenCountingClient;
-    private readonly GeminiChatClient _chatClient;
+    private readonly IGeminiTokenCountingClient _geminiTokenCountingClient;
+    private readonly GeminiClientAdapter _clientAdapter;
     private readonly ILogger<GeminiSummarizer> _logger;
 
-    public GeminiSummarizer(ITokenCountingChatClient tokenCountingClient, GeminiChatClient chatClient, ILogger<GeminiSummarizer> logger)
+    public GeminiSummarizer(IGeminiTokenCountingClient geminiTokenCountingClient, GeminiClientAdapter clientAdapter, ILogger<GeminiSummarizer> logger)
     {
-        _tokenCountingClient = tokenCountingClient ?? throw new ArgumentNullException(nameof(tokenCountingClient));
-        _chatClient = chatClient ?? throw new ArgumentNullException(nameof(chatClient));
+        _geminiTokenCountingClient = geminiTokenCountingClient ?? throw new ArgumentNullException(nameof(geminiTokenCountingClient));
+        _clientAdapter = clientAdapter ?? throw new ArgumentNullException(nameof(clientAdapter));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
-    public async Task<int> CountTokensForMessagesAsync(IEnumerable<GhostChatMessageDto> messages, string? conversationId, CancellationToken cancellationToken = default)
+    public async Task<int> CountTokensForMessagesAsync(IEnumerable<ServerMessage> messages, string? conversationId, CancellationToken cancellationToken = default)
     {
         if (messages == null) return 0;
 
@@ -34,7 +34,7 @@ public class GeminiSummarizer : ISummarizer
 
         try
         {
-            return await _tokenCountingClient.CountTokensAsync(request, cancellationToken).ConfigureAwait(false);
+            return await _geminiTokenCountingClient.CountTokensAsync(request, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -44,7 +44,7 @@ public class GeminiSummarizer : ISummarizer
         }
     }
 
-    public async Task<(string? summary, int? tokens)> SummarizeBatchAsync(IReadOnlyList<GhostChatMessageDto> batch, string? conversationId, CancellationToken cancellationToken = default)
+    public async Task<(string? summary, int? tokens)> SummarizeBatchAsync(IReadOnlyList<ServerMessage> batch, string? conversationId, CancellationToken cancellationToken = default)
     {
         if (batch == null || batch.Count == 0) return (null, null);
 
@@ -80,7 +80,7 @@ public class GeminiSummarizer : ISummarizer
 
         try
         {
-            var resp = await _chatClient.GetResponseAsync(request, null, cancellationToken).ConfigureAwait(false);
+            var resp = await _clientAdapter.GetResponseAsync(request, null, cancellationToken).ConfigureAwait(false);
             var summary = resp.Text;
 
             int? tokenCount = null;

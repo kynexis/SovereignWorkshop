@@ -20,12 +20,12 @@ public static class ServiceCollectionExtensions
         var gcpRegion = configuration?["GeminiEmbed:GcpRegion"] ?? GcpRegion;
         var geminiModel = configuration?["GeminiEmbed:Model"] ?? TextEmbeddingModel;
 
-        services.AddSingleton<GeminiEmbeddingGenerator>(sp =>
+        services.AddSingleton<GeminiEmbeddingAdapter>(sp =>
         {
             try
             {
                 var httpClientFactory = sp.GetRequiredService<IHttpClientFactory>();
-                return new GeminiEmbeddingGenerator(
+                return new GeminiEmbeddingAdapter(
                     httpClientFactory,
                     apiKey: geminiApiKey,
                     // projectId: gcpProjectId,
@@ -34,13 +34,13 @@ public static class ServiceCollectionExtensions
             }
             catch (Exception ex)
             {
-                var logger = sp.GetService<ILogger<GeminiEmbeddingGenerator>>() ?? NullLogger<GeminiEmbeddingGenerator>.Instance;
-                logger.LogError(ex, "Failed to create GeminiEmbeddingGenerator");
+                var logger = sp.GetService<ILogger<GeminiEmbeddingAdapter>>() ?? NullLogger<GeminiEmbeddingAdapter>.Instance;
+                logger.LogError(ex, "Failed to create GeminiEmbeddingAdapter");
                 throw;
             }
         });
 
-        services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(sp => sp.GetRequiredService<GeminiEmbeddingGenerator>());
+        services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(sp => sp.GetRequiredService<GeminiEmbeddingAdapter>());
 
         services.AddHttpClient<ChromaClient>(client =>
         {

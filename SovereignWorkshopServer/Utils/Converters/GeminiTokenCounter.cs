@@ -4,9 +4,9 @@ using System.Text;
 using System.Linq;
 using Mscc.GenerativeAI;
 
-namespace SovereignWorkshopServer.Utils.Gemini;
+namespace SovereignWorkshopServer.Utils.Converters;
 
-public static class TokenCounter
+public static class GeminiTokenCounter
 {
     private static readonly ConcurrentDictionary<string, int> _tokenCountCache = new();
 

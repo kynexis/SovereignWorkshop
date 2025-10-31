@@ -14,7 +14,7 @@ namespace SovereignWorkshopServer.Utils;
 public static class ArchiveImporter
 {
     /// <summary>
-    /// Import all .json/.jsonl files in folderPath. Each input file becomes one ArchiveVolume.
+    /// Import all .json/.jsonl files in folderPath. Each input file becomes one ArchiveVolumeDto.
     /// </summary>
     /// <param name="sqliteConnectionString">e.g. "Data Source=./workshop.db"</param>
     /// <param name="folderPath">Folder containing .json / .jsonl files</param>

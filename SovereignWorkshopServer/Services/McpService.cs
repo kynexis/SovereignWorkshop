@@ -1,7 +1,8 @@
 using System.Text;
 using Polly.CircuitBreaker;
 using Newtonsoft.Json;
-using SovereignWorkshopServer.Models;
+using SovereignWorkshopServer.Interfaces;
+using SovereignWorkshopServer.Models.DTOs;
 using SovereignWorkshopServer.Policies;
 
 namespace SovereignWorkshopServer.Services;
@@ -50,7 +51,7 @@ public class McpService : IMcpService
             {
                 new ToolInfo("echo", "Echo a payload back", new InputSchema("object", new Dictionary<string, PropertyDetails>
                 {
-                    ["message"] = new PropertyDetails("string", "Message to echo")
+                    ["message"] = new PropertyDetails("string", "ServerMessage to echo")
                 }, new List<string>{ "message" }))
             };
         }
