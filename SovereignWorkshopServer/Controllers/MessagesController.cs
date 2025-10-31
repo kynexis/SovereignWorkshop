@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using SovereignWorkshopServer.Hubs;
 using SovereignWorkshopServer.Models;
+using SovereignWorkshopServer.Models.Domain;
+using SovereignWorkshopServer.Models.Requests;
 using SovereignWorkshopServer.Repositories;
 
 namespace SovereignWorkshopServer.Controllers;
@@ -38,12 +40,12 @@ public class MessagesController : ControllerBase
     public async Task<IActionResult> Create([FromBody] CreateMessageRequest req)
     {
         if (req == null) return BadRequest();
-        var dto = new GhostChatMessageDto
+        var dto = new ServerMessage
         {
             Id = Guid.NewGuid(),
             SessionId = Guid.TryParse(req.SessionId, out var sessionIdGuid) ? sessionIdGuid : Guid.Empty,
             SemanticRole = string.IsNullOrWhiteSpace(req.SemanticRole) ? "User" : req.SemanticRole,
-            Contents = req.Contents ?? new List<ChatMessageContentPartDto>(),
+            Contents = req.Contents ?? new List<ServerMessageContentPart>(),
             GhostIdentity = req.GhostIdentity,
             IsTransient = req.IsTransient,
             DoNotSummarize = false,
@@ -68,7 +70,7 @@ public class MessagesController : ControllerBase
     }
 
     [HttpPut("{id:guid}")]
-    public async Task<IActionResult> Update(Guid id, [FromBody] GhostChatMessageDto update)
+    public async Task<IActionResult> Update(Guid id, [FromBody] ServerMessage update)
     {
         if (update == null || id != update.Id) return BadRequest();
         var exists = await _repo.GetByIdAsync(id);

@@ -1,6 +1,10 @@
 using SovereignWorkshopServer.Repositories;
 using SovereignWorkshopServer.Models;
-using SovereignWorkshopServer.Storage; // Add this
+using SovereignWorkshopServer.Models.Domain;
+using SovereignWorkshopServer.Models.Internal;
+using SovereignWorkshopServer.Models.Requests;
+using SovereignWorkshopServer.Models.Responses;
+using SovereignWorkshopServer.Storage;
 
 namespace SovereignWorkshopServer.Controllers;
 
@@ -17,7 +21,7 @@ public class SessionsController : ControllerBase
 
     // New endpoint for creating a session
     [HttpPost]
-    public async Task<ActionResult<SessionResponseDto>> Create([FromBody] SessionRequestDto request) // Changed return type and request type
+    public async Task<ActionResult<SessionResponse>> Create([FromBody] SessionRequest request) // Changed return type and request type
     {
         if (request == null) return BadRequest("Request body required.");
 
@@ -27,12 +31,13 @@ public class SessionsController : ControllerBase
             Name = request.Name ?? $"session-{DateTime.UtcNow:yyyyMMddHHmmss}",
             CreatedUtc = DateTime.UtcNow,
             UpdatedUtc = DateTime.UtcNow,
-            Messages = new List<GhostChatMessageDto>(), // New sessions start with no messages
-            Attachments = new List<AttachmentMetadata>() // New sessions start with no attachments
+            Messages = new List<ServerMessage>(), // New sessions start with no messages
+            Attachments = new List<AttachmentMetadata>(), // New sessions start with no attachments
+            CurrentGhostIdentity = request.CurrentGhostIdentity, // Map CurrentGhostIdentity
         };
 
         var created = await _repo.CreateAsync(dto); // Call repo method
-        return CreatedAtAction(nameof(Get), new { id = created.Id }, SessionResponseDto.FromSessionEntityDto(created)); // Return SessionResponseDto
+        return CreatedAtAction(nameof(Get), new { id = created.Id }, SessionResponse.FromSessionEntityDto(created)); // Return SessionResponse
     }
 
     [HttpGet]
@@ -45,11 +50,11 @@ public class SessionsController : ControllerBase
     }
 
     [HttpGet("{id:guid}")]
-    public async Task<ActionResult<SessionResponseDto>> Get(Guid id) // Changed return type
+    public async Task<ActionResult<SessionResponse>> Get(Guid id) // Changed return type
     {
         var s = await _repo.GetByIdAsync(id);
         if (s == null) return NotFound();
-        return SessionResponseDto.FromSessionEntityDto(s); // Return SessionResponseDto
+        return SessionResponse.FromSessionEntityDto(s); // Return SessionResponse
     }
 
     [HttpDelete("{id:guid}")]
@@ -61,17 +66,17 @@ public class SessionsController : ControllerBase
     }
 
     [HttpPut("{id:guid}")] // New endpoint for updating session metadata
-    public async Task<IActionResult> Update(Guid id, [FromBody] SessionRequestDto request) // Changed request type
+    public async Task<IActionResult> Update(Guid id, [FromBody] SessionRequest request) // Changed request type
     {
         if (request == null || string.IsNullOrWhiteSpace(request.Name)) return BadRequest("Name required.");
 
-        var updated = await _repo.UpdateAsync(id, request.Name); // Call updated repo method
+        var updated = await _repo.UpdateAsync(id, request.Name, request.CurrentGhostIdentity);
         if (!updated) return NotFound($"Session with ID {id} not found for update.");
         return NoContent(); // 204 No Content for successful update
     }
 
     [HttpPost("{id:guid}/messages")]
-    public async Task<IActionResult> AppendMessages(Guid id, [FromBody] List<GhostChatMessageDto> messages)
+    public async Task<IActionResult> AppendMessages(Guid id, [FromBody] List<ServerMessage> messages)
     {
         if (messages == null || !messages.Any()) return BadRequest("Messages required.");
 

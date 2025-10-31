@@ -1,4 +1,4 @@
-using SovereignWorkshopServer.Models; // Updated using statement
+using SovereignWorkshopServer.Models.Domain;
 
 namespace SovereignWorkshopServer.Interfaces;
 
@@ -17,9 +17,9 @@ public interface IContextWeaver
     /// onArchived receives archived message DTOs + summary + token count.
     /// </summary>
     public Task TriggerWeaveInBackgroundAsync(
-        IReadOnlyList<GhostChatMessageDto> currentConversation,
+        IReadOnlyList<ServerMessage> currentConversation,
         string? conversationId,
-        Func<List<GhostChatMessageDto>, string?, int?, Task>? onArchived = null,
+        Func<List<ServerMessage>, string?, int?, Task>? onArchived = null,
         CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -31,5 +31,5 @@ public interface IContextWeaver
     /// <param name="currentConversation">The current active conversation messages.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>A processed and formatted context string.</returns>
-    Task<string> ProcessAndInjectContextAsync(List<string> rawContextChunks, string userQuery, IReadOnlyList<GhostChatMessageDto> currentConversation, CancellationToken ct = default);
+    Task<string> ProcessAndInjectContextAsync(List<string> rawContextChunks, string userQuery, IReadOnlyList<ServerMessage> currentConversation, CancellationToken ct = default);
 }

@@ -1,12 +1,14 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Hosting;
+using Microsoft.SemanticKernel.Memory;
 using Microsoft.EntityFrameworkCore;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Interfaces;
-using SovereignWorkshopServer.Models;
-using SovereignWorkshopServer.Services;
 using SovereignWorkshopServer.Utils.BackgroundQueue;
-using Microsoft.Extensions.Hosting;
-using Microsoft.SemanticKernel.Memory;
+using SovereignWorkshopServer.Configuration;
+using SovereignWorkshopServer.Models.Domain;
+using SovereignWorkshopServer.Models.DTOs;
+using SovereignWorkshopServer.Models.Requests;
 using SovereignWorkshopServer.Services.Chroma;
 
 # pragma warning disable SKEXP0001
@@ -24,8 +26,9 @@ public class DiagnosticsController : ControllerBase
     private readonly IMemoryStore _memoryStore;
     private readonly IContextWeaver _weaver;
     private readonly ILogger<DiagnosticsController> _logger;
+    private readonly LLMSettings _llmSettings;
 
-    public DiagnosticsController(IDiagnosticsService diagnosticsService, IBackgroundTaskQueue queue, ApplicationDbContext db, IHostEnvironment env, IMemoryStore memoryStore, IContextWeaver weaver, ILogger<DiagnosticsController> logger)
+    public DiagnosticsController(IDiagnosticsService diagnosticsService, IBackgroundTaskQueue queue, ApplicationDbContext db, IHostEnvironment env, IMemoryStore memoryStore, IContextWeaver weaver, ILogger<DiagnosticsController> logger, LLMSettings llmSettings)
     {
         _diagnosticsService = diagnosticsService;
         _queue = queue;
@@ -34,6 +37,21 @@ public class DiagnosticsController : ControllerBase
         _memoryStore = memoryStore;
         _weaver = weaver;
         _logger = logger;
+        _llmSettings = llmSettings;
+    }
+
+    [HttpGet("llm-settings")]
+    public IActionResult GetLlmSettings()
+    {
+        var activeModelName = _llmSettings.UseLocalLLM ? _llmSettings.LocalLLMModelName : _llmSettings.GeminiModelName;
+        return Ok(new LLMSettingsRequest
+        {
+            UseLocalLLM = _llmSettings.UseLocalLLM,
+            LocalLLMModelName = _llmSettings.LocalLLMModelName,
+            UseGemini = _llmSettings.UseGemini,
+            GeminiModelName = _llmSettings.GeminiModelName,
+            ActiveModelName = activeModelName ?? "Unknown"
+        });
     }
 
     [HttpGet("latest-rag-operation")]
@@ -101,12 +119,12 @@ public class DiagnosticsController : ControllerBase
     }
 
     [HttpPost("trigger-weave")]
-    public async Task<IActionResult> TriggerWeave([FromBody] List<GhostChatMessageDto>? messages, [FromQuery] string? conversationId = null)
+    public async Task<IActionResult> TriggerWeave([FromBody] List<ServerMessage>? messages, [FromQuery] string? conversationId = null)
     {
         if (messages == null || messages.Count == 0)
-            return BadRequest("Provide one or more GhostChatMessageDto in the request body.");
+            return BadRequest("Provide one or more ServerMessage in the request body.");
 
-        Func<List<GhostChatMessageDto>, string?, int?, Task> onArchived = (archived, summary, tokenCount) =>
+        Func<List<ServerMessage>, string?, int?, Task> onArchived = (archived, summary, tokenCount) =>
         {
             _logger.LogInformation("Weaver callback: archived={Count} messages, conversationId={ConversationId}, tokens={Tokens}", archived.Count, conversationId, tokenCount);
             if (!string.IsNullOrWhiteSpace(summary))
@@ -122,14 +140,14 @@ public class DiagnosticsController : ControllerBase
     [HttpGet("trigger-weave/demo")]
     public async Task<IActionResult> TriggerWeaveDemo([FromQuery] string? conversationId = null)
     {
-        var demo = new List<GhostChatMessageDto>
+        var demo = new List<ServerMessage>
         {
-            new() { SemanticRole = "system", Contents = new List<ChatMessageContentPartDto> { new("System: Begin Demo Session") } },
-            new() { SemanticRole = "user", Contents = new List<ChatMessageContentPartDto> { new("User: This is a short test of the context weaver archive pipeline.") } },
-            new() { SemanticRole = "assistant", Contents = new List<ChatMessageContentPartDto> { new("Assistant: Acknowledged. Creating an archival summary for testing purposes.") } }
+            new() { SemanticRole = "system", Contents = new List<ServerMessageContentPart> { new("System: Begin Demo Session") } },
+            new() { SemanticRole = "user", Contents = new List<ServerMessageContentPart> { new("User: This is a short test of the context weaver archive pipeline.") } },
+            new() { SemanticRole = "assistant", Contents = new List<ServerMessageContentPart> { new("Assistant: Acknowledged. Creating an archival summary for testing purposes.") } }
         };
 
-        Func<List<GhostChatMessageDto>, string?, int?, Task> onArchived = (archived, summary, tokenCount) =>
+        Func<List<ServerMessage>, string?, int?, Task> onArchived = (archived, summary, tokenCount) =>
         {
             _logger.LogInformation("Demo weaver callback: archived {Count} messages for conversation {ConversationId}. Tokens: {Tokens}", archived.Count, conversationId, tokenCount);
             if (!string.IsNullOrWhiteSpace(summary))
@@ -164,7 +182,7 @@ public class DiagnosticsController : ControllerBase
     }
 
     [HttpPut("sessions/{sessionId:guid}/collection")]
-    public async Task<IActionResult> LinkSessionToCollection([FromRoute] Guid sessionId, [FromBody] LinkCollectionRequest request, CancellationToken ct = default)
+    public async Task<IActionResult> LinkSessionToCollection([FromRoute] Guid sessionId, [FromBody] LinkCollectionDto dto, CancellationToken ct = default)
     {
         if (!_env.IsDevelopment())
         {
@@ -177,10 +195,10 @@ public class DiagnosticsController : ControllerBase
             return NotFound($"Session with ID {sessionId} not found.");
         }
 
-        session.CodexCollectionName = request.CollectionName;
+        session.CodexCollectionName = dto.CollectionName;
         _db.Sessions.Update(session);
         await _db.SaveChangesAsync(ct);
 
-        return Ok(new { Message = $"Session {sessionId} linked to collection {request.CollectionName}" });
+        return Ok(new { Message = $"Session {sessionId} linked to collection {dto.CollectionName}" });
     }
 }

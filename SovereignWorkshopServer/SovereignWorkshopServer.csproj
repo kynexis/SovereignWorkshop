@@ -62,6 +62,7 @@
     <ItemGroup>
       <Compile Remove="Utils\AbstractionMapper.cs" />
       <Compile Remove="Utils\RefreshingAuthHandler.cs" />
+      <Compile Remove="Utils\ServerContentPartsBuilder.cs" />
     </ItemGroup>
 
 </Project>

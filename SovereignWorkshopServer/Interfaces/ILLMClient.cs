@@ -1,7 +1,9 @@
-using SovereignWorkshopServer.Models;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using System.Threading;
+using SovereignWorkshopServer.Models.Requests;
+using SovereignWorkshopServer.Models.Domain;
+using SovereignWorkshopServer.Models.Responses;
 
 namespace SovereignWorkshopServer.Interfaces
 {
@@ -11,6 +13,6 @@ namespace SovereignWorkshopServer.Interfaces
             LLMRequest request,
             CancellationToken cancellationToken = default);
 
-        Task<int> CountTokensForMessagesAsync(IEnumerable<GhostChatMessageDto> messages, string? conversationId, CancellationToken cancellationToken = default);
+        Task<int> CountTokensForMessagesAsync(IEnumerable<ServerMessage> messages, string? conversationId, CancellationToken cancellationToken = default);
     }
 }

@@ -1,8 +1,10 @@
-namespace SovereignWorkshopServer.Models;
+using SovereignWorkshopServer.Models.Domain;
+
+namespace SovereignWorkshopServer.Models.Requests;
 
 public sealed record CreateMessageRequest
 {
-    public List<ChatMessageContentPartDto> Contents { get; init; } = new();
+    public List<ServerMessageContentPart> Contents { get; init; } = new();
     public string? GhostIdentity { get; init; }
     public string SemanticRole { get; init; } = "User";
     public List<string>? AttachmentBookmarks { get; init; }
@@ -21,11 +23,10 @@ public sealed record CreateMessageRequest
     public float? FrequencyPenalty { get; set; }
     public double? MinRelevanceScore { get; set; }
 
-    // Tooling flags
+    // Gemini Tooling flags
     public bool? UseGoogleSearch { get; set; }
     public bool? UseCodeExecution { get; init; }
     public bool? UseGrounding { get; init; }
-    public string? SelectedModel { get; init; }
     public bool? UseUrlContext { get; init; }
     public bool? UseComputerUse { get; init; }
     public bool? UseFileSearch { get; init; }

@@ -1,6 +1,6 @@
-using SovereignWorkshopServer.Models;
+using SovereignWorkshopServer.Models.DTOs;
 
-namespace SovereignWorkshopServer.Services;
+namespace SovereignWorkshopServer.Interfaces;
 
 public interface IMcpService
 {

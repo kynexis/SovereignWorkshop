@@ -1,9 +1,9 @@
-namespace SovereignWorkshopServer.Models;
+namespace SovereignWorkshopServer.Models.Domain;
 
-public sealed record ChatMessageContentPartDto
+public sealed record ServerMessageContentPart
 {
-    public ChatMessageContentPartDto() { }
-    public ChatMessageContentPartDto(string? text, string? dataUri = null, string? mediaType = null)
+    public ServerMessageContentPart() { }
+    public ServerMessageContentPart(string? text, string? dataUri = null, string? mediaType = null)
     {
         Text = text;
         DataUri = dataUri;

@@ -1,27 +1,27 @@
+using SovereignWorkshopServer.Models.Domain;
 using SovereignWorkshopServer.Repositories;
 using SovereignWorkshopServer.Storage;
 
-namespace SovereignWorkshopServer.Models;
+namespace SovereignWorkshopServer.Models.Responses;
 
-public sealed record SessionResponseDto
+public sealed record SessionResponse
 {
     public Guid Id { get; init; }
     public string? Name { get; init; }
     public DateTime CreatedUtc { get; init; }
     public DateTime? UpdatedUtc { get; init; }
-    public List<GhostChatMessageDto> Messages { get; init; } = new();
+    public List<ServerMessage> Messages { get; init; } = new();
     public string? GenesisBlockContent { get; init; }
     public string? GenesisBlockFileName { get; init; }
     public string? CurrentGhostIdentity { get; init; }
     public double Temperature { get; init; }
     public double TopP { get; init; }
-    public string SelectedModel { get; init; } = string.Empty;
     public List<AttachmentMetadata>? Attachments { get; init; }
 
     // Factory method to create from SessionEntityDto
-    public static SessionResponseDto FromSessionEntityDto(SessionEntityDto entityDto)
+    public static SessionResponse FromSessionEntityDto(SessionEntityDto entityDto)
     {
-        return new SessionResponseDto
+        return new SessionResponse
         {
             Id = entityDto.Id,
             Name = entityDto.Name,
@@ -33,7 +33,6 @@ public sealed record SessionResponseDto
             CurrentGhostIdentity = entityDto.SessionData.CurrentGhostIdentity,
             Temperature = entityDto.SessionData.Temperature,
             TopP = entityDto.SessionData.TopP,
-            SelectedModel = entityDto.SessionData.SelectedModel,
             Attachments = entityDto.SessionData.Attachments
         };
     }

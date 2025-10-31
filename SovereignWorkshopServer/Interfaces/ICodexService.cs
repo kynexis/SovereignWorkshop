@@ -1,6 +1,6 @@
 using SovereignWorkshopServer.Data.Entities;
 
-namespace SovereignWorkshopServer.Services;
+namespace SovereignWorkshopServer.Interfaces;
 
 public interface ICodexService
 {

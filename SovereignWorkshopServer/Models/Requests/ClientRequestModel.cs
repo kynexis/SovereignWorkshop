@@ -1,20 +1,20 @@
-using SovereignWorkshopServer.Models; // Assuming ChatMessageContentPart is now in Models
+using SovereignWorkshopServer.Models.Domain;
 
-namespace SovereignWorkshopServer.Models;
+namespace SovereignWorkshopServer.Models.Requests;
 
-public sealed record GhostChatMessage
+public sealed record ClientRequestModel
 {
     // Public parameterless ctor for deserialization
-    public GhostChatMessage()
+    public ClientRequestModel()
     {
         Id = Guid.NewGuid();
-        Contents = new List<ChatMessageContentPartDto>();
+        Contents = new List<ServerMessageContentPart>();
         AttachmentBookmarks = new List<string>();
     }
 
     public Guid Id { get; init; }
     public string SemanticRole { get; init; } = "User"; // e.g. "User", "Assistant", "System", "Tool"
-    public List<ChatMessageContentPartDto> Contents { get; init; } = new();
+    public List<ServerMessageContentPart> Contents { get; init; } = new();
     public string? GhostIdentity { get; init; }
     public bool IsTransient { get; init; }
     public bool IsSacred { get; init; }

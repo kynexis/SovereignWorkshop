@@ -1,17 +1,18 @@
 using Microsoft.AspNetCore.Mvc;
-using Mscc.GenerativeAI;
-using SovereignWorkshopServer.Models;
+using SovereignWorkshopServer.Models.Requests;
 using SovereignWorkshopServer.Repositories;
 using SovereignWorkshopServer.Hubs;
 using SovereignWorkshopServer.Configuration;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Data.Entities;
 using SovereignWorkshopServer.Interfaces;
-using SovereignWorkshopServer.Services;
-using SovereignWorkshopServer.Services.Gemini;
+using SovereignWorkshopServer.Models.Domain;
+using SovereignWorkshopServer.Models.DTOs;
+using SovereignWorkshopServer.Models.Internal;
+using SovereignWorkshopServer.Models.Responses;
+using SovereignWorkshopServer.Services.Adapters;
 using SovereignWorkshopServer.Storage;
 using SovereignWorkshopServer.Utils.BackgroundQueue;
-using SovereignWorkshopServer.Utils.Gemini;
 
 namespace SovereignWorkshopServer.Controllers;
 
@@ -74,7 +75,7 @@ public class ChatController : ControllerBase
         // If session doesn't exist, or no ID was provided, create a new one.
         if (sessionDto == null)
         {
-            var newSessionInternalDto = await CreateNewSessionInternalDtoAsync(sessionId);
+            var newSessionInternalDto = await CreateNewSessionInternalDtoAsync(req.GhostIdentity, sessionId);
             sessionDto = await _sessionRepo.CreateAsync(newSessionInternalDto);
         }
 
@@ -101,12 +102,12 @@ public class ChatController : ControllerBase
             if (rawRetrievedContextChunks != null && rawRetrievedContextChunks.Any())
             {
                 processedContext = await _contextWeaver.ProcessAndInjectContextAsync(rawRetrievedContextChunks, userMessageText, sessionDataDto.Messages, ct);
-                var contextPart = new ChatMessageContentPartDto { Text = processedContext };
+                var contextPart = new ServerMessageContentPart { Text = processedContext };
                 req.Contents.Insert(0, contextPart);
             }
         }
 
-        _diagnosticsService.LogRagOperation(new RagOperationDetails
+        _diagnosticsService.LogRagOperation(new RagOperationDto
         {
             UserQuery = userMessageText,
             RawChunks = rawRetrievedContextChunks ?? new List<string>(),
@@ -126,9 +127,26 @@ public class ChatController : ControllerBase
 
         // Get the response from the LLM
         LLMResponse chatResponse;
+        ServerMessage assistantDto;
         try
         {
-            chatResponse = await _chatClient.GetResponseAsync(llmRequest, ct).ConfigureAwait(false);
+            // If the concrete adapter exposes a helper that returns a ServerMessage directly,
+            // prefer to use it (keeps controller code simpler). Fall back to the generic
+            // ILLMClient.GetResponseAsync -> CreateAssistantDto path if the adapter isn't available.
+            if (_chatClient is GeminiClientAdapter geminiAdapter)
+            {
+                assistantDto = await geminiAdapter.GetAssistantServerMessageAsync(
+                    llmRequest,
+                    sessionDataDto.Id,
+                    sessionDataDto.CurrentGhostIdentity,
+                    clientMessageId,
+                    ct).ConfigureAwait(false);
+            }
+            else
+            {
+                chatResponse = await _chatClient.GetResponseAsync(llmRequest, ct).ConfigureAwait(false);
+                assistantDto = CreateAssistantDto(sessionDataDto.Id, chatResponse.Content, sessionDataDto.CurrentGhostIdentity);
+            }
         }
         catch (Exception ex)
         {
@@ -137,10 +155,9 @@ public class ChatController : ControllerBase
         }
 
         // Process and persist the assistant's response
-        if (chatResponse != null)
+        if (assistantDto != null)
         {
-            var assistantText = chatResponse.Content;
-            var assistantDto = CreateAssistantDto(sessionDataDto.Id, assistantText);
+            var assistantText = string.Join(" ", assistantDto.Contents.Select(c => c.Text));
             sessionDataDto.Messages.Add(assistantDto);
             await PersistAndBroadcastAssistantMessage(sessionDataDto.Id, assistantDto, ct);
 
@@ -195,20 +212,21 @@ public class ChatController : ControllerBase
         return StatusCode(502, new { error = "No reply from chat service." });
     }
 
-    private async Task<SessionInternalDto> CreateNewSessionInternalDtoAsync(Guid? id = null)
+    private async Task<SessionInternalDto> CreateNewSessionInternalDtoAsync(string? currentGhostIdentity, Guid? id = null)
     {
         return await Task.FromResult(new SessionInternalDto
         {
             Id = id ?? Guid.NewGuid(),
             Name = $"session-{DateTime.UtcNow:yyyyMMddHHmmss}",
             CreatedUtc = DateTime.UtcNow,
-            Messages = new List<GhostChatMessageDto>()
+            Messages = new List<ServerMessage>(),
+            CurrentGhostIdentity = currentGhostIdentity,
         });
     }
 
-    private async Task<(GhostChatMessageDto, List<ChatMessageContentPartDto>)> ProcessAttachmentsAndCreateUserDto(CreateMessageRequest req, Guid sessionId, string? clientMessageId, CancellationToken ct)
+    private async Task<(ServerMessage, List<ServerMessageContentPart>)> ProcessAttachmentsAndCreateUserDto(CreateMessageRequest req, Guid sessionId, string? clientMessageId, CancellationToken ct)
     {
-        var processedContents = new List<ChatMessageContentPartDto>();
+        var processedContents = new List<ServerMessageContentPart>();
         foreach (var contentPart in req.Contents)
         {
             if (!string.IsNullOrWhiteSpace(contentPart.DataUri) && contentPart.DataUri.StartsWith("data:"))
@@ -223,7 +241,7 @@ public class ChatController : ControllerBase
                     });
                     await _db.SaveChangesAsync(ct);
                 }
-                processedContents.Add(new ChatMessageContentPartDto { AttachmentId = attachmentMetadata.Id, MediaType = contentPart.MediaType, Text = contentPart.Text, DataUri = null });
+                processedContents.Add(new ServerMessageContentPart { AttachmentId = attachmentMetadata.Id, MediaType = contentPart.MediaType, Text = contentPart.Text, DataUri = null });
             }
             else
             {
@@ -231,7 +249,7 @@ public class ChatController : ControllerBase
             }
         }
 
-        var userDto = new GhostChatMessageDto
+        var userDto = new ServerMessage
         {
             Id = Guid.NewGuid(),
             SessionId = sessionId,
@@ -248,11 +266,11 @@ public class ChatController : ControllerBase
         return (userDto, processedContents);
     }
 
-    private async Task BroadcastUserMessage(GhostChatMessageDto userDto, CancellationToken ct)
+    private async Task BroadcastUserMessage(ServerMessage user, CancellationToken ct)
     {
         try
         {
-            await _hub.Clients.All.SendAsync("MessageAdded", userDto, userDto.SessionId.ToString(), userDto.ClientMessageId, ct);
+            await _hub.Clients.All.SendAsync("MessageAdded", user, user.SessionId.ToString(), user.ClientMessageId, ct);
         }
         catch (Exception ex)
         {
@@ -260,7 +278,7 @@ public class ChatController : ControllerBase
         }
     }
 
-    private async Task PersistUserMessage(Guid sessionId, GhostChatMessageDto userDto)
+    private async Task PersistUserMessage(Guid sessionId, ServerMessage user)
     {
         try
         {
@@ -268,7 +286,7 @@ public class ChatController : ControllerBase
             {
                 using var scope = _scopeFactory.CreateScope();
                 var repo = scope.ServiceProvider.GetRequiredService<ISessionRepository>();
-                await repo.AppendMessageAsync(sessionId, userDto);
+                await repo.AppendMessageAsync(sessionId, user);
             });
         }
         catch (Exception ex)
@@ -277,19 +295,20 @@ public class ChatController : ControllerBase
         }
     }
 
-    private GhostChatMessageDto CreateAssistantDto(Guid sessionId, string assistantText)
+    private ServerMessage CreateAssistantDto(Guid sessionId, string assistantText, string? ghostIdentity)
     {
-        return new GhostChatMessageDto
+        return new ServerMessage
         {
             Id = Guid.NewGuid(),
             SessionId = sessionId,
             SemanticRole = "Assistant",
-            Contents = new List<ChatMessageContentPartDto> { new ChatMessageContentPartDto(assistantText) },
+            Contents = new List<ServerMessageContentPart> { new ServerMessageContentPart(assistantText) },
+            GhostIdentity = ghostIdentity,
             CreatedUtc = DateTime.UtcNow
         };
     }
 
-    private async Task PersistAndBroadcastAssistantMessage(Guid sessionId, GhostChatMessageDto assistantDto, CancellationToken ct)
+    private async Task PersistAndBroadcastAssistantMessage(Guid sessionId, ServerMessage assistant, CancellationToken ct)
     {
         try
         {
@@ -297,10 +316,10 @@ public class ChatController : ControllerBase
             {
                 using var scope = _scopeFactory.CreateScope();
                 var repo = scope.ServiceProvider.GetRequiredService<ISessionRepository>();
-                await repo.AppendMessageAsync(sessionId, assistantDto);
+                await repo.AppendMessageAsync(sessionId, assistant);
             });
 
-            await _hub.Clients.All.SendAsync("MessageAdded", assistantDto, sessionId.ToString(), ct);
+            await _hub.Clients.All.SendAsync("MessageAdded", assistant, sessionId.ToString(), ct);
         }
         catch (Exception ex)
         {

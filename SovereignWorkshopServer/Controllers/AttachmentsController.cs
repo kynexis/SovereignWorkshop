@@ -1,7 +1,7 @@
 using SovereignWorkshopServer.Configuration;
 using SovereignWorkshopServer.Repositories;
 using SovereignWorkshopServer.Storage;
-using SovereignWorkshopServer.Models;
+using SovereignWorkshopServer.Models.Internal;
 
 namespace SovereignWorkshopServer.Controllers;
 

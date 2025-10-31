@@ -1,6 +1,6 @@
-namespace SovereignWorkshopServer.Models;
+namespace SovereignWorkshopServer.Models.DTOs;
 
-public class RagOperationDetails
+public class RagOperationDto
 {
     public DateTime Timestamp { get; set; } = DateTime.UtcNow;
     public string UserQuery { get; set; } = string.Empty;

@@ -16,11 +16,10 @@ using SovereignWorkshopServer.Storage;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.DependencyInjection;
 using SovereignWorkshopServer.Interfaces;
-using SovereignWorkshopServer.Interfaces.Gemini;
 using SovereignWorkshopServer.Policies;
 using SovereignWorkshopServer.Services;
+using SovereignWorkshopServer.Services.Adapters;
 using SovereignWorkshopServer.Services.BackgroundWorkers;
-using SovereignWorkshopServer.Services.Gemini;
 using SovereignWorkshopServer.Utils;
 using SovereignWorkshopServer.Utils.BackgroundQueue;
 
@@ -114,11 +113,11 @@ builder.Services.AddHostedService<SessionPersistenceWorker>();
 builder.Services.AddHttpClient("GeminiResilientClient")
     .AddPolicyHandler((sp, request) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
 
-// Register the concrete GeminiChatClient with a resilient HttpClient pipeline
-builder.Services.AddSingleton<GeminiChatClient>(sp =>
+// Register the concrete GeminiClientAdapter with a resilient HttpClient pipeline
+builder.Services.AddSingleton<GeminiClientAdapter>(sp =>
 {
     var cfg = sp.GetRequiredService<IConfiguration>();
-    var logger = sp.GetRequiredService<ILogger<GeminiChatClient>>();
+    var logger = sp.GetRequiredService<ILogger<GeminiClientAdapter>>();
     var apiKey = cfg.GetValue<string?>("GeminiChat:ApiKey");
     var model = cfg.GetValue<string?>("GeminiChat:Model");
 
@@ -129,40 +128,44 @@ builder.Services.AddSingleton<GeminiChatClient>(sp =>
     var resilientFactory = new ResilientHttpClientFactory(mainHttpClientFactory, "GeminiResilientClient");
 
     // Pass the resilient factory into the client so it's used by the underlying GenerativeModel.
-    return new GeminiChatClient(apiKey, model, logger, resilientFactory);
+    return new GeminiClientAdapter(apiKey, model, logger, resilientFactory);
 });
+
+// Configure LLM settings and register as a singleton
+var llmSettings = builder.Configuration.GetSection("LLMSettings").Get<LLMSettings>() ?? new LLMSettings();
+builder.Services.AddSingleton(llmSettings);
 
 // Register a singleton Kernel instance so ContextWeaver and others can reuse it.
 builder.Services.AddSingleton<Kernel>(sp =>
 {
     var kernelBuilder = Kernel.CreateBuilder();
 
-    var config = sp.GetRequiredService<IConfiguration>();
-    var llmSettings = config.GetSection("LLMSettings").Get<LLMSettings>() ?? new LLMSettings();
+    // Retrieve llmSettings from DI
+    var currentLlmSettings = sp.GetRequiredService<LLMSettings>();
 
-    if (llmSettings.UseGemini)
+    if (currentLlmSettings.UseGemini)
     {
-        kernelBuilder.AddGoogleAIGeminiChatCompletion(llmSettings.GeminiModelName ?? "gemini-pro", llmSettings.GeminiApiKey ?? string.Empty);
+        kernelBuilder.AddGoogleAIGeminiChatCompletion(currentLlmSettings.GeminiModelName ?? "gemini-pro", currentLlmSettings.GeminiApiKey ?? string.Empty);
     }
 
-    if (llmSettings.UseLocalLLM)
+    if (currentLlmSettings.UseLocalLLM)
     {
         kernelBuilder.AddOpenAIChatCompletion(
-            modelId: llmSettings.LocalLLMModelName ?? "llama3",
+            modelId: currentLlmSettings.LocalLLMModelName ?? "llama3",
             apiKey: "sk-no-key-required",
-            endpoint: new Uri(llmSettings.LocalLLMEndpoint ?? "http://localhost:11434/v1"));
+            endpoint: new Uri(currentLlmSettings.LocalLLMEndpoint ?? "http://localhost:11434/v1"));
 
-        if (llmSettings.UseLocalEmbedding)
+        if (currentLlmSettings.UseLocalEmbedding)
         {
             var clientOptions = new OpenAIClientOptions
             {
-                Endpoint = new Uri(llmSettings.LocalLLMEndpoint ?? "http://localhost:11434/v1")
+                Endpoint = new Uri(currentLlmSettings.LocalLLMEndpoint ?? "http://localhost:11434/v1")
             };
             var credential = new ApiKeyCredential("sk-no-key-required");
             var openAIEmbeddingClient = new OpenAIClient(credential, clientOptions);
 
             kernelBuilder.AddOpenAIEmbeddingGenerator(
-                modelId: llmSettings.LocalEmbeddingModelName ?? "nomic-embed-text",
+                modelId: currentLlmSettings.LocalEmbeddingModelName ?? "nomic-embed-text",
                 openAIClient: openAIEmbeddingClient);
         }
     }
@@ -176,8 +179,8 @@ builder.Services.AddSingleton<Kernel>(sp =>
 });
 
 
-// Register the ITokenCountingChatClient so consumers can depend on the interface.
-builder.Services.AddSingleton<ITokenCountingChatClient>(sp => sp.GetRequiredService<GeminiChatClient>());
+// Register the IGeminiTokenCountingClient so consumers can depend on the interface.
+builder.Services.AddSingleton<IGeminiTokenCountingClient>(sp => sp.GetRequiredService<GeminiClientAdapter>());
 
 // Register the new abstracted LLM client based on configuration
 builder.Services.AddSingleton<ILLMClient>(sp =>
@@ -188,24 +191,24 @@ builder.Services.AddSingleton<ILLMClient>(sp =>
     if (llmSettings.UseLocalLLM)
     {
         var kernel = sp.GetRequiredService<Kernel>();
-        var logger = sp.GetRequiredService<ILogger<SKLLMClientAdapter>>();
-        return new SKLLMClientAdapter(kernel, logger);
+        var logger = sp.GetRequiredService<ILogger<SKClientAdapter>>();
+        return new SKClientAdapter(kernel, logger);
     }
     else
     {
-        return sp.GetRequiredService<GeminiChatClient>();
+        return sp.GetRequiredService<GeminiClientAdapter>();
     }
 });
 
 // Register Codex service
 builder.Services.AddScoped<ICodexService, CodexService>();
 
-// Register Summarizer service (wraps the existing GeminiChatClient)
+// Register Summarizer service (wraps the existing GeminiClientAdapter)
 builder.Services.AddSingleton<ISummarizer>(sp =>
 {
-    // Resolve the single GeminiChatClient instance and the token-counting abstraction
-    var tokenCounter = sp.GetRequiredService<ITokenCountingChatClient>();
-    var geminiClient = sp.GetRequiredService<GeminiChatClient>();
+    // Resolve the single GeminiClientAdapter instance and the token-counting abstraction
+    var tokenCounter = sp.GetRequiredService<IGeminiTokenCountingClient>();
+    var geminiClient = sp.GetRequiredService<GeminiClientAdapter>();
     var logger = sp.GetRequiredService<ILogger<GeminiSummarizer>>();
     return new GeminiSummarizer(tokenCounter, geminiClient, logger);
 });
@@ -217,7 +220,7 @@ builder.Services.AddSingleton<IContextWeaver>(sp =>
     var summarizer = sp.GetRequiredService<ISummarizer>();
     var logger = sp.GetRequiredService<ILogger<ContextWeaver>>();
     var backgroundQueue = sp.GetRequiredService<IBackgroundTaskQueue>();
-    var chatClient = sp.GetRequiredService<GeminiChatClient>();
+    var chatClient = sp.GetRequiredService<GeminiClientAdapter>();
     var kernel = sp.GetRequiredService<Kernel>();
     return new ContextWeaver(scopeFactory, summarizer, logger, backgroundQueue, chatClient, kernel);
 });

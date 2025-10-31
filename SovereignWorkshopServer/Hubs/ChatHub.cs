@@ -1,6 +1,7 @@
 using Newtonsoft.Json;
-using SovereignWorkshopServer.Models;
-using SovereignWorkshopServer.Services;
+using SovereignWorkshopServer.Interfaces;
+using SovereignWorkshopServer.Models.Domain;
+using SovereignWorkshopServer.Models.Internal;
 using SovereignWorkshopServer.Repositories;
 using SovereignWorkshopServer.Policies;
 
@@ -69,11 +70,11 @@ public class ChatHub : Hub
         }
 
         // Build a tool message DTO to persist and broadcast.
-        var toolMessage = new GhostChatMessageDto
+        var toolMessage = new ServerMessage
         {
             Id = Guid.NewGuid(),
             SemanticRole = "tool",
-            Contents = new List<ChatMessageContentPartDto> { new ChatMessageContentPartDto(resultJson) },
+            Contents = new List<ServerMessageContentPart> { new ServerMessageContentPart(resultJson) },
             GhostIdentity = null,
             IsTransient = false,
             DoNotSummarize = false,
@@ -97,7 +98,7 @@ public class ChatHub : Hub
                     Id = sessionId.Value,
                     Name = $"session-{DateTime.UtcNow:yyyyMMddHHmmss}",
                     CreatedUtc = DateTime.UtcNow,
-                    Messages = new List<GhostChatMessageDto>() // Direct assignment
+                    Messages = new List<ServerMessage>() // Direct assignment
                 };
                 sessionEntity = await _sessionRepository.CreateAsync(sessionDataDto);
             }
@@ -114,7 +115,7 @@ public class ChatHub : Hub
                 Id = Guid.NewGuid(),
                 Name = $"session-{DateTime.UtcNow:yyyyMMddHHmmss}",
                 CreatedUtc = DateTime.UtcNow,
-                Messages = new List<GhostChatMessageDto>() // Direct assignment
+                Messages = new List<ServerMessage>() // Direct assignment
             };
             sessionEntity = await _sessionRepository.CreateAsync(sessionDataDto);
         }
