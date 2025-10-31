@@ -17,15 +17,18 @@ It features a .NET (C#) backend with SignalR and a React (TypeScript) frontend, 
 ## Core Features
 
 *   **Flexible LLM Backend:** Dynamically switch between Google Gemini and local OpenAI-compatible LLMs (like those served by Ollama or KoboldCpp) via simple configuration settings, enabling cost-effective and private AI interactions.
+*   **Vendor-Agnostic Architecture:** Core services like summarization and token counting are built against generic interfaces (`ISummarizer`, `ITokenCountingClient`), making it easy to swap out underlying LLM providers.
 *   **Robust API Resilience:** Cloud-based LLM calls (e.g., Gemini) are protected by advanced Polly policies (Retry, Timeout, Circuit Breaker) to ensure stability and prevent runaway API usage.
 *   **Real-time Chat:** Instant message delivery and UI updates via SignalR.
 *   **Intelligent RAG with Linked Collections:** Utilizes Semantic Kernel's Auto Function Calling to intelligently synthesize and inject context. Sessions can now be linked to reusable RAG collections (Codexes), allowing multiple conversations to draw from the same knowledge base.
 *   **Automated Conversation Memory:** A `ContextWeaver` service automatically monitors conversation length, archives older parts of the discussion, and embeds summaries back into the vector database. This ensures a long-term, retrievable memory while keeping the active context window efficient.
-*   **Enhanced Diagnostics & Monitoring:** Dedicated diagnostic endpoints provide real-time visibility into the RAG pipeline's operation (retrieved chunks, processed context) and overall system health.
-*   **Session Persistence:** Chat history is saved to a database.
-*   **File Attachments:** Users can attach files (e.g., images) to messages. These are stored on the server's file system, with metadata in the database.
+*   **Decoupled & Simplified Logic:**
+    *   **Unified Message Model:** A single `ServerMessage` DTO on the backend and `ClientRequestModel` on the frontend streamline all message handling.
+    *   **Centralized Mappers:** A static `MessageMapper` class provides a single source of truth for converting incoming requests into the internal message format.
+    *   **Dedicated Attachment Service:** A new `AttachmentProcessor` service cleanly separates attachment handling from the main chat controller logic.
 *   **Metadata & Context Control:** A role-based system (`user`, `assistant`, `tool`, `system`, `developer`) with flags ensures that only relevant messages are sent to the AI, preventing context pollution from system or developer messages.
-*   **Robust Cleanup:** Deleting a session performs a full cascade delete in the database and removes the associated physical attachment folder from the file system.
+*   **Enhanced Diagnostics & Monitoring:** Dedicated diagnostic endpoints provide real-time visibility into the RAG pipeline's operation (retrieved chunks, processed context) and overall system health.
+*   **Session Persistence:** Chat history and user settings (like selected Ghost Identity) are saved to a database.
 
 ## Getting Started
 
@@ -42,7 +45,7 @@ It features a .NET (C#) backend with SignalR and a React (TypeScript) frontend, 
     ```bash
     cd SovereignWorkshopServer
     ```
-2.  Create an `appsettings.json` file (or modify `appsettings.Development.json`) to configure your LLM backend. You can choose between Google Gemini or a local OpenAI-compatible server.
+2.  Create an `appsettings.json` file (or modify `appsettings.Development.json`) to configure your LLM backend. The active model is determined by these settings and is not selectable from the UI.
 
     **Option A: Using Google Gemini (Cloud-based)**
     Add the following to your `appsettings.json`:
@@ -56,7 +59,6 @@ It features a .NET (C#) backend with SignalR and a React (TypeScript) frontend, 
       }
     }
     ```
-    *Note: You may also need to configure `GeminiEmbed:ApiKey` and `GeminiEmbed:Model` if you plan to use Gemini for embeddings.*
 
     **Option B: Using a Local OpenAI-compatible LLM (e.g., Ollama, KoboldCpp)**
     Add the following to your `appsettings.json`:
@@ -74,7 +76,7 @@ It features a .NET (C#) backend with SignalR and a React (TypeScript) frontend, 
     ```
     *Ensure your local LLM server (e.g., Ollama or KoboldCpp) is running and accessible at the specified `LocalLLMEndpoint`.*
 
-3.  Configure your database connection string and ChromaDB endpoint in `appsettings.json` (or `.env` if preferred):
+3.  Configure your database connection string and ChromaDB endpoint in `appsettings.json`:
     ```json
     {
       "ConnectionStrings": {
