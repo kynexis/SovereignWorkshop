@@ -12,10 +12,10 @@ namespace SovereignWorkshopServer.Migrations
         protected override void Up(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.DropTable(
-                name: "ChatMessageContentPartDto");
+                name: "ServerMessageContentPart");
 
             migrationBuilder.DropTable(
-                name: "GhostChatMessageDto");
+                name: "ServerMessage");
 
             migrationBuilder.DropColumn(
                 name: "MessagesJson",
@@ -72,7 +72,7 @@ namespace SovereignWorkshopServer.Migrations
                 defaultValue: "");
 
             migrationBuilder.CreateTable(
-                name: "GhostChatMessageDto",
+                name: "ServerMessage",
                 columns: table => new
                 {
                     Id = table.Column<Guid>(type: "TEXT", nullable: false),
@@ -92,7 +92,7 @@ namespace SovereignWorkshopServer.Migrations
                 });
 
             migrationBuilder.CreateTable(
-                name: "ChatMessageContentPartDto",
+                name: "ServerMessageContentPart",
                 columns: table => new
                 {
                     Text = table.Column<string>(type: "TEXT", nullable: false),
@@ -106,13 +106,13 @@ namespace SovereignWorkshopServer.Migrations
                     table.ForeignKey(
                         name: "FK_ChatMessageContentPartDto_GhostChatMessageDto_GhostChatMessageDtoId",
                         column: x => x.GhostChatMessageDtoId,
-                        principalTable: "GhostChatMessageDto",
+                        principalTable: "ServerMessage",
                         principalColumn: "Id");
                 });
 
             migrationBuilder.CreateIndex(
                 name: "IX_ChatMessageContentPartDto_GhostChatMessageDtoId",
-                table: "ChatMessageContentPartDto",
+                table: "ServerMessageContentPart",
                 column: "GhostChatMessageDtoId");
         }
     }

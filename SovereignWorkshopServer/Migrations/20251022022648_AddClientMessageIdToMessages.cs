@@ -18,7 +18,7 @@ namespace SovereignWorkshopServer.Migrations
 
             migrationBuilder.AddColumn<string>(
                 name: "ClientMessageId",
-                table: "GhostChatMessageDto",
+                table: "ServerMessage",
                 type: "TEXT",
                 nullable: true);
         }
@@ -32,7 +32,7 @@ namespace SovereignWorkshopServer.Migrations
 
             migrationBuilder.DropColumn(
                 name: "ClientMessageId",
-                table: "GhostChatMessageDto");
+                table: "ServerMessage");
         }
     }
 }
