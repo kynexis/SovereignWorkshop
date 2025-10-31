@@ -6,6 +6,7 @@ public sealed record CreateMessageRequest
 {
     public List<ServerMessageContentPart> Contents { get; init; } = new();
     public string? GhostIdentity { get; init; }
+    public string? SystemInstructions { get; init; }
     public string SemanticRole { get; init; } = "User";
     public List<string>? AttachmentBookmarks { get; init; }
     public bool IsTransient { get; init; }
@@ -18,9 +19,10 @@ public sealed record CreateMessageRequest
     // AI Generation Settings
     public float? Temperature { get; init; }
     public float? TopP { get; init; }
-    public int? TopK { get; init; }
-    public float? PresencePenalty { get; init; }
-    public float? FrequencyPenalty { get; set; }
+    // TODO: Add support for other generation settings
+    // public int? TopK { get; init; }
+    // public float? PresencePenalty { get; init; }
+    // public float? FrequencyPenalty { get; set; }
     public double? MinRelevanceScore { get; set; }
 
     // Gemini Tooling flags

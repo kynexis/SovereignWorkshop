@@ -1,14 +1,14 @@
-export interface ServerMessageContentPart {
+export interface MessageContentPartDto {
     text?: string
     dataUri?: string | null
     mediaType?: string | null
     attachmentId?: string | null
 }
 
-export interface ServerMessage {
+export interface MessageDto {
     id: string
     semanticRole: string
-    contents: ServerMessageContentPart[]
+    contents: MessageContentPartDto[]
     ghostIdentity?: string | null
     isTransient: boolean
     doNotSummarize: boolean
@@ -20,11 +20,11 @@ export interface ServerMessage {
 }
 
 export interface CreateMessageRequest {
-    // Generic Message Properties
-    contents: ServerMessageContentPart[]
-    ghostIdentity?: string | null
-    semanticRole?: string
-    attachmentBookmarks?: string[] | null
+    contents: MessageContentPartDto[];
+    ghostIdentity?: string | null;
+    semanticRole?: string;
+    systemInstructions?: string;
+    attachmentBookmarks?: string[] | null;
     isTransient?: boolean
     isForModel?: boolean
     doNotSummarize?: boolean
@@ -78,7 +78,7 @@ export interface SessionResponse {
     name: string;
     createdUtc: string;
     updatedUtc?: string;
-    messages: ServerMessage[];
+    messages: MessageDto[];
     genesisBlockContent?: string;
     genesisBlockFileName?: string;
     codexCollectionName?: string;
@@ -90,12 +90,12 @@ export interface SessionResponse {
 
 export interface UiMessage {
     id: string
-    role: 'user' | 'assistant' | 'system' | 'tool' | 'developer'
+    role: 'user' | 'assistant' | 'system' | 'tool' | 'developer' | 'error' | 'notification' | 'diagnostics'
     text: string
     createdAt: string
     doNotSummarize?: boolean
     isTransient?: boolean
-    raw?: ServerMessage
+    raw?: MessageDto
 }
 
 export interface SessionSummary {

@@ -116,8 +116,19 @@ public class ChatController : ControllerBase
             ProcessedContext = processedContext
         });
 
-        // Build the request for the Gemini API
+        // Build the request for the LLM
         var llmRequest = new LLMRequest();
+
+        // Handle System Instructions
+        if (!string.IsNullOrWhiteSpace(req.SystemInstructions))
+        {
+            llmRequest.History.Add(new LLMMessage
+            {
+                Role = "system",
+                Content = req.SystemInstructions
+            });
+        }
+
         foreach (var message in sessionDataDto.Messages)
         {
             llmRequest.History.Add(new LLMMessage

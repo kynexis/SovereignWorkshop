@@ -8,7 +8,10 @@ export function mapDtoToUi(m: MessageDto): UiMessage {
     semantic === 'assistant' ? 'assistant' :
     semantic === 'tool' ? 'tool' :
     semantic === 'system' ? 'system' :
-    semantic === 'developer' ? 'developer' : 'system' // Default to system
+    semantic === 'developer' ? 'developer' :
+    semantic === 'error' ? 'error' :
+    semantic === 'notification' ? 'notification' :
+    semantic === 'diagnostics' ? 'diagnostics' : 'system' // Default to system
 
   return {
     id: m.id,

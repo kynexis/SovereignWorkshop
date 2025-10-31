@@ -1,5 +1,5 @@
 import axios from 'axios'
-import type { CreateMessageRequest, ServerMessage, ClientAttachment, ServerMessageContentPart, SessionRequest, SessionResponse, AttachmentMetadata } from '../types/chat' // Update imports
+import type { CreateMessageRequest, MessageDto, ClientAttachment, MessageContentPartDto, SessionRequest, SessionResponse, AttachmentMetadata } from '../types/chat' // Update imports
 import { useSettingsStore } from '../store/settingsStore'
 import { useGeminiStore } from '../store/geminiStore'
 
@@ -25,7 +25,7 @@ export async function buildCreateMessageRequest(
     clientMessageId?: string,
     semanticRole: string = 'User'
 ): Promise<CreateMessageRequest> {
-    const contents: ServerMessageContentPart[] = [{ text }]
+    const contents: MessageContentPartDto[] = [{ text }]
 
     for (const attachment of attachments) {
         const base64 = await fileToBase64(attachment.file)
@@ -44,20 +44,11 @@ export async function buildCreateMessageRequest(
     // Pull Gemini/tooling flags from the dedicated gemini store
     const { isGeminiEnabled, useGoogleSearch, useCodeExecution, useGrounding, useUrlContext, useComputerUse, useFileSearch } = useGeminiStore.getState();
 
-    const requestContents: ServerMessageContentPart[] = [];
-
-    // Prepend system instructions if they exist
-    if (systemInstructions) {
-        requestContents.push({ text: systemInstructions });
-    }
-
-    // Add user message contents
-    requestContents.push(...contents);
-
     return {
-        contents: requestContents,
+        contents: contents, // The user's message content
         semanticRole: semanticRole,
         ghostIdentity: currentGhostIdentity,
+        systemInstructions: systemInstructions, // Pass instructions at the top level
         isForModel: role === 'user' || role === 'assistant' || role === 'tool',
         isTransient: role === 'system' || role === 'developer' || role === 'tool',
         doNotSummarize: role === 'system' || role === 'developer' || role === 'tool',
@@ -126,7 +117,7 @@ export async function updateSessionMetadata(id: string, name: string, currentGho
   await api.put(`/api/Sessions/${id}`, requestBody) // Send the request body
 }
 
-export async function appendMessagesToSession(sessionId: string, messages: ServerMessage[]): Promise<void> {
+export async function appendMessagesToSession(sessionId: string, messages: MessageDto[]): Promise<void> {
   await api.post(`/api/Sessions/${sessionId}/messages`, messages)
 }
 
