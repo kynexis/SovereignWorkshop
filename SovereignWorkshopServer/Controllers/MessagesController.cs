@@ -37,22 +37,28 @@ public class MessagesController : ControllerBase
     }
 
     [HttpPost]
-    public async Task<IActionResult> Create([FromBody] CreateMessageRequest req)
+    public async Task<IActionResult> Create([FromBody] ClientRequestDto clientDto)
     {
-        if (req == null) return BadRequest();
+        if (clientDto == null) return BadRequest();
+
         var dto = new ServerMessage
         {
             Id = Guid.NewGuid(),
-            SessionId = Guid.TryParse(req.SessionId, out var sessionIdGuid) ? sessionIdGuid : Guid.Empty,
-            SemanticRole = string.IsNullOrWhiteSpace(req.SemanticRole) ? "User" : req.SemanticRole,
-            Contents = req.Contents ?? new List<ServerMessageContentPart>(),
-            GhostIdentity = req.GhostIdentity,
-            IsTransient = req.IsTransient,
+            SessionId = Guid.TryParse(clientDto.sessionId, out var sessionIdGuid) ? sessionIdGuid : Guid.Empty,
+            SemanticRole = string.IsNullOrWhiteSpace(clientDto.semanticRole) ? "User" : clientDto.semanticRole,
+            Contents = clientDto.contents ?? new List<ServerMessageContentPart>(),
+            GhostIdentity = clientDto.ghostIdentity,
+            IsTransient = clientDto.isTransient,
             DoNotSummarize = false,
-            IsForModel = req.IsForModel,
-            AttachmentBookmarks = req.AttachmentBookmarks != null ? new List<string>(req.AttachmentBookmarks) : null,
-            CreatedUtc = req.CreatedUtc ?? DateTime.UtcNow
+            IsForModel = clientDto.isForModel,
+            AttachmentBookmarks = clientDto.attachmentBookmarks != null
+                ? new List<string>(clientDto.attachmentBookmarks)
+                : null,
+            CreatedUtc = string.IsNullOrWhiteSpace(clientDto.createdUtc)
+                ? DateTime.UtcNow
+                : DateTime.Parse(clientDto.createdUtc)
         };
+
 
         var created = await _repo.CreateAsync(dto);
 

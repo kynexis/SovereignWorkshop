@@ -21,17 +21,19 @@ public class AttachmentProcessor : IAttachmentProcessor
     }
 
     public async Task<List<ServerMessageContentPart>> ProcessAsync(
-        CreateMessageRequest req,
+        ClientRequestDto req,
         Guid sessionId,
         CancellationToken ct = default)
     {
         var processedContents = new List<ServerMessageContentPart>();
 
-        if (req?.Contents == null) return processedContents;
+        if (req?.contents == null) return processedContents;
 
-        foreach (var contentPart in req.Contents)
+        foreach (var contentPart in req.contents)
+
         {
-            if (!string.IsNullOrWhiteSpace(contentPart.DataUri) && contentPart.DataUri.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
+            if (!string.IsNullOrWhiteSpace(contentPart.DataUri) &&
+                contentPart.DataUri.StartsWith("data:", StringComparison.OrdinalIgnoreCase))
             {
                 try
                 {

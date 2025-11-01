@@ -11,7 +11,7 @@ namespace SovereignWorkshopServer.Interfaces
         /// Returns processed ServerMessageContentParts (with AttachmentId populated for saved attachments).
         /// </summary>
         Task<List<ServerMessageContentPart>> ProcessAsync(
-            CreateMessageRequest req,
+            ClientRequestDto req,
             Guid sessionId,
             CancellationToken ct = default);
     }

@@ -38,7 +38,8 @@ public class ChatController : ControllerBase
     public ChatController(ILLMClient chatClient, ILogger<ChatController> logger,
         ISessionRepository sessionRepo, IHubContext<ChatHub> hub,
         IAttachmentStore attachmentStore, AttachmentsOptions attachOpts, IBackgroundTaskQueue bgQueue,
-        IServiceScopeFactory scopeFactory, ApplicationDbContext db, ICodexService codexService, IContextWeaver contextWeaver, IDiagnosticsService diagnosticsService, IAttachmentProcessor attachmentProcessor)
+        IServiceScopeFactory scopeFactory, ApplicationDbContext db, ICodexService codexService,
+        IContextWeaver contextWeaver, IDiagnosticsService diagnosticsService, IAttachmentProcessor attachmentProcessor)
     {
         _chatClient = chatClient;
         _logger = logger;
@@ -58,51 +59,32 @@ public class ChatController : ControllerBase
     [HttpPost]
     public async Task<IActionResult> Post(CancellationToken ct = default)
     {
-        // Read raw request body so we can accept either the new ClientRequestDto shape
-        // or the legacy CreateMessageRequest shape (back-compat).
-        string body;
-        using (var sr = new StreamReader(Request.Body))
-        {
-            body = await sr.ReadToEndAsync(ct).ConfigureAwait(false);
-        }
-
-        if (string.IsNullOrWhiteSpace(body)) return BadRequest("Request body required.");
-
-        CreateMessageRequest? req;
+        // Deserialize the client DTO directly
+        ClientRequestDto? clientDto;
         try
         {
-            // Try to parse as the new client DTO first
-            var clientDto = System.Text.Json.JsonSerializer.Deserialize<ClientRequestDto>(
-                body,
-                new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-
-            if (clientDto?.modelSettings != null)
-            {
-                // Map client DTO -> legacy CreateMessageRequest for compatibility
-                req = ClientDtoMapper.MapClientDtoToCreate(clientDto);
-            }
-            else
-            {
-                // Fallback: try to parse as legacy CreateMessageRequest
-                req = System.Text.Json.JsonSerializer.Deserialize<CreateMessageRequest>(body,
-                    new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-            }
+            clientDto = await System.Text.Json.JsonSerializer.DeserializeAsync<ClientRequestDto>(Request.Body,
+                new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true }, ct);
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Failed to deserialize incoming request body.");
+            _logger.LogWarning(ex, "Failed to deserialize incoming ClientRequestDto.");
             return BadRequest("Invalid request payload.");
         }
 
-        if (req == null) return BadRequest("Request body required.");
+        if (clientDto == null) return BadRequest("Request body required.");
+
 
         Guid? sessionId = null;
-        if (!string.IsNullOrWhiteSpace(req.SessionId) && Guid.TryParse(req.SessionId, out var parsedFromBody))
+        if (!string.IsNullOrWhiteSpace(clientDto.sessionId) &&
+            Guid.TryParse(clientDto.sessionId, out var parsedFromBody))
         {
             sessionId = parsedFromBody;
         }
 
-        var clientMessageId = string.IsNullOrWhiteSpace(req.ClientMessageId) ? null : req.ClientMessageId;
+
+        var clientMessageId = string.IsNullOrWhiteSpace(clientDto.clientMessageId) ? null : clientDto.clientMessageId;
+
 
         // Retrieve or create session
         SessionEntityDto? sessionDto = null;
@@ -111,17 +93,12 @@ public class ChatController : ControllerBase
             sessionDto = await _sessionRepo.GetByIdAsync(sessionId.Value);
         }
 
-        // If session doesn't exist, or no ID was provided, create a new one.
-        if (sessionDto == null)
-        {
-            var newSessionInternalDto = await CreateNewSessionInternalDtoAsync(req.GhostIdentity, sessionId);
-            sessionDto = await _sessionRepo.CreateAsync(newSessionInternalDto);
-        }
-
-        var sessionDataDto = sessionDto.SessionData;
+        // Ensure sessionDataDto is available (either existing or just created)
+        var sessionDataDto = sessionDto!.SessionData;
 
         // Process attachments and create the user message DTO
-        var (userDto, processedContents) = await ProcessAttachmentsAndCreateUserDto(req, sessionDataDto.Id, clientMessageId, ct);
+        var (userDto, processedContents) =
+            await ProcessAttachmentsAndCreateUserDto(clientDto, sessionDataDto.Id, clientMessageId, ct);
         sessionDataDto.Messages.Add(userDto);
 
         // Broadcast and persist the user message
@@ -129,20 +106,22 @@ public class ChatController : ControllerBase
         await PersistUserMessage(sessionDataDto.Id, userDto);
 
         // RAG: Retrieve context from Codex and process it with ContextWeaver
-        var userMessageText = string.Join(" ", req.Contents.Select(c => c.Text));
+        var userMessageText = string.Join(" ", clientDto.contents?.Select(c => c.Text) ?? Enumerable.Empty<string>());
         List<string>? rawRetrievedContextChunks = null;
         string processedContext = string.Empty;
 
-        // Only perform RAG if a CodexCollectionName is linked to the session
         if (!string.IsNullOrWhiteSpace(sessionDto.CodexCollectionName))
         {
-            rawRetrievedContextChunks = await _codexService.GetContextForMessageAsync(sessionDto.CodexCollectionName, userMessageText, req.MinRelevanceScore, ct);
+            rawRetrievedContextChunks = await _codexService.GetContextForMessageAsync(sessionDto.CodexCollectionName,
+                userMessageText, clientDto.modelSettings?.minRelevanceScore ?? 0.0, ct);
 
             if (rawRetrievedContextChunks != null && rawRetrievedContextChunks.Any())
             {
-                processedContext = await _contextWeaver.ProcessAndInjectContextAsync(rawRetrievedContextChunks, userMessageText, sessionDataDto.Messages, ct);
+                processedContext = await _contextWeaver.ProcessAndInjectContextAsync(rawRetrievedContextChunks,
+                    userMessageText,
+                    sessionDataDto.Messages, ct);
                 var contextPart = new ServerMessageContentPart { Text = processedContext };
-                req.Contents.Insert(0, contextPart);
+                clientDto.contents?.Insert(0, contextPart);
             }
         }
 
@@ -153,21 +132,16 @@ public class ChatController : ControllerBase
             ProcessedContext = processedContext
         });
 
-        // Build the LLM request
-        var llmRequest = LLMRequestBuilder.Build(req, sessionDataDto.Messages, overrides: null);
-
+        // Build the LLM request from the client DTO
+        var llmRequest = LLMRequestBuilder.BuildFromClientDto(clientDto, sessionDataDto.Messages, overrides: null);
         _logger.LogDebug("LLM Request History (count={Count}): {@LlmRequestHistory}", llmRequest.History.Count,
             llmRequest.History);
 
-
-        // Get the response from the LLM
+        // Get the response from the LLM (same code as before)
         LLMResponse chatResponse;
         ServerMessage assistantDto;
         try
         {
-            // If the concrete adapter exposes a helper that returns a ServerMessage directly,
-            // prefer to use it (keeps controller code simpler). Fall back to the generic
-            // ILLMClient.GetResponseAsync -> CreateAssistantDto path if the adapter isn't available.
             if (_chatClient is GeminiClientAdapter geminiAdapter)
             {
                 assistantDto = await geminiAdapter.GetAssistantServerMessageAsync(
@@ -180,7 +154,8 @@ public class ChatController : ControllerBase
             else
             {
                 chatResponse = await _chatClient.GetResponseAsync(llmRequest, ct).ConfigureAwait(false);
-                assistantDto = CreateAssistantDto(sessionDataDto.Id, chatResponse.Content, sessionDataDto.CurrentGhostIdentity);
+                assistantDto = CreateAssistantDto(sessionDataDto.Id, chatResponse.Content,
+                    sessionDataDto.CurrentGhostIdentity);
             }
         }
         catch (Exception ex)
@@ -201,10 +176,13 @@ public class ChatController : ControllerBase
             const int weaverTokenThreshold = 50_000;
             try
             {
-                var currentSessionTokenCount = await _chatClient.CountTokensForMessagesAsync(sessionDataDto.Messages, sessionDataDto.Id.ToString(), ct);
+                var currentSessionTokenCount =
+                    await _chatClient.CountTokensForMessagesAsync(sessionDataDto.Messages,
+                        sessionDataDto.Id.ToString(), ct);
                 if (currentSessionTokenCount > weaverTokenThreshold)
                 {
-                    _logger.LogInformation("Session {SessionId} token count ({TokenCount}) exceeded threshold ({Threshold}). Triggering ContextWeaver.",
+                    _logger.LogInformation(
+                        "Session {SessionId} token count ({TokenCount}) exceeded threshold ({Threshold}). Triggering ContextWeaver.",
                         sessionDataDto.Id, currentSessionTokenCount, weaverTokenThreshold);
 
                     await _contextWeaver.TriggerWeaveInBackgroundAsync(
@@ -219,7 +197,9 @@ public class ChatController : ControllerBase
                             {
                                 sessionDataDto.Messages.Remove(msg);
                             }
-                            _logger.LogInformation("ContextWeaver callback: Removed {Count} messages from active session history for session {SessionId}.",
+
+                            _logger.LogInformation(
+                                "ContextWeaver callback: Removed {Count} messages from active session history for session {SessionId}.",
                                 archivedMessages.Count, sessionDataDto.Id);
 
                             // Optionally, you could broadcast a message to the client here to update the UI if needed.
@@ -230,7 +210,9 @@ public class ChatController : ControllerBase
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error checking token count or triggering ContextWeaver for session {SessionId}.", sessionDataDto.Id);
+                _logger.LogError(ex,
+                    "Error checking token count or triggering ContextWeaver for session {SessionId}.",
+                    sessionDataDto.Id);
             }
 
             return Ok(new
@@ -242,12 +224,12 @@ public class ChatController : ControllerBase
             });
         }
 
-        // If we reached here, chatResponse had no candidates -> return an error response instead of falling off the end.
         _logger.LogWarning("Chat response contained no candidates for session {SessionId}.", sessionDataDto.Id);
         return StatusCode(502, new { error = "No reply from chat service." });
     }
 
-    private async Task<SessionInternalDto> CreateNewSessionInternalDtoAsync(string? currentGhostIdentity, Guid? id = null)
+    private async Task<SessionInternalDto> CreateNewSessionInternalDtoAsync(string? currentGhostIdentity,
+        Guid? id = null)
     {
         return await Task.FromResult(new SessionInternalDto
         {
@@ -259,13 +241,35 @@ public class ChatController : ControllerBase
         });
     }
 
-    private async Task<(ServerMessage, List<ServerMessageContentPart>)> ProcessAttachmentsAndCreateUserDto(CreateMessageRequest req, Guid sessionId, string? clientMessageId, CancellationToken ct)
+    private async Task<(ServerMessage, List<ServerMessageContentPart>)> ProcessAttachmentsAndCreateUserDto(
+        ClientRequestDto clientDto, Guid sessionId, string? clientMessageId, CancellationToken ct)
     {
-        // Delegate attachment processing to the processor (which persists AttachmentEntity rows)
-        var processedContents = await _attachmentProcessor.ProcessAsync(req, sessionId, ct).ConfigureAwait(false);
+        // Convert client-provided content parts into the same shape AttachmentProcessor expects.
+        // AttachmentProcessor.ProcessAsync previously accepted CreateMessageRequest; updated to accept ClientRequestDto as well.
+        var processedContents =
+            await _attachmentProcessor.ProcessAsync(clientDto, sessionId, ct).ConfigureAwait(false);
 
-        // Build the ServerMessage using the centralized MessageMapper
-        var userDto = MessageMapper.FromCreateMessageRequest(req, sessionId, processedContents, clientMessageId);
+        // Build the ServerMessage directly from client DTO and processed contents.
+        var userDto = new ServerMessage
+        {
+            Id = Guid.NewGuid(),
+            SessionId = sessionId,
+            SemanticRole = string.IsNullOrWhiteSpace(clientDto.semanticRole) ? "User" : clientDto.semanticRole,
+            Contents = processedContents,
+            GhostIdentity = clientDto.ghostIdentity,
+            IsTransient = clientDto.isTransient,
+            DoNotSummarize = clientDto.doNotSummarize,
+            IsForModel = clientDto.isForModel,
+            AttachmentBookmarks = clientDto.attachmentBookmarks != null
+                ? new List<string>(clientDto.attachmentBookmarks)
+                : null,
+            ClientMessageId = string.IsNullOrWhiteSpace(clientMessageId)
+                ? clientDto.clientMessageId
+                : clientMessageId,
+            CreatedUtc = string.IsNullOrWhiteSpace(clientDto.createdUtc)
+                ? DateTime.UtcNow
+                : DateTime.Parse(clientDto.createdUtc)
+        };
 
         return (userDto, processedContents);
     }
@@ -274,7 +278,8 @@ public class ChatController : ControllerBase
     {
         try
         {
-            await _hub.Clients.All.SendAsync("MessageAdded", user, user.SessionId.ToString(), user.ClientMessageId, ct);
+            await _hub.Clients.All.SendAsync("MessageAdded", user, user.SessionId.ToString(), user.ClientMessageId,
+                ct);
         }
         catch (Exception ex)
         {
@@ -312,7 +317,8 @@ public class ChatController : ControllerBase
         };
     }
 
-    private async Task PersistAndBroadcastAssistantMessage(Guid sessionId, ServerMessage assistant, CancellationToken ct)
+    private async Task PersistAndBroadcastAssistantMessage(Guid sessionId, ServerMessage assistant,
+        CancellationToken ct)
     {
         try
         {

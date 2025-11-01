@@ -8,24 +8,28 @@ namespace SovereignWorkshopServer.Utils;
 public static class LLMRequestBuilder
 {
     // Build canonical LLMRequest from incoming create/request DTO + persisted session messages.
-    // incomingCreate may be CreateMessageRequest or ClientRequestModel depending on your chosen surface.
-    public static LLMRequest Build(
-        CreateMessageRequest incomingCreate,
+
+    // New overload: accept the client-side DTO directly
+    public static LLMRequest BuildFromClientDto(
+        ClientRequestDto incomingClient,
         IEnumerable<ServerMessage> sessionMessages,
         ModelSettings? overrides = null)
     {
+        // Build ModelSettings from client DTO
+        var derivedSettings = overrides ?? BuildModelSettingsFromClientDto(incomingClient);
+
         var llm = new LLMRequest
         {
-            ModelSettings = overrides ?? BuildModelSettingsFromCreate(incomingCreate)
+            ModelSettings = derivedSettings
         };
 
-        // insert system instructions first if present
-        if (!string.IsNullOrWhiteSpace(incomingCreate.SystemInstructions))
+        // Insert system instructions if present on the client DTO
+        if (!string.IsNullOrWhiteSpace(incomingClient.systemInstructions))
         {
             llm.History.Add(new LLMMessage
             {
                 Role = MessageMapper.ToLlmRole("system"),
-                Content = incomingCreate.SystemInstructions
+                Content = incomingClient.systemInstructions
             });
         }
 
@@ -38,38 +42,44 @@ public static class LLMRequestBuilder
                 Content = string.Join(" ", msg.Contents.Select(c => c.Text).Where(t => !string.IsNullOrEmpty(t)))
             });
         }
+        
+        // NOTE: Do NOT append incomingClient.contents here — sessionMessages already contains the persisted user message.
+        // Appending both would duplicate user text in history.
+
 
         return llm;
     }
 
-    private static ModelSettings BuildModelSettingsFromCreate(CreateMessageRequest req)
+    private static ModelSettings BuildModelSettingsFromClientDto(ClientRequestDto dto)
     {
         return new ModelSettings
         {
             Prompt = new PromptSettings
             {
-                Temperature = req.Temperature,
-                TopP = req.TopP,
-                TopK = req.TopK,
-                PresencePenalty = req.PresencePenalty,
-                FrequencyPenalty = req.FrequencyPenalty,
-                MaxTokens = req.MaxCompletionTokens.HasValue ? (int?)req.MaxCompletionTokens.Value : null, // best-effort mapping
-                Stream = req.Stream,
-                Stop = req.Stop,
-                Verbosity = req.Verbosity,
-                ReasoningEffort = req.ReasoningEffort,
-                Metadata = req.Metadata
+                Temperature = dto.modelSettings?.prompt?.temperature,
+                TopP = dto.modelSettings?.prompt?.topP,
+                TopK = dto.modelSettings?.prompt?.topK,
+                PresencePenalty = dto.modelSettings?.prompt?.presencePenalty,
+                FrequencyPenalty = dto.modelSettings?.prompt?.frequencyPenalty,
+                MaxTokens = dto.modelSettings?.prompt?.maxTokens,
+                Stream = dto.modelSettings?.prompt?.stream,
+                Stop = dto.modelSettings?.prompt?.stop,
+                Verbosity = dto.modelSettings?.prompt?.verbosity,
+                ReasoningEffort = dto.modelSettings?.prompt?.reasoningEffort,
+                Metadata = dto.modelSettings?.prompt?.metadata != null
+                    ? new Dictionary<string, string>(dto.modelSettings.prompt.metadata)
+                    : null
             },
             Tools = new ToolSettings
             {
-                UseGoogleSearch = req.UseGoogleSearch,
-                UseCodeExecution = req.UseCodeExecution,
-                UseGrounding = req.UseGrounding,
-                UseUrlContext = req.UseUrlContext,
-                UseComputerUse = req.UseComputerUse,
-                UseFileSearch = req.UseFileSearch
+                UseGoogleSearch = dto.modelSettings?.tools?.useGoogleSearch,
+                UseCodeExecution = dto.modelSettings?.tools?.useCodeExecution,
+                UseGrounding = dto.modelSettings?.tools?.useGrounding,
+                UseUrlContext = dto.modelSettings?.tools?.useUrlContext,
+                UseComputerUse = dto.modelSettings?.tools?.useComputerUse,
+                UseFileSearch = dto.modelSettings?.tools?.useFileSearch
             },
-            MinRelevanceScore = req.MinRelevanceScore
+            MinRelevanceScore = dto.modelSettings?.minRelevanceScore
         };
     }
 }

@@ -63,6 +63,8 @@
       <Compile Remove="Utils\AbstractionMapper.cs" />
       <Compile Remove="Utils\RefreshingAuthHandler.cs" />
       <Compile Remove="Utils\ServerContentPartsBuilder.cs" />
+      <Compile Remove="Models\Requests\CreateMessageRequest.cs" />
+      <Compile Remove="Utils\ClientDtoMapper.cs" />
     </ItemGroup>
 
 </Project>

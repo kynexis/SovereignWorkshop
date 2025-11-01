@@ -38,48 +38,51 @@ public static class MessageMapper
             IsTransient = s.IsTransient,
             DoNotSummarize = s.DoNotSummarize,
             IsForModel = s.IsForModel,
-            AttachmentBookmarks = s.AttachmentBookmarks != null ? new List<string>(s.AttachmentBookmarks) : new List<string>(),
+            AttachmentBookmarks = s.AttachmentBookmarks != null
+                ? new List<string>(s.AttachmentBookmarks)
+                : new List<string>(),
             ClientMessageId = s.ClientMessageId,
             CreatedUtc = s.CreatedUtc == default ? DateTime.UtcNow : s.CreatedUtc,
             UpdatedUtc = s.UpdatedUtc
         };
     }
 
-    // New: build a ServerMessage for persistence from a CreateMessageRequest and processed content parts.
+    // New: build a ServerMessage for persistence from a ClientRequest and processed content parts.
     // processedContents should already have AttachmentId populated for saved attachments (if any).
-            public static ServerMessage FromCreateMessageRequest(
-            CreateMessageRequest req,
-            Guid sessionId,
-            List<ServerMessageContentPart> processedContents,
-            string? clientMessageId = null)
-        {
-            if (req == null) throw new ArgumentNullException(nameof(req));
-            if (processedContents == null) processedContents = new List<ServerMessageContentPart>();
-    
-            return new ServerMessage
-            {
-                Id = Guid.NewGuid(),
-                SessionId = sessionId,
-                SemanticRole = string.IsNullOrWhiteSpace(req.SemanticRole) ? "User" : req.SemanticRole,
-                Contents = processedContents,
-                GhostIdentity = req.GhostIdentity,
-                IsTransient = req.IsTransient,
-                DoNotSummarize = req.DoNotSummarize,
-                IsForModel = req.IsForModel,
-                AttachmentBookmarks = req.AttachmentBookmarks != null ? new List<string>(req.AttachmentBookmarks) : null,
-                ClientMessageId = string.IsNullOrWhiteSpace(clientMessageId) ? req.ClientMessageId : clientMessageId,
-                CreatedUtc = req.CreatedUtc ?? DateTime.UtcNow
-            };
-        }
+    public static ServerMessage FromClientRequest(
+        ClientRequestDto req,
+        Guid sessionId,
+        List<ServerMessageContentPart> processedContents,
+        string? clientMessageId = null)
+    {
+        if (req == null) throw new ArgumentNullException(nameof(req));
+        if (processedContents == null) processedContents = new List<ServerMessageContentPart>();
 
-        public static string ToLlmRole(string semanticRole)
+        return new ServerMessage
         {
-            return semanticRole.ToLowerInvariant() switch
-            {
-                "assistant" => "assistant",
-                "system" => "system",
-                "developer" => "developer",
-                _ => "user"
-            };
-        }
+            Id = Guid.NewGuid(),
+            SessionId = sessionId,
+            SemanticRole = string.IsNullOrWhiteSpace(req.semanticRole) ? "User" : req.semanticRole,
+            Contents = processedContents,
+            GhostIdentity = req.ghostIdentity,
+            IsTransient = req.isTransient,
+            DoNotSummarize = req.doNotSummarize,
+            IsForModel = req.isForModel,
+            AttachmentBookmarks = req.attachmentBookmarks != null ? new List<string>(req.attachmentBookmarks) : null,
+            ClientMessageId = string.IsNullOrWhiteSpace(clientMessageId) ? req.clientMessageId : clientMessageId,
+            CreatedUtc = string.IsNullOrWhiteSpace(req.createdUtc) ? DateTime.UtcNow : DateTime.Parse(req.createdUtc)
+        };
+    }
+
+
+    public static string ToLlmRole(string semanticRole)
+    {
+        return semanticRole.ToLowerInvariant() switch
+        {
+            "assistant" => "assistant",
+            "system" => "system",
+            "developer" => "developer",
+            _ => "user"
+        };
+    }
 }
