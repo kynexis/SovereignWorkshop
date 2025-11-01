@@ -71,13 +71,15 @@ public static class MessageMapper
                 CreatedUtc = req.CreatedUtc ?? DateTime.UtcNow
             };
         }
-    
-            public static string ToLlmRole(string semanticRole)
+
+        public static string ToLlmRole(string semanticRole)
+        {
+            return semanticRole.ToLowerInvariant() switch
             {
-                return semanticRole.ToLowerInvariant() switch
-                {
-                    "assistant" => "assistant",
-                    "system" => "developer",
-                    _ => "user" // Default for User, Tool, etc.
-                };
-            }    }
+                "assistant" => "assistant",
+                "system" => "system",
+                "developer" => "developer",
+                _ => "user"
+            };
+        }
+}

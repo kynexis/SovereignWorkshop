@@ -31,9 +31,23 @@ public class SKClientAdapter : ILLMClient
 
         foreach (var message in request.History)
         {
-            var role = message.Role == "model" ? AuthorRole.Assistant : AuthorRole.User;
+            // Preserve system/developer/assistant/user semantics when building SK ChatHistory.
+            var lowerRole = (message.Role ?? string.Empty).ToLowerInvariant();
+            var role = lowerRole switch
+            {
+                "user" => AuthorRole.User,
+                "assistant" or "model" => AuthorRole.Assistant,
+                "system" => AuthorRole.System,
+                "developer" => AuthorRole.Developer,
+                "tool" => AuthorRole.Tool,
+                _ => AuthorRole.User
+            };
             history.AddMessage(role, message.Content);
         }
+
+        _logger.LogDebug("SKClientAdapter: Sending ChatHistory with {Count} messages. History snapshot: {@History}",
+            request.History.Count, request.History);
+
 
         var result = await chatService.GetChatMessageContentAsync(history, null, _kernel, cancellationToken);
 

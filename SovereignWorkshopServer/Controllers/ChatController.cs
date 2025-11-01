@@ -157,6 +157,9 @@ public class ChatController : ControllerBase
             });
         }
 
+        // Log the LLM request payload for debugging (inspect terminal)
+        _logger.LogDebug("LLM Request History (count={Count}): {@LlmRequestHistory}", llmRequest.History.Count, llmRequest.History);
+
         // Add the rest of the message history, filtering out non-model messages
         foreach (var message in sessionDataDto.Messages.Where(m => m.IsForModel))
         {
