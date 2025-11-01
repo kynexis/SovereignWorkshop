@@ -4,10 +4,12 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Threading;
+using Microsoft.Extensions.Logging;
 using SovereignWorkshopServer.Interfaces;
 using SovereignWorkshopServer.Models.Domain;
 using SovereignWorkshopServer.Models.Requests;
 using SovereignWorkshopServer.Models.Responses;
+using SovereignWorkshopServer.Utils;
 
 namespace SovereignWorkshopServer.Services.Adapters;
 
@@ -29,9 +31,9 @@ public class SKClientAdapter : ILLMClient
         var chatService = _kernel.GetRequiredService<IChatCompletionService>();
         var history = new ChatHistory();
 
+        // Preserve system/developer/assistant/user semantics when building SK ChatHistory.
         foreach (var message in request.History)
         {
-            // Preserve system/developer/assistant/user semantics when building SK ChatHistory.
             var lowerRole = (message.Role ?? string.Empty).ToLowerInvariant();
             var role = lowerRole switch
             {
@@ -45,9 +47,15 @@ public class SKClientAdapter : ILLMClient
             history.AddMessage(role, message.Content);
         }
 
-        _logger.LogDebug("SKClientAdapter: Sending ChatHistory with {Count} messages. History snapshot: {@History}",
-            request.History.Count, request.History);
+        // Map and log model settings (use AdapterMappingHelper)
+        var defaults = new AdapterMappingHelper.AdapterDefaults(); // tune defaults per adapter if needed
+        var (temperature, topP, maxTokens, topK, stream) = AdapterMappingHelper.MapCorePromptSettings(
+            request.ModelSettings, _logger, defaults, prov => prov?.OpenAI);
 
+        AdapterMappingHelper.ApplyToolFlags(request.ModelSettings, _logger);
+
+        _logger.LogDebug("SKClientAdapter: Sending ChatHistory with {Count} messages. Resolved settings: temperature={Temp}, topP={TopP}, maxTokens={MaxTokens}, topK={TopK}, stream={Stream}",
+            request.History.Count, temperature, topP, maxTokens, topK, stream);
 
         var result = await chatService.GetChatMessageContentAsync(history, null, _kernel, cancellationToken);
 
@@ -60,7 +68,6 @@ public class SKClientAdapter : ILLMClient
         if (messages == null) return Task.FromResult(0);
 
         // Fallback for non-Gemini models: use a character-based heuristic.
-        // This is a common and effective approximation.
         var totalChars = messages.SelectMany(m => m.Contents).Sum(p => p.Text?.Length ?? 0);
         var estimatedTokens = (int)Math.Ceiling(totalChars / 4.0);
 

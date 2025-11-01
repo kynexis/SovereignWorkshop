@@ -19,36 +19,55 @@ export interface MessageDto {
     updatedUtc?: string | null
 }
 
-export interface CreateMessageRequest {
+export interface ClientPromptSettings {
+    temperature?: number;
+    topP?: number;
+    topK?: number;
+    presencePenalty?: number;
+    frequencyPenalty?: number;
+    maxTokens?: number;
+    stream?: boolean;
+    stop?: string[];
+    verbosity?: string;
+    reasoningEffort?: string;
+    metadata?: Record<string,string>;
+}
+
+export interface ClientToolSettings {
+    useGoogleSearch?: boolean;
+    useCodeExecution?: boolean;
+    useGrounding?: boolean;
+    useUrlContext?: boolean;
+    useComputerUse?: boolean;
+    useFileSearch?: boolean;
+}
+
+export interface ClientProviderOverrides {
+    openAI?: { maxCompletionTokens?: number; /*...*/ };
+    gemini?: { useFunctionCalling?: boolean; /*...*/ };
+    // keep provider overrides minimal
+}
+
+export interface ClientModelSettings {
+    prompt?: ClientPromptSettings;
+    tools?: ClientToolSettings;
+    provider?: ClientProviderOverrides;
+    minRelevanceScore?: number;
+}
+
+export interface ClientRequestDto {
     contents: MessageContentPartDto[];
     ghostIdentity?: string | null;
     semanticRole?: string;
     systemInstructions?: string;
     attachmentBookmarks?: string[] | null;
-    isTransient?: boolean
-    isForModel?: boolean
-    doNotSummarize?: boolean
-    createdUtc?: string
-    sessionId?: string
-    clientMessageId?: string
-    
-    // Generic Model Settings
-    temperature?: number
-    topP?: number
-    topK?: number
-    presencePenalty?: number
-    frequencyPenalty?: number
-    
-    // RAG Settings
-    minRelevanceScore: number
-    
-    // Gemini Tool Settings
-    useGoogleSearch?: boolean
-    useCodeExecution?: boolean
-    useGrounding?: boolean
-    useUrlContext?: boolean
-    useComputerUse?: boolean
-    useFileSearch?: boolean
+    isTransient?: boolean;
+    isForModel?: boolean;
+    doNotSummarize?: boolean;
+    createdUtc?: string;
+    sessionId?: string;
+    clientMessageId?: string;
+    modelSettings?: ClientModelSettings | null;
 }
 
 export interface ClientAttachment {

@@ -12,6 +12,7 @@ using SovereignWorkshopServer.Models.Mappers;
 using SovereignWorkshopServer.Models.Responses;
 using SovereignWorkshopServer.Services.Adapters;
 using SovereignWorkshopServer.Storage;
+using SovereignWorkshopServer.Utils;
 using SovereignWorkshopServer.Utils.BackgroundQueue;
 
 namespace SovereignWorkshopServer.Controllers;
@@ -55,8 +56,44 @@ public class ChatController : ControllerBase
     }
 
     [HttpPost]
-    public async Task<IActionResult> Post([FromBody] CreateMessageRequest? req, CancellationToken ct = default)
+    public async Task<IActionResult> Post(CancellationToken ct = default)
     {
+        // Read raw request body so we can accept either the new ClientRequestDto shape
+        // or the legacy CreateMessageRequest shape (back-compat).
+        string body;
+        using (var sr = new StreamReader(Request.Body))
+        {
+            body = await sr.ReadToEndAsync(ct).ConfigureAwait(false);
+        }
+
+        if (string.IsNullOrWhiteSpace(body)) return BadRequest("Request body required.");
+
+        CreateMessageRequest? req;
+        try
+        {
+            // Try to parse as the new client DTO first
+            var clientDto = System.Text.Json.JsonSerializer.Deserialize<ClientRequestDto>(
+                body,
+                new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+
+            if (clientDto?.modelSettings != null)
+            {
+                // Map client DTO -> legacy CreateMessageRequest for compatibility
+                req = ClientDtoMapper.MapClientDtoToCreate(clientDto);
+            }
+            else
+            {
+                // Fallback: try to parse as legacy CreateMessageRequest
+                req = System.Text.Json.JsonSerializer.Deserialize<CreateMessageRequest>(body,
+                    new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to deserialize incoming request body.");
+            return BadRequest("Invalid request payload.");
+        }
+
         if (req == null) return BadRequest("Request body required.");
 
         Guid? sessionId = null;
@@ -116,59 +153,12 @@ public class ChatController : ControllerBase
             ProcessedContext = processedContext
         });
 
-        // Build the request for the LLM
-        var llmRequest = new LLMRequest
-        {
-            // OpenAI Prompt Generation flags
-            Temperature = req.Temperature,
-            TopP = req.TopP,
-            Verbosity = req.Verbosity,
-            ReasoningEffort = req.ReasoningEffort,
-            PresencePenalty = req.PresencePenalty,
-            FrequencyPenalty = req.FrequencyPenalty,
-            MaxCompletionTokens = req.MaxCompletionTokens,
-            Stream = req.Stream,
-            Stop = req.Stop,
-            Modalities = req.Modalities,
-            Metadata = req.Metadata,
-            
-            // Custom Prompt Generation flags
-            TopK = req.TopK,
-            
-            // RAG-specific flags
-            MinRelevanceScore = req.MinRelevanceScore,
-            
-            // Gemini Tooling flags
-            UseGoogleSearch = req.UseGoogleSearch,
-            UseCodeExecution = req.UseCodeExecution,
-            UseGrounding = req.UseGrounding,
-            UseUrlContext = req.UseUrlContext,
-            UseComputerUse = req.UseComputerUse,
-            UseFileSearch = req.UseFileSearch
-        };
+        // Build the LLM request
+        var llmRequest = LLMRequestBuilder.Build(req, sessionDataDto.Messages, overrides: null);
 
-        // Handle System Instructions
-        if (!string.IsNullOrWhiteSpace(req.SystemInstructions))
-        {
-            llmRequest.History.Add(new LLMMessage
-            {
-                Role = MessageMapper.ToLlmRole("system"),
-                Content = req.SystemInstructions
-            });
-        }
+        _logger.LogDebug("LLM Request History (count={Count}): {@LlmRequestHistory}", llmRequest.History.Count,
+            llmRequest.History);
 
-        // Log the LLM request payload for debugging (inspect terminal)
-        _logger.LogDebug("LLM Request History (count={Count}): {@LlmRequestHistory}", llmRequest.History.Count, llmRequest.History);
-
-        // Add the rest of the message history, filtering out non-model messages
-        foreach (var message in sessionDataDto.Messages.Where(m => m.IsForModel))
-        {
-            llmRequest.History.Add(new LLMMessage
-            {
-                Role = MessageMapper.ToLlmRole(message.SemanticRole),
-                Content = string.Join(" ", message.Contents.Select(c => c.Text))
-            });
-        }
 
         // Get the response from the LLM
         LLMResponse chatResponse;

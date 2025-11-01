@@ -19,7 +19,7 @@ public sealed record ClientRequestModel
     public bool IsTransient { get; init; }
     public bool DoNotSummarize { get; init; }
     public bool IsForModel { get; init; } = true;
-    public List<string> AttachmentBookmarks { get; init; } = new();
+    public List<string>? AttachmentBookmarks { get; init; } = new();
     public string? ClientMessageId { get; set; }
     public DateTime CreatedUtc { get; init; } = DateTime.UtcNow;
     public DateTime? UpdatedUtc { get; init; }

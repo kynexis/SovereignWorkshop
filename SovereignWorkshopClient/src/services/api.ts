@@ -1,5 +1,5 @@
 import axios from 'axios'
-import type { CreateMessageRequest, MessageDto, ClientAttachment, MessageContentPartDto, SessionRequest, SessionResponse, AttachmentMetadata } from '../types/chat' // Update imports
+import type { ClientRequestDto, MessageDto, ClientAttachment, MessageContentPartDto, SessionRequest, SessionResponse, ClientModelSettings } from '../types/chat'
 import { useSettingsStore } from '../store/settingsStore'
 import { useGeminiStore } from '../store/geminiStore'
 
@@ -24,7 +24,7 @@ export async function buildCreateMessageRequest(
     sessionId?: string,
     clientMessageId?: string,
     semanticRole: string = 'User'
-): Promise<CreateMessageRequest> {
+): Promise<ClientRequestDto> {
     const contents: MessageContentPartDto[] = [{ text }]
 
     for (const attachment of attachments) {
@@ -32,47 +32,52 @@ export async function buildCreateMessageRequest(
         contents.push({
             dataUri: base64,
             mediaType: attachment.type,
-            text: attachment.file.name // Add the original filename here
+            text: attachment.file.name
         })
     }
 
     const role = semanticRole.toLowerCase();
 
-    // Pull general model settings from the main settings store
-    const { temperature, topP, topK, presencePenalty, frequencyPenalty, minRelevanceScore, systemInstructions, currentGhostIdentity, settingsLoaded } = useSettingsStore.getState();
+    // Gather settings from stores
+    const s = useSettingsStore.getState();
+    const g = useGeminiStore.getState();
 
-    // Pull Gemini/tooling flags from the dedicated gemini store
-    const { isGeminiEnabled, useGoogleSearch, useCodeExecution, useGrounding, useUrlContext, useComputerUse, useFileSearch } = useGeminiStore.getState();
+    const modelSettings: ClientModelSettings = {
+        prompt: {
+            temperature: s.temperature,
+            topP: s.topP,
+            topK: s.topK,
+            presencePenalty: s.presencePenalty,
+            frequencyPenalty: s.frequencyPenalty,
+            maxTokens: undefined, // leave undefined unless UI exposes it
+        },
+        tools: {
+            useGoogleSearch: g.useGoogleSearch,
+            useCodeExecution: g.useCodeExecution,
+            useGrounding: g.useGrounding,
+            useUrlContext: g.useUrlContext,
+            useComputerUse: g.useComputerUse,
+            useFileSearch: g.useFileSearch
+        },
+        minRelevanceScore: s.minRelevanceScore
+    };
 
     return {
-        contents: contents, // The user's message content
-        semanticRole: semanticRole,
-        ghostIdentity: currentGhostIdentity,
-        systemInstructions: systemInstructions, // Pass instructions at the top level
+        contents,
+        semanticRole,
+        ghostIdentity: s.currentGhostIdentity,
+        systemInstructions: s.systemInstructions,
         isForModel: role === 'user' || role === 'assistant' || role === 'tool',
         isTransient: role === 'system' || role === 'developer' || role === 'tool',
         doNotSummarize: role === 'system' || role === 'developer' || role === 'tool',
         createdUtc: new Date().toISOString(),
-        sessionId: sessionId,
-        clientMessageId: clientMessageId,
-        temperature,
-        topP,
-        topK,
-        presencePenalty,
-        frequencyPenalty,
-        minRelevanceScore,
-
-        // Gemini / tooling flags (now read from the separate gemini store)
-        useGoogleSearch,
-        useCodeExecution,
-        useGrounding,
-        useUrlContext,
-        useComputerUse,
-        useFileSearch,
+        sessionId,
+        clientMessageId,
+        modelSettings
     }
 }
 
-export async function sendChat(req: CreateMessageRequest) {
+export async function sendChat(req: ClientRequestDto) {
     // Remove the redundant sessionId from query parameters, as it's already in the request body.
     const res = await api.post('/api/Chat', req)
     return res.data as { reply: string; sessionId: string; sessionName: string; clientMessageId?: string } // Return sessionId from backend and echoed clientMessageId
