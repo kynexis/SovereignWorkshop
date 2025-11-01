@@ -88,14 +88,25 @@ public class ChatController : ControllerBase
 
         // Retrieve or create session
         SessionEntityDto? sessionDto = null;
-        if (sessionId.HasValue)
+        // Treat Guid.Empty (0000...) as "no session provided".
+        if (sessionId.HasValue && sessionId.Value != Guid.Empty)
         {
             sessionDto = await _sessionRepo.GetByIdAsync(sessionId.Value);
         }
 
-        // Ensure sessionDataDto is available (either existing or just created)
-        var sessionDataDto = sessionDto!.SessionData;
+        if (sessionDto == null)
+        {
+            // No existing session found — create a new session and persist it.
+            // Use the client's ghost identity (if any) for the new session.
+            var newInternal = await CreateNewSessionInternalDtoAsync(clientDto.ghostIdentity,
+                id: sessionId.HasValue && sessionId.Value != Guid.Empty ? sessionId.Value : null);
+            sessionDto = await _sessionRepo.CreateAsync(newInternal);
+            _logger.LogInformation("Created new session {SessionId} for incoming chat request.", sessionDto.Id);
+        }
 
+        // Ensure sessionDataDto is available (either existing or just created)
+        var sessionDataDto = sessionDto.SessionData;
+        
         // Process attachments and create the user message DTO
         var (userDto, processedContents) =
             await ProcessAttachmentsAndCreateUserDto(clientDto, sessionDataDto.Id, clientMessageId, ct);
