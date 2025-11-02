@@ -45,11 +45,92 @@ export type ChatActions = {
 
 export type ChatStore = ChatState & ChatActions
 
+// Helper: parse timestamp into numeric ms safely
+function parseTime(s?: string): number {
+    const v = Date.parse(s ?? '');
+    return Number.isFinite(v) ? v : 0;
+}
+
+// Helper: binary search to find insertion index for ascending createdAt numeric
+function findInsertIndex(sorted: { createdAtNum: number }[], targetNum: number): number {
+    let lo = 0, hi = sorted.length; // insert position in [0..len]
+    while (lo < hi) {
+        const mid = (lo + hi) >>> 1;
+        if (sorted[mid].createdAtNum <= targetNum) {
+            lo = mid + 1;
+        } else {
+            hi = mid;
+        }
+    }
+    return lo;
+}
+
 export const useChatStore = create<ChatStore>((set, get) => ({
     ...initialState,
-    setMessages: (messages) => set({ messages }),
-    addUiMessage: (message) => set((state) => ({ messages: [...state.messages, message] })),
-    addDtoMessage: (dto) => set((state) => ({ messages: [...state.messages, mapDtoToUi(dto)] })),
+    setMessages: (messages) => {
+        // convert messages to include numeric createdAt for faster comparisons
+        const normalized = messages.map(m => ({ ...m, createdAtNum: parseTime(m.createdAt) }));
+        normalized.sort((a, b) => a.createdAtNum - b.createdAtNum);
+        // strip the helper field before storing (or keep, if you prefer)
+        set({ messages: normalized.map(m => {
+                const copy = { ...m } as any;
+                delete copy.createdAtNum;
+                return copy as UiMessage;
+            })})
+    },
+    // optimized in-order insert for single UI message (no full resort)
+    addUiMessage: (message) => set((state) => {
+        try {
+            const msgWithNum = { ...message, createdAtNum: parseTime(message.createdAt) } as any;
+            const working = state.messages.slice() as any[];
+
+            // If working is empty, push
+            if (working.length === 0) {
+                delete msgWithNum.createdAtNum;
+                return { messages: [message] };
+            }
+
+            // Build an array of numeric timestamps for binary search; avoid reparsing by caching if you store createdAtNum
+            const index = findInsertIndex(
+                working.map((m: any) => ({ createdAtNum: parseTime(m.createdAt) })),
+                msgWithNum.createdAtNum
+            );
+
+            // Insert at index
+            working.splice(index, 0, message);
+            return { messages: working };
+        } catch (err) {
+            // Fallback: append and resort
+            const merged = [...state.messages, message];
+            merged.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+            return { messages: merged };
+        }
+    }),
+    // addDtoMessage should map dto -> UiMessage then insert in-order
+    addDtoMessage: (dto) => set((state) => {
+        try {
+            const mapped = mapDtoToUi(dto);
+            const mappedNum = parseTime(mapped.createdAt);
+            const working = state.messages.slice() as any[];
+
+            if (working.length === 0) {
+                return { messages: [mapped] };
+            }
+
+            const index = findInsertIndex(
+                working.map((m: any) => ({ createdAtNum: parseTime(m.createdAt) })),
+                mappedNum
+            );
+
+            working.splice(index, 0, mapped);
+            return { messages: working };
+        } catch (err) {
+            // Fallback to safe method
+            const merged = [...state.messages, mapDtoToUi(dto)];
+            merged.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+            return { messages: merged };
+        }
+    }),
     setCurrentSessionId: (sessionId) => set({ currentSessionId: sessionId }),
     setIsSessionSaved: (isSaved) => set({ isSessionSaved: isSaved }),
     setSessionName: (name) => set({ sessionName: name }),
@@ -59,45 +140,51 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     setCodexContent: (content) => set({ codexContent: content }),
     resetSession: () => set(initialState),
     updateMessage: (messageId, newText) =>
-        set((state) => ({
-            messages: state.messages.map((m) => (m.id === messageId ? { ...m, text: newText } : m)),
-        })),
+        set((state) => {
+            const updated = state.messages.map((m) => (m.id === messageId ? { ...m, text: newText } : m))
+            updated.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
+            return { messages: updated }
+        }),
     updateMessageByClientMessageId: (clientMessageId, newId, newText, rawDto) =>
-        set((state) => ({
-            messages: state.messages.map((m) =>
+        set((state) => {
+            const updated = state.messages.map((m) =>
                 (m.raw?.clientMessageId === clientMessageId)
                     ? { ...m, id: newId, text: newText, raw: rawDto }
                     : m
-            ),
-        })),
+            )
+            updated.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
+            return { messages: updated }
+        }),
     removeMessage: (messageId) =>
-        set((state) => ({
-            messages: state.messages.filter((m) => m.id !== messageId),
-        })),
+        set((state) => {
+            const filtered = state.messages.filter((m) => m.id !== messageId)
+            filtered.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
+            return { messages: filtered }
+        }),
 
     createAndSaveSessionFromCurrent: async (name: string) => {
-        const store = get()
-        try {
-            const created = await api.createSession(name)
-            set({ currentSessionId: created.id, isSessionSaved: true, sessionName: created.name })
-            try { localStorage.setItem('currentChatSessionId', created.id) } catch { /* ignore */ }
-            const dtoMessages: MessageDto[] = store.messages.map((m) => ({
-                id: m.id,
-                semanticRole: m.role === 'user' ? 'User' : m.role === 'assistant' ? 'Assistant' : m.role === 'tool' ? 'Tool' : 'System',
-                contents: [{ text: m.text }],
-                createdUtc: m.createdAt,
-                isForModel: m.role === 'user' || m.role === 'assistant' || m.role === 'tool',
-                isTransient: m.role === 'system' || m.role === 'developer' || m.role === 'tool',
-                doNotSummarize: m.role === 'system' || m.role === 'developer' || m.role === 'tool',
-            }))
-            if (dtoMessages.length > 0) {
-                await api.appendMessagesToSession(created.id, dtoMessages)
-                set({ lastSavedMessageCount: store.messages.length })
-            }
-            return created.id
-        } catch (e) {
-            console.error('createAndSaveSessionFromCurrent failed', e)
-            return null
+    const store = get()
+    try {
+        const created = await api.createSession(name)
+        set({ currentSessionId: created.id, isSessionSaved: true, sessionName: created.name })
+        try { localStorage.setItem('currentChatSessionId', created.id) } catch { /* ignore */ }
+        const dtoMessages: MessageDto[] = store.messages.map((m) => ({
+            id: m.id,
+            semanticRole: m.role === 'user' ? 'User' : m.role === 'assistant' ? 'Assistant' : m.role === 'tool' ? 'Tool' : 'System',
+            contents: [{ text: m.text }],
+            createdUtc: m.createdAt,
+            isForModel: m.role === 'user' || m.role === 'assistant' || m.role === 'tool',
+            isTransient: m.role === 'system' || m.role === 'developer' || m.role === 'tool',
+            doNotSummarize: m.role === 'system' || m.role === 'developer' || m.role === 'tool',
+        }))
+        if (dtoMessages.length > 0) {
+            await api.appendMessagesToSession(created.id, dtoMessages)
+            set({ lastSavedMessageCount: store.messages.length })
         }
-    },
+        return created.id
+    } catch (e) {
+        console.error('createAndSaveSessionFromCurrent failed', e)
+        return null
+    }
+},
 }))

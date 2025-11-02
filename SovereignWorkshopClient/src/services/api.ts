@@ -103,9 +103,20 @@ export async function createSession(name?: string): Promise<SessionResponse> { /
   return res.data as SessionResponse; // Changed return type
 }
 
-export async function getSession(id: string): Promise<SessionResponse> { // Changed return type
-  const res = await api.get(`/api/Sessions/${id}`)
-  return res.data as SessionResponse // Changed return type
+export async function getSession(id: string): Promise<SessionResponse> {
+    const res = await api.get(`/api/Sessions/${id}`);
+    const session = res.data as SessionResponse;
+
+    // Defensive: ensure messages are ordered by createdUtc ascending before returning to store/UI.
+    if (session?.messages && Array.isArray(session.messages)) {
+        session.messages.sort((a, b) => {
+            const ta = Date.parse(a.createdUtc || '') || 0;
+            const tb = Date.parse(b.createdUtc || '') || 0;
+            return ta - tb;
+        });
+    }
+
+    return session;
 }
 
 export async function listSessions(skip = 0, take = 100): Promise<SessionResponse[]> { // Changed return type

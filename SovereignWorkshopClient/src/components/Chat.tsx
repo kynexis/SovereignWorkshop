@@ -51,7 +51,8 @@ export default function Chat() {
                             const existingMessage = store.messages.find(m => m.raw?.clientMessageId === dto.clientMessageId);
                             if (existingMessage) {
                                 // Update the existing message with the server-generated ID and full DTO
-                                store.updateMessageByClientMessageId(dto.clientMessageId, dto.id, dto.contents[0]?.text ?? '', dto);
+                                const mapped = mapDtoToUi(dto);
+                                store.updateMessageByClientMessageId(dto.clientMessageId, dto.id, mapped.text, dto);
                             } else if (!store.messages.some(m => m.id === dto.id)) {
                                 // If not an optimistic update and not already in store, add it
                                 store.addDtoMessage(dto);
@@ -64,19 +65,24 @@ export default function Chat() {
                         store.setLastActivityTime(Date.now());
                     }
                 }
+
                 const onMessageReceived = (user: string, message: string) => {
                     const store = useChatStore.getState();
                     const m: UiMessage = { id: newId(), role: 'developer', text: `${user}: ${message}`, createdAt: new Date().toISOString(), doNotSummarize: true }
                     store.addUiMessage(m)
                     store.setLastActivityTime(Date.now())
                 }
+
                 const onMessageUpdated = (dto: MessageDto, sessionId: string) => {
                     const store = useChatStore.getState();
                     if (sessionId === store.currentSessionId) {
-                        store.updateMessage(dto.id, dto.contents[0]?.text ?? '')
+                        // Use the mapper to extract full concatenated text instead of only the first part
+                        const mapped = mapDtoToUi(dto);
+                        store.updateMessage(dto.id, mapped.text)
                         store.setLastActivityTime(Date.now())
                     }
                 }
+
                 const onMessageDeleted = (messageId: string, sessionId: string) => {
                     const store = useChatStore.getState();
                     if (sessionId === store.currentSessionId) {
