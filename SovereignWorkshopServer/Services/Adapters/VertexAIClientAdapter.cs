@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Mscc.GenerativeAI;
+using MEA = Microsoft.Extensions.AI;
 using SovereignWorkshopServer.Interfaces;
 using SovereignWorkshopServer.Models.Domain;
 using SovereignWorkshopServer.Models.Requests;
@@ -21,13 +22,21 @@ public sealed class VertexAIClientAdapter : ITokenCountingClient, ILLMClient, ID
 {
     private readonly GenerativeModel _client;
     private readonly ILogger<VertexAIClientAdapter> _logger;
+    private readonly GeminiEmbeddingGenerator _embeddingGenerator;
+
+    public IReadOnlyDictionary<string, string> Attributes => new Dictionary<string, string>
+    {
+        { "Type", "chat" },
+        { "Provider", "VertexAI" },
+        { "ModelId", Model }
+    };
 
     public string Model { get; }
     public string? ProjectId { get; }
     public string? Region { get; }
 
     public VertexAIClientAdapter(string? projectId = null, string? region = null, string? model = null,
-        ILogger<VertexAIClientAdapter>? logger = null, IHttpClientFactory? httpClientFactory = null)
+        ILogger<VertexAIClientAdapter>? logger = null, IHttpClientFactory? httpClientFactory = null, GeminiEmbeddingGenerator? embeddingAdapter = null)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         Model = model ?? "gemini-2.5-flash";
@@ -42,6 +51,25 @@ public sealed class VertexAIClientAdapter : ITokenCountingClient, ILLMClient, ID
 
         _logger.LogDebug("VertexAIClientAdapter created for Project={Project}, Region={Region}, Model={Model}",
             ProjectId, Region, Model);
+        _embeddingGenerator = embeddingAdapter ?? throw new ArgumentNullException(nameof(embeddingAdapter));
+    }
+
+    public async Task<IReadOnlyList<ReadOnlyMemory<float>>> GenerateEmbeddingsAsync(IEnumerable<string> texts, EmbeddingType embeddingType, CancellationToken cancellationToken = default)
+    {
+        var options = new MEA.EmbeddingGenerationOptions();
+        if (embeddingType == EmbeddingType.Document)
+        {
+            options.AdditionalProperties = new MEA.AdditionalPropertiesDictionary
+                { { "TaskType", Mscc.GenerativeAI.TaskType.RetrievalDocument } };
+        }
+        else if (embeddingType == EmbeddingType.Query)
+        {
+            options.AdditionalProperties = new MEA.AdditionalPropertiesDictionary
+                { { "TaskType", Mscc.GenerativeAI.TaskType.RetrievalQuery } };
+        }
+
+        var embeddings = await _embeddingGenerator.GenerateBatchEmbeddingsAsync(texts.ToList(), options, cancellationToken);
+        return embeddings.Select(e => e.Vector).ToList();
     }
 
     public async Task<LLMResponse> GetResponseAsync(

@@ -3,6 +3,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.SemanticKernel.Memory;
 using SovereignWorkshopServer.Services.Adapters;
 using SovereignWorkshopServer.Services.Chroma;
+using SovereignWorkshopServer.Interfaces;
 
 #pragma warning disable SKEXP0020, SKEXP0001
 
@@ -14,32 +15,9 @@ public static class ServiceCollectionExtensions
         IConfiguration? configuration = null)
     {
         var chromaEndpoint = configuration?["Chroma:Endpoint"] ?? "http://127.0.0.1:8000";
-        var geminiApiKey = configuration?["GeminiEmbed:ApiKey"] ?? null;
-        var gcpProjectId = configuration?["GeminiEmbed:GcpProjectId"] ?? GcpProjectId;
-        var gcpRegion = configuration?["GeminiEmbed:GcpRegion"] ?? GcpRegion;
-        var geminiModel = configuration?["GeminiEmbed:Model"] ?? TextEmbeddingModel;
 
-        services.AddSingleton<GeminiEmbeddingAdapter>(sp =>
-        {
-            try
-            {
-                var httpClientFactory = sp.GetRequiredService<IHttpClientFactory>();
-                return new GeminiEmbeddingAdapter(
-                    httpClientFactory,
-                    apiKey: geminiApiKey,
-                    // projectId: gcpProjectId,
-                    // region: gcpRegion,
-                    model: geminiModel);
-            }
-            catch (Exception ex)
-            {
-                var logger = sp.GetService<ILogger<GeminiEmbeddingAdapter>>() ?? NullLogger<GeminiEmbeddingAdapter>.Instance;
-                logger.LogError(ex, "Failed to create GeminiEmbeddingAdapter");
-                throw;
-            }
-        });
-
-        services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(sp => sp.GetRequiredService<GeminiEmbeddingAdapter>());
+        // Register GenericEmbeddingGenerator to use the ILLMClient for embeddings
+        services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>, GenericEmbeddingGenerator>();
 
         services.AddHttpClient<ChromaClient>(client =>
         {

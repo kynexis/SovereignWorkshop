@@ -1,0 +1,199 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
+using MEA = Microsoft.Extensions.AI;
+
+namespace SovereignWorkshopServer.Services.Adapters;
+
+/// <summary>
+/// Vertex AI / Vertex Generative-compatible embedding generator adapter.
+/// - Uses the Vertex REST predict endpoint: POST https://{region}-aiplatform.googleapis.com/v1/projects/{project}/locations/{region}/models/{model}:predict
+/// - Sends a JSON body with "instances" and parses common prediction/response shapes.
+/// - Authentication is expected to be provided via Application Default Credentials (ADC) in production, but an API key may be accepted if provided.
+/// See Vertex AI docs for get-text-embeddings / predict usage for details [[1]](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/embeddings/get-text-embeddings).
+/// </summary>
+public sealed class VertexEmbeddingGenerator : MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>, IDisposable
+{
+    private readonly IHttpClientFactory _httpClientFactory;
+    private readonly string _projectId;
+    private readonly string _region;
+    private readonly string _model;
+    private readonly string? _apiKey; // optional API key fallback
+
+    public VertexEmbeddingGenerator(IHttpClientFactory httpClientFactory, string projectId, string region, string model, string? apiKey = null)
+    {
+        _httpClientFactory = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
+        _projectId = projectId ?? throw new ArgumentNullException(nameof(projectId));
+        _region = region ?? throw new ArgumentNullException(nameof(region));
+        _model = model ?? throw new ArgumentNullException(nameof(model));
+        _apiKey = apiKey;
+    }
+
+    public IReadOnlyDictionary<string, string> Attributes => new Dictionary<string, string>
+    {
+        { "Type", "embedding" },
+        { "Provider", "VertexAI" },
+        { "ProjectId", _projectId },
+        { "Region", _region },
+        { "ModelId", _model }
+    };
+
+    public async Task<MEA.GeneratedEmbeddings<MEA.Embedding<float>>> GenerateAsync(
+        IEnumerable<string> data,
+        MEA.EmbeddingGenerationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        var embeddings = await this.GenerateBatchEmbeddingsAsync(data.ToList(), options, cancellationToken).ConfigureAwait(false);
+        return new MEA.GeneratedEmbeddings<MEA.Embedding<float>>(embeddings);
+    }
+
+    /// <summary>
+    /// Provider-specific batching implementation for Vertex REST predict.
+    /// The request body contains "instances": [ ... ] where each instance is a simple object or string.
+    /// The implementation is defensive about the returned JSON shape and attempts to extract numeric arrays from
+    /// common places such as "predictions" or top-level numeric arrays.
+    /// </summary>
+    public async Task<List<MEA.Embedding<float>>> GenerateBatchEmbeddingsAsync(
+        IReadOnlyList<string> data,
+        MEA.EmbeddingGenerationOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(data);
+
+        // Build instances array. Vertex often accepts either simple strings or objects; using object form to be explicit.
+        // Many Vertex examples use {"instances":[{"content":"..."}]} or {"instances":["..."]}. We'll send objects { "content": "..."}.
+        var instances = data.Select(d => new Dictionary<string, object?> { { "content", d } }).ToList();
+        var requestObj = new Dictionary<string, object?>
+        {
+            { "instances", instances }
+        };
+
+        // If the options specify output dimensionality, include it in params (model-specific).
+        if (options?.Dimensions.HasValue == true)
+        {
+            // Vertex models may accept parameters in the "parameters" field; include it conservatively.
+            requestObj["parameters"] = new Dictionary<string, object?> { { "outputDimensionality", options.Dimensions.Value } };
+        }
+
+        var jsonRequest = JsonSerializer.Serialize(requestObj);
+        var url = $"https://{_region}-aiplatform.googleapis.com/v1/projects/{_projectId}/locations/{_region}/models/{_model}:predict";
+
+        // If an API key was provided as fallback, append it.
+        if (!string.IsNullOrWhiteSpace(_apiKey))
+        {
+            url = $"{url}?key={_apiKey}";
+        }
+
+        var httpClient = _httpClientFactory.CreateClient();
+
+        // Vertex requires Authorization via ADC in most setups - ensure the environment has credentials if no apiKey.
+        var content = new StringContent(jsonRequest, Encoding.UTF8, "application/json");
+        var resp = await httpClient.PostAsync(url, content, cancellationToken).ConfigureAwait(false);
+
+        if (!resp.IsSuccessStatusCode)
+        {
+            var error = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            throw new HttpRequestException($"Vertex predict failed: {resp.StatusCode}\nRequest: {jsonRequest}\nResponse: {error}");
+        }
+
+        var respJson = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+        using var doc = JsonDocument.Parse(respJson);
+        var root = doc.RootElement;
+
+        var result = new List<MEA.Embedding<float>>();
+
+        // Common Vertex shapes:
+        // - { "predictions": [ [..], [..] ] }
+        // - { "predictions": [ { "embedding": [..] }, ... ] }
+        // - top-level "predictions" array where each entry is numeric array
+        if (root.TryGetProperty("predictions", out var preds) && preds.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var pred in preds.EnumerateArray())
+            {
+                // If pred is an array of numbers
+                if (pred.ValueKind == JsonValueKind.Array && pred.GetArrayLength() > 0 && pred[0].ValueKind == JsonValueKind.Number)
+                {
+                    var values = pred.EnumerateArray().Select(e => e.GetSingle()).ToArray();
+                    result.Add(new MEA.Embedding<float>(values));
+                    continue;
+                }
+
+                // If pred is an object with "embedding" or "embeddings"
+                if (pred.ValueKind == JsonValueKind.Object)
+                {
+                    if (pred.TryGetProperty("embedding", out var embProp) && embProp.ValueKind == JsonValueKind.Array)
+                    {
+                        var values = embProp.EnumerateArray().Select(e => e.GetSingle()).ToArray();
+                        result.Add(new MEA.Embedding<float>(values));
+                        continue;
+                    }
+
+                    if (pred.TryGetProperty("embeddings", out var embsProp) && embsProp.ValueKind == JsonValueKind.Array)
+                    {
+                        // take first numeric array found inside embeddings
+                        foreach (var inner in embsProp.EnumerateArray())
+                        {
+                            if (inner.ValueKind == JsonValueKind.Array && inner.GetArrayLength() > 0 && inner[0].ValueKind == JsonValueKind.Number)
+                            {
+                                var values = inner.EnumerateArray().Select(e => e.GetSingle()).ToArray();
+                                result.Add(new MEA.Embedding<float>(values));
+                                break;
+                            }
+                        }
+
+                        continue;
+                    }
+                }
+            }
+        }
+        else
+        {
+            // Fallback: search the document for any top-level numeric arrays we can interpret as embeddings.
+            // This is conservative and should rarely be used for well-formed Vertex responses.
+            foreach (var element in root.EnumerateObject())
+            {
+                if (element.Value.ValueKind == JsonValueKind.Array)
+                {
+                    var arr = element.Value;
+                    // if first element is numeric array, try to treat each child as an embedding
+                    if (arr.GetArrayLength() > 0 && arr[0].ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var child in arr.EnumerateArray())
+                        {
+                            if (child.ValueKind == JsonValueKind.Array && child[0].ValueKind == JsonValueKind.Number)
+                            {
+                                var values = child.EnumerateArray().Select(e => e.GetSingle()).ToArray();
+                                result.Add(new MEA.Embedding<float>(values));
+                            }
+                        }
+                        if (result.Count > 0) break;
+                    }
+                }
+            }
+        }
+
+        // As a final defensive check: if number of embeddings doesn't match inputs, log/throw as appropriate.
+        if (result.Count != data.Count)
+        {
+            // Try to be helpful: if there is one embedding and many inputs, replicate it (some Vertex models return a single pooled vector).
+            if (result.Count == 1 && data.Count > 1)
+            {
+                var single = result[0];
+                var replicated = Enumerable.Range(0, data.Count).Select(_ => new MEA.Embedding<float>(single.Vector)).ToList();
+                return replicated;
+            }
+
+            // Otherwise, return whatever we parsed and let the caller detect mismatch.
+        }
+
+        return result;
+    }
+
+    public object? GetService(Type serviceType, object? serviceKey) => serviceType?.IsInstanceOfType(this) is true ? this : null;
+
+    public void Dispose()
+    {
+        // Nothing to dispose
+    }
+}

@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
+using MEA = Microsoft.Extensions.AI;
 using OpenAI;
 using Polly;
 using Scalar.AspNetCore;
@@ -146,6 +147,60 @@ builder.Services.AddSingleton<VertexAIClientAdapter>(sp =>
     return new VertexAIClientAdapter(projectId, region, model, logger, resilientFactory);
 });
 
+// --- Embedding generator registrations ---
+// Register provider-specific embedding generators so we can resolve MEA.IEmbeddingGenerator<> to the correct implementation.
+// Register Gemini embedding generator (used when Gemini/GenerativeAI-based embeddings are desired).
+builder.Services.AddSingleton<GeminiEmbeddingGenerator>(sp =>
+{
+    var cfg = sp.GetRequiredService<IConfiguration>();
+    var httpFactory = sp.GetRequiredService<IHttpClientFactory>();
+    var apiKey = cfg.GetValue<string?>("GEMINI_EMBED_API_KEY") ?? cfg.GetValue<string?>("GeminiChat:EmbedApiKey");
+    var model = cfg.GetValue<string?>("GeminiChat:EmbedModel") ?? cfg.GetValue<string?>("LLMSettings:GeminiEmbedModel");
+    return new GeminiEmbeddingGenerator(httpFactory, apiKey, model);
+});
+
+// Register Vertex embedding generator (separate robust implementation for Vertex REST predict)
+builder.Services.AddSingleton<VertexEmbeddingGenerator>(sp =>
+{
+    var cfg = sp.GetRequiredService<IConfiguration>();
+    var httpFactory = sp.GetRequiredService<IHttpClientFactory>();
+    var projectId = cfg.GetValue<string?>("GCP_PROJECT_ID") ?? cfg.GetValue<string?>("GeminiChat:GcpProjectId");
+    var region = cfg.GetValue<string?>("GCP_REGION") ?? cfg.GetValue<string?>("GeminiChat:GcpRegion");
+    var model = cfg.GetValue<string?>("GeminiEmbed:Model") ?? cfg.GetValue<string?>("GeminiChat:EmbedModel") ?? cfg.GetValue<string?>("LLMSettings:LocalEmbeddingModelName") ?? "textembedding-gecko";
+    // We expect ADC to be configured for Vertex; no apiKey by default.
+    return new VertexEmbeddingGenerator(httpFactory, projectId ?? throw new InvalidOperationException("GCP_PROJECT_ID is required for Vertex embedding generator."), region ?? throw new InvalidOperationException("GCP_REGION is required for Vertex embedding generator."), model);
+});
+
+// Register the provider-agnostic GenericEmbeddingGenerator which delegates to ILLMClient.GenerateEmbeddingsAsync.
+// This is useful when you want to run embeddings through SKClientAdapter (kernel/local embedding).
+builder.Services.AddScoped<GenericEmbeddingGenerator>();
+
+// Resolve the MEA embedding generator interface to the appropriate concrete implementation based on configuration.
+// Preference order:
+//  - If configuration requests Vertex embeddings, use VertexEmbeddingGenerator.
+//  - If configuration requests Gemini embeddings, use GeminiEmbeddingGenerator (handles its own batching/HTTP calls).
+//  - Otherwise, use GenericEmbeddingGenerator which delegates to the configured ILLMClient (Kernel/local embedding).
+builder.Services.AddScoped<MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>>(sp =>
+{
+    var cfg = sp.GetRequiredService<IConfiguration>();
+    var llmSettings = cfg.GetSection("LLMSettings").Get<LLMSettings>() ?? new LLMSettings();
+
+    if (llmSettings.UseVertexAI)
+    {
+        return sp.GetRequiredService<VertexEmbeddingGenerator>();
+    }
+
+    if (llmSettings.UseGemini)
+    {
+        // Use the Gemini provider implementation (handles its own batching/HTTP calls).
+        return sp.GetRequiredService<GeminiEmbeddingGenerator>();
+    }
+
+    // Default: use the generic adapter that delegates to the configured ILLMClient (e.g., SKClientAdapter -> Kernel embedding).
+    return sp.GetRequiredService<GenericEmbeddingGenerator>();
+});
+
+
 // Configure LLM settings and register as a singleton
 var llmSettings = builder.Configuration.GetSection("LLMSettings").Get<LLMSettings>() ?? new LLMSettings();
 builder.Services.AddSingleton(llmSettings);
@@ -221,7 +276,9 @@ builder.Services.AddSingleton<ILLMClient>(sp =>
     {
         var kernel = sp.GetRequiredService<Kernel>();
         var logger = sp.GetRequiredService<ILogger<SKClientAdapter>>();
-        return new SKClientAdapter(kernel, logger);
+        // Resolve the MEA embedding generator (provider-agnostic) from DI and pass it to SKClientAdapter.
+        var meaEmbeddingGenerator = sp.GetRequiredService<MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>>();
+        return new SKClientAdapter(kernel, logger, meaEmbeddingGenerator);
     }
     else if (llmSettings.UseVertexAI)
     {
@@ -234,11 +291,8 @@ builder.Services.AddSingleton<ILLMClient>(sp =>
 });
 
 // Register Codex service
-var llmSettingsForMemory = builder.Configuration.GetSection("LLMSettings").Get<LLMSettings>() ?? new LLMSettings();
-if (!llmSettingsForMemory.UseVertexAI)
-{
-    builder.Services.AddScoped<ICodexService, CodexService>();
-}
+builder.Services.AddScoped<ICodexService, CodexService>();
+
 
 // Register Summarizer service (use the vendor-agnostic GenericSummarizer)
 // It will use the configured ITokenCountingClient and ILLMClient (these are already wired to GeminiClientAdapter or SKClientAdapter).
@@ -297,10 +351,8 @@ builder.Services.AddGeminiResiliencePolicies();
 
 // Register Workshop Memory (Gemini embeddings + Chroma) on server
 // Skip WorkshopMemory when VertexAI is enabled to avoid falling back to Gemini embeddings/RAG.
-if (!llmSettingsForMemory.UseVertexAI)
-{
-    builder.Services.AddWorkshopMemory(builder.Configuration);
-}
+builder.Services.AddWorkshopMemory(builder.Configuration);
+
 
 // Optional: configure Scalar global options (title shown in the UI)
 builder.Services.Configure<ScalarOptions>(options =>

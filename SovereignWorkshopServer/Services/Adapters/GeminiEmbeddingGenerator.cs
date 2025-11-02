@@ -7,7 +7,7 @@ using Mscc.GenerativeAI;
 
 namespace SovereignWorkshopServer.Services.Adapters;
 
-public sealed class GeminiEmbeddingAdapter : MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>, IDisposable
+public sealed class GeminiEmbeddingGenerator : MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>, IDisposable
 {
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly string? _apiKey;
@@ -20,7 +20,7 @@ public sealed class GeminiEmbeddingAdapter : MEA.IEmbeddingGenerator<string, MEA
         { "ModelId", _model }
     };
 
-    public GeminiEmbeddingAdapter(IHttpClientFactory httpClientFactory, string? apiKey = null, string? model = null)
+    public GeminiEmbeddingGenerator(IHttpClientFactory httpClientFactory, string? apiKey = null, string? model = null)
     {
         _httpClientFactory = httpClientFactory;
         _apiKey = apiKey ?? null;

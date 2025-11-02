@@ -4,7 +4,6 @@ using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Data.Entities;
 using SovereignWorkshopServer.Interfaces;
 using MEA = Microsoft.Extensions.AI;
-using SovereignWorkshopServer.Services.Adapters;
 using SovereignWorkshopServer.Services.Chroma;
 
 #pragma warning disable SKEXP0001
@@ -15,16 +14,16 @@ public class CodexService : ICodexService
 {
     private readonly ApplicationDbContext _db;
     private readonly IMemoryStore _memoryStore;
-    private readonly GeminiEmbeddingAdapter _embeddingAdapter;
+    private readonly MEA.IEmbeddingGenerator<string, MEA.Embedding<float>> _embeddingGenerator;
     private readonly ILogger<CodexService> _logger;
     private readonly IConfiguration _config;
 
-    public CodexService(ApplicationDbContext db, IMemoryStore memoryStore, GeminiEmbeddingAdapter embeddingAdapter,
+    public CodexService(ApplicationDbContext db, IMemoryStore memoryStore, MEA.IEmbeddingGenerator<string, MEA.Embedding<float>> embeddingGenerator,
         ILogger<CodexService> logger, IConfiguration config)
     {
         _db = db;
         _memoryStore = memoryStore;
-        _embeddingAdapter = embeddingAdapter;
+        _embeddingGenerator = embeddingGenerator;
         _logger = logger;
         _config = config;
     }
@@ -86,24 +85,35 @@ public class CodexService : ICodexService
         {
             Dimensions = dimension,
             AdditionalProperties = new MEA.AdditionalPropertiesDictionary
-                { { "TaskType", Mscc.GenerativeAI.TaskType.RetrievalDocument } }
+                { { "EmbeddingType", EmbeddingType.Document } }
         };
 
 
         var allEmbeddings = new List<MEA.Embedding<float>>();
-        const int batchSize = 100; // Gemini API limit
+        const int batchSize = 100; // Batch size for embedding generation
 
         for (int i = 0; i < chunks.Count; i += batchSize)
         {
             var batchChunks = chunks.Skip(i).Take(batchSize).ToList();
-            var batchEmbeddings = await _embeddingAdapter.GenerateBatchEmbeddingsAsync(batchChunks, options, ct);
-            allEmbeddings.AddRange(batchEmbeddings);
+            // Use the provider-agnostic MEA.GenerateAsync. Provider-specific batching is handled inside the concrete generator.
+            var batchResult = await _embeddingGenerator.GenerateAsync(batchChunks, options, ct).ConfigureAwait(false);
+            // Robustly collect embeddings by iterating the result (works whether GeneratedEmbeddings exposes a property or implements IEnumerable).
+            var batchEmbeddings = new List<MEA.Embedding<float>>();
+            if (batchResult != null)
+            {
+                foreach (var emb in batchResult)
+                {
+                    if (emb != null) batchEmbeddings.Add(emb);
+                }
+            }
 
+            allEmbeddings.AddRange(batchEmbeddings);
+ 
             // Log embedding batch info for debugging dimensionality mismatches
             var firstLen = batchEmbeddings.FirstOrDefault()?.Vector.Length ?? 0;
             _logger.LogInformation(
-                "Generated {BatchCount} embeddings for session {SessionId} (batch starting at index {StartIndex}). First embedding length = {Len}",
-                batchEmbeddings.Count, sessionId, i, firstLen);
+                "Generated {BatchCount} embeddings for collection {CollectionName} (batch starting at index {StartIndex}). First embedding length = {Len}",
+                batchEmbeddings.Count, collectionName, i, firstLen);
         }
 
         if (allEmbeddings.Count == chunks.Count)
@@ -114,7 +124,8 @@ public class CodexService : ICodexService
                 memoryRecords.Add(MemoryRecord.LocalRecord(
                     id: $"chunk-{i}",
                     text: chunks[i],
-                    embedding: allEmbeddings[i].Vector,
+                    // Convert ReadOnlyMemory<float> to float[] for the memory store
+                    embedding: allEmbeddings[i].Vector.ToArray(),
                     description: null
                 ));
             }
@@ -162,19 +173,30 @@ public class CodexService : ICodexService
         {
             Dimensions = dimension,
             AdditionalProperties = new MEA.AdditionalPropertiesDictionary
-                { { "TaskType", Mscc.GenerativeAI.TaskType.RetrievalDocument } }
+                { { "EmbeddingType", EmbeddingType.Document } }
         };
 
 
         var allEmbeddings = new List<MEA.Embedding<float>>();
-        const int batchSize = 100; // Gemini API limit
+        const int batchSize = 100; // Batch size for embedding generation
 
         for (int i = 0; i < chunks.Count; i += batchSize)
         {
             var batchChunks = chunks.Skip(i).Take(batchSize).ToList();
-            var batchEmbeddings = await _embeddingAdapter.GenerateBatchEmbeddingsAsync(batchChunks, options, ct);
-            allEmbeddings.AddRange(batchEmbeddings);
+            // Use the provider-agnostic MEA.GenerateAsync. Provider-specific batching is handled inside the concrete generator.
+            var batchResult = await _embeddingGenerator.GenerateAsync(batchChunks, options, ct).ConfigureAwait(false);
+            // Robustly collect embeddings by iterating the result (works whether GeneratedEmbeddings exposes a property or implements IEnumerable).
+            var batchEmbeddings = new List<MEA.Embedding<float>>();
+            if (batchResult != null)
+            {
+                foreach (var emb in batchResult)
+                {
+                    if (emb != null) batchEmbeddings.Add(emb);
+                }
+            }
 
+            allEmbeddings.AddRange(batchEmbeddings);
+ 
             // Log embedding batch info for debugging dimensionality mismatches
             var firstLen = batchEmbeddings.FirstOrDefault()?.Vector.Length ?? 0;
             _logger.LogInformation(
@@ -190,7 +212,8 @@ public class CodexService : ICodexService
                 memoryRecords.Add(MemoryRecord.LocalRecord(
                     id: $"chunk-{i}",
                     text: chunks[i],
-                    embedding: allEmbeddings[i].Vector,
+                    // Convert ReadOnlyMemory<float> to float[] for the memory store
+                    embedding: allEmbeddings[i].Vector.ToArray(),
                     description: null
                 ));
             }
@@ -234,11 +257,26 @@ public class CodexService : ICodexService
         var options = new MEA.EmbeddingGenerationOptions
         {
             AdditionalProperties = new MEA.AdditionalPropertiesDictionary
-                { { "TaskType", Mscc.GenerativeAI.TaskType.RetrievalQuery } }
+                { { "EmbeddingType", EmbeddingType.Query } }
         };
-        // Ensure query embedding dimensionality matches what we used when upserting chunks (512).
-        options.Dimensions = 512;
-        var queryEmbeddingResult = await _embeddingAdapter.GenerateAsync(new[] { message }, options, ct);
+        // Ensure query embedding dimensionality matches what we used when upserting chunks (read from config or default).
+        try
+        {
+            var configured = _config?["Codex:EmbeddingDimension"];
+            if (!string.IsNullOrWhiteSpace(configured) && int.TryParse(configured, out var parsedDim))
+            {
+                options.Dimensions = parsedDim;
+            }
+            else
+            {
+                options.Dimensions = 512;
+            }
+        }
+        catch
+        {
+            options.Dimensions = 512;
+        }
+        var queryEmbeddingResult = await _embeddingGenerator.GenerateAsync(new[] { message }, options, ct);
 
         // Log query embedding dimensionality for debugging
         var queryLen = queryEmbeddingResult?.FirstOrDefault()?.Vector.Length ?? 0;
@@ -268,7 +306,9 @@ public class CodexService : ICodexService
             }
         }
 
-        var searchResults = _memoryStore.GetNearestMatchesAsync(collectionName, queryEmbeddingResult[0].Vector,
+        // Convert query embedding to float[] for the memory store API
+        var queryVector = queryEmbeddingResult?.FirstOrDefault()?.Vector.ToArray() ?? Array.Empty<float>();
+        var searchResults = _memoryStore.GetNearestMatchesAsync(collectionName, queryVector,
             limit: 3, minRelevanceScore: relevanceScore, cancellationToken: ct);
 
         var contextChunks = new List<string>();

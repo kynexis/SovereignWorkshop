@@ -2,13 +2,13 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.SemanticKernel.Connectors.Google;
 using SovereignWorkshopServer.Storage;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Interfaces;
 using SovereignWorkshopServer.Utils.BackgroundQueue;
 using SovereignWorkshopServer.Models.Domain;
 using SovereignWorkshopServer.Services.Adapters;
+using SovereignWorkshopServer.Models.Requests;
 
 #pragma warning disable SKEXP0060
 
@@ -43,8 +43,6 @@ public class ContextWeaver : IContextWeaver
         _clientAdapter = clientAdapter ?? throw new ArgumentNullException(nameof(clientAdapter));
         _kernel = kernel ?? throw new ArgumentNullException(nameof(kernel));
     }
-
-
     public Task TriggerWeaveInBackgroundAsync(
         IReadOnlyList<ServerMessage> currentConversation,
         string? conversationId,
@@ -243,33 +241,47 @@ public class ContextWeaver : IContextWeaver
                             You must first synthesize the chunks into a coherent narrative, then condense the result to be under 1500 tokens, and finally format it as a single block of text.
                             """;
 
-        var executionSettings = new GeminiPromptExecutionSettings
-        {
-            FunctionChoiceBehavior = FunctionChoiceBehavior.Auto()
-        };
-
-        var arguments = new KernelArguments(executionSettings)
-        {
-            { "userQuery", userQuery },
-            { "contextChunks", rawContextChunks }
-        };
-
+        // Build a minimal ChatHistory for the kernel chat completion service:
+        // - one system message with the concise goal
+        // - one user message with the retrieved chunks + user query
+        // Do NOT pass the full session history here.
         try
         {
-            var result = await _kernel.InvokePromptAsync(goal, arguments, cancellationToken: ct).ConfigureAwait(false);
-            var processedContent = result.GetValue<string>();
+            _logger.LogDebug("ContextWeaver: invoking kernel chat completion with FunctionChoiceBehavior.Auto()");
 
-            _logger.LogInformation("ContextWeaver successfully processed context using auto function calling.");
+            var chatService = _kernel.GetRequiredService<IChatCompletionService>();
 
-            return processedContent ?? string.Empty;
+            var history = new ChatHistory();
+            history.AddMessage(AuthorRole.System, goal);
+            var userPayload = $"Context: {string.Join("\n---\n", rawContextChunks)}\n\nUser Query: {userQuery}";
+            history.AddMessage(AuthorRole.User, userPayload);
+
+            // Request function-calling behavior: allow the model to choose and invoke functions if appropriate.
+            var execSettings = new PromptExecutionSettings
+            {
+                FunctionChoiceBehavior = FunctionChoiceBehavior.Auto()
+            };
+
+            var result = await chatService.GetChatMessageContentAsync(history, execSettings, _kernel, ct).ConfigureAwait(false);
+            var processedContent = result?.Content ?? string.Empty;
+
+            _logger.LogInformation("ContextWeaver: chat completion finished. Produced length={Len}", processedContent.Length);
+
+            if (string.IsNullOrWhiteSpace(processedContent))
+            {
+                _logger.LogWarning("ContextWeaver: chat completion returned empty content; falling back to concatenation.");
+                return $"--- Retrieved Context ---\n{string.Join("\n---\n", rawContextChunks)}\n--- End Context ---";
+            }
+
+            return processedContent;
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "ContextWeaver failed to process context with auto function calling.");
-            // Fallback to simple concatenation
+            _logger.LogError(ex, "ContextWeaver: chat completion failed; falling back to concatenation.");
             return $"--- Retrieved Context ---\n{string.Join("\n---\n", rawContextChunks)}\n--- End Context ---";
         }
     }
+
 
     // Select a contiguous batch of messages from the start of the provided conversation
     // whose estimated token count is approximately limited by targetTokens.

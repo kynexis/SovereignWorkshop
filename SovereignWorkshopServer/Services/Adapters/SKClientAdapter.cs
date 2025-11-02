@@ -10,6 +10,8 @@ using SovereignWorkshopServer.Models.Domain;
 using SovereignWorkshopServer.Models.Requests;
 using SovereignWorkshopServer.Models.Responses;
 using SovereignWorkshopServer.Utils;
+using Microsoft.SemanticKernel.Embeddings;
+using MEA = Microsoft.Extensions.AI;
 
 namespace SovereignWorkshopServer.Services.Adapters;
 
@@ -17,11 +19,33 @@ public class SKClientAdapter : ILLMClient
 {
     private readonly Kernel _kernel;
     private readonly ILogger<SKClientAdapter> _logger;
+    private readonly MEA.IEmbeddingGenerator<string, MEA.Embedding<float>> _embeddingGenerator;
 
-    public SKClientAdapter(Kernel kernel, ILogger<SKClientAdapter> logger)
+    public IReadOnlyDictionary<string, string> Attributes
+    {
+        get
+        {
+            var chatService = _kernel.GetRequiredService<IChatCompletionService>();
+            string modelId = string.Empty;
+            if (chatService.Attributes != null && chatService.Attributes.TryGetValue("ModelId", out var mid))
+            {
+                modelId = mid?.ToString() ?? string.Empty;
+            }
+
+            return new Dictionary<string, string>
+            {
+                { "Type", "chat" },
+                { "Provider", "SemanticKernel" },
+                { "ModelId", modelId }
+            };
+        }
+    }
+
+    public SKClientAdapter(Kernel kernel, ILogger<SKClientAdapter> logger, MEA.IEmbeddingGenerator<string, MEA.Embedding<float>> embeddingGenerator)
     {
         _kernel = kernel;
         _logger = logger;
+        _embeddingGenerator = embeddingGenerator;
     }
 
     public async Task<LLMResponse> GetResponseAsync(
@@ -75,5 +99,28 @@ public class SKClientAdapter : ILLMClient
             estimatedTokens);
 
         return Task.FromResult(estimatedTokens);
+    }
+
+    public async Task<IReadOnlyList<ReadOnlyMemory<float>>> GenerateEmbeddingsAsync(IEnumerable<string> texts,
+        EmbeddingType embeddingType, CancellationToken cancellationToken = default)
+    {
+        // Use the provider-agnostic MEA embedding generator registered in DI.
+        var options = new MEA.EmbeddingGenerationOptions
+        {
+            AdditionalProperties = new MEA.AdditionalPropertiesDictionary { { "EmbeddingType", embeddingType } }
+        };
+        var generated = await _embeddingGenerator.GenerateAsync(texts.ToList(), options, cancellationToken)
+            .ConfigureAwait(false);
+        var embeddings = new List<ReadOnlyMemory<float>>();
+        if (generated != null)
+        {
+            foreach (var e in generated)
+            {
+                // Embedding<T>.Vector is ReadOnlyMemory<T>
+                embeddings.Add(e.Vector);
+            }
+        }
+
+        return embeddings;
     }
 }

@@ -1,21 +1,30 @@
 using System.Collections.Concurrent;
 using Mscc.GenerativeAI;
+using MEA = Microsoft.Extensions.AI;
 using SovereignWorkshopServer.Interfaces;
 using SovereignWorkshopServer.Models.Domain;
 using SovereignWorkshopServer.Models.Requests;
 using SovereignWorkshopServer.Models.Responses;
 using SovereignWorkshopServer.Utils.Converters;
 
+
 namespace SovereignWorkshopServer.Services.Adapters;
 
-public sealed class GeminiClientAdapter : ITokenCountingClient, ILLMClient, IDisposable
-{
-    private readonly GenerativeModel _client;
-    private readonly ILogger<GeminiClientAdapter> _logger;
+    public sealed class GeminiClientAdapter : ITokenCountingClient, ILLMClient, IDisposable
+    {
+        private readonly GenerativeModel _client;
+        private readonly ILogger<GeminiClientAdapter> _logger;
+        private readonly GeminiEmbeddingGenerator _embeddingGenerator;
 
-    public string Model { get; }
-    public string ApiKey { get; }
-    public GeminiClientAdapter(string? apiKey = null, string? model = null, ILogger<GeminiClientAdapter>? logger = null, IHttpClientFactory? httpClientFactory = null)
+        public IReadOnlyDictionary<string, string> Attributes => new Dictionary<string, string>
+        {
+            { "Type", "chat" },
+            { "Provider", "Google" },
+            { "ModelId", Model }
+        };
+
+        public string Model { get; }
+        public string ApiKey { get; }    public GeminiClientAdapter(string? apiKey = null, string? model = null, ILogger<GeminiClientAdapter>? logger = null, IHttpClientFactory? httpClientFactory = null, GeminiEmbeddingGenerator? embeddingAdapter = null)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         Model = model ?? "gemini-pro";
@@ -29,7 +38,26 @@ public sealed class GeminiClientAdapter : ITokenCountingClient, ILLMClient, IDis
         var genAi = new GoogleAI(ApiKey, httpClientFactory: httpClientFactory);
         _client = genAi.GenerativeModel(Model);
         _logger.LogDebug("GeminiClientAdapter created using GoogleAI apiKey. Model={Model}", Model);
-        
+        _embeddingGenerator = embeddingAdapter ?? throw new ArgumentNullException(nameof(embeddingAdapter));
+    }
+
+    public async Task<IReadOnlyList<ReadOnlyMemory<float>>> GenerateEmbeddingsAsync(IEnumerable<string> texts, EmbeddingType embeddingType, CancellationToken cancellationToken = default)
+    {
+        var options = new MEA.EmbeddingGenerationOptions();
+        if (embeddingType == EmbeddingType.Document)
+        {
+            options.AdditionalProperties = new MEA.AdditionalPropertiesDictionary
+                { { "TaskType", TaskType.RetrievalDocument } };
+        }
+        else if (embeddingType == EmbeddingType.Query)
+        {
+            options.AdditionalProperties = new MEA.AdditionalPropertiesDictionary
+                { { "TaskType", TaskType.RetrievalQuery } };
+        }
+        // The concrete generator returns MEA.Embedding<float> whose Vector is already ReadOnlyMemory<float>.
+        var embeddings = await _embeddingGenerator.GenerateBatchEmbeddingsAsync(texts.ToList(), options, cancellationToken);
+        return embeddings.Select(e => e.Vector).ToList();
+
     }
 
     public async Task<LLMResponse> GetResponseAsync(
