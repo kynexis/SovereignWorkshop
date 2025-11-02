@@ -31,58 +31,46 @@ The Sovereign Workshop is a full-stack application comprising a .NET (C#) backen
 *   **Location:** `/home/founder/SovereignKingdom/SovereignWorkshop/SovereignWorkshopServer/`
 *   **Purpose:** Provides RESTful APIs, manages chat sessions, messages, and attachments, and integrates with various LLMs for AI functionalities, including RAG.
 *   **Key Components:**
-    *   `Interfaces/`: Defines all major abstractions for services and clients.
-        *   `ILLMClient.cs`: A vendor-agnostic interface for LLM chat interactions.
-        *   `ITokenCountingClient.cs`: A vendor-agnostic interface for counting tokens.
-        *   `ISummarizer.cs`: Abstraction for the conversation summarization service.
-        *   `IAttachmentProcessor.cs`: Interface for processing and persisting message attachments.
-    *   `Services/Adapters/`: Implementations that connect to external LLM services.
-        *   `GeminiClientAdapter.cs`: Concrete client for direct interaction with the Gemini API for chat, token counting, and embeddings. Implements `ILLMClient` and `ITokenCountingClient`.
-        *   `SKClientAdapter.cs`: Implementation of `ILLMClient` that uses Semantic Kernel to interact with configured local LLM connectors.
-    *   `Services/`: Core application logic.
-        *   `GenericSummarizer.cs`: A vendor-agnostic summarization service that relies on `ILLMClient` and `ITokenCountingClient`.
-        *   `AttachmentProcessor.cs`: A dedicated service to process and persist attachments from incoming messages directly to the database.
+    *   `Interfaces/`: Defines all major abstractions for services and clients (`ILLMClient`, `IAttachmentProcessor`, etc.).
+    *   `Services/Adapters/`: Home to `ILLMClient` implementations (`GeminiClientAdapter`, `SKClientAdapter`) that connect to external LLM services.
+    *   `Services/`: Core application logic like `AttachmentProcessor` and `ContextWeaver`.
     *   `Controllers/`: API endpoints.
-        *   `ChatController`: The main entry point for new messages. Depends on `ILLMClient` and `IAttachmentProcessor`. Uses `MessageMapper` to construct `ServerMessage` objects.
-    *   `Repositories/`: Data access abstractions. `EfSessionRepository` and `EfMessageRepository` contain the core logic for persistence.
+        *   `ChatController`: Accepts the `ClientRequestDto`, orchestrates attachment processing, RAG, and delegates to the `LLMRequestBuilder` before sending the request to the active `ILLMClient`.
+    *   `Repositories/`: Data access abstractions (`EfSessionRepository`, `EfMessageRepository`).
     *   `Data/`: EF Core `DbContext` and entities.
-        *   `SessionEntity`: Simplified to hold only session-specific metadata like `Name` and `CurrentGhostIdentity`. `ConfiguredModelName` has been removed.
-    *   `Models/`: Contains all data transfer objects, now organized into subdirectories (`Domain`, `DTOs`, `Internal`, `Mappers`, `Requests`, `Responses`).
-        *   `DTOs/ServerMessage.cs`: The primary, unified DTO for all messages handled by the server. Replaces the old `GhostChatMessage` and `GhostChatMessageDto`.
-        *   `Requests/CreateMessageRequest.cs`: The primary DTO for incoming new message requests from the client.
-        *   `Mappers/MessageMapper.cs`: Provides static methods for mapping between different message types (e.g., `FromCreateMessageRequest`).
-    *   `Utils/Converters/`: Utility classes for converting data formats.
-    *   `Utils/BackgroundQueue/`: Provides a robust background task queue for asynchronous operations like the `ContextWeaver`'s archival process.
+    *   `Models/`: Contains all data transfer objects, organized into subdirectories.
+        *   `Requests/ClientRequestDto.cs`: The primary transport DTO from client to server, containing message parts and provider-agnostic `ModelSettings`. Replaces the old `CreateMessageRequest`.
+        *   `Requests/ModelSettings.cs`: Grouped, provider-agnostic settings (PromptSettings, ToolSettings, ProviderOverrides) for controlling LLM generation.
+        *   `Requests/LLMRequest.cs`: The canonical, internal request object created by the `LLMRequestBuilder`. It contains the complete message history and `ModelSettings` and is the single source of truth fed to `ILLMClient` adapters.
+        *   `Domain/ServerMessage.cs`: The persisted domain message type. It is the canonical source for conversation history.
+    *   `Utils/`: Utility classes.
+        *   `LLMRequestBuilder.cs`: Constructs the canonical `LLMRequest` from the client DTO and persisted session history, ensuring no duplicate messages.
+        *   `AdapterMappingHelper.cs`: Centralizes precedence rules and validation for mapping `ModelSettings` to provider-specific fields.
+
 *   **Configuration:** `appsettings.json` for database connection, LLM settings (API keys, endpoints, model names), ChromaDB endpoint, etc.
 
 ## 4. Client Details (SovereignWorkshopClient)
 *   **Location:** `/home/founder/SovereignKingdom/SovereignWorkshop/SovereignWorkshopClient/`
 *   **Key Components:**
-    *   `src/components/Chat.tsx`: The core component managing the chat UI and user input. Now includes logic to prevent message sending until initial settings are loaded.
-    *   `src/components/MessageBubble.tsx`: Now uses `react-markdown` with `rehype-highlight` and `remark-gfm` to render Markdown and code blocks.
-    *   `src/store/chatStore.ts`: Zustand store for managing chat-related state.
-    *   `src/store/settingsStore.ts`: Manages local settings like `currentGhostIdentity` and `developerMode`. Includes a `settingsLoaded` flag to prevent race conditions.
-    *   `src/store/geminiStore.ts`: A new dedicated store for managing Gemini-specific API settings and tooling flags (`useGoogleSearch`, etc.).
-    *   `src/types/chat.ts`: Contains the primary `ClientRequestModel` interface and other UI-related types.
+    *   `src/types/chat.ts`: Contains the primary `ClientRequestModel` (the TypeScript mirror of the server's `ClientRequestDto`) and `ClientModelSettings`.
+    *   `src/services/api.ts`: The service responsible for POSTing the `ClientRequestDto` to the backend.
+    *   `src/store/`: Zustand stores for managing chat, settings, and Gemini-specific state.
 
-## 5. Core Interaction Patterns
-*   **LLM Abstraction & Dynamic Switching:** The `ChatController` now depends on the `ILLMClient` interface. At startup, the Dependency Injection (DI) container is configured via `appsettings.json` (`LLMSettings` section) to provide either the `SKClientAdapter` (for local models) or the `GeminiClientAdapter`.
-*   **Unified Message Model:** The backend now uses a single `ServerMessage` DTO for all message handling, created via `MessageMapper`. The frontend uses a corresponding `ClientRequestModel` for requests. This eliminates redundant and conflicting DTOs.
-*   **Decoupled Attachment Handling:** The `ChatController` delegates all attachment processing to the `IAttachmentProcessor`, which handles saving the attachment file and persisting the `AttachmentEntity` to the database.
-*   **Intelligent RAG & Context Weaving (Linked Collections):**
-    *   **Collection Linking:** Sessions can now be explicitly linked to a named ChromaDB collection via the `SessionEntity.CodexCollectionName` property. This allows multiple sessions to share the same RAG knowledge base.
-    *   **Retrieval:** When a user sends a message, the `ChatController` retrieves the `CodexCollectionName` from the current `SessionEntity`. If a collection is linked, the `CodexService` retrieves relevant raw context chunks from that specific ChromaDB collection.
-    *   **Processing:** The `ChatController` passes these raw chunks to the `ContextWeaver`. The `ContextWeaver` then uses **Semantic Kernel's Auto Function Calling** with `FunctionChoiceBehavior.Auto` to intelligently process (synthesize, condense, filter, prioritize) the raw chunks into a single, coherent context block.
-    *   **Injection:** This final, processed context block is prepended to the user's message before being sent to the active LLM via the `ILLMClient`.
-*   **Automated Conversation Archival:**
-    *   **Trigger:** After each turn, the `ChatController` checks the total token count of the conversation history using the `ITokenCountingClient`'s `CountTokensForMessagesAsync` method.
-    *   **Execution:** If the count exceeds a threshold (e.g., 50k tokens), it triggers the `ContextWeaver` to perform its archival duties in the background using `IBackgroundTaskQueue`.
-    *   **Process:** The `ContextWeaver` archives the oldest messages, generates a summary using the `ISummarizer` service, and embeds that summary back into ChromaDB as a new, retrievable memory.
-    *   **Pruning:** A callback then removes the archived messages from the active conversation history, keeping the context window efficient.
-*   **Client-Side State Simplification:**
-    *   **Model Name:** The `activeModelName` is now treated as a read-only value derived from the backend's `LLMSettings`. It is no longer persisted per session. The frontend fetches this on startup and displays it.
-    *   **Tooling Flags:** All Gemini-specific tooling flags have been moved from the generic `settingsStore` to a dedicated `geminiStore`.
-    *   **Initialization:** The UI now waits for initial settings to be fetched from the backend (`settingsLoaded` flag) before allowing the user to send a message, preventing race conditions.
+## 5. Core Interaction Patterns & Request Flow
+The message processing pipeline is designed to be vendor-agnostic and clearly separates concerns.
+
+1.  **Client Request:** The frontend builds and POSTs a `ClientRequestDto` to the `ChatController`. This DTO contains the message content and `ModelSettings` (provider-agnostic settings for temperature, tools, etc.).
+2.  **Controller Orchestration:** The `ChatController` receives the `ClientRequestDto`.
+    *   It first calls the `IAttachmentProcessor` to handle any file attachments, persisting them and replacing inline data with metadata references.
+    *   The controller then persists the new user message as a `ServerMessage` entity.
+    *   If the session is linked to a RAG collection (Codex), it retrieves relevant context and uses the `IContextWeaver` to process it.
+3.  **Canonical Request Building:** The controller delegates to the `LLMRequestBuilder`.
+    *   This builder constructs a canonical `LLMRequest` object.
+    *   The history for this request is built from the persisted `ServerMessage` history for the session, ensuring there are no duplicates. System instructions and RAG context are injected at the correct positions.
+4.  **Adapter Layer:** The `LLMRequest` is passed to the currently configured `ILLMClient` adapter (e.g., `GeminiClientAdapter` or `SKClientAdapter`).
+    *   The adapter is responsible for mapping the provider-agnostic `LLMRequest` (including `ModelSettings` and message roles) into a provider-specific payload.
+    *   The `AdapterMappingHelper` is used here to apply precedence rules and validate settings (e.g., temperature, top_p).
+5.  **Persistence & Broadcast:** The adapter's response is transformed into a `ServerMessage` for the assistant's reply, which is then persisted to the database and broadcast via SignalR to all connected clients.
 
 ## 6. Message Control Flag Semantics
 The client is the source of truth for the business logic that sets three critical boolean flags on each message before it is persisted. This logic is centralized in the client's data mapping functions.
@@ -102,12 +90,10 @@ The client is the source of truth for the business logic that sets three critica
 
 ## 7. Recent Stability Fixes & Implementations
 The project has undergone a major refactoring to simplify the data model, improve maintainability, and clarify the separation of concerns.
-*   **Unified Message DTO:** Replaced `GhostChatMessage`, `GhostChatMessageDto`, and other variations with a single `ServerMessage` DTO on the backend and a `ClientRequestModel` on the frontend.
-*   **Centralized Mapping:** Introduced a static `MessageMapper` class to handle all conversions from requests to the internal `ServerMessage` model, simplifying the `ChatController`.
-*   **Dedicated Attachment Service:** Created `IAttachmentProcessor` to decouple attachment handling from the `ChatController`, making both components cleaner.
-*   **Vendor-Agnostic Abstractions:** Replaced Gemini-specific interfaces (`IGeminiTokenCountingClient`, `GeminiSummarizer`) with generic abstractions (`ITokenCountingClient`, `ISummarizer`) to allow easier integration of different LLMs.
-*   **Simplified Session State:** Removed `ConfiguredModelName` from the `SessionEntity` and all related DTOs. The active model is now a global, backend-configured setting, not a session-specific one. This fixed a cascade of persistence and UI bugs.
-*   **Organized Models:** The server-side `Models` directory has been reorganized into subdirectories (`Domain`, `DTOs`, `Internal`, `Mappers`, `Requests`, `Responses`) for clarity.
-*   **Refined Client State:** Separated general UI settings from Gemini-specific tooling flags by creating a new `useGeminiStore`.
-*   **Race Condition Fix:** Implemented a `settingsLoaded` flag to prevent the user from sending a message before essential settings (like `activeModelName`) are fetched from the backend.
-*   **UI Enhancements:** Added Markdown rendering and emoji support.
+*   **New Request Pipeline:** Replaced the old `CreateMessageRequest` and `MessageMapper` flow with a more robust pipeline centered around `ClientRequestDto`, `LLMRequestBuilder`, and a canonical `LLMRequest`.
+*   **Provider-Agnostic Settings:** Introduced `ModelSettings` to decouple client-side controls from provider-specific implementation details.
+*   **Centralized Mapping & Validation:** Created `AdapterMappingHelper` to provide a single, reliable source for applying and validating LLM settings.
+*   **Canonical History:** The `LLMRequestBuilder` now uses the persisted `ServerMessage` history as the single source of truth, eliminating message duplication bugs.
+*   **Dedicated Attachment Service:** Created `IAttachmentProcessor` to decouple attachment handling from the `ChatController`.
+*   **Simplified Session State:** Removed `ConfiguredModelName` from the `SessionEntity`. The active model is now a global, backend-configured setting.
+*   **Organized Models:** The server-side `Models` directory has been reorganized for clarity.
