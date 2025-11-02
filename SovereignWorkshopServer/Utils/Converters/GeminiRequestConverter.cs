@@ -83,7 +83,7 @@ public static class GeminiRequestConverter
         {
             Contents = contents,
             GenerationConfig = generationConfig,
-            Model = DefaultFlashModel
+            Model = DefaultFlashModel,
         };
 
         var tools = new Tools();

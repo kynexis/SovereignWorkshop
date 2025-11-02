@@ -31,14 +31,14 @@ public class ChatController : ControllerBase
     private readonly AttachmentsOptions _attachOpts;
     private readonly IBackgroundTaskQueue _bgQueue;
     private readonly ApplicationDbContext _db;
-    private readonly ICodexService _codexService;
+    private readonly ICodexService? _codexService;
     private readonly IContextWeaver _contextWeaver;
     private readonly IDiagnosticsService _diagnosticsService;
 
     public ChatController(ILLMClient chatClient, ILogger<ChatController> logger,
         ISessionRepository sessionRepo, IHubContext<ChatHub> hub,
         IAttachmentStore attachmentStore, AttachmentsOptions attachOpts, IBackgroundTaskQueue bgQueue,
-        IServiceScopeFactory scopeFactory, ApplicationDbContext db, ICodexService codexService,
+        IServiceScopeFactory scopeFactory, ApplicationDbContext db, IServiceProvider serviceProvider,
         IContextWeaver contextWeaver, IDiagnosticsService diagnosticsService, IAttachmentProcessor attachmentProcessor)
     {
         _chatClient = chatClient;
@@ -51,7 +51,8 @@ public class ChatController : ControllerBase
         _bgQueue = bgQueue;
         _scopeFactory = scopeFactory;
         _db = db;
-        _codexService = codexService;
+        // Resolve ICodexService optionally so ChatController can be constructed when Codex is disabled.
+        _codexService = serviceProvider.GetService(typeof(ICodexService)) as ICodexService;
         _contextWeaver = contextWeaver;
         _diagnosticsService = diagnosticsService;
     }

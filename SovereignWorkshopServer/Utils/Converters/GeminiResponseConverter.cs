@@ -1,73 +1,106 @@
-using System.Linq;
 using Mscc.GenerativeAI;
 using SovereignWorkshopServer.Models.Responses;
-using SovereignWorkshopServer.Models.Domain;
 
 namespace SovereignWorkshopServer.Utils.Converters;
 
-/// <summary>
-/// Converts Gemini / Mscc.GenerativeAI responses into the project's vendor-neutral types.
-/// </summary>
 public static class GeminiResponseConverter
 {
-    /// <summary>
-    /// Convert a vendor GenerateContentResponse into a generic LLMResponse.
-    /// Picks the first candidate and the most appropriate text content.
-    /// </summary>
-    public static LLMResponse ToLLMResponse(GenerateContentResponse? vendorResponse)
+    public static LLMResponse ToLLMResponse(GenerateContentResponse response)
     {
-        if (vendorResponse == null)
-            return new LLMResponse { Content = string.Empty };
+        if (response == null) return new LLMResponse { Content = string.Empty };
 
-        var candidate = vendorResponse.Candidates?.FirstOrDefault();
-        if (candidate?.Content == null)
-            return new LLMResponse { Content = string.Empty };
+        var resultParts = new List<string>();
+        var finishReasons = new List<string>();
+        var meta = new Dictionary<string, string?>();
 
-        string contentText = string.Empty;
-
-        // Prefer the simple Text field on Part (public). Concatenate all parts' Text if necessary.
-        var parts = candidate.Content.Parts;
-        if (parts != null && parts.Count > 0)
+        try
         {
-            // If the first part has a Text value, use that as the primary content.
-            if (!string.IsNullOrEmpty(parts[0].Text))
+            if (!string.IsNullOrWhiteSpace(response.ResponseId))
+                meta["responseId"] = response.ResponseId;
+            if (!string.IsNullOrWhiteSpace(response.ModelVersion))
+                meta["modelVersion"] = response.ModelVersion;
+        }
+        catch { /* ignore */ }
+
+        if (response.Candidates != null && response.Candidates.Count > 0)
+        {
+            var primary = response.Candidates[0];
+
+            if (primary.FinishReason != null)
+                finishReasons.Add(primary.FinishReason.ToString());
+
+            if (primary.Content?.Parts != null && primary.Content.Parts.Count > 0)
             {
-                contentText = parts[0].Text;
-            }
-            else
-            {
-                // Fallback: join any non-empty Text from all parts.
-                var sb = new System.Text.StringBuilder();
-                foreach (var part in parts)
+                foreach (var part in primary.Content.Parts)
                 {
+                    if (part == null) continue;
                     if (!string.IsNullOrEmpty(part.Text))
                     {
-                        sb.Append(part.Text);
+                        resultParts.Add(part.Text);
                     }
                 }
-                contentText = sb.ToString();
+            }
+
+            if (response.Candidates.Count > 1)
+            {
+                for (int i = 1; i < response.Candidates.Count; i++)
+                {
+                    var cand = response.Candidates[i];
+                    if (cand == null) continue;
+                    if (cand.FinishReason != null) finishReasons.Add(cand.FinishReason.ToString());
+                    if (cand.Content?.Parts != null && cand.Content.Parts.Count > 0)
+                    {
+                        resultParts.Add("\n");
+                        foreach (var part in cand.Content.Parts)
+                        {
+                            if (!string.IsNullOrEmpty(part.Text))
+                                resultParts.Add(part.Text);
+                        }
+                    }
+                }
             }
         }
 
-        return new LLMResponse { Content = contentText ?? string.Empty };
-    }
+        var resultText = string.Join("", resultParts).TrimEnd('\0');
 
-    /// <summary>
-    /// Convert a vendor GenerateContentResponse into a ServerMessage (assistant message).
-    /// This is a convenience for adapters that want to persist/broadcast the assistant result.
-    /// </summary>
-    public static ServerMessage ToAssistantServerMessage(GenerateContentResponse? vendorResponse, Guid sessionId, string? ghostIdentity = null, string? clientMessageId = null)
-    {
-        var contentText = ToLLMResponse(vendorResponse).Content ?? string.Empty;
-        return new ServerMessage
+        if (finishReasons.Any())
         {
-            Id = Guid.NewGuid(),
-            SessionId = sessionId,
-            SemanticRole = "Assistant",
-            Contents = new List<ServerMessageContentPart> { new ServerMessageContentPart(contentText) },
-            GhostIdentity = ghostIdentity,
-            ClientMessageId = clientMessageId,
-            CreatedUtc = DateTime.UtcNow
+            meta["finishReasons"] = string.Join(",", finishReasons.Distinct());
+        }
+
+        // Map UsageMetadata explicitly using provided field names
+        try
+        {
+            if (response.UsageMetadata != null)
+            {
+                meta["usage_promptTokenCount"] = response.UsageMetadata.PromptTokenCount.ToString();
+                meta["usage_candidatesTokenCount"] = response.UsageMetadata.CandidatesTokenCount.ToString();
+                meta["usage_totalTokenCount"] = response.UsageMetadata.TotalTokenCount.ToString();
+                meta["usage_textCount"] = response.UsageMetadata.TextCount.ToString();
+                // ... other useful metrics can be added if desired
+            }
+        }
+        catch { /* ignore when SDK shape differs */ }
+
+        var llm = new LLMResponse
+        {
+            Content = resultText,
+            Metadata = meta.Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty)
         };
+
+        // Prefer candidates token count as the output token count if present, otherwise total.
+        try
+        {
+            if (response.UsageMetadata != null)
+            {
+                if (response.UsageMetadata.CandidatesTokenCount > 0)
+                    llm.TokenCount = response.UsageMetadata.CandidatesTokenCount;
+                else if (response.UsageMetadata.TotalTokenCount > 0)
+                    llm.TokenCount = response.UsageMetadata.TotalTokenCount;
+            }
+        }
+        catch { /* ignore */ }
+
+        return llm;
     }
 }

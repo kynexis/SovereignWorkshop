@@ -33,28 +33,62 @@ public sealed class GeminiClientAdapter : ITokenCountingClient, ILLMClient, IDis
     }
 
     public async Task<LLMResponse> GetResponseAsync(
-        LLMRequest request,
-        CancellationToken cancellationToken = default)
+    LLMRequest request,
+    CancellationToken cancellationToken = default)
+{
+    if (_client == null) throw new InvalidOperationException();
+
+    var geminiRequest = new GenerateContentRequest
     {
-        if (_client == null) throw new InvalidOperationException();
+        Contents = new List<Content>()
+    };
 
-        // Build a vendor request from the generic LLMRequest
-        var geminiRequest = new GenerateContentRequest();
-        foreach (var message in request.History)
+    foreach (var message in request.History ?? Enumerable.Empty<LLMMessage>())
+    {
+        // Preserve 'system' messages as content here (Gemini converter expects system in contents),
+        // but we avoid passing system role to Vertex (handled elsewhere).
+        var role = (message.Role ?? string.Empty).ToLowerInvariant();
+        var vendorRole = role switch
         {
-            geminiRequest.Contents.Add(new Content
-            {
-                Role = message.Role,
-                Parts = new List<IPart> { new TextData { Text = message.Content } }
-            });
-        }
+            "assistant" or "model" => "model",
+            "system" => "system",
+            _ => "user"
+        };
 
-        var response = await _client.GenerateContent(geminiRequest, null, cancellationToken);
-
-        // Use the new converter to produce a vendor-neutral LLMResponse
-        return GeminiResponseConverter.ToLLMResponse(response);
+        geminiRequest.Contents.Add(new Content
+        {
+            Role = vendorRole,
+            Parts = new List<IPart> { new TextData { Text = message.Content } }
+        });
+    }
+    
+    geminiRequest.GenerationConfig ??= new GenerationConfig();
+    var prompt = request.ModelSettings?.Prompt;
+    if (prompt != null)
+    {
+        if (prompt.Temperature.HasValue)
+            geminiRequest.GenerationConfig.Temperature = prompt.Temperature.Value;
+        if (prompt.TopP.HasValue)
+            geminiRequest.GenerationConfig.TopP = prompt.TopP.Value;
+        if (prompt.MaxTokens.HasValue)
+            geminiRequest.GenerationConfig.MaxOutputTokens = prompt.MaxTokens.Value;
     }
 
+    var response = await _client.GenerateContent(geminiRequest, null, cancellationToken);
+
+    // Log diagnostic finish reason if present
+    try
+    {
+        var respId = response?.ResponseId ?? "n/a";
+        var candidateFinish = response?.Candidates?.FirstOrDefault()?.FinishReason?.ToString() ?? "Unknown";
+        _logger.LogDebug("Gemini: responseId={RespId}, finishReason={FinishReason}, modelVersion={ModelVersion}",
+            respId, candidateFinish, response?.ModelVersion ?? "n/a");
+    }
+    catch { }
+
+    return GeminiResponseConverter.ToLLMResponse(response);
+}
+    
     /// <summary>
     /// Convenience helper that returns a ServerMessage assistant DTO directly
     /// (useful for controllers that want to persist/broadcast the assistant message).

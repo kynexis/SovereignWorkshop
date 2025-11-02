@@ -18,51 +18,109 @@ namespace SovereignWorkshopServer.Services.Adapters;
 /// Mirrors the GeminiClientAdapter public API so it can be used interchangeably where ILLMClient/ITokenCountingClient are required.
 /// </summary>
 public sealed class VertexAIClientAdapter : ITokenCountingClient, ILLMClient, IDisposable
+{
+    private readonly GenerativeModel _client;
+    private readonly ILogger<VertexAIClientAdapter> _logger;
+
+    public string Model { get; }
+    public string? ProjectId { get; }
+    public string? Region { get; }
+
+    public VertexAIClientAdapter(string? projectId = null, string? region = null, string? model = null,
+        ILogger<VertexAIClientAdapter>? logger = null, IHttpClientFactory? httpClientFactory = null)
     {
-        private readonly GenerativeModel _client;
-        private readonly ILogger<VertexAIClientAdapter> _logger;
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        Model = model ?? "gemini-2.5-flash";
+        ProjectId = projectId;
+        Region = region;
 
-        public string Model { get; }
-        public string? ProjectId { get; }
-        public string? Region { get; }
+        // Use the Vertex-specific constructor on GenerativeModel via GoogleAI.
+        // The library exposes an overload that accepts projectId and region (no API key).
+        var vertexAi = new VertexAI(projectId: ProjectId, region: Region, httpClientFactory: httpClientFactory);
+        // Use the Vertex-specific constructor that takes projectId, region and model.
+        _client = vertexAi.GenerativeModel(model: Model);
 
-        public VertexAIClientAdapter(string? projectId = null, string? region = null, string? model = null,
-            ILogger<VertexAIClientAdapter>? logger = null, IHttpClientFactory? httpClientFactory = null)
+        _logger.LogDebug("VertexAIClientAdapter created for Project={Project}, Region={Region}, Model={Model}",
+            ProjectId, Region, Model);
+    }
+
+    public async Task<LLMResponse> GetResponseAsync(
+        LLMRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (_client == null) throw new InvalidOperationException("Vertex GenerativeModel client unavailable.");
+
+        var vendorRequest = new GenerateContentRequest
         {
-            _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-            Model = model ?? "gemini-pro";
-            ProjectId = projectId;
-            Region = region;
+            Contents = new List<Content>()
+        };
 
-            // Use the Vertex-specific constructor on GenerativeModel via GoogleAI.
-            // The library exposes an overload that accepts projectId and region (no API key).
-            var vertexAi = new VertexAI(projectId: ProjectId, region: Region,httpClientFactory: httpClientFactory);
-            // Use the Vertex-specific constructor that takes projectId, region and model.
-            _client = vertexAi.GenerativeModel(model: Model);
-
-            _logger.LogDebug("VertexAIClientAdapter created for Project={Project}, Region={Region}, Model={Model}",
-                ProjectId, Region, Model);
-        }
-
-        public async Task<LLMResponse> GetResponseAsync(
-            LLMRequest request,
-            CancellationToken cancellationToken = default)
+        var systemParts = new List<IPart>();
+        foreach (var message in request.History ?? Enumerable.Empty<LLMMessage>())
         {
-            if (_client == null) throw new InvalidOperationException("Vertex GenerativeModel client unavailable.");
-
-            var vendorRequest = new GenerateContentRequest();
-            foreach (var message in request.History)
+            var role = (message.Role ?? string.Empty).ToLowerInvariant();
+            if (role == "system" || role == "developer")
             {
-                vendorRequest.Contents.Add(new Content
+                if (!string.IsNullOrWhiteSpace(message.Content))
                 {
-                    Role = message.Role,
-                    Parts = new List<IPart> { new TextData { Text = message.Content } }
-                });
+                    systemParts.Add(new TextData { Text = message.Content });
+                }
+
+                continue;
             }
 
-            var response = await _client.GenerateContent(vendorRequest, null, cancellationToken).ConfigureAwait(false);
-            return GeminiResponseConverter.ToLLMResponse(response);
+            var vendorRole = (message.Role ?? string.Empty).ToLowerInvariant() switch
+            {
+                "assistant" or "model" => "model",
+                _ => "user"
+            };
+
+            vendorRequest.Contents.Add(new Content
+            {
+                Role = vendorRole,
+                Parts = new List<IPart> { new TextData { Text = message.Content } }
+            });
         }
+
+        if (systemParts.Any())
+        {
+            vendorRequest.SystemInstruction = new Content
+            {
+                Parts = systemParts
+            };
+        }
+
+        // Map prompt settings -> GenerationConfig for Vertex
+        vendorRequest.GenerationConfig ??= new GenerationConfig();
+        var prompt = request.ModelSettings?.Prompt;
+        if (prompt != null)
+        {
+            if (prompt.Temperature.HasValue)
+                vendorRequest.GenerationConfig.Temperature = prompt.Temperature.Value;
+            if (prompt.TopP.HasValue)
+                vendorRequest.GenerationConfig.TopP = prompt.TopP.Value;
+            if (prompt.MaxTokens.HasValue)
+                vendorRequest.GenerationConfig.MaxOutputTokens = prompt.MaxTokens.Value;
+            
+            // Do not set stop sequences yet unless explicitly supported and mapped
+        }
+
+        var response = await _client.GenerateContent(vendorRequest, null, cancellationToken).ConfigureAwait(false);
+
+        try
+        {
+            var respId = response?.ResponseId ?? "n/a";
+            var candidateFinish = response?.Candidates?.FirstOrDefault()?.FinishReason?.ToString() ?? "Unknown";
+            _logger.LogDebug("VertexAI: responseId={RespId}, finishReason={FinishReason}, modelVersion={ModelVersion}",
+                respId, candidateFinish, response?.ModelVersion ?? "n/a");
+        }
+        catch
+        {
+        }
+
+        return GeminiResponseConverter.ToLLMResponse(response);
+    }
+
 
     /// <summary>
     /// Convenience helper returning a ServerMessage assistant DTO directly (like Gemini adapter).

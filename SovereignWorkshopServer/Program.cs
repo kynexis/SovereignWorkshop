@@ -234,7 +234,11 @@ builder.Services.AddSingleton<ILLMClient>(sp =>
 });
 
 // Register Codex service
-builder.Services.AddScoped<ICodexService, CodexService>();
+var llmSettingsForMemory = builder.Configuration.GetSection("LLMSettings").Get<LLMSettings>() ?? new LLMSettings();
+if (!llmSettingsForMemory.UseVertexAI)
+{
+    builder.Services.AddScoped<ICodexService, CodexService>();
+}
 
 // Register Summarizer service (use the vendor-agnostic GenericSummarizer)
 // It will use the configured ITokenCountingClient and ILLMClient (these are already wired to GeminiClientAdapter or SKClientAdapter).
@@ -293,7 +297,6 @@ builder.Services.AddGeminiResiliencePolicies();
 
 // Register Workshop Memory (Gemini embeddings + Chroma) on server
 // Skip WorkshopMemory when VertexAI is enabled to avoid falling back to Gemini embeddings/RAG.
-var llmSettingsForMemory = builder.Configuration.GetSection("LLMSettings").Get<LLMSettings>() ?? new LLMSettings();
 if (!llmSettingsForMemory.UseVertexAI)
 {
     builder.Services.AddWorkshopMemory(builder.Configuration);
