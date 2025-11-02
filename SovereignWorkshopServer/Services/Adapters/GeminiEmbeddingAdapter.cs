@@ -5,12 +5,12 @@ using System.Text.RegularExpressions;
 using MEA = Microsoft.Extensions.AI;
 using Mscc.GenerativeAI;
 
-namespace SovereignWorkshopServer.Services.Gemini;
+namespace SovereignWorkshopServer.Services.Adapters;
 
 public sealed class GeminiEmbeddingAdapter : MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>, IDisposable
 {
     private readonly IHttpClientFactory _httpClientFactory;
-    private readonly string _apiKey;
+    private readonly string? _apiKey;
     private readonly string _model;
 
     public IReadOnlyDictionary<string, string> Attributes => new Dictionary<string, string>
@@ -23,7 +23,7 @@ public sealed class GeminiEmbeddingAdapter : MEA.IEmbeddingGenerator<string, MEA
     public GeminiEmbeddingAdapter(IHttpClientFactory httpClientFactory, string? apiKey = null, string? model = null)
     {
         _httpClientFactory = httpClientFactory;
-        _apiKey = apiKey ?? GeminiApiKey;
+        _apiKey = apiKey ?? null;
         _model = model ?? TextEmbeddingModel;
     }
 

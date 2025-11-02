@@ -1,9 +1,8 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.AI;
 using Microsoft.SemanticKernel.Memory;
+using SovereignWorkshopServer.Services.Adapters;
 using SovereignWorkshopServer.Services.Chroma;
-using SovereignWorkshopServer.Services.Gemini;
-using static SovereignWorkshopServer.WorkshopConstants;
 
 #pragma warning disable SKEXP0020, SKEXP0001
 
@@ -15,7 +14,7 @@ public static class ServiceCollectionExtensions
         IConfiguration? configuration = null)
     {
         var chromaEndpoint = configuration?["Chroma:Endpoint"] ?? "http://127.0.0.1:8000";
-        var geminiApiKey = configuration?["GeminiEmbed:ApiKey"] ?? GeminiApiKey;
+        var geminiApiKey = configuration?["GeminiEmbed:ApiKey"] ?? null;
         var gcpProjectId = configuration?["GeminiEmbed:GcpProjectId"] ?? GcpProjectId;
         var gcpRegion = configuration?["GeminiEmbed:GcpRegion"] ?? GcpRegion;
         var geminiModel = configuration?["GeminiEmbed:Model"] ?? TextEmbeddingModel;

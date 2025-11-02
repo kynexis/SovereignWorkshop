@@ -1,0 +1,169 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Extensions.Logging;
+using Mscc.GenerativeAI;
+using SovereignWorkshopServer.Interfaces;
+using SovereignWorkshopServer.Models.Domain;
+using SovereignWorkshopServer.Models.Requests;
+using SovereignWorkshopServer.Models.Responses;
+using SovereignWorkshopServer.Utils.Converters;
+
+namespace SovereignWorkshopServer.Services.Adapters;
+
+/// <summary>
+/// VertexAIClientAdapter - adapter for Vertex AI / Gemini via the same GenerativeModel surface.
+/// Mirrors the GeminiClientAdapter public API so it can be used interchangeably where ILLMClient/ITokenCountingClient are required.
+/// </summary>
+public sealed class VertexAIClientAdapter : ITokenCountingClient, ILLMClient, IDisposable
+    {
+        private readonly GenerativeModel _client;
+        private readonly ILogger<VertexAIClientAdapter> _logger;
+
+        public string Model { get; }
+        public string? ProjectId { get; }
+        public string? Region { get; }
+
+        public VertexAIClientAdapter(string? projectId = null, string? region = null, string? model = null,
+            ILogger<VertexAIClientAdapter>? logger = null, IHttpClientFactory? httpClientFactory = null)
+        {
+            _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+            Model = model ?? "gemini-pro";
+            ProjectId = projectId;
+            Region = region;
+
+            // Use the Vertex-specific constructor on GenerativeModel via GoogleAI.
+            // The library exposes an overload that accepts projectId and region (no API key).
+            var vertexAi = new VertexAI(projectId: ProjectId, region: Region,httpClientFactory: httpClientFactory);
+            // Use the Vertex-specific constructor that takes projectId, region and model.
+            _client = vertexAi.GenerativeModel(model: Model);
+
+            _logger.LogDebug("VertexAIClientAdapter created for Project={Project}, Region={Region}, Model={Model}",
+                ProjectId, Region, Model);
+        }
+
+        public async Task<LLMResponse> GetResponseAsync(
+            LLMRequest request,
+            CancellationToken cancellationToken = default)
+        {
+            if (_client == null) throw new InvalidOperationException("Vertex GenerativeModel client unavailable.");
+
+            var vendorRequest = new GenerateContentRequest();
+            foreach (var message in request.History)
+            {
+                vendorRequest.Contents.Add(new Content
+                {
+                    Role = message.Role,
+                    Parts = new List<IPart> { new TextData { Text = message.Content } }
+                });
+            }
+
+            var response = await _client.GenerateContent(vendorRequest, null, cancellationToken).ConfigureAwait(false);
+            return GeminiResponseConverter.ToLLMResponse(response);
+        }
+
+    /// <summary>
+    /// Convenience helper returning a ServerMessage assistant DTO directly (like Gemini adapter).
+    /// </summary>
+    public async Task<ServerMessage> GetAssistantServerMessageAsync(
+        LLMRequest request,
+        Guid sessionId,
+        string? ghostIdentity = null,
+        string? clientMessageId = null,
+        CancellationToken cancellationToken = default)
+    {
+        var llmResponse = await GetResponseAsync(request, cancellationToken).ConfigureAwait(false);
+
+        return new ServerMessage
+        {
+            Id = Guid.NewGuid(),
+            SessionId = sessionId,
+            SemanticRole = "Assistant",
+            Contents = new List<ServerMessageContentPart> { new ServerMessageContentPart(llmResponse.Content) },
+            GhostIdentity = ghostIdentity,
+            ClientMessageId = clientMessageId,
+            CreatedUtc = DateTime.UtcNow
+        };
+    }
+
+    public async Task<GenerateContentResponse> GetResponseAsync(
+        GenerateContentRequest request,
+        RequestOptions? requestOptions = null,
+        CancellationToken cancellationToken = default)
+    {
+        if (_client == null) throw new InvalidOperationException("Vertex GenerativeModel client unavailable.");
+        var response = await _client.GenerateContent(request, requestOptions, cancellationToken).ConfigureAwait(false);
+        return response;
+    }
+
+    public async Task<int> CountTokensAsync(GenerateContentRequest request,
+        CancellationToken cancellationToken = default)
+    {
+        if (_client == null)
+            throw new InvalidOperationException("GenerativeModel client is not available for token counting.");
+        return await GeminiTokenCounter.CountTokensAsync(_client, request, cancellationToken).ConfigureAwait(false);
+    }
+
+    public async Task<int> CountTokensForMessagesAsync(IEnumerable<ServerMessage> messages, string? conversationId,
+        CancellationToken cancellationToken = default)
+    {
+        if (messages == null) return 0;
+
+        var contents = messages.Select(dto =>
+        {
+            var parts = new List<IPart>();
+            if (dto.Contents != null)
+            {
+                foreach (var p in dto.Contents)
+                {
+                    if (!string.IsNullOrWhiteSpace(p.Text))
+                    {
+                        parts.Add(new TextData { Text = p.Text });
+                    }
+
+                    if (!string.IsNullOrWhiteSpace(p.AttachmentId) || !string.IsNullOrWhiteSpace(p.DataUri) ||
+                        !string.IsNullOrWhiteSpace(p.MediaType))
+                    {
+                        var placeholder = $"[attachment:{(p.AttachmentId ?? p.MediaType ?? "file")}]";
+                        parts.Add(new TextData { Text = placeholder });
+                    }
+                }
+            }
+
+            if (parts.Count == 0) parts.Add(new TextData { Text = string.Empty });
+
+            return new Content
+            {
+                Role = dto.SemanticRole?.Equals("user", StringComparison.OrdinalIgnoreCase) ?? false ? "user" : "model",
+                Parts = parts
+            };
+        }).ToList();
+
+        var request = new GenerateContentRequest { Contents = contents };
+
+        try
+        {
+            return await CountTokensAsync(request, cancellationToken).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Token counting failed; falling back to length heuristic.");
+            var approx = string.Join("\n", messages.SelectMany(m => m.Contents.Select(c => c.Text ?? string.Empty)));
+            var attachmentCount = messages.Sum(m => m.Contents.Count(p =>
+                !string.IsNullOrWhiteSpace(p.AttachmentId) || !string.IsNullOrWhiteSpace(p.DataUri) ||
+                !string.IsNullOrWhiteSpace(p.MediaType)));
+            var approxWithAttachments = approx.Length + (attachmentCount * 32);
+            return Math.Max(1, approxWithAttachments / 4);
+        }
+    }
+
+    public void Dispose()
+    {
+        if (_client is IDisposable disp)
+        {
+            disp.Dispose();
+        }
+    }
+}

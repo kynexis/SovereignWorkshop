@@ -15,7 +15,6 @@ public sealed class GeminiClientAdapter : ITokenCountingClient, ILLMClient, IDis
 
     public string Model { get; }
     public string ApiKey { get; }
-
     public GeminiClientAdapter(string? apiKey = null, string? model = null, ILogger<GeminiClientAdapter>? logger = null, IHttpClientFactory? httpClientFactory = null)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -30,6 +29,7 @@ public sealed class GeminiClientAdapter : ITokenCountingClient, ILLMClient, IDis
         var genAi = new GoogleAI(ApiKey, httpClientFactory: httpClientFactory);
         _client = genAi.GenerativeModel(Model);
         _logger.LogDebug("GeminiClientAdapter created using GoogleAI apiKey. Model={Model}", Model);
+        
     }
 
     public async Task<LLMResponse> GetResponseAsync(

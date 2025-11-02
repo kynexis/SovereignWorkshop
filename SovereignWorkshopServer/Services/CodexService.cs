@@ -4,7 +4,7 @@ using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Data.Entities;
 using SovereignWorkshopServer.Interfaces;
 using MEA = Microsoft.Extensions.AI;
-using SovereignWorkshopServer.Services.Gemini;
+using SovereignWorkshopServer.Services.Adapters;
 using SovereignWorkshopServer.Services.Chroma;
 
 #pragma warning disable SKEXP0001

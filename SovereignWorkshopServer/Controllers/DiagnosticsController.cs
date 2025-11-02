@@ -49,8 +49,35 @@ public class DiagnosticsController : ControllerBase
             UseLocalLLM = _llmSettings.UseLocalLLM,
             LocalLLMModelName = _llmSettings.LocalLLMModelName,
             UseGemini = _llmSettings.UseGemini,
+            UseVertexAI = _llmSettings.UseVertexAI,
             GeminiModelName = _llmSettings.GeminiModelName,
             ActiveModelName = activeModelName ?? "Unknown"
+        });
+    }
+
+    [HttpGet("llm-diagnostics")]
+    public IActionResult GetLlmDiagnostics()
+    {
+        // Resolve the active ILLMClient implementation (if any) from the request scope
+        var client = HttpContext.RequestServices.GetService(typeof(ILLMClient)) as ILLMClient;
+        var adapterType = client?.GetType().Name ?? "None";
+
+        // Read a few helpful config values (do not return secrets)
+        var cfg = HttpContext.RequestServices.GetRequiredService<IConfiguration>();
+        var geminiApiKeyConfigured = !string.IsNullOrWhiteSpace(cfg["GeminiChat:ApiKey"]);
+        var projectId = cfg["GeminiChat:GcpProjectId"] ?? cfg["GCP_PROJECT_ID"];
+        var region = cfg["GeminiChat:GcpRegion"] ?? cfg["GCP_REGION"];
+        var model = cfg["GeminiChat:Model"] ?? cfg["LLMSettings:LocalLLMModelName"];
+
+        return Ok(new
+        {
+            AdapterType = adapterType,
+            UseVertexAI = _llmSettings.UseVertexAI,
+            UseGemini = _llmSettings.UseGemini,
+            GeminiApiKeyConfigured = geminiApiKeyConfigured,
+            ProjectId = projectId,
+            Region = region,
+            Model = model
         });
     }
 

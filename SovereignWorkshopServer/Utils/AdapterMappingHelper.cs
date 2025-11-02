@@ -7,7 +7,7 @@ namespace SovereignWorkshopServer.Utils;
 public static class AdapterMappingHelper
 {
     // Defaults container you can extend for adapter-specific defaults
-    public sealed record AdapterDefaults(float Temperature = 0.7f, float TopP = 1.0f, int MaxTokens = 1024, int TopK = 0);
+    public sealed record AdapterDefaults(float Temperature = 0.7f, float TopP = 1.0f, int MaxTokens = 1024, int TopK = 100);
 
     // Extract core values for adapters with simple precedence:
     // Provider override (if present) -> generic prompt settings -> adapter defaults

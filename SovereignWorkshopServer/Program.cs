@@ -131,6 +131,21 @@ builder.Services.AddSingleton<GeminiClientAdapter>(sp =>
     return new GeminiClientAdapter(apiKey, model, logger, resilientFactory);
 });
 
+// Register VertexAIClientAdapter (project/region-based access)
+builder.Services.AddSingleton<VertexAIClientAdapter>(sp =>
+{
+    var cfg = sp.GetRequiredService<IConfiguration>();
+    var logger = sp.GetRequiredService<ILogger<VertexAIClientAdapter>>();
+    var projectId = cfg.GetValue<string?>("GeminiChat:GcpProjectId") ?? cfg.GetValue<string?>("GCP_PROJECT_ID");
+    var region = cfg.GetValue<string?>("GeminiChat:GcpRegion") ?? cfg.GetValue<string?>("GCP_REGION");
+    var model = cfg.GetValue<string?>("GeminiChat:Model");
+
+    var mainHttpClientFactory = sp.GetRequiredService<IHttpClientFactory>();
+    var resilientFactory = new ResilientHttpClientFactory(mainHttpClientFactory, "GeminiResilientClient");
+
+    return new VertexAIClientAdapter(projectId, region, model, logger, resilientFactory);
+});
+
 // Configure LLM settings and register as a singleton
 var llmSettings = builder.Configuration.GetSection("LLMSettings").Get<LLMSettings>() ?? new LLMSettings();
 builder.Services.AddSingleton(llmSettings);
@@ -145,7 +160,7 @@ builder.Services.AddSingleton<Kernel>(sp =>
 
     if (currentLlmSettings.UseGemini)
     {
-        kernelBuilder.AddGoogleAIGeminiChatCompletion(currentLlmSettings.GeminiModelName ?? "gemini-pro", currentLlmSettings.GeminiApiKey ?? string.Empty);
+        kernelBuilder.AddGoogleAIGeminiChatCompletion(currentLlmSettings.GeminiModelName ?? "gemini-2.5-flash", currentLlmSettings.GeminiApiKey ?? string.Empty);
     }
 
     if (currentLlmSettings.UseLocalLLM)
@@ -180,7 +195,21 @@ builder.Services.AddSingleton<Kernel>(sp =>
 
 
 // Register the ITokenCountingClient so consumers can depend on the interface.
-builder.Services.AddSingleton<ITokenCountingClient>(sp => sp.GetRequiredService<GeminiClientAdapter>());
+// If Vertex is enabled use Vertex adapter for token counting; otherwise use Gemini adapter.
+builder.Services.AddSingleton<ITokenCountingClient>(sp =>
+{
+    var cfg = sp.GetRequiredService<IConfiguration>();
+    var llmSettingsLocal = cfg.GetSection("LLMSettings").Get<LLMSettings>() ?? new LLMSettings();
+
+    if (llmSettingsLocal.UseVertexAI)
+    {
+        return sp.GetRequiredService<VertexAIClientAdapter>();
+    }
+    else
+    {
+        return sp.GetRequiredService<GeminiClientAdapter>();
+    }
+});
 
 // Register the new abstracted LLM client based on configuration
 builder.Services.AddSingleton<ILLMClient>(sp =>
@@ -193,6 +222,10 @@ builder.Services.AddSingleton<ILLMClient>(sp =>
         var kernel = sp.GetRequiredService<Kernel>();
         var logger = sp.GetRequiredService<ILogger<SKClientAdapter>>();
         return new SKClientAdapter(kernel, logger);
+    }
+    else if (llmSettings.UseVertexAI)
+    {
+        return sp.GetRequiredService<VertexAIClientAdapter>();
     }
     else
     {
@@ -220,7 +253,9 @@ builder.Services.AddSingleton<IContextWeaver>(sp =>
     var summarizer = sp.GetRequiredService<ISummarizer>();
     var logger = sp.GetRequiredService<ILogger<ContextWeaver>>();
     var backgroundQueue = sp.GetRequiredService<IBackgroundTaskQueue>();
-    var chatClient = sp.GetRequiredService<GeminiClientAdapter>();
+
+    // Resolve the configured chat client via the ILLMClient abstraction so ContextWeaver can work with Gemini/Vertex/Local later.
+    var chatClient = sp.GetRequiredService<ILLMClient>();
     var kernel = sp.GetRequiredService<Kernel>();
     return new ContextWeaver(scopeFactory, summarizer, logger, backgroundQueue, chatClient, kernel);
 });
@@ -257,7 +292,12 @@ builder.Services.AddScoped<IMcpService, McpService>();
 builder.Services.AddGeminiResiliencePolicies();
 
 // Register Workshop Memory (Gemini embeddings + Chroma) on server
-builder.Services.AddWorkshopMemory(builder.Configuration);
+// Skip WorkshopMemory when VertexAI is enabled to avoid falling back to Gemini embeddings/RAG.
+var llmSettingsForMemory = builder.Configuration.GetSection("LLMSettings").Get<LLMSettings>() ?? new LLMSettings();
+if (!llmSettingsForMemory.UseVertexAI)
+{
+    builder.Services.AddWorkshopMemory(builder.Configuration);
+}
 
 // Optional: configure Scalar global options (title shown in the UI)
 builder.Services.Configure<ScalarOptions>(options =>

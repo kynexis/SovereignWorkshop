@@ -24,7 +24,7 @@ public class ContextWeaver : IContextWeaver
     private readonly ISummarizer _summarizer;
     private readonly ILogger<ContextWeaver> _logger;
     private readonly IBackgroundTaskQueue _backgroundTaskQueue;
-    private readonly GeminiClientAdapter _clientAdapter;
+    private readonly ILLMClient _clientAdapter;
     private readonly Kernel _kernel;
     private const int DefaultArchiveRotationTokenLimit = 250_000;
 
@@ -33,7 +33,7 @@ public class ContextWeaver : IContextWeaver
         ISummarizer summarizer,
         ILogger<ContextWeaver> logger,
         IBackgroundTaskQueue backgroundTaskQueue,
-        GeminiClientAdapter clientAdapter,
+        ILLMClient clientAdapter,
         Kernel kernel)
     {
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));

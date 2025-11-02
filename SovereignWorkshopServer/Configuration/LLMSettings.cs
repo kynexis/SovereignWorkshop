@@ -8,6 +8,7 @@ namespace SovereignWorkshopServer.Configuration
         public bool UseLocalEmbedding { get; set; }
         public string? LocalEmbeddingModelName { get; set; }
         public bool UseGemini { get; set; }
+        public bool UseVertexAI { get; set; }
         public string? GeminiApiKey { get; set; }
         public string? GeminiModelName { get; set; }
     }
