@@ -16,8 +16,6 @@ function newId() {
         : Math.random().toString(36).slice(2)
 }
 
-const MESSAGE_COUNT_AUTO_SAVE_THRESHOLD = 10;
-
 export default function Chat() {
     const { messages, isSessionSaved, isSending, currentSessionId } = useChatStore(state => ({
         messages: state.messages,

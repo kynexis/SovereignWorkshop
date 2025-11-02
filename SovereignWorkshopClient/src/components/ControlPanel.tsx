@@ -33,6 +33,7 @@ export const ControlPanel: React.FC = () => {
 
     // Use gemini store for vendor/tool flags
     const {
+        isVertexAiEnabled,
         isGeminiEnabled,
         useGoogleSearch,
         useCodeExecution,
@@ -147,8 +148,8 @@ export const ControlPanel: React.FC = () => {
                     <input type="range" min="0" max="1" step="0.01" value={minRelevanceScore} onChange={(e) => set('minRelevanceScore', Number(e.target.value))} />
                 </div>
             </div>
-
-            {isGeminiEnabled && (
+            
+            {(isGeminiEnabled || isVertexAiEnabled) && (
                 <div className="section">
                     <h4>Gemini / Tooling</h4>
                     <label><input type="checkbox" checked={useGoogleSearch} onChange={(e) => setGemini('useGoogleSearch', e.target.checked)} /> Enable Google Search</label><br/>

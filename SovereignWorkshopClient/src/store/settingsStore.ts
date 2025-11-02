@@ -50,7 +50,7 @@ export const useSettingsStore = create<SettingsState>()(
         (set, get) => ({
             temperature: 0.7,
             topP: 0.9,
-            topK: 0,
+            topK: 100,
             presencePenalty: 0.0,
             frequencyPenalty: 0.0,
             minRelevanceScore: 0.25,

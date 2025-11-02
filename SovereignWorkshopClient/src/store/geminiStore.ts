@@ -2,6 +2,7 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
 type GeminiState = {
+    isVertexAiEnabled: boolean
     isGeminiEnabled: boolean
     useGoogleSearch: boolean
     useCodeExecution: boolean
@@ -18,6 +19,7 @@ type GeminiState = {
 export const useGeminiStore = create<GeminiState>()(
     persist(
         (set, get) => ({
+            isVertexAiEnabled: false,
             isGeminiEnabled: false,
             useGoogleSearch: false,
             useCodeExecution: false,
