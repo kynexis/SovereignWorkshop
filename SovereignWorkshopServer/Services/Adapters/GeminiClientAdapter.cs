@@ -24,7 +24,7 @@ namespace SovereignWorkshopServer.Services.Adapters;
         };
 
         public string Model { get; }
-        public string ApiKey { get; }    public GeminiClientAdapter(string? apiKey = null, string? model = null, ILogger<GeminiClientAdapter>? logger = null, IHttpClientFactory? httpClientFactory = null, GeminiEmbeddingGenerator? embeddingAdapter = null)
+        public string ApiKey { get; }    public GeminiClientAdapter(string? apiKey = null, string? model = null, ILogger<GeminiClientAdapter>? logger = null, IHttpClientFactory? httpClientFactory = null, GeminiEmbeddingGenerator? embeddingGenerator = null)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         Model = model ?? "gemini-pro";
@@ -38,7 +38,7 @@ namespace SovereignWorkshopServer.Services.Adapters;
         var genAi = new GoogleAI(ApiKey, httpClientFactory: httpClientFactory);
         _client = genAi.GenerativeModel(Model);
         _logger.LogDebug("GeminiClientAdapter created using GoogleAI apiKey. Model={Model}", Model);
-        _embeddingGenerator = embeddingAdapter ?? throw new ArgumentNullException(nameof(embeddingAdapter));
+        _embeddingGenerator = embeddingGenerator ?? throw new ArgumentNullException(nameof(embeddingGenerator));
     }
 
     public async Task<IReadOnlyList<ReadOnlyMemory<float>>> GenerateEmbeddingsAsync(IEnumerable<string> texts, EmbeddingType embeddingType, CancellationToken cancellationToken = default)

@@ -127,9 +127,12 @@ builder.Services.AddSingleton<GeminiClientAdapter>(sp =>
 
     // Create our special factory that forces the creation of the named client with our policies
     var resilientFactory = new ResilientHttpClientFactory(mainHttpClientFactory, "GeminiResilientClient");
+    
+    // Resolve and pass the GeminiEmbeddingGenerator so the adapter is constructed with a non-null embedding generator.
+    var geminiEmbeddingGenerator = sp.GetRequiredService<GeminiEmbeddingGenerator>();
 
     // Pass the resilient factory into the client so it's used by the underlying GenerativeModel.
-    return new GeminiClientAdapter(apiKey, model, logger, resilientFactory);
+    return new GeminiClientAdapter(apiKey, model, logger, resilientFactory, geminiEmbeddingGenerator);
 });
 
 // Register VertexAIClientAdapter (project/region-based access)
@@ -143,8 +146,11 @@ builder.Services.AddSingleton<VertexAIClientAdapter>(sp =>
 
     var mainHttpClientFactory = sp.GetRequiredService<IHttpClientFactory>();
     var resilientFactory = new ResilientHttpClientFactory(mainHttpClientFactory, "GeminiResilientClient");
+    
+    // Resolve and pass the VertexEmbeddingGenerator so the adapter is constructed with a non-null embedding generator.
+    var vertexEmbeddingGenerator = sp.GetRequiredService<VertexEmbeddingGenerator>();
 
-    return new VertexAIClientAdapter(projectId, region, model, logger, resilientFactory);
+    return new VertexAIClientAdapter(projectId, region, model, logger, resilientFactory, vertexEmbeddingGenerator);;
 });
 
 // --- Embedding generator registrations ---
@@ -277,8 +283,8 @@ builder.Services.AddSingleton<ILLMClient>(sp =>
         var kernel = sp.GetRequiredService<Kernel>();
         var logger = sp.GetRequiredService<ILogger<SKClientAdapter>>();
         // Resolve the MEA embedding generator (provider-agnostic) from DI and pass it to SKClientAdapter.
-        var meaEmbeddingGenerator = sp.GetRequiredService<MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>>();
-        return new SKClientAdapter(kernel, logger, meaEmbeddingGenerator);
+        var genericEmbeddingGenerator = sp.GetRequiredService<GenericEmbeddingGenerator>();
+        return new SKClientAdapter(kernel, logger, genericEmbeddingGenerator);
     }
     else if (llmSettings.UseVertexAI)
     {

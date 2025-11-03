@@ -41,7 +41,7 @@ public class SKClientAdapter : ILLMClient
         }
     }
 
-    public SKClientAdapter(Kernel kernel, ILogger<SKClientAdapter> logger, MEA.IEmbeddingGenerator<string, MEA.Embedding<float>> embeddingGenerator)
+    public SKClientAdapter(Kernel kernel, ILogger<SKClientAdapter> logger, GenericEmbeddingGenerator embeddingGenerator)
     {
         _kernel = kernel;
         _logger = logger;
