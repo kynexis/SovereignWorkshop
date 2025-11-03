@@ -16,17 +16,20 @@ namespace SovereignWorkshopServer.Services.Adapters;
 public sealed class VertexEmbeddingGenerator : MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>, IDisposable
 {
     private readonly IHttpClientFactory _httpClientFactory;
+    private readonly ILogger<VertexEmbeddingGenerator> _logger;
     private readonly string _projectId;
     private readonly string _region;
     private readonly string _model;
     private readonly string? _apiKey; // optional API key fallback
 
-    public VertexEmbeddingGenerator(IHttpClientFactory httpClientFactory, string projectId, string region, string model, string? apiKey = null)
+    public VertexEmbeddingGenerator(IHttpClientFactory httpClientFactory, string projectId, string region, string model
+        , ILogger<VertexEmbeddingGenerator> logger, string? apiKey = null)
     {
         _httpClientFactory = httpClientFactory ?? throw new ArgumentNullException(nameof(httpClientFactory));
         _projectId = projectId ?? throw new ArgumentNullException(nameof(projectId));
         _region = region ?? throw new ArgumentNullException(nameof(region));
         _model = model ?? throw new ArgumentNullException(nameof(model));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _apiKey = apiKey;
     }
 
@@ -112,16 +115,12 @@ public sealed class VertexEmbeddingGenerator : MEA.IEmbeddingGenerator<string, M
         var root = doc.RootElement;
 
         var result = new List<MEA.Embedding<float>>();
-
-        // Common Vertex shapes:
-        // - { "predictions": [ [..], [..] ] }
-        // - { "predictions": [ { "embedding": [..] }, ... ] }
-        // - top-level "predictions" array where each entry is numeric array
+        
         if (root.TryGetProperty("predictions", out var preds) && preds.ValueKind == JsonValueKind.Array)
         {
             foreach (var pred in preds.EnumerateArray())
             {
-                // If pred is an array of numbers
+                // 1) If pred is a numeric array -> interpret as an embedding
                 if (pred.ValueKind == JsonValueKind.Array && pred.GetArrayLength() > 0 && pred[0].ValueKind == JsonValueKind.Number)
                 {
                     var values = pred.EnumerateArray().Select(e => e.GetSingle()).ToArray();
@@ -129,9 +128,22 @@ public sealed class VertexEmbeddingGenerator : MEA.IEmbeddingGenerator<string, M
                     continue;
                 }
 
-                // If pred is an object with "embedding" or "embeddings"
+                // 2) If pred is an object, try common property names and also do a recursive search for the first numeric array.
                 if (pred.ValueKind == JsonValueKind.Object)
                 {
+                    // NEW: handle the documented shape: { "embeddings": { "values": [ ... ] } }
+                    if (pred.TryGetProperty("embeddings", out var embObj) && embObj.ValueKind == JsonValueKind.Object)
+                    {
+                        if (embObj.TryGetProperty("values", out var vals) && vals.ValueKind == JsonValueKind.Array &&
+                            vals.GetArrayLength() > 0 && vals[0].ValueKind == JsonValueKind.Number)
+                        {
+                            var values = vals.EnumerateArray().Select(e => e.GetSingle()).ToArray();
+                            result.Add(new MEA.Embedding<float>(values));
+                            continue;
+                        }
+                    }
+
+                    // quick checks by common property names
                     if (pred.TryGetProperty("embedding", out var embProp) && embProp.ValueKind == JsonValueKind.Array)
                     {
                         var values = embProp.EnumerateArray().Select(e => e.GetSingle()).ToArray();
@@ -142,16 +154,26 @@ public sealed class VertexEmbeddingGenerator : MEA.IEmbeddingGenerator<string, M
                     if (pred.TryGetProperty("embeddings", out var embsProp) && embsProp.ValueKind == JsonValueKind.Array)
                     {
                         // take first numeric array found inside embeddings
+                        bool added = false;
                         foreach (var inner in embsProp.EnumerateArray())
                         {
                             if (inner.ValueKind == JsonValueKind.Array && inner.GetArrayLength() > 0 && inner[0].ValueKind == JsonValueKind.Number)
                             {
                                 var values = inner.EnumerateArray().Select(e => e.GetSingle()).ToArray();
                                 result.Add(new MEA.Embedding<float>(values));
+                                added = true;
                                 break;
                             }
                         }
+                        if (added) continue;
+                    }
 
+                    // 3) As a last resort, recursively scan the object for the first numeric array and use it.
+                    var found = TryFindFirstNumericArray(pred, out var numeric);
+                    if (found)
+                    {
+                        var values = numeric.EnumerateArray().Select(e => e.GetSingle()).ToArray();
+                        result.Add(new MEA.Embedding<float>(values));
                         continue;
                     }
                 }
@@ -159,8 +181,6 @@ public sealed class VertexEmbeddingGenerator : MEA.IEmbeddingGenerator<string, M
         }
         else
         {
-            // Fallback: search the document for any top-level numeric arrays we can interpret as embeddings.
-            // This is conservative and should rarely be used for well-formed Vertex responses.
             foreach (var element in root.EnumerateObject())
             {
                 if (element.Value.ValueKind == JsonValueKind.Array)
@@ -177,10 +197,65 @@ public sealed class VertexEmbeddingGenerator : MEA.IEmbeddingGenerator<string, M
                                 result.Add(new MEA.Embedding<float>(values));
                             }
                         }
+
                         if (result.Count > 0) break;
                     }
                 }
             }
+        }
+        // If metadata present (e.g. billableCharacterCount) log it for diagnostics
+        if (root.TryGetProperty("metadata", out var meta) && meta.ValueKind == JsonValueKind.Object)
+        {
+            if (meta.TryGetProperty("billableCharacterCount", out var billable) && billable.ValueKind == JsonValueKind.Number)
+            {
+                _logger?.LogDebug("VertexEmbeddingGenerator: metadata.billableCharacterCount = {Count}",
+                    billable.GetInt32());
+            }
+        }
+
+        // Helper local function: recursively find first numeric array inside an element.
+        static bool TryFindFirstNumericArray(JsonElement element, out JsonElement numericArray)
+        {
+            numericArray = default;
+            switch (element.ValueKind)
+            {
+                case JsonValueKind.Array:
+                    if (element.GetArrayLength() > 0 && element[0].ValueKind == JsonValueKind.Number)
+                    {
+                        numericArray = element;
+                        return true;
+                    }
+
+                    foreach (var child in element.EnumerateArray())
+                    {
+                        if (TryFindFirstNumericArray(child, out var found))
+                        {
+                            numericArray = found;
+                            return true;
+                        }
+                    }
+
+                    break;
+                case JsonValueKind.Object:
+                    foreach (var prop in element.EnumerateObject())
+                    {
+                        if (TryFindFirstNumericArray(prop.Value, out var found))
+                        {
+                            numericArray = found;
+                            return true;
+                        }
+                    }
+
+                    break;
+            }
+
+            return false;
+        }
+
+        // If nothing parsed, log the parsed JSON root summary for diagnostics.
+        if (result.Count == 0)
+        {
+             _logger?.LogWarning("VertexEmbeddingGenerator: could not parse embeddings from response; returning empty result. Raw: {RespJson}", respJson);
         }
 
         // As a final defensive check: if number of embeddings doesn't match inputs, log/throw as appropriate.

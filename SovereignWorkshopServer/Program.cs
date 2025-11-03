@@ -182,7 +182,13 @@ builder.Services.AddSingleton<VertexEmbeddingGenerator>(sp =>
     var region = cfg.GetValue<string?>("GCP_REGION") ?? cfg.GetValue<string?>("GeminiChat:GcpRegion");
     var model = cfg.GetValue<string?>("GeminiEmbed:Model") ?? cfg.GetValue<string?>("GeminiChat:EmbedModel") ?? cfg.GetValue<string?>("LLMSettings:LocalEmbeddingModelName") ?? "textembedding-gecko";
     // We expect ADC to be configured for Vertex; no apiKey by default.
-    return new VertexEmbeddingGenerator(httpFactory, projectId ?? throw new InvalidOperationException("GCP_PROJECT_ID is required for Vertex embedding generator."), region ?? throw new InvalidOperationException("GCP_REGION is required for Vertex embedding generator."), model);
+    var logger = sp.GetRequiredService<ILogger<VertexEmbeddingGenerator>>();
+        return new VertexEmbeddingGenerator(
+                httpFactory,
+                projectId ?? throw new InvalidOperationException("GCP_PROJECT_ID is required for Vertex embedding generator."),
+                region ?? throw new InvalidOperationException("GCP_REGION is required for Vertex embedding generator."),
+                model,
+            logger: logger, apiKey: null);
 });
 
 // Register the provider-agnostic GenericEmbeddingGenerator which delegates to ILLMClient.GenerateEmbeddingsAsync.
