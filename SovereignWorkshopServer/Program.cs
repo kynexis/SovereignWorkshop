@@ -361,7 +361,7 @@ builder.Services.AddToolExecutionPolicies(opts =>
 builder.Services.AddScoped<IMcpService, McpService>();
 
 // Add resilience policies for Gemini client
-builder.Services.AddGeminiResiliencePolicies();
+builder.Services.AddGoogleResiliencePolicies();
 
 // Register Workshop Memory (Gemini embeddings + Chroma) on server
 // Skip WorkshopMemory when VertexAI is enabled to avoid falling back to Gemini embeddings/RAG.

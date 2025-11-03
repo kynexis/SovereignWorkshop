@@ -85,7 +85,17 @@ public sealed class VertexEmbeddingGenerator : MEA.IEmbeddingGenerator<string, M
             url = $"{url}?key={_apiKey}";
         }
 
-        var httpClient = _httpClientFactory.CreateClient();
+        // Use the named resilient client that includes our VertexAuthHandler so ADC tokens are attached.
+        // Fallback to the default client if the named client is not configured.
+        HttpClient httpClient;
+        try
+        {
+            httpClient = _httpClientFactory.CreateClient("VertexResilientClient");
+        }
+        catch
+        {
+            httpClient = _httpClientFactory.CreateClient();
+        }
 
         // Vertex requires Authorization via ADC in most setups - ensure the environment has credentials if no apiKey.
         var content = new StringContent(jsonRequest, Encoding.UTF8, "application/json");

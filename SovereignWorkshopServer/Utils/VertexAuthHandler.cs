@@ -22,11 +22,13 @@ public class VertexAuthHandler : DelegatingHandler, IDisposable
     private GoogleCredential? _credential;
     private string? _accessToken;
     private DateTimeOffset _accessTokenExpiry = DateTimeOffset.MinValue;
+    private readonly ILogger<VertexAuthHandler>? _logger;
     private bool _disposed;
 
-    public VertexAuthHandler(HttpMessageHandler? innerHandler = null)
-        : base(innerHandler ?? new HttpClientHandler())
+    public VertexAuthHandler(HttpMessageHandler? innerHandler = null, ILogger<VertexAuthHandler>? logger = null)
+        : base()
     {
+        _logger = logger;
     }
 
     /// <summary>
@@ -49,6 +51,8 @@ public class VertexAuthHandler : DelegatingHandler, IDisposable
                 return;
             }
 
+            _logger?.LogDebug("VertexAuthHandler: acquiring ADC credential and access token.");
+
             // Load or refresh GoogleCredential (ADC)
             _credential ??= await GoogleCredential.GetApplicationDefaultAsync(cancellationToken).ConfigureAwait(false);
 
@@ -61,13 +65,12 @@ public class VertexAuthHandler : DelegatingHandler, IDisposable
             // Request an access token. The underlying implementation will refresh as needed.
             var token = await ((ITokenAccess)_credential).GetAccessTokenForRequestAsync(null, cancellationToken).ConfigureAwait(false);
 
-            // GoogleCredential does not always expose the expiry; however, when using GetAccessTokenForRequestAsync
-            // the library may not provide expiry metadata. Therefore we set a conservative expiry to 1 hour from now,
-            // which matches Google's typical short-lived access token lifetime for ADC. We subtract a safety margin.
             var conservativeLifetime = TimeSpan.FromMinutes(60) - TimeSpan.FromMinutes(1);
 
             _accessToken = token;
             _accessTokenExpiry = DateTimeOffset.UtcNow.Add(conservativeLifetime);
+
+            _logger?.LogInformation("VertexAuthHandler: obtained access token; expires at {ExpiryUtc}", _accessTokenExpiry.UtcDateTime);
         }
         finally
         {
@@ -86,9 +89,24 @@ public class VertexAuthHandler : DelegatingHandler, IDisposable
         {
             // Replace / set the Authorization header for this request.
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", _accessToken);
+            _logger?.LogDebug("VertexAuthHandler: attached Authorization header for request {Method} {Uri}", request.Method, request.RequestUri);
+        }
+        else
+        {
+            _logger?.LogWarning("VertexAuthHandler: no access token available for request {Method} {Uri}", request.Method, request.RequestUri);
         }
 
-        return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+        var response = await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
+
+        // Optional: if we receive 401, clear cached token and log for diagnostics (do not loop infinitely)
+        if (response.StatusCode == System.Net.HttpStatusCode.Unauthorized)
+        {
+            _logger?.LogWarning("VertexAuthHandler: received 401 for {Uri}. Clearing cached token to force refresh on next request.", request.RequestUri);
+            _accessToken = null;
+            _accessTokenExpiry = DateTimeOffset.MinValue;
+        }
+
+        return response;
     }
 
     protected override void Dispose(bool disposing)

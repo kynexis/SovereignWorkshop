@@ -7,9 +7,9 @@ using Polly.Timeout;
 
 namespace SovereignWorkshopServer.Policies
 {
-    public static class GeminiResiliencePolicies
+    public static class GoogleResiliencePolicies
     {
-        public static IServiceCollection AddGeminiResiliencePolicies(this IServiceCollection services)
+        public static IServiceCollection AddGoogleResiliencePolicies(this IServiceCollection services)
         {
             var timeoutPolicy = Policy.TimeoutAsync<HttpResponseMessage>(TimeSpan.FromSeconds(30));
 
