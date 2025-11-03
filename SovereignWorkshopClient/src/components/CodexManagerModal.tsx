@@ -13,7 +13,8 @@ export const CodexManagerModal: React.FC<CodexManagerModalProps> = ({ show, onCl
     const [isLoading, setIsLoading] = useState(false);
     const [selectedFile, setSelectedFile] = useState<File | null>(null);
     const [newCollectionName, setNewCollectionName] = useState('');
-    const [dimension] = useState<number>(512);
+    const [dimension, setDimension] = useState<number>(512);
+
 
     const fetchCollections = async () => {
         setIsLoading(true);
@@ -67,7 +68,7 @@ export const CodexManagerModal: React.FC<CodexManagerModalProps> = ({ show, onCl
         setIsLoading(true);
         try {
             // Pass the dimension to the API; api.uploadCodex will include it in FormData
-            await api.uploadCodex(newCollectionName, selectedFile);
+            await api.uploadCodex(selectedFile, newCollectionName, dimension);
             alert(`File uploaded to new collection '${newCollectionName}'`);
             setNewCollectionName('');
             setSelectedFile(null);
@@ -114,6 +115,13 @@ export const CodexManagerModal: React.FC<CodexManagerModalProps> = ({ show, onCl
                             placeholder="New collection name..." 
                             value={newCollectionName} 
                             onChange={(e) => setNewCollectionName(e.target.value)} 
+                        />
+                        <input
+                            type="number"
+                            min={1}
+                            value={dimension}
+                            onChange={(e) => setDimension(Number(e.target.value))}
+                            placeholder="Embedding dimension (e.g. 512)"
                         />
                         <input type="file" onChange={handleFileChange} accept=".txt,.md" />
                         <button onClick={handleUpload} disabled={!selectedFile || !newCollectionName || isLoading}>

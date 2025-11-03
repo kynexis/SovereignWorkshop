@@ -137,11 +137,11 @@ export async function appendMessagesToSession(sessionId: string, messages: Messa
   await api.post(`/api/Sessions/${sessionId}/messages`, messages)
 }
 
-export async function uploadCodex(collectionName: string, file: File): Promise<void> {
+export async function uploadCodex(file: File, collectionName: string, dimension: number): Promise<void> {
     const formData = new FormData();
     formData.append('file', file);
     formData.append('collectionName', collectionName);
-    formData.append('dimension', '512'); // ensure dimension is sent (required by Chroma)
+    formData.append('dimension', String(dimension)); // ensure dimension is sent (required by Chroma)
 
     await api.post(`/api/codex/upload`, formData, {
         headers: {
