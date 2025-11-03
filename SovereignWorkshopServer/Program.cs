@@ -109,9 +109,17 @@ builder.Services.AddSingleton<IDiagnosticsService, DiagnosticsService>();
 // Add hosted services
 builder.Services.AddHostedService<SessionPersistenceWorker>();
 
-
-// Configure a named HttpClient with the Polly resilience policies
+// Configure a Gemini HttpClient with the Polly resilience policies
 builder.Services.AddHttpClient("GeminiResilientClient")
+    .AddPolicyHandler((sp, request) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
+
+// Register Vertex ADC auth handler for HttpClient pipelines (ensures a fresh ADC access token is attached).
+// VertexAuthHandler uses Google.Apis.Auth to obtain ADC tokens (Application Default Credentials).
+builder.Services.AddTransient<VertexAuthHandler>();
+
+// Configure a Vertex HttpClient with the Polly resilience policies + VertexAuthHandler
+builder.Services.AddHttpClient("VertexResilientClient")
+    .AddHttpMessageHandler<VertexAuthHandler>()
     .AddPolicyHandler((sp, request) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
 
 // Register the concrete GeminiClientAdapter with a resilient HttpClient pipeline
@@ -145,7 +153,7 @@ builder.Services.AddSingleton<VertexAIClientAdapter>(sp =>
     var model = cfg.GetValue<string?>("GeminiChat:Model");
 
     var mainHttpClientFactory = sp.GetRequiredService<IHttpClientFactory>();
-    var resilientFactory = new ResilientHttpClientFactory(mainHttpClientFactory, "GeminiResilientClient");
+    var resilientFactory = new ResilientHttpClientFactory(mainHttpClientFactory, "VertexResilientClient");
     
     // Resolve and pass the VertexEmbeddingGenerator so the adapter is constructed with a non-null embedding generator.
     var vertexEmbeddingGenerator = sp.GetRequiredService<VertexEmbeddingGenerator>();
