@@ -77,7 +77,7 @@ public sealed class VertexEmbeddingGenerator : MEA.IEmbeddingGenerator<string, M
         }
 
         var jsonRequest = JsonSerializer.Serialize(requestObj);
-        var url = $"https://{_region}-aiplatform.googleapis.com/v1/projects/{_projectId}/locations/{_region}/models/{_model}:predict";
+        var url = $"https://{_region}-aiplatform.googleapis.com/v1/projects/{_projectId}/locations/{_region}/publishers/google/models/{_model}:predict";
 
         // If an API key was provided as fallback, append it.
         if (!string.IsNullOrWhiteSpace(_apiKey))
