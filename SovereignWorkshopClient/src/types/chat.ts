@@ -53,6 +53,15 @@ export interface ClientModelSettings {
     tools?: ClientToolSettings;
     provider?: ClientProviderOverrides;
     minRelevanceScore?: number;
+    contextSynthesis?: ClientContextSynthesisSettings;
+}
+
+export interface ClientContextSynthesisSettings {
+    temperature?: number;
+    maxOutputTokens?: number;
+    injectedContextTokenBudget?: number;
+    preferKernel?: boolean;
+    style?: string;
 }
 
 export interface ClientRequestDto {

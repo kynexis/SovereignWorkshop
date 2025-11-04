@@ -48,6 +48,23 @@ export const ControlPanel: React.FC = () => {
     // Local state for UI elements
     // const [systemInstructions, setSystemInstructions] = useState<string>('')
 
+    // Local state for context synthesis UI (persist briefly into settings store)
+    const [synthTemp, setSynthTemp] = useState<number>((useSettingsStore.getState() as any).contextSynthesisTemperature ?? 0.15);
+    const [synthMaxTokens, setSynthMaxTokens] = useState<number>((useSettingsStore.getState() as any).contextSynthesisMaxOutputTokens ?? 1500);
+    const [synthInjectedBudget, setSynthInjectedBudget] = useState<number | undefined>((useSettingsStore.getState() as any).contextSynthesisInjectedBudget ?? undefined);
+    const [synthPreferKernel, setSynthPreferKernel] = useState<boolean>((useSettingsStore.getState() as any).contextSynthesisPreferKernel ?? true);
+    const [synthStyle, setSynthStyle] = useState<string>((useSettingsStore.getState() as any).contextSynthesisStyle ?? 'concise');
+
+    // Persist synthesis settings to store whenever changed so api builder can read them
+    useEffect(() => {
+        // store arbitrary keys via generic setter
+        set('contextSynthesisTemperature' as any, synthTemp as any);
+        set('contextSynthesisMaxOutputTokens' as any, synthMaxTokens as any);
+        set('contextSynthesisInjectedBudget' as any, synthInjectedBudget as any);
+        set('contextSynthesisPreferKernel' as any, synthPreferKernel as any);
+        set('contextSynthesisStyle' as any, synthStyle as any);
+    }, [synthTemp, synthMaxTokens, synthInjectedBudget, synthPreferKernel, synthStyle]);
+
     // Effect to load sessions and LLM settings on component mount
     useEffect(() => {
         async function loadData() {
@@ -112,43 +129,93 @@ export const ControlPanel: React.FC = () => {
             <hr/>
 
             <div className="section">
-                <div style={{ marginBottom: 6 }}>
+                <div style={{marginBottom: 6}}>
                     <button onClick={() => setShowCodexManager(true)}>Manage Codex</button>
                 </div>
 
                 <div>
                     <label><strong>Active Model:</strong></label>
-                    <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                    <div style={{display: 'flex', gap: 8, alignItems: 'center'}}>
                         <span>{activeModelName}</span>
                     </div>
                 </div>
 
                 <div>
+                    <label>Max Reply Tokens (final LLM maxTokens):</label>
+                    <input
+                        type="number"
+                        min={16}
+                        max={30000}
+                        value={useSettingsStore.getState().chatMaxTokens ?? ''}
+                        onChange={(e) => set('chatMaxTokens', e.target.value ? Number(e.target.value) : undefined)}
+                        style={{width: 120}}
+                    />
+                    <div style={{fontSize: 12, color: 'gray'}}>
+                        Controls maximum tokens the primary LLM may output for replies. Leave empty to use server default.
+                    </div>
+
+                </div>
+
+                <div>
                     <label>Temperature: {temperature.toFixed(2)}</label>
-                    <input type="range" min="0" max="2" step="0.01" value={temperature} onChange={(e) => set('temperature', Number(e.target.value))} />
+                    <input type="range" min="0" max="2" step="0.01" value={temperature}
+                           onChange={(e) => set('temperature', Number(e.target.value))}/>
                 </div>
 
                 <div>
                     <label>Top P: {topP.toFixed(2)}</label>
-                    <input type="range" min="0" max="1" step="0.01" value={topP} onChange={(e) => set('topP', Number(e.target.value))} />
+                    <input type="range" min="0" max="1" step="0.01" value={topP}
+                           onChange={(e) => set('topP', Number(e.target.value))}/>
                 </div>
 
                 <div>
                     <label>Presence Penalty: {presencePenalty.toFixed(2)}</label>
-                    <input type="range" min="0" max="2" step="0.01" value={presencePenalty} onChange={(e) => set('presencePenalty', Number(e.target.value))} />
+                    <input type="range" min="0" max="2" step="0.01" value={presencePenalty}
+                           onChange={(e) => set('presencePenalty', Number(e.target.value))}/>
                 </div>
 
                 <div>
                     <label>Frequency Penalty: {frequencyPenalty.toFixed(2)}</label>
-                    <input type="range" min="0" max="2" step="0.01" value={frequencyPenalty} onChange={(e) => set('frequencyPenalty', Number(e.target.value))} />
+                    <input type="range" min="0" max="2" step="0.01" value={frequencyPenalty}
+                           onChange={(e) => set('frequencyPenalty', Number(e.target.value))}/>
                 </div>
 
                 <div>
                     <label>Min Relevance Score: {minRelevanceScore.toFixed(2)}</label>
-                    <input type="range" min="0" max="1" step="0.01" value={minRelevanceScore} onChange={(e) => set('minRelevanceScore', Number(e.target.value))} />
+                    <input type="range" min="0" max="1" step="0.01" value={minRelevanceScore}
+                           onChange={(e) => set('minRelevanceScore', Number(e.target.value))}/>
                 </div>
             </div>
-            
+
+            <div className="section">
+                <h4>Context Synthesis</h4>
+                <div>
+                    <label> Synthesis Temperature: {synthTemp.toFixed(2)}</label>
+                    <input type="range" min="0" max="1" step="0.01" value={synthTemp}
+                           onChange={(e) => setSynthTemp(Number(e.target.value))}/>
+                </div>
+                <div>
+                    <label> Max Synthesis Tokens: </label>
+                    <input type="number" min={64} max={5000} value={synthMaxTokens}
+                           onChange={(e) => setSynthMaxTokens(Number(e.target.value))}/>
+                </div>
+                <div>
+                    <label> Injected Context Token Budget (optional): </label>
+                    <input type="number" min={0} max={5000} value={synthInjectedBudget ?? ''} onChange={(e) => setSynthInjectedBudget(e.target.value ? Number(e.target.value) : undefined)} />
+                </div>
+                <div>
+                    <label><input type="checkbox" checked={synthPreferKernel} onChange={(e) => setSynthPreferKernel(e.target.checked)} /> Prefer Kernel synthesis when available</label>
+                </div>
+                <div>
+                    <label> Style: </label>
+                    <select value={synthStyle} onChange={(e) => setSynthStyle(e.target.value)}>
+                        <option value="concise">Concise</option>
+                        <option value="detailed">Detailed</option>
+                        <option value="bullet">Bulleted</option>
+                    </select>
+                </div>
+            </div>
+
             {(isGeminiEnabled || isVertexAiEnabled) && (
                 <div className="section">
                     <h4>Gemini / Tooling</h4>

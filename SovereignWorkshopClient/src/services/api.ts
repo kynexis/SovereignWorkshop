@@ -49,7 +49,7 @@ export async function buildCreateMessageRequest(
             topK: s.topK,
             presencePenalty: s.presencePenalty,
             frequencyPenalty: s.frequencyPenalty,
-            maxTokens: undefined, // leave undefined unless UI exposes it
+            maxTokens: s.chatMaxTokens ?? 2048,
         },
         tools: {
             useGoogleSearch: g.useGoogleSearch,
@@ -59,7 +59,16 @@ export async function buildCreateMessageRequest(
             useComputerUse: g.useComputerUse,
             useFileSearch: g.useFileSearch
         },
-        minRelevanceScore: s.minRelevanceScore
+        minRelevanceScore: s.minRelevanceScore,
+
+        contextSynthesis: {
+            temperature: s.contextSynthesisTemperature ?? undefined,
+            maxOutputTokens: s.contextSynthesisMaxOutputTokens ?? undefined,
+            injectedContextTokenBudget: s.contextSynthesisInjectedBudget ?? undefined,
+            preferKernel: s.contextSynthesisPreferKernel ?? undefined,
+            style: s.contextSynthesisStyle ?? undefined
+        }
+
     };
 
     return {

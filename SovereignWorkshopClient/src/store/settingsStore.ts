@@ -15,6 +15,16 @@ type SettingsState = {
     developerMode: boolean
     settingsLoaded: boolean;
 
+    // NEW: typed fields for context synthesis settings (client -> server)
+    contextSynthesisTemperature: number
+    contextSynthesisMaxOutputTokens: number
+    contextSynthesisInjectedBudget?: number
+    contextSynthesisPreferKernel: boolean
+    contextSynthesisStyle: string
+
+    // NEW: typed field for final chat maxTokens (controls LLM reply max tokens)
+    chatMaxTokens?: number
+
     // Local Actions
     set: <K extends keyof SettingsState>(key: K, value: SettingsState[K]) => void
     toggleDeveloperMode: () => void
@@ -61,6 +71,16 @@ export const useSettingsStore = create<SettingsState>()(
             developerMode: false,
             settingsLoaded: false,
             isGeminiEnabled: false,
+
+            // defaults for synthesis settings
+            contextSynthesisTemperature: 0.15,
+            contextSynthesisMaxOutputTokens: 1500,
+            contextSynthesisInjectedBudget: undefined,
+            contextSynthesisPreferKernel: true,
+            contextSynthesisStyle: 'concise',
+
+            // default for final output max tokens (optional)
+            chatMaxTokens: 2480,
 
             set: (key, value) => set({ [key as string]: value } as any),
 
