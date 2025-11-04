@@ -2,6 +2,7 @@ using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.SemanticKernel.Connectors.OpenAI;
 using SovereignWorkshopServer.Storage;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Interfaces;
@@ -232,7 +233,7 @@ public class ContextWeaver : IContextWeaver
     }
 
     public async Task<string> ProcessAndInjectContextAsync(List<string> rawContextChunks, string userQuery,
-        IReadOnlyList<ServerMessage> currentConversation, CancellationToken ct = default)
+        IReadOnlyList<ServerMessage> currentConversation, ModelSettings? modelSettings = null, CancellationToken ct = default)
     {
         if (rawContextChunks == null || !rawContextChunks.Any()) return string.Empty;
 
@@ -240,6 +241,13 @@ public class ContextWeaver : IContextWeaver
                             Given a user's query and a list of retrieved context chunks, your goal is to create a single, concise, and relevant context block to help answer the query.
                             You must first synthesize the chunks into a coherent narrative, then condense the result to be under 1500 tokens, and finally format it as a single block of text.
                             """;
+
+        // Read optional synthesis settings supplied by the client; fall back to safe defaults
+        var synthSettings = modelSettings?.ContextSynthesis;
+        var synthTemperature = synthSettings?.Temperature ?? 0.15f; // low by default for deterministic synthesis
+        var synthMaxTokens = synthSettings?.MaxOutputTokens ?? 1500;
+        var preferKernel = synthSettings?.PreferKernel ?? true;
+        var injectedTokenBudget = synthSettings?.InjectedContextTokenBudget;
 
         // Build a minimal ChatHistory for the kernel chat completion service:
         // - one system message with the concise goal
@@ -249,31 +257,126 @@ public class ContextWeaver : IContextWeaver
         {
             _logger.LogDebug("ContextWeaver: invoking kernel chat completion with FunctionChoiceBehavior.Auto()");
 
-            var chatService = _kernel.GetRequiredService<IChatCompletionService>();
 
-            var history = new ChatHistory();
-            history.AddMessage(AuthorRole.System, goal);
-            var userPayload = $"Context: {string.Join("\n---\n", rawContextChunks)}\n\nUser Query: {userQuery}";
-            history.AddMessage(AuthorRole.User, userPayload);
-
-            // Request function-calling behavior: allow the model to choose and invoke functions if appropriate.
-            var execSettings = new PromptExecutionSettings
+             // Try to resolve the Kernel chat completion service. If it's not registered (e.g. when Vertex is used
+            // and Kernel wasn't configured with a chat provider), fall back to using the configured ILLMClient.
+            IChatCompletionService? chatService = null;
+            try
             {
-                FunctionChoiceBehavior = FunctionChoiceBehavior.Auto()
-            };
-
-            var result = await chatService.GetChatMessageContentAsync(history, execSettings, _kernel, ct).ConfigureAwait(false);
-            var processedContent = result?.Content ?? string.Empty;
-
-            _logger.LogInformation("ContextWeaver: chat completion finished. Produced length={Len}", processedContent.Length);
-
-            if (string.IsNullOrWhiteSpace(processedContent))
+                if (preferKernel) // honor client preference but still catch not-registered case
+                {
+                    chatService = _kernel.GetRequiredService<IChatCompletionService>();
+                }
+            }
+            catch (Exception svcEx)
             {
-                _logger.LogWarning("ContextWeaver: chat completion returned empty content; falling back to concatenation.");
-                return $"--- Retrieved Context ---\n{string.Join("\n---\n", rawContextChunks)}\n--- End Context ---";
+                _logger.LogDebug(svcEx, "ContextWeaver: Kernel IChatCompletionService not available; will fall back to ILLMClient.");
             }
 
-            return processedContent;
+            if (chatService != null)
+            {
+                var history = new ChatHistory();
+                history.AddMessage(AuthorRole.System, goal);
+                // If the lightweight ContextProcessingPlugin is available, use it to produce a
+                // compact user payload. Calling the static helper is lightweight and keeps the
+                // Kernel plugin available for planner-based expansion later.
+                var userPayload = Plugins.ContextProcessingPlugin
+                    .SynthesizeContext(userQuery, rawContextChunks);
+                history.AddMessage(AuthorRole.User, userPayload);
+
+                // Request function-calling behavior: allow the model to choose and invoke functions if appropriate.
+                var execSettings = new OpenAIPromptExecutionSettings
+                {
+                    FunctionChoiceBehavior = FunctionChoiceBehavior.Auto()
+                };
+
+                // Apply synthesis settings from client (if present) into execSettings via prompt parameters where possible.
+                // The Kernel PromptExecutionSettings may not expose temperature/maxTokens directly depending on provider;
+                // we set the sensible defaults above and rely on kernel-provider mapping if available.
+                try
+                {
+                    execSettings.MaxTokens = synthMaxTokens;
+                    execSettings.Temperature = synthTemperature;
+                }
+                catch
+                {
+                    // Some Kernel versions/providers might not support those setters; ignore if unavailable.
+                }
+
+                var result = await chatService.GetChatMessageContentAsync(history, execSettings, _kernel, ct).ConfigureAwait(false);
+                var processedContent = result?.Content ?? string.Empty;
+
+                _logger.LogInformation("ContextWeaver: chat completion finished. Produced length={Len}", processedContent.Length);
+
+                if (string.IsNullOrWhiteSpace(processedContent))
+                {
+                    _logger.LogWarning("ContextWeaver: chat completion returned empty content; falling back to concatenation.");
+                    return $"--- Retrieved Context ---\n{string.Join("\n---\n", rawContextChunks)}\n--- End Context ---";
+                }
+
+                // If an injected token budget was provided, consider truncating the synthesized content
+                // conservatively by approximate characters -> token heuristic (4 chars per token).
+                if (injectedTokenBudget.HasValue)
+                {
+                    var maxChars = injectedTokenBudget.Value * 4;
+                    if (processedContent.Length > maxChars)
+                    {
+                        processedContent = processedContent.Substring(0, Math.Max(0, maxChars));
+                        _logger.LogInformation("ContextWeaver: truncated synthesized context to injected token budget ({Budget} tokens approx).", injectedTokenBudget.Value);
+                    }
+                }
+
+                return processedContent;
+            }
+            else
+            {
+                // Fallback: use ILLMClient to synthesize the context. Build a minimal LLMRequest (system + user)
+                _logger.LogDebug("ContextWeaver: falling back to ILLMClient for synthesis.");
+
+                var userPayload = $"Context: {string.Join("\n---\n", rawContextChunks)}\n\nUser Query: {userQuery}";
+                var history = new List<LLMMessage>
+                {
+                    new LLMMessage { Role = "system", Content = goal },
+                    new LLMMessage { Role = "user", Content = userPayload }
+                };
+
+                var llmRequest = new LLMRequest
+                {
+                    History = history,
+                    // map context synthesis settings into the model settings for the synthesis call
+                    ModelSettings = new ModelSettings
+                    {
+                        Prompt = new PromptSettings
+                        {
+                            Temperature = synthTemperature,
+                            MaxTokens = synthMaxTokens
+                        }
+                    }
+                };
+
+                var llmResult = await _clientAdapter.GetResponseAsync(llmRequest, ct).ConfigureAwait(false);
+                var processedContent = llmResult?.Content ?? string.Empty;
+
+                _logger.LogInformation("ContextWeaver: ILLMClient synthesis finished. Produced length={Len}", processedContent.Length);
+
+                if (string.IsNullOrWhiteSpace(processedContent))
+                {
+                    _logger.LogWarning("ContextWeaver: ILLMClient returned empty content; falling back to concatenation.");
+                    return $"--- Retrieved Context ---\n{string.Join("\n---\n", rawContextChunks)}\n--- End Context ---";
+                }
+
+                if (injectedTokenBudget.HasValue)
+                {
+                    var maxChars = injectedTokenBudget.Value * 4;
+                    if (processedContent.Length > maxChars)
+                    {
+                        processedContent = processedContent.Substring(0, Math.Max(0, maxChars));
+                        _logger.LogInformation("ContextWeaver: truncated synthesized context to injected token budget ({Budget} tokens approx).", injectedTokenBudget.Value);
+                    }
+                }
+
+                return processedContent;
+            }
         }
         catch (Exception ex)
         {

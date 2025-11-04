@@ -54,4 +54,31 @@ public sealed record ModelSettings
     public ToolSettings? Tools { get; init; }
     public ProviderOverrides? Provider { get; init; }
     public double? MinRelevanceScore { get; init; } // RAG hint (keeps here for request-level RAG)
+    
+    // Optional settings that control how retrieved context chunks are synthesized/condensed
+    // before being injected into the user's prompt. Kept separate from PromptSettings to preserve
+    // the conceptual separation between "synthesis" and "final response generation".
+    public ContextSynthesisSettings? ContextSynthesis { get; init; }
+}
+
+public sealed record ContextSynthesisSettings
+{
+    // Desired temperature for the synthesis/composition stage. Low values (~0.0-0.3) favour determinism.
+    public float? Temperature { get; init; }
+
+    // Max tokens allowed for the synthesis LLM response. This governs how long the condensed context can be.
+    // Defaults should be fairly small (e.g., 1500) to keep injected context bounded.
+    public int? MaxOutputTokens { get; init; }
+
+    // If your environment supports token budgeting for injected context (i.e. how many tokens of
+    // synthesized context you want to insert into the final prompt), set it here. Server should enforce limits.
+    public int? InjectedContextTokenBudget { get; init; }
+
+    // If true, prefer Kernel-based synthesis path; otherwise prefer ILLMClient fallback.
+    // This lets the client indicate a preference; server still enforces availability.
+    public bool? PreferKernel { get; init; }
+
+    // Optional flag to request aggressive summarization/condensing (e.g., "concise" vs "verbose").
+    // Interpret as you like (server-side).
+    public string? Style { get; init; }
 }

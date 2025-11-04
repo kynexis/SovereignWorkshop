@@ -47,7 +47,7 @@ public static class MessageMapper
         };
     }
 
-    // New: build a ServerMessage for persistence from a ClientRequest and processed content parts.
+    // build a ServerMessage for persistence from a ClientRequest and processed content parts.
     // processedContents should already have AttachmentId populated for saved attachments (if any).
     public static ServerMessage FromClientRequest(
         ClientRequestDto req,

@@ -76,4 +76,14 @@ public sealed record ClientModelSettings
     public ClientToolSettings? tools { get; init; }
     public ClientProviderOverrides? provider { get; init; }
     public double? minRelevanceScore { get; init; }
+    public ClientContextSynthesisSettings? contextSynthesis { get; init; }
+}
+
+public sealed record ClientContextSynthesisSettings
+{
+    public float? temperature { get; init; }
+    public int? maxOutputTokens { get; init; }
+    public int? injectedContextTokenBudget { get; init; }
+    public bool? preferKernel { get; init; }
+    public string? style { get; init; }
 }

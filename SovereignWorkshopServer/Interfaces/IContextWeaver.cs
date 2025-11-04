@@ -1,4 +1,5 @@
 using SovereignWorkshopServer.Models.Domain;
+using SovereignWorkshopServer.Models.Requests;
 
 namespace SovereignWorkshopServer.Interfaces;
 
@@ -23,13 +24,16 @@ public interface IContextWeaver
         CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// Intelligently processes raw context chunks, user query, and current conversation
-    /// to generate a refined context string for injection into the LLM prompt.
+    /// Processes raw context chunks along with the user query and the current conversation
+    /// to produce a refined and formatted context string for injection into the LLM prompt.
     /// </summary>
-    /// <param name="rawContextChunks">Raw context chunks retrieved from the vector database.</param>
-    /// <param name="userQuery">The user's current query.</param>
-    /// <param name="currentConversation">The current active conversation messages.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>A processed and formatted context string.</returns>
-    Task<string> ProcessAndInjectContextAsync(List<string> rawContextChunks, string userQuery, IReadOnlyList<ServerMessage> currentConversation, CancellationToken ct = default);
+    /// <param name="rawContextChunks">A list of raw context chunks retrieved from the vector database.</param>
+    /// <param name="userQuery">The user's query that serves as input to the process.</param>
+    /// <param name="currentConversation">A read-only list of the current conversation messages.</param>
+    /// <param name="modelSettings">Optional settings for LLM model configuration.</param>
+    /// <param name="ct">A cancellation token to observe while waiting for the task to complete.</param>
+    /// <returns>A task that represents the asynchronous operation, returning a processed context string.</returns>
+    Task<string> ProcessAndInjectContextAsync(List<string> rawContextChunks, string userQuery,
+        IReadOnlyList<ServerMessage> currentConversation, ModelSettings? modelSettings = null,
+        CancellationToken ct = default);
 }

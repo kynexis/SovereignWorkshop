@@ -129,9 +129,12 @@ public class ChatController : ControllerBase
 
             if (rawRetrievedContextChunks != null && rawRetrievedContextChunks.Any())
             {
+                // Map client model settings (DTO) to internal ModelSettings via a dedicated mapper
+                var mappedModelSettings = ModelSettingsMapper.Map(clientDto.modelSettings);
+
                 processedContext = await _contextWeaver.ProcessAndInjectContextAsync(rawRetrievedContextChunks,
                     userMessageText,
-                    sessionDataDto.Messages, ct);
+                    sessionDataDto.Messages, mappedModelSettings, ct);
                 var contextPart = new ServerMessageContentPart { Text = processedContext };
                 clientDto.contents?.Insert(0, contextPart);
             }
