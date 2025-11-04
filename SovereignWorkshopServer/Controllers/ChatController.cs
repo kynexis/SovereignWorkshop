@@ -152,7 +152,7 @@ public class ChatController : ControllerBase
         _logger.LogDebug("LLM Request History (count={Count}): {@LlmRequestHistory}", llmRequest.History.Count,
             llmRequest.History);
 
-        // Get the response from the LLM (same code as before)
+        // Get the response from the LLM
         LLMResponse chatResponse;
         ServerMessage assistantDto;
         try
@@ -160,6 +160,15 @@ public class ChatController : ControllerBase
             if (_chatClient is GeminiClientAdapter geminiAdapter)
             {
                 assistantDto = await geminiAdapter.GetAssistantServerMessageAsync(
+                    llmRequest,
+                    sessionDataDto.Id,
+                    sessionDataDto.CurrentGhostIdentity,
+                    clientMessageId,
+                    ct).ConfigureAwait(false);
+            }
+            else if (_chatClient is VertexAIClientAdapter vertexAdapter)
+            {
+                assistantDto = await vertexAdapter.GetAssistantServerMessageAsync(
                     llmRequest,
                     sessionDataDto.Id,
                     sessionDataDto.CurrentGhostIdentity,

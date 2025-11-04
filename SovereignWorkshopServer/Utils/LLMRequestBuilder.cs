@@ -42,11 +42,30 @@ public static class LLMRequestBuilder
                 Content = string.Join(" ", msg.Contents.Select(c => c.Text).Where(t => !string.IsNullOrEmpty(t)))
             });
         }
-        
+
         // NOTE: Do NOT append incomingClient.contents here — sessionMessages already contains the persisted user message.
         // Appending both would duplicate user text in history.
 
+        // --- Inject synthesized / retrieved context if present ---
+        // ChatController inserts the processed context as the first content part (index 0) before calling BuildFromClientDto.
+        // If that pattern is present, treat it as a transient, instruction-like system message appended
+        // after the user's persisted message (so order is: session user message, injected context, assistant reply).
+        if (incomingClient.contents != null && incomingClient.contents.Count > 0)
+        {
+            var firstPart = incomingClient.contents[0];
+            if (!string.IsNullOrWhiteSpace(firstPart.Text))
+            {
+                // Use a clear marker so logs and downstream code can recognize injected context easily.
+                var injectedText = $"[Retrieved Context]\n{firstPart.Text}";
 
+                // Append as a system-role message (instruction-like), placed after the session messages (including the user msg).
+                llm.History.Add(new LLMMessage
+                {
+                    Role = MessageMapper.ToLlmRole("system"),
+                    Content = injectedText
+                });
+            }
+        }
         return llm;
     }
 
@@ -79,7 +98,7 @@ public static class LLMRequestBuilder
                 UseComputerUse = dto.modelSettings?.tools?.useComputerUse,
                 UseFileSearch = dto.modelSettings?.tools?.useFileSearch
             },
-            MinRelevanceScore = dto.modelSettings?.minRelevanceScore
+            MinRelevanceScore = dto.modelSettings?.minRelevanceScore,
         };
     }
 }
