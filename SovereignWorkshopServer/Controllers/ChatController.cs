@@ -337,9 +337,10 @@ public class ChatController : ControllerBase
             Id = Guid.NewGuid(),
             SessionId = sessionId,
             SemanticRole = "Assistant",
-            Contents = new List<ServerMessageContentPart> { new ServerMessageContentPart(assistantText) },
+            Contents = new List<ServerMessageContentPart> { new(assistantText) },
             GhostIdentity = ghostIdentity,
-            CreatedUtc = DateTime.UtcNow
+            CreatedUtc = DateTime.UtcNow,
+            ClientMessageId = null
         };
     }
 
@@ -355,7 +356,7 @@ public class ChatController : ControllerBase
                 await repo.AppendMessageAsync(sessionId, assistant);
             });
 
-            await _hub.Clients.All.SendAsync("MessageAdded", assistant, sessionId.ToString(), ct);
+            await _hub.Clients.All.SendAsync("MessageAdded", assistant, sessionId.ToString(), assistant.ClientMessageId, ct);
         }
         catch (Exception ex)
         {

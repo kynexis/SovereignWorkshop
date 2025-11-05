@@ -169,8 +169,8 @@ public sealed class VertexAIClientAdapter : ITokenCountingClient, ILLMClient, ID
             SemanticRole = "Assistant",
             Contents = new List<ServerMessageContentPart> { new ServerMessageContentPart(llmResponse.Content) },
             GhostIdentity = ghostIdentity,
-            ClientMessageId = clientMessageId,
-            CreatedUtc = DateTime.UtcNow
+            CreatedUtc = DateTime.UtcNow,
+            ClientMessageId = null
         };
     }
 

@@ -139,8 +139,8 @@ namespace SovereignWorkshopServer.Services.Adapters;
             SemanticRole = "Assistant",
             Contents = new List<ServerMessageContentPart> { new ServerMessageContentPart(llmResponse.Content) },
             GhostIdentity = ghostIdentity,
-            ClientMessageId = clientMessageId,
-            CreatedUtc = DateTime.UtcNow
+            CreatedUtc = DateTime.UtcNow,
+            ClientMessageId = null
         };
     }
 
