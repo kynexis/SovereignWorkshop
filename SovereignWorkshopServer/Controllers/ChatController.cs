@@ -33,13 +33,14 @@ public class ChatController : ControllerBase
     private readonly ApplicationDbContext _db;
     private readonly ICodexService? _codexService;
     private readonly IContextWeaver _contextWeaver;
+    private readonly IContextSynthesizer _contextSynthesizer;
     private readonly IDiagnosticsService _diagnosticsService;
 
     public ChatController(ILLMClient chatClient, ILogger<ChatController> logger,
         ISessionRepository sessionRepo, IHubContext<ChatHub> hub,
         IAttachmentStore attachmentStore, AttachmentsOptions attachOpts, IBackgroundTaskQueue bgQueue,
         IServiceScopeFactory scopeFactory, ApplicationDbContext db, IServiceProvider serviceProvider,
-        IContextWeaver contextWeaver, IDiagnosticsService diagnosticsService, IAttachmentProcessor attachmentProcessor)
+        IContextWeaver contextWeaver, IContextSynthesizer contextSynthesizer, IDiagnosticsService diagnosticsService, IAttachmentProcessor attachmentProcessor)
     {
         _chatClient = chatClient;
         _logger = logger;
@@ -54,6 +55,7 @@ public class ChatController : ControllerBase
         // Resolve ICodexService optionally so ChatController can be constructed when Codex is disabled.
         _codexService = serviceProvider.GetService(typeof(ICodexService)) as ICodexService;
         _contextWeaver = contextWeaver;
+        _contextSynthesizer = contextSynthesizer;
         _diagnosticsService = diagnosticsService;
     }
 
@@ -132,7 +134,7 @@ public class ChatController : ControllerBase
                 // Map client model settings (DTO) to internal ModelSettings via a dedicated mapper
                 var mappedModelSettings = ModelSettingsMapper.Map(clientDto.modelSettings);
 
-                processedContext = await _contextWeaver.ProcessAndInjectContextAsync(rawRetrievedContextChunks,
+                processedContext = await _contextSynthesizer.ProcessAndInjectContextAsync(rawRetrievedContextChunks,
                     userMessageText,
                     sessionDataDto.Messages, mappedModelSettings, ct);
                 var contextPart = new ServerMessageContentPart { Text = processedContext };

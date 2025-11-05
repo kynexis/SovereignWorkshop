@@ -90,7 +90,7 @@ builder.Services.AddCors(options =>
 
 builder.Services.AddSignalR();
 
-// Register in-memory repository and attachment store (replace later with persistent implementations)
+// Register in-memory repository and attachment store
 builder.Services.AddScoped<IMessageRepository, EfMessageRepository>();
 
 // Replace in-memory attachment store with DB-backed implementation
@@ -323,6 +323,9 @@ builder.Services.AddSingleton<ISummarizer>(sp =>
     var logger = sp.GetRequiredService<ILogger<GenericSummarizer>>();
     return new GenericSummarizer(tokenCounter, llmClient, logger);
 });
+
+// Register Context Synthesizer service
+builder.Services.AddScoped<IContextSynthesizer, ContextSynthesizer>();
 
 // Register Weaver service
 builder.Services.AddSingleton<IContextWeaver>(sp =>
