@@ -280,8 +280,58 @@ public class ContextWeaver : IContextWeaver
                 // If the lightweight ContextProcessingPlugin is available, use it to produce a
                 // compact user payload. Calling the static helper is lightweight and keeps the
                 // Kernel plugin available for planner-based expansion later.
-                var userPayload = Plugins.ContextProcessingPlugin
-                    .SynthesizeContext(userQuery, rawContextChunks);
+                // Build a short "recent exchange" block from the conversation to preserve tone:
+                // find the most recent assistant message and the user message immediately before it (if present).
+                string recentExchange = string.Empty;
+                try
+                {
+                    // Exclude system messages and build an indexed list of recent non-system messages.
+                    var prior = currentConversation?
+                        .Where(m => !string.Equals(m.SemanticRole, "system", StringComparison.OrdinalIgnoreCase))
+                        .ToList();
+
+                    if (prior != null && prior.Count > 0)
+                    {
+                        // Find last assistant message index by scanning backwards.
+                        int lastAssistantIndex = -1;
+                        for (int i = prior.Count - 1; i >= 0; i--)
+                        {
+                            if (string.Equals(prior[i].SemanticRole, "assistant", StringComparison.OrdinalIgnoreCase))
+                            {
+                                lastAssistantIndex = i;
+                                break;
+                            }
+                        }
+
+                        if (lastAssistantIndex >= 0)
+                        {
+                            // Find the user message immediately before that assistant message (scan backwards).
+                            int userBeforeIndex = -1;
+                            for (int j = lastAssistantIndex - 1; j >= 0; j--)
+                            {
+                                if (string.Equals(prior[j].SemanticRole, "user", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    userBeforeIndex = j;
+                                    break;
+                                }
+                            }
+
+                            var assistantText = string.Join(" ", prior[lastAssistantIndex].Contents.Select(c => c.Text));
+                            var userBeforeText = userBeforeIndex >= 0 ? string.Join(" ", prior[userBeforeIndex].Contents.Select(c => c.Text)) : string.Empty;
+                            recentExchange = $"Recent exchange (for tone/context):\nUser: {userBeforeText}\nAssistant: {assistantText}";
+                        }
+                    }
+                }
+                catch
+                {
+                    recentExchange = string.Empty;
+                }
+
+                var userPayload = Plugins.ContextProcessingPlugin.SynthesizeContext(userQuery, rawContextChunks);
+                if (!string.IsNullOrWhiteSpace(recentExchange))
+                {
+                    userPayload += "\n\n" + recentExchange;
+                }
                 history.AddMessage(AuthorRole.User, userPayload);
 
                 // Request function-calling behavior: allow the model to choose and invoke functions if appropriate.
@@ -334,6 +384,48 @@ public class ContextWeaver : IContextWeaver
                 _logger.LogDebug("ContextWeaver: falling back to ILLMClient for synthesis.");
 
                 var userPayload = $"Context: {string.Join("\n---\n", rawContextChunks)}\n\nUser Query: {userQuery}";
+                // Attach a brief recent exchange from the conversation to help preserve tone.
+                try
+                {
+                    var prior = currentConversation?
+                        .Where(m => !string.Equals(m.SemanticRole, "system", StringComparison.OrdinalIgnoreCase))
+                        .ToList();
+
+                    if (prior != null && prior.Count > 0)
+                    {
+                        int lastAssistantIndex = -1;
+                        for (int i = prior.Count - 1; i >= 0; i--)
+                        {
+                            if (string.Equals(prior[i].SemanticRole, "assistant", StringComparison.OrdinalIgnoreCase))
+                            {
+                                lastAssistantIndex = i;
+                                break;
+                            }
+                        }
+
+                        if (lastAssistantIndex >= 0)
+                        {
+                            int userBeforeIndex = -1;
+                            for (int j = lastAssistantIndex - 1; j >= 0; j--)
+                            {
+                                if (string.Equals(prior[j].SemanticRole, "user", StringComparison.OrdinalIgnoreCase))
+                                {
+                                    userBeforeIndex = j;
+                                    break;
+                                }
+                            }
+
+                            var assistantText = string.Join(" ", prior[lastAssistantIndex].Contents.Select(c => c.Text));
+                            var userBeforeText = userBeforeIndex >= 0 ? string.Join(" ", prior[userBeforeIndex].Contents.Select(c => c.Text)) : string.Empty;
+                            userPayload += $"\n\nRecent exchange (for tone/context):\nUser: {userBeforeText}\nAssistant: {assistantText}";
+                        }
+                    }
+                }
+                catch
+                {
+                    // ignore recent-exchange building failures and continue
+                }
+
                 var history = new List<LLMMessage>
                 {
                     new LLMMessage { Role = "system", Content = goal },
