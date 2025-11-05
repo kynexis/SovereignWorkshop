@@ -1,7 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Data.Entities;
-using SovereignWorkshopServer.Models;
 using SovereignWorkshopServer.Models.Domain;
 
 namespace SovereignWorkshopServer.Repositories;
@@ -23,7 +22,7 @@ public class EfMessageRepository : IMessageRepository
             IsTransient = serverMessage.IsTransient,
             DoNotSummarize = serverMessage.DoNotSummarize,
             IsForModel = serverMessage.IsForModel,
-            ClientMessageId = serverMessage.ClientMessageId, // This is the key!
+            ClientMessageId = serverMessage.ClientMessageId,
             CreatedUtc = serverMessage.CreatedUtc == default ? DateTime.UtcNow : serverMessage.CreatedUtc,
             UpdatedUtc = serverMessage.UpdatedUtc
         };

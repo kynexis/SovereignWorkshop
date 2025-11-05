@@ -2,7 +2,6 @@ using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Data.Entities;
-using SovereignWorkshopServer.Models;
 using SovereignWorkshopServer.Models.Domain;
 using SovereignWorkshopServer.Models.Internal;
 using SovereignWorkshopServer.Storage;
@@ -94,12 +93,12 @@ public class EfSessionRepository : ISessionRepository
 
         var sessionData = new SessionInternalDto
         {
-            Id = e.Id, // This is the critical fix
+            Id = e.Id,
             Messages = messages,
             CurrentGhostIdentity = e.CurrentGhostIdentity,
             Temperature = e.Temperature,
             TopP = e.TopP,
-            Attachments = attachments // Include attachments in SessionInternalDto
+            Attachments = attachments
         };
         return new SessionEntityDto(e.Id, e.Name, e.CreatedUtc, e.UpdatedUtc, e.CodexCollectionName, sessionData);
     }
@@ -127,8 +126,6 @@ public class EfSessionRepository : ISessionRepository
         if (session == null) return false;
 
         // Remove the session from the database.
-        // EF Core's cascade delete will handle removing all associated
-        // Attachment, ServerMessage, and MessagePart records.
         _db.Sessions.Remove(session);
         await _db.SaveChangesAsync();
 
@@ -170,6 +167,12 @@ public class EfSessionRepository : ISessionRepository
         var session = await _db.Sessions.FindAsync(sessionId);
         if (session == null) return false;
 
+        // Log incoming message details to help diagnose persistence issues (e.g. system messages).
+        // We intentionally persist ALL messages regardless of semantic role or IsTransient.
+        _logger.LogDebug(
+            "Appending message to session {SessionId}: MessageId={MessageId}, Role={Role}, IsTransient={IsTransient}",
+            sessionId, serverMessage.Id, serverMessage.SemanticRole, serverMessage.IsTransient);
+
         // Create MessageEntity (append-only)
         var msgEntity = new MessageEntity
         {
@@ -203,7 +206,6 @@ public class EfSessionRepository : ISessionRepository
                 _db.MessageParts.Add(part);
             }
         }
-
         _db.Messages.Add(msgEntity);
 
         // Optionally update Sessions.UpdatedUtc for convenience (do not rewrite MessagesJson here).

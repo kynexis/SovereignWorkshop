@@ -49,23 +49,25 @@ public class MessagesController : ControllerBase
             Contents = clientDto.contents ?? new List<ServerMessageContentPart>(),
             GhostIdentity = clientDto.ghostIdentity,
             IsTransient = clientDto.isTransient,
-            DoNotSummarize = false,
+            DoNotSummarize = clientDto.doNotSummarize,
             IsForModel = clientDto.isForModel,
             AttachmentBookmarks = clientDto.attachmentBookmarks != null
                 ? new List<string>(clientDto.attachmentBookmarks)
                 : null,
+            // Preserve clientMessageId so it is persisted and echoed/broadcast consistently.
+            ClientMessageId = string.IsNullOrWhiteSpace(clientDto.clientMessageId) ? null : clientDto.clientMessageId,
             CreatedUtc = string.IsNullOrWhiteSpace(clientDto.createdUtc)
                 ? DateTime.UtcNow
                 : DateTime.Parse(clientDto.createdUtc)
         };
-
-
         var created = await _repo.CreateAsync(dto);
 
         // Broadcast to connected clients that a message was added
         try
         {
-            await _hub.Clients.All.SendAsync("MessageAdded", created);
+            // Include clientMessageId in the same signature position as other server broadcasts
+            // so hub handlers always see the same parameter ordering.
+            await _hub.Clients.All.SendAsync("MessageAdded", created, created.SessionId.ToString(), created.ClientMessageId);
         }
         catch
         {
