@@ -112,12 +112,26 @@ public sealed class VertexAIClientAdapter : ITokenCountingClient, ILLMClient, ID
 
         if (systemParts.Any())
         {
-            vendorRequest.SystemInstruction = new Content
-            {
-                Parts = systemParts
-            };
-        }
+            // Defensive dedupe: remove any system parts that duplicate textual content already present
+            // in the main contents (user/assistant) to avoid sending duplicates to the vendor API.
+            var contentTexts = new HashSet<string>(vendorRequest.Contents
+                    .SelectMany(c => c.Parts ?? Enumerable.Empty<IPart>())
+                    .OfType<TextData>()
+                    .Select(t => t.Text?.Trim() ?? string.Empty),
+                StringComparer.OrdinalIgnoreCase);
 
+            var filteredSystemParts = systemParts
+                .OfType<TextData>()
+                .Where(p => !string.IsNullOrWhiteSpace(p.Text) && !contentTexts.Contains(p.Text.Trim()))
+                .Cast<IPart>()
+                .ToList();
+
+            if (filteredSystemParts.Any())
+            {
+                vendorRequest.SystemInstruction = new Content { Parts = filteredSystemParts };
+            }
+        }
+        
         // Map prompt settings -> GenerationConfig for Vertex
         vendorRequest.GenerationConfig ??= new GenerationConfig();
         var prompt = request.ModelSettings?.Prompt;

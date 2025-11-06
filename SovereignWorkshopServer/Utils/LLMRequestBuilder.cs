@@ -9,10 +9,11 @@ public static class LLMRequestBuilder
 {
     // Build canonical LLMRequest from incoming create/request DTO + persisted session messages.
 
-    // New overload: accept the client-side DTO directly
+    // Add optional injectedContext parameter - builder composes history including optional synthesized context.
     public static LLMRequest BuildFromClientDto(
         ClientRequestDto incomingClient,
         IEnumerable<ServerMessage> sessionMessages,
+        string? injectedContext = null,
         ModelSettings? overrides = null)
     {
         // Build ModelSettings from client DTO
@@ -46,19 +47,26 @@ public static class LLMRequestBuilder
         // NOTE: Do NOT append incomingClient.contents here — sessionMessages already contains the persisted user message.
         // Appending both would duplicate user text in history.
 
-        // --- Inject synthesized / retrieved context if present ---
-        // ChatController inserts the processed context as the first content part (index 0) before calling BuildFromClientDto.
-        // If that pattern is present, treat it as a transient, instruction-like system message appended
-        // after the user's persisted message (so order is: session user message, injected context, assistant reply).
-        if (incomingClient.contents != null && incomingClient.contents.Count > 0)
+        // Inject synthesized context if provided by the caller (ChatController). LLMRequestBuilder is the single
+        // canonical place to add the injected system instruction to the history, and it will avoid duplication
+        // if a matching system message is already present in sessionMessages.
+        if (!string.IsNullOrWhiteSpace(injectedContext))
         {
-            var firstPart = incomingClient.contents[0];
-            if (!string.IsNullOrWhiteSpace(firstPart.Text))
-            {
-                // Use a clear marker so logs and downstream code can recognize injected context easily.
-                var injectedText = $"[Retrieved Context]\n{firstPart.Text}";
+            var injectedText = $"[Retrieved Context]\n{injectedContext.Trim()}";
 
-                // Append as a system-role message (instruction-like), placed after the session messages (including the user msg).
+            // Check whether sessionMessages already contains an equivalent system message (by text).
+            bool alreadyExists = sessionMessages.Any(m =>
+                string.Equals(m.SemanticRole, "System", StringComparison.OrdinalIgnoreCase)
+                && string.Equals(
+                    string.Join(" ",
+                        m.Contents?.Select(c => c.Text).Where(t => !string.IsNullOrEmpty(t)) ??
+                        Enumerable.Empty<string>()),
+                    injectedContext.Trim(),
+                    StringComparison.OrdinalIgnoreCase)
+            );
+
+            if (!alreadyExists)
+            {
                 llm.History.Add(new LLMMessage
                 {
                     Role = MessageMapper.ToLlmRole("system"),
@@ -66,6 +74,7 @@ public static class LLMRequestBuilder
                 });
             }
         }
+
         return llm;
     }
 

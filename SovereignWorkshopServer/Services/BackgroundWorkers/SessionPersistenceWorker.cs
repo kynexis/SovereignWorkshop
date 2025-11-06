@@ -27,11 +27,15 @@ public class SessionPersistenceWorker : BackgroundService
             {
                 var work = await _queue.DequeueAsync(stoppingToken).ConfigureAwait(false);
                 if (work == null) continue;
+                
+                _logger.LogDebug("SessionPersistenceWorker: dequeued a work item; executing now.");
 
                 // Execute the work with the service cancellation token.
                 try
                 {
+                    _logger.LogTrace("SessionPersistenceWorker: invoking work item.");
                     await work(stoppingToken).ConfigureAwait(false);
+                    _logger.LogTrace("SessionPersistenceWorker: work item completed successfully.");
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {

@@ -211,7 +211,28 @@ public class EfSessionRepository : ISessionRepository
         // Optionally update Sessions.UpdatedUtc for convenience (do not rewrite MessagesJson here).
         session.UpdatedUtc = DateTime.UtcNow;
 
-        await _db.SaveChangesAsync();
+        try
+        {
+            await _db.SaveChangesAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex,
+                "EfSessionRepository.AppendMessageAsync: SaveChangesAsync failed for session {SessionId}, message {MessageId}",
+                sessionId, msgEntity.Id);
+            // Surface to diagnostics buffer as well
+            try
+            {
+                _logger.LogDebug("Reporting error to queue buffer (if available)");
+            }
+            catch
+            {
+                // ignore
+            }
+
+            throw;
+        }
+
         return true;
     }
 }

@@ -10,21 +10,24 @@ using SovereignWorkshopServer.Utils.Converters;
 
 namespace SovereignWorkshopServer.Services.Adapters;
 
-    public sealed class GeminiClientAdapter : ITokenCountingClient, ILLMClient, IDisposable
+public sealed class GeminiClientAdapter : ITokenCountingClient, ILLMClient, IDisposable
+{
+    private readonly GenerativeModel _client;
+    private readonly ILogger<GeminiClientAdapter> _logger;
+    private readonly GeminiEmbeddingGenerator _embeddingGenerator;
+
+    public IReadOnlyDictionary<string, string> Attributes => new Dictionary<string, string>
     {
-        private readonly GenerativeModel _client;
-        private readonly ILogger<GeminiClientAdapter> _logger;
-        private readonly GeminiEmbeddingGenerator _embeddingGenerator;
+        { "Type", "chat" },
+        { "Provider", "Google" },
+        { "ModelId", Model }
+    };
 
-        public IReadOnlyDictionary<string, string> Attributes => new Dictionary<string, string>
-        {
-            { "Type", "chat" },
-            { "Provider", "Google" },
-            { "ModelId", Model }
-        };
+    public string Model { get; }
+    public string ApiKey { get; }
 
-        public string Model { get; }
-        public string ApiKey { get; }    public GeminiClientAdapter(string? apiKey = null, string? model = null, ILogger<GeminiClientAdapter>? logger = null, IHttpClientFactory? httpClientFactory = null, GeminiEmbeddingGenerator? embeddingGenerator = null)
+    public GeminiClientAdapter(string? apiKey = null, string? model = null, ILogger<GeminiClientAdapter>? logger = null,
+        IHttpClientFactory? httpClientFactory = null, GeminiEmbeddingGenerator? embeddingGenerator = null)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         Model = model ?? "gemini-pro";
@@ -32,7 +35,8 @@ namespace SovereignWorkshopServer.Services.Adapters;
 
         if (string.IsNullOrWhiteSpace(ApiKey))
         {
-            throw new InvalidOperationException("Gemini API key is not configured. Please set the GEMINICHAT__APIKEY environment variable.");
+            throw new InvalidOperationException(
+                "Gemini API key is not configured. Please set the GEMINICHAT__APIKEY environment variable.");
         }
 
         var genAi = new GoogleAI(ApiKey, httpClientFactory: httpClientFactory);
@@ -41,7 +45,8 @@ namespace SovereignWorkshopServer.Services.Adapters;
         _embeddingGenerator = embeddingGenerator ?? throw new ArgumentNullException(nameof(embeddingGenerator));
     }
 
-    public async Task<IReadOnlyList<ReadOnlyMemory<float>>> GenerateEmbeddingsAsync(IEnumerable<string> texts, EmbeddingType embeddingType, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<ReadOnlyMemory<float>>> GenerateEmbeddingsAsync(IEnumerable<string> texts,
+        EmbeddingType embeddingType, CancellationToken cancellationToken = default)
     {
         var options = new MEA.EmbeddingGenerationOptions();
         if (embeddingType == EmbeddingType.Document)
@@ -54,69 +59,102 @@ namespace SovereignWorkshopServer.Services.Adapters;
             options.AdditionalProperties = new MEA.AdditionalPropertiesDictionary
                 { { "TaskType", TaskType.RetrievalQuery } };
         }
-        // The concrete generator returns MEA.Embedding<float> whose Vector is already ReadOnlyMemory<float>.
-        var embeddings = await _embeddingGenerator.GenerateBatchEmbeddingsAsync(texts.ToList(), options, cancellationToken);
-        return embeddings.Select(e => e.Vector).ToList();
 
+        // The concrete generator returns MEA.Embedding<float> whose Vector is already ReadOnlyMemory<float>.
+        var embeddings =
+            await _embeddingGenerator.GenerateBatchEmbeddingsAsync(texts.ToList(), options, cancellationToken);
+        return embeddings.Select(e => e.Vector).ToList();
     }
 
     public async Task<LLMResponse> GetResponseAsync(
-    LLMRequest request,
-    CancellationToken cancellationToken = default)
-{
-    if (_client == null) throw new InvalidOperationException();
-
-    var geminiRequest = new GenerateContentRequest
+        LLMRequest request,
+        CancellationToken cancellationToken = default)
     {
-        Contents = new List<Content>()
-    };
+        if (_client == null) throw new InvalidOperationException("Vertex GenerativeModel client unavailable.");
 
-    foreach (var message in request.History ?? Enumerable.Empty<LLMMessage>())
-    {
-        // Preserve 'system' messages as content here (Gemini converter expects system in contents),
-        // but we avoid passing system role to Vertex (handled elsewhere).
-        var role = (message.Role ?? string.Empty).ToLowerInvariant();
-        var vendorRole = role switch
+        var vendorRequest = new GenerateContentRequest
         {
-            "assistant" or "model" => "model",
-            "system" => "system",
-            _ => "user"
+            Contents = new List<Content>()
         };
 
-        geminiRequest.Contents.Add(new Content
+        var systemParts = new List<IPart>();
+        foreach (var message in request.History ?? Enumerable.Empty<LLMMessage>())
         {
-            Role = vendorRole,
-            Parts = new List<IPart> { new TextData { Text = message.Content } }
-        });
-    }
-    
-    geminiRequest.GenerationConfig ??= new GenerationConfig();
-    var prompt = request.ModelSettings?.Prompt;
-    if (prompt != null)
-    {
-        if (prompt.Temperature.HasValue)
-            geminiRequest.GenerationConfig.Temperature = prompt.Temperature.Value;
-        if (prompt.TopP.HasValue)
-            geminiRequest.GenerationConfig.TopP = prompt.TopP.Value;
-        if (prompt.MaxTokens.HasValue)
-            geminiRequest.GenerationConfig.MaxOutputTokens = prompt.MaxTokens.Value;
+            var role = (message.Role ?? string.Empty).ToLowerInvariant();
+            if (role == "system" || role == "developer")
+            {
+                if (!string.IsNullOrWhiteSpace(message.Content))
+                {
+                    systemParts.Add(new TextData { Text = message.Content });
+                }
+
+                continue;
+            }
+
+            var vendorRole = (message.Role ?? string.Empty).ToLowerInvariant() switch
+            {
+                "assistant" or "model" => "model",
+                _ => "user"
+            };
+
+            vendorRequest.Contents.Add(new Content
+            {
+                Role = vendorRole,
+                Parts = new List<IPart> { new TextData { Text = message.Content } }
+            });
+        }
+
+        if (systemParts.Any())
+        {
+            // Defensive dedupe: remove any system parts that duplicate textual content already present
+            // in the main contents (user/assistant) to avoid sending duplicates to the vendor API.
+            var contentTexts = new HashSet<string>(vendorRequest.Contents
+                    .SelectMany(c => c.Parts ?? Enumerable.Empty<IPart>())
+                    .OfType<TextData>()
+                    .Select(t => t.Text?.Trim() ?? string.Empty),
+                StringComparer.OrdinalIgnoreCase);
+
+            var filteredSystemParts = systemParts
+                .OfType<TextData>()
+                .Where(p => !string.IsNullOrWhiteSpace(p.Text) && !contentTexts.Contains(p.Text.Trim()))
+                .Cast<IPart>()
+                .ToList();
+
+            if (filteredSystemParts.Any())
+            {
+                vendorRequest.SystemInstruction = new Content { Parts = filteredSystemParts };
+            }
+        }
+
+        vendorRequest.GenerationConfig ??= new GenerationConfig();
+        var prompt = request.ModelSettings?.Prompt;
+        if (prompt != null)
+        {
+            if (prompt.Temperature.HasValue)
+                vendorRequest.GenerationConfig.Temperature = prompt.Temperature.Value;
+            if (prompt.TopP.HasValue)
+                vendorRequest.GenerationConfig.TopP = prompt.TopP.Value;
+            if (prompt.MaxTokens.HasValue)
+                vendorRequest.GenerationConfig.MaxOutputTokens = prompt.MaxTokens.Value;
+        }
+
+        var response = await _client.GenerateContent(vendorRequest, null, cancellationToken);
+
+        // Log diagnostic finish reason if present
+        try
+        {
+            var respId = response?.ResponseId ?? "n/a";
+            var candidateFinish = response?.Candidates?.FirstOrDefault()?.FinishReason?.ToString() ?? "Unknown";
+            _logger.LogDebug("Gemini: responseId={RespId}, finishReason={FinishReason}, modelVersion={ModelVersion}",
+                respId, candidateFinish, response?.ModelVersion ?? "n/a");
+        }
+        catch
+        {
+        }
+
+        return GeminiResponseConverter.ToLLMResponse(response);
     }
 
-    var response = await _client.GenerateContent(geminiRequest, null, cancellationToken);
-
-    // Log diagnostic finish reason if present
-    try
-    {
-        var respId = response?.ResponseId ?? "n/a";
-        var candidateFinish = response?.Candidates?.FirstOrDefault()?.FinishReason?.ToString() ?? "Unknown";
-        _logger.LogDebug("Gemini: responseId={RespId}, finishReason={FinishReason}, modelVersion={ModelVersion}",
-            respId, candidateFinish, response?.ModelVersion ?? "n/a");
-    }
-    catch { }
-
-    return GeminiResponseConverter.ToLLMResponse(response);
-}
-    
     /// <summary>
     /// Convenience helper that returns a ServerMessage assistant DTO directly
     /// (useful for controllers that want to persist/broadcast the assistant message).
@@ -164,7 +202,8 @@ namespace SovereignWorkshopServer.Services.Adapters;
         return await GeminiTokenCounter.CountTokensAsync(_client, request, cancellationToken).ConfigureAwait(false);
     }
 
-    public async Task<int> CountTokensForMessagesAsync(IEnumerable<ServerMessage> messages, string? conversationId, CancellationToken cancellationToken = default)
+    public async Task<int> CountTokensForMessagesAsync(IEnumerable<ServerMessage> messages, string? conversationId,
+        CancellationToken cancellationToken = default)
     {
         if (messages == null) return 0;
 
@@ -179,13 +218,16 @@ namespace SovereignWorkshopServer.Services.Adapters;
                     {
                         parts.Add(new TextData { Text = p.Text });
                     }
-                    if (!string.IsNullOrWhiteSpace(p.AttachmentId) || !string.IsNullOrWhiteSpace(p.DataUri) || !string.IsNullOrWhiteSpace(p.MediaType))
+
+                    if (!string.IsNullOrWhiteSpace(p.AttachmentId) || !string.IsNullOrWhiteSpace(p.DataUri) ||
+                        !string.IsNullOrWhiteSpace(p.MediaType))
                     {
                         var placeholder = $"[attachment:{(p.AttachmentId ?? p.MediaType ?? "file")}]";
                         parts.Add(new TextData { Text = placeholder });
                     }
                 }
             }
+
             if (parts.Count == 0) parts.Add(new TextData { Text = string.Empty });
 
             return new Content

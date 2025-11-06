@@ -59,6 +59,7 @@ public class ChatController : ControllerBase
         _diagnosticsService = diagnosticsService;
     }
 
+    // TODO: Refactor to pure SignalR instead of Hybrid communication (REST + SignalR)
     [HttpPost]
     public async Task<IActionResult> Post(CancellationToken ct = default)
     {
@@ -85,9 +86,7 @@ public class ChatController : ControllerBase
             sessionId = parsedFromBody;
         }
 
-
         var clientMessageId = string.IsNullOrWhiteSpace(clientDto.clientMessageId) ? null : clientDto.clientMessageId;
-
 
         // Retrieve or create session
         SessionEntityDto? sessionDto = null;
@@ -134,11 +133,11 @@ public class ChatController : ControllerBase
                 // Map client model settings (DTO) to internal ModelSettings via a dedicated mapper
                 var mappedModelSettings = ModelSettingsMapper.Map(clientDto.modelSettings);
 
+                // Get synthesized context (already filtered inside ContextSynthesizer). Do NOT insert it into clientDto.contents.
+                // Pass the injected context explicitly into the LLMRequestBuilder so it is composed once and deterministically.
                 processedContext = await _contextSynthesizer.ProcessAndInjectContextAsync(rawRetrievedContextChunks,
                     userMessageText,
                     sessionDataDto.Messages, mappedModelSettings, ct);
-                var contextPart = new ServerMessageContentPart { Text = processedContext };
-                clientDto.contents?.Insert(0, contextPart);
             }
         }
 
@@ -150,9 +149,64 @@ public class ChatController : ControllerBase
         });
 
         // Build the LLM request from the client DTO
-        var llmRequest = LLMRequestBuilder.BuildFromClientDto(clientDto, sessionDataDto.Messages, overrides: null);
+        var llmRequest =
+            LLMRequestBuilder.BuildFromClientDto(clientDto, sessionDataDto.Messages, processedContext, overrides: null);
         _logger.LogDebug("LLM Request History (count={Count}): {@LlmRequestHistory}", llmRequest.History.Count,
             llmRequest.History);
+
+        // Persist synthesized system context exactly once if it was included in the LLM request history
+        // and hasn't already been persisted in sessionDataDto.Messages.
+        try
+        {
+            if (!string.IsNullOrWhiteSpace(processedContext))
+            {
+                // Detect whether builder actually injected the "[Retrieved Context]" system entry
+                var markerContent = $"[Retrieved Context]\n{processedContext.Trim()}";
+                var injectedInHistory = llmRequest.History.Any(h =>
+                    string.Equals(h.Role ?? string.Empty, "system", StringComparison.OrdinalIgnoreCase)
+                    && string.Equals((h.Content ?? string.Empty).Trim(), markerContent,
+                        StringComparison.OrdinalIgnoreCase));
+
+                if (injectedInHistory)
+                {
+                    var alreadyPersisted = sessionDataDto.Messages.Any(m =>
+                        string.Equals(m.SemanticRole ?? string.Empty, "System", StringComparison.OrdinalIgnoreCase)
+                        && string.Equals(
+                            string.Join(" ",
+                                m.Contents?.Select(c => c.Text).Where(t => !string.IsNullOrEmpty(t)) ??
+                                Enumerable.Empty<string>()).Trim(),
+                            processedContext.Trim(), StringComparison.OrdinalIgnoreCase));
+
+                    if (!alreadyPersisted)
+                    {
+                        var systemMsg = new ServerMessage
+                        {
+                            Id = Guid.NewGuid(),
+                            SessionId = sessionDataDto.Id,
+                            SemanticRole = "System",
+                            Contents = new List<ServerMessageContentPart>
+                                { new ServerMessageContentPart(processedContext) },
+                            GhostIdentity = sessionDataDto.CurrentGhostIdentity,
+                            IsTransient = true, // do not show in UI
+                            DoNotSummarize = true,
+                            IsForModel = true,
+                            ClientMessageId = null,
+                            CreatedUtc = DateTime.UtcNow
+                        };
+
+                        // Add to in-memory session DTO and enqueue persistence (no broadcast).
+                        sessionDataDto.Messages.Add(systemMsg);
+                        await PersistUserMessage(sessionDataDto.Id, systemMsg);
+                    }
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to persist synthesized system context for session {SessionId}",
+                sessionDataDto.Id);
+            // don't fail the overall chat request for persistence failures; continue.
+        }
 
         // Get the response from the LLM
         LLMResponse chatResponse;
@@ -317,6 +371,7 @@ public class ChatController : ControllerBase
     {
         try
         {
+            _logger.LogDebug("Enqueuing persistence for user message {MessageId} in session {SessionId}", user.Id, sessionId);
             await _bgQueue.EnqueueAsync(async _ =>
             {
                 using var scope = _scopeFactory.CreateScope();
@@ -349,6 +404,7 @@ public class ChatController : ControllerBase
     {
         try
         {
+            _logger.LogDebug("Enqueuing persistence for assistant message {MessageId} in session {SessionId}", assistant.Id, sessionId);
             await _bgQueue.EnqueueAsync(async _ =>
             {
                 using var scope = _scopeFactory.CreateScope();
