@@ -29,7 +29,10 @@ public class EfSessionRepository : ISessionRepository
         {
             Id = dto.Id == Guid.Empty ? Guid.NewGuid() : dto.Id,
             Name = dto.Name,
-            CreatedUtc = dto.CreatedUtc == default ? DateTime.UtcNow : dto.CreatedUtc,
+            // Ensure CreatedUtc is explicit UTC (defensive: normalize dto.CreatedUtc if provided)
+            CreatedUtc = DateTime.SpecifyKind(
+                (dto.CreatedUtc == default ? DateTime.UtcNow : dto.CreatedUtc),
+                DateTimeKind.Utc),
             UpdatedUtc = dto.UpdatedUtc,
             CurrentGhostIdentity = dto.CurrentGhostIdentity,
             Temperature = dto.Temperature,
@@ -89,7 +92,7 @@ public class EfSessionRepository : ISessionRepository
             messages.Add(new ServerMessage
             {
                 Id = r.Id,
-                SessionId = id, // Add the session id here
+                SessionId = id,
                 SemanticRole = r.SemanticRole,
                 Contents = parts,
                 GhostIdentity = r.GhostIdentity,
@@ -97,7 +100,8 @@ public class EfSessionRepository : ISessionRepository
                 DoNotSummarize = r.DoNotSummarize,
                 IsForModel = r.IsForModel,
                 ClientMessageId = r.ClientMessageId,
-                CreatedUtc = r.CreatedUtc
+                // Ensure CreatedUtc is treated as UTC (DB datetime has no Kind information)
+                CreatedUtc = DateTime.SpecifyKind(r.CreatedUtc, DateTimeKind.Utc)
             });
         }
 
@@ -193,16 +197,16 @@ public class EfSessionRepository : ISessionRepository
         {
             Id = serverMessage.Id == Guid.Empty ? Guid.NewGuid() : serverMessage.Id,
             SessionId = sessionId,
-            SemanticRole = serverMessage.SemanticRole ?? "other",
+            SemanticRole = serverMessage.SemanticRole,
             GhostIdentity = serverMessage.GhostIdentity,
             IsTransient = serverMessage.IsTransient,
             DoNotSummarize = serverMessage.DoNotSummarize,
             IsForModel = serverMessage.IsForModel,
             ClientMessageId = serverMessage.ClientMessageId,
-            // Normalize CreatedUtc to UTC explicitly to avoid ambiguous DateTime.Kind semantics
+            // Ensure CreatedUtc is explicit UTC (defensive: normalize dto.CreatedUtc if provided)
             CreatedUtc = DateTime.SpecifyKind(
                 (serverMessage.CreatedUtc == default ? DateTime.UtcNow : serverMessage.CreatedUtc),
-                DateTimeKind.Utc)
+                DateTimeKind.Utc),
         };
 
         // Add part rows if present

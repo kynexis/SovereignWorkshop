@@ -5,6 +5,7 @@ using SovereignWorkshopServer.Models;
 using SovereignWorkshopServer.Models.Domain;
 using SovereignWorkshopServer.Models.Requests;
 using SovereignWorkshopServer.Repositories;
+using SovereignWorkshopServer.Utils.Converters;
 
 namespace SovereignWorkshopServer.Controllers;
 
@@ -56,9 +57,9 @@ public class MessagesController : ControllerBase
                 : null,
             // Preserve clientMessageId so it is persisted and echoed/broadcast consistently.
             ClientMessageId = string.IsNullOrWhiteSpace(clientDto.clientMessageId) ? null : clientDto.clientMessageId,
-            CreatedUtc = string.IsNullOrWhiteSpace(clientDto.createdUtc)
-                ? DateTime.UtcNow
-                : DateTime.Parse(clientDto.createdUtc)
+            // Normalize client-provided createdUtc into an explicit UTC DateTime.
+            CreatedUtc = ParseClientCreatedUtcToUtc.Parse(clientDto.createdUtc)
+
         };
         var created = await _repo.CreateAsync(dto);
 

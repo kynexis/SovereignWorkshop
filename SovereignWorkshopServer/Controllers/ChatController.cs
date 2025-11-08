@@ -1,3 +1,4 @@
+using System.Globalization;
 using Microsoft.AspNetCore.Mvc;
 using SovereignWorkshopServer.Models.Requests;
 using SovereignWorkshopServer.Repositories;
@@ -14,6 +15,7 @@ using SovereignWorkshopServer.Services.Adapters;
 using SovereignWorkshopServer.Storage;
 using SovereignWorkshopServer.Utils;
 using SovereignWorkshopServer.Utils.BackgroundQueue;
+using SovereignWorkshopServer.Utils.Converters;
 
 namespace SovereignWorkshopServer.Controllers;
 
@@ -347,11 +349,7 @@ public class ChatController : ControllerBase
                 ? clientDto.clientMessageId
                 : clientMessageId,
             // Ensure CreatedUtc is an explicit UTC DateTime
-            CreatedUtc = DateTime.SpecifyKind(
-                string.IsNullOrWhiteSpace(clientDto.createdUtc)
-                    ? DateTime.UtcNow
-                    : DateTime.Parse(clientDto.createdUtc),
-                DateTimeKind.Utc)
+            CreatedUtc = ParseClientCreatedUtcToUtc.Parse(clientDto.createdUtc)
         };
 
         return (userDto, processedContents);
