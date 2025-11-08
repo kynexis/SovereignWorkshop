@@ -23,6 +23,7 @@ using SovereignWorkshopServer.Services.Adapters;
 using SovereignWorkshopServer.Services.BackgroundWorkers;
 using SovereignWorkshopServer.Utils;
 using SovereignWorkshopServer.Utils.BackgroundQueue;
+using SovereignWorkshopServer.Utils.Converters;
 
 #pragma warning disable SKEXP0010
 
@@ -61,7 +62,13 @@ builder.Services.AddSingleton(sp =>
 // Add services to the container.
 // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
 builder.Services.AddControllers()
-    .AddJsonOptions(options => { options.JsonSerializerOptions.PropertyNameCaseInsensitive = true; });
+    .AddJsonOptions(options =>
+    {
+        // Keep property-name-insensitive behavior
+        options.JsonSerializerOptions.PropertyNameCaseInsensitive = true;
+        // Ensure DateTime values are serialized as explicit UTC (ISO-8601 with 'Z')
+        options.JsonSerializerOptions.Converters.Add(new DateTimeUtcJsonConverter());
+    });
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddDbContext<ApplicationDbContext>(opts =>
@@ -268,7 +275,6 @@ builder.Services.AddSingleton<Kernel>(sp =>
     return kernel;
 });
 
-
 // Register the ITokenCountingClient so consumers can depend on the interface.
 // If Vertex is enabled use Vertex adapter for token counting; otherwise use Gemini adapter.
 builder.Services.AddSingleton<ITokenCountingClient>(sp =>
@@ -312,7 +318,6 @@ builder.Services.AddSingleton<ILLMClient>(sp =>
 
 // Register Codex service
 builder.Services.AddScoped<ICodexService, CodexService>();
-
 
 // Register Summarizer service (use the vendor-agnostic GenericSummarizer)
 // It will use the configured ITokenCountingClient and ILLMClient (these are already wired to GeminiClientAdapter or SKClientAdapter).
@@ -358,12 +363,12 @@ builder.Services.AddHttpClient("McpServer", (sp, client) =>
 builder.Services.AddToolExecutionPolicies(opts =>
 {
     // optionally override defaults:
-    // opts.Timeout = TimeSpan.FromSeconds(20);
-    // opts.RetryCount = 1;
-    // opts.BulkheadMaxParallelization = 4;
-    // opts.BulkheadMaxQueuingActions = 8;
-    // opts.CircuitExceptionsAllowedBeforeBreaking = 3;
-    // opts.CircuitDuration = TimeSpan.FromSeconds(30);
+    opts.Timeout = TimeSpan.FromSeconds(20);
+    opts.RetryCount = 1;
+    opts.BulkheadMaxParallelization = 4;
+    opts.BulkheadMaxQueuingActions = 8;
+    opts.CircuitExceptionsAllowedBeforeBreaking = 3;
+    opts.CircuitDuration = TimeSpan.FromSeconds(30);
 });
 
 // Register MCP service (WorkshopServer-side)

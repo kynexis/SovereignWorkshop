@@ -19,7 +19,7 @@ public class SessionsController : ControllerBase
         _repo = repo;
     }
 
-    // New endpoint for creating a session
+    // endpoint for creating a session
     [HttpPost]
     public async Task<ActionResult<SessionResponse>> Create([FromBody] SessionRequest request) // Changed return type and request type
     {

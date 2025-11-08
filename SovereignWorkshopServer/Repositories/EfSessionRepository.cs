@@ -54,7 +54,9 @@ public class EfSessionRepository : ISessionRepository
 
         var rows = await _db.Messages
             .Where(m => m.SessionId == id)
+            // Order by CreatedUtc then by Id to produce deterministic ordering when timestamps are equal
             .OrderBy(m => m.CreatedUtc)
+            .ThenBy(m => m.Id)
             .Select(m => new
             {
                 m.Id,
@@ -67,6 +69,19 @@ public class EfSessionRepository : ISessionRepository
                 m.CreatedUtc,
                 Parts = m.Parts.OrderBy(p => p.Ordinal).Select(p => new { p.Text, p.DataUri, p.MediaType }).ToList()
             }).ToListAsync();
+
+        // Debug: log the first few rows' CreatedUtc/Id for diagnosis (inspectable and deterministic).
+        try
+        {
+            var preview = rows.Take(8).Select(r => new { r.Id, r.CreatedUtc, r.SemanticRole }).ToList();
+            _logger.LogDebug(
+                "EfSessionRepository.GetByIdAsync: first {Count} message rows for session {SessionId}: {@Preview}",
+                preview.Count, id, preview);
+        }
+        catch
+        {
+            // swallow any logging errors - diagnostics only
+        }
 
         foreach (var r in rows)
         {
@@ -184,7 +199,10 @@ public class EfSessionRepository : ISessionRepository
             DoNotSummarize = serverMessage.DoNotSummarize,
             IsForModel = serverMessage.IsForModel,
             ClientMessageId = serverMessage.ClientMessageId,
-            CreatedUtc = serverMessage.CreatedUtc == default ? DateTime.UtcNow : serverMessage.CreatedUtc
+            // Normalize CreatedUtc to UTC explicitly to avoid ambiguous DateTime.Kind semantics
+            CreatedUtc = DateTime.SpecifyKind(
+                (serverMessage.CreatedUtc == default ? DateTime.UtcNow : serverMessage.CreatedUtc),
+                DateTimeKind.Utc)
         };
 
         // Add part rows if present

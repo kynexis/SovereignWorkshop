@@ -346,9 +346,12 @@ public class ChatController : ControllerBase
             ClientMessageId = string.IsNullOrWhiteSpace(clientMessageId)
                 ? clientDto.clientMessageId
                 : clientMessageId,
-            CreatedUtc = string.IsNullOrWhiteSpace(clientDto.createdUtc)
-                ? DateTime.UtcNow
-                : DateTime.Parse(clientDto.createdUtc)
+            // Ensure CreatedUtc is an explicit UTC DateTime
+            CreatedUtc = DateTime.SpecifyKind(
+                string.IsNullOrWhiteSpace(clientDto.createdUtc)
+                    ? DateTime.UtcNow
+                    : DateTime.Parse(clientDto.createdUtc),
+                DateTimeKind.Utc)
         };
 
         return (userDto, processedContents);
@@ -394,7 +397,8 @@ public class ChatController : ControllerBase
             SemanticRole = "Assistant",
             Contents = new List<ServerMessageContentPart> { new(assistantText) },
             GhostIdentity = ghostIdentity,
-            CreatedUtc = DateTime.UtcNow,
+            // Use explicit UTC kind for assistant timestamp
+            CreatedUtc = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Utc),
             ClientMessageId = null
         };
     }
