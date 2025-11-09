@@ -193,21 +193,50 @@ public sealed class VertexAIClientAdapter : ITokenCountingClient, ILLMClient, ID
                                 {
                                     try
                                     {
-                                        if (_attachOpts.ServeFilesFromStatic && !string.IsNullOrWhiteSpace(meta.RelativePath))
+                                        if (_attachOpts.ServeFilesFromStatic &&
+                                            !string.IsNullOrWhiteSpace(meta.RelativePath))
                                         {
                                             // NOTE: For external vendors this URL must be reachable by them.
-                                            // If your app is not publicly reachable, adapters should prefer inline bytes.
-                                            var url = $"{_attachOpts.BasePath.TrimEnd('/')}/{Uri.EscapeDataString(meta.RelativePath)}";
-                                            parts.Add(new FileData { FileUri = url, MimeType = meta.ContentType ?? mime ?? "application/octet-stream" });
+                                            // Only send FileData when we can produce an absolute HTTP(s) URL.
+                                            var candidate =
+                                                $"{_attachOpts.BasePath.TrimEnd('/')}/{Uri.EscapeDataString(meta.RelativePath)}";
+                                            if (Uri.TryCreate(candidate, UriKind.Absolute, out var candidateUri)
+                                                && (candidateUri.Scheme == Uri.UriSchemeHttp ||
+                                                    candidateUri.Scheme == Uri.UriSchemeHttps))
+                                            {
+                                                parts.Add(new FileData
+                                                {
+                                                    FileUri = candidateUri.AbsoluteUri,
+                                                    MimeType = meta.ContentType ?? mime ?? "application/octet-stream"
+                                                });
+                                            }
+                                            else
+                                            {
+                                                // Fallback to inline bytes when the constructed URL is not publicly reachable
+                                                var bytesFallback = await _attachmentStore.ReadAllBytesAsync(meta.Id)
+                                                    .ConfigureAwait(false);
+                                                if (bytesFallback != null && bytesFallback.Length > 0)
+                                                {
+                                                    var base64Fallback = Convert.ToBase64String(bytesFallback);
+                                                    parts.Add(Part.FromBytes(base64Fallback,
+                                                        meta.ContentType ?? mime ?? "application/octet-stream"));
+                                                }
+                                                else
+                                                {
+                                                    parts.Add(new TextData { Text = $"[Attachment:{id}]" });
+                                                }
+                                            }
                                         }
                                         else
                                         {
-                                            // Fallback: retrieve raw bytes and send as InlineData (base64)
-                                            var bytes = await _attachmentStore.ReadAllBytesAsync(meta.Id).ConfigureAwait(false);
+                                            // Retrieve raw bytes and send as InlineData (base64)
+                                            var bytes = await _attachmentStore.ReadAllBytesAsync(meta.Id)
+                                                .ConfigureAwait(false);
                                             if (bytes != null && bytes.Length > 0)
                                             {
                                                 var base64 = Convert.ToBase64String(bytes);
-                                                parts.Add(Part.FromBytes(base64, meta.ContentType ?? mime ?? "application/octet-stream"));
+                                                parts.Add(Part.FromBytes(base64,
+                                                    meta.ContentType ?? mime ?? "application/octet-stream"));
                                             }
                                             else
                                             {
@@ -217,7 +246,9 @@ public sealed class VertexAIClientAdapter : ITokenCountingClient, ILLMClient, ID
                                     }
                                     catch (Exception ex)
                                     {
-                                        _logger.LogWarning(ex, "Failed to include attachment {Id} for Vertex request; falling back to text marker.", id);
+                                        _logger.LogWarning(ex,
+                                            "Failed to include attachment {Id} for Vertex request; falling back to text marker.",
+                                            id);
                                         parts.Add(new TextData { Text = $"[Attachment:{id}]" });
                                     }
                                 }
@@ -242,7 +273,8 @@ public sealed class VertexAIClientAdapter : ITokenCountingClient, ILLMClient, ID
                     }
                     catch (Exception ex)
                     {
-                        _logger.LogWarning(ex, "Failed to convert attachment marker in Vertex adapter; emitting as text marker.");
+                        _logger.LogWarning(ex,
+                            "Failed to convert attachment marker in Vertex adapter; emitting as text marker.");
                         parts.Add(new TextData { Text = $"[{marker}]" });
                     }
 
@@ -305,9 +337,10 @@ public sealed class VertexAIClientAdapter : ITokenCountingClient, ILLMClient, ID
         }
         catch
         {
+            // ignore
         }
-
-        return GeminiResponseConverter.ToLLMResponse(response);
+        
+        return GoogleResponseConverter.ToLLMResponse(response);
     }
 
 

@@ -3,7 +3,7 @@ using SovereignWorkshopServer.Models.Responses;
 
 namespace SovereignWorkshopServer.Utils.Converters;
 
-public static class GeminiResponseConverter
+public static class GoogleResponseConverter
 {
     public static LLMResponse ToLLMResponse(GenerateContentResponse response)
     {
