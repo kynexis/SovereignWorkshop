@@ -52,7 +52,8 @@ export const SessionList: React.FC<SessionListProps> = ({ onClose }) => {
                 store.setMessages(session.messages.map(mapDtoToUi))
                 store.setIsSessionSaved(true)
                 store.setSessionName(session.name || `Session ${session.id.substring(0, 8)}`)
-                try { localStorage.setItem('currentChatSessionId', session.id) } catch { /* ignore */ }
+                setSettings('systemInstructions', session.systemInstructions ?? '');
+                
                 store.setLastSavedMessageCount(session.messages.length)
 
                 // Update settings store with loaded session's ghost identity and model
@@ -70,11 +71,10 @@ export const SessionList: React.FC<SessionListProps> = ({ onClose }) => {
     if (window.confirm('Are you sure you want to delete this session?')) {
       try {
         await deleteSession(sessionId)
-        fetchSessions() // Refresh the list
+        await fetchSessions() // Refresh the list
         // If the deleted session was the current one, reset to a new ephemeral session
         if (useChatStore.getState().currentSessionId === sessionId) {
           resetSession()
-          localStorage.removeItem('currentChatSessionId')
         }
       } catch (e) {
         console.error('Failed to delete session', e)
@@ -89,7 +89,7 @@ export const SessionList: React.FC<SessionListProps> = ({ onClose }) => {
             try {
                 const { currentGhostIdentity, activeModelName } = useSettingsStore.getState();
                 await updateSessionMetadata(sessionId, newName, currentGhostIdentity);
-                fetchSessions(); // Refresh the list to show the new name
+                await fetchSessions(); // Refresh the list to show the new name
                 // If the renamed session is the current one, update the name in the chat store
                 if (useChatStore.getState().currentSessionId === sessionId) {
                     useChatStore.getState().setSessionName(newName);

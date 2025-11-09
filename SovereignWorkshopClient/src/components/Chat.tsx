@@ -82,7 +82,6 @@ export default function Chat() {
                         store.setLastActivityTime(Date.now())
                     }
                 }
-
                 const onMessageDeleted = (messageId: string, sessionId: string) => {
                     const store = useChatStore.getState();
                     if (sessionId === store.currentSessionId) {
@@ -93,27 +92,6 @@ export default function Chat() {
 
                 await startHub(onMessageAdded, onMessageReceived, onMessageUpdated, onMessageDeleted)
 
-                const lastSessionId = localStorage.getItem('currentChatSessionId')
-                if (lastSessionId) {
-                    try {
-                        const session = await api.getSession(lastSessionId)
-                        if (session) {
-                            const store = useChatStore.getState();
-                            store.setCurrentSessionId(session.id)
-                            store.setMessages(session.messages.map(mapDtoToUi))
-                            store.setIsSessionSaved(true)
-                            store.setSessionName(session.name || `Session ${session.id.substring(0, 8)}`)
-                            try { localStorage.setItem('currentChatSessionId', session.id) } catch { /* ignore */ }
-                            store.setLastSavedMessageCount(session.messages.length);
-                        } else {
-                            localStorage.removeItem('currentChatSessionId')
-                        }
-                    }
-                    catch (e) {
-                        console.error('Failed to load last session', e)
-                        localStorage.removeItem('currentChatSessionId')
-                    }
-                }
             } catch (e) {
                 console.error('Failed to start hub or manage session', e)
             }
@@ -167,7 +145,6 @@ export default function Chat() {
             if (res && res.sessionId && res.sessionId !== useChatStore.getState().currentSessionId) {
                 const store = useChatStore.getState()
                 store.setCurrentSessionId(res.sessionId)
-                try { localStorage.setItem('currentChatSessionId', res.sessionId) } catch { /* ignore */ }
                 store.setIsSessionSaved(true)
                 store.setSessionName(res.sessionName || `Session ${res.sessionId.substring(0, 8)}`)
                 store.setLastSavedMessageCount(store.messages.length)

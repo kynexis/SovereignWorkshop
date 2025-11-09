@@ -99,6 +99,7 @@ export interface AttachmentMetadata {
 export interface SessionRequest {
     name?: string;
     currentGhostIdentity?: string;
+    systemInstructions?: string | null;
 }
 
 export interface SessionResponse {
@@ -113,6 +114,7 @@ export interface SessionResponse {
     currentGhostIdentity?: string;
     temperature?: number;
     topP?: number;
+    systemInstructions?: string | null;
     attachments?: AttachmentMetadata[];
 }
 

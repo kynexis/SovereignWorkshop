@@ -29,6 +29,7 @@ type SettingsState = {
     set: <K extends keyof SettingsState>(key: K, value: SettingsState[K]) => void
     toggleDeveloperMode: () => void
     isGeminiEnabled: boolean // legacy flag; remove in future
+    isVertexAiEnabled: boolean // legacy flag; remove in future
     
 }
 
@@ -71,6 +72,7 @@ export const useSettingsStore = create<SettingsState>()(
             developerMode: false,
             settingsLoaded: false,
             isGeminiEnabled: false,
+            isVertexAiEnabled: false,
 
             // defaults for synthesis settings
             contextSynthesisTemperature: 0.15,

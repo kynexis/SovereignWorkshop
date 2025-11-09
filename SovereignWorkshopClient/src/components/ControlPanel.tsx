@@ -9,7 +9,7 @@ import { CodexManagerModal } from './CodexManagerModal';
 
 export const ControlPanel: React.FC = () => {
     // Hooks for chat and session state
-    const { messages, lastSavedMessageCount, isSessionSaved, currentSessionId, codexContent, setCodexContent } = useChatStore()
+    const { messages, lastSavedMessageCount, isSessionSaved, currentSessionId, codexContent, setCodexContent, updateSessionSystemInstructions } = useChatStore()
     const [showSessionList, setShowSessionList] = useState(false)
     const [showCodexManager, setShowCodexManager] = useState(false);
     const [sessions, setSessions] = useState<SessionSummary[]>([]);
@@ -28,7 +28,8 @@ export const ControlPanel: React.FC = () => {
         toggleDeveloperMode,
         systemInstructions,
         set,
-        isGeminiEnabled: legacyFlag // keep in case other parts still write it (optional)
+        isGeminiEnabled: legacyFlag, // keep in case other parts still write it
+        isVertexAiEnabled: legacyFlag2
     } = useSettingsStore()
 
     // Use gemini store for vendor/tool flags
@@ -88,14 +89,29 @@ export const ControlPanel: React.FC = () => {
     const handleNewSession = () => {
         const store = useChatStore.getState()
         if (store.messages.length > store.lastSavedMessageCount && store.isSessionSaved) {
-            if (!confirm('You have unsaved changes that will be lost. Are you sure you want to start a new session?')) {
+            if (!confirm('Are you sure you want to start a new session?')) {
                 return
             }
         }
         store.resetSession()
     }
 
-
+    // When a session is selected/changed, fetch its session-level settings including systemInstructions
+    useEffect(() => {
+        async function loadSessionLevelSettings() {
+            if (!currentSessionId) return;
+            try {
+                const session = await api.getSession(currentSessionId);
+                // If session contains a session-level systemInstructions value, populate settings store
+                if (session?.systemInstructions !== undefined) {
+                    set('systemInstructions', session.systemInstructions ?? '');
+                }
+            } catch (err) {
+                console.warn('Failed to load session details for system instructions', err);
+            }
+        }
+        loadSessionLevelSettings();
+    }, [currentSessionId, set]);
 
     return (
         <div className="control-panel p-3">
@@ -244,7 +260,7 @@ export const ControlPanel: React.FC = () => {
 
                             <div style={{ fontSize: 12, color: 'gray', marginTop: 6 }}>
 
-                                Instructions provided here are sent with every message to guide the Ghost's immediate task.
+                                Instructions provided here will be sent with the next message and saved to the session automatically.
 
                             </div>
 

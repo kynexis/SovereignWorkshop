@@ -32,6 +32,7 @@ export type ChatActions = {
     setCurrentSessionId: (sessionId: string | null) => void
     setIsSessionSaved: (isSaved: boolean) => void
     setSessionName: (name: string) => void
+    updateSessionSystemInstructions: (sessionId: string, systemInstructions: string | null) => Promise<boolean>
     setLastSavedMessageCount: (count: number) => void
     setIsSending: (sending: boolean) => void
     setLastActivityTime: (time: number) => void
@@ -67,6 +68,19 @@ function findInsertIndex(sorted: { createdAtNum: number }[], targetNum: number):
 
 export const useChatStore = create<ChatStore>((set, get) => ({
     ...initialState,
+    // Update session-level system instructions on the server, and update local session DTO if needed.
+    updateSessionSystemInstructions: async (sessionId: string, systemInstructions: string | null) => {
+        try {
+            await api.updateSessionSystemInstructions(sessionId, systemInstructions);
+            // Optionally persist locally (you may want to expose the session object in the store;
+            // here we keep things minimal and only log).
+            console.debug('Session systemInstructions updated', sessionId, systemInstructions);
+            return true;
+        } catch (err) {
+            console.error('Failed to update session system instructions', err);
+            return false;
+        }
+    },
     setMessages: (messages) => {
         // convert messages to include numeric createdAt for faster comparisons
         const normalized = messages.map(m => ({ ...m, createdAtNum: parseTime(m.createdAt) }));
@@ -167,7 +181,6 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     try {
         const created = await api.createSession(name)
         set({ currentSessionId: created.id, isSessionSaved: true, sessionName: created.name })
-        try { localStorage.setItem('currentChatSessionId', created.id) } catch { /* ignore */ }
         const dtoMessages: MessageDto[] = store.messages.map((m) => ({
             id: m.id,
             semanticRole: m.role === 'user' ? 'User' : m.role === 'assistant' ? 'Assistant' : 'User',

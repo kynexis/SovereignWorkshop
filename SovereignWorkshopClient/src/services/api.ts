@@ -89,7 +89,7 @@ export async function buildCreateMessageRequest(
 export async function sendChat(req: ClientRequestDto) {
     // Remove the redundant sessionId from query parameters, as it's already in the request body.
     const res = await api.post('/api/Chat', req)
-    return res.data as { reply: string; sessionId: string; sessionName: string; clientMessageId?: string } // Return sessionId from backend and echoed clientMessageId
+    return res.data as { reply: string; sessionId: string; sessionName: string; clientMessageId?: string }
 }
 
 export async function listMessages(skip = 0, take = 100) {
@@ -98,7 +98,7 @@ export async function listMessages(skip = 0, take = 100) {
 }
 
 // Sessions API calls
-export async function createSession(name?: string): Promise<SessionResponse> { // Changed return type
+export async function createSession(name?: string): Promise<SessionResponse> {
   const { currentGhostIdentity, activeModelName, settingsLoaded, availableGhostIdentities } = useSettingsStore.getState();
 
   const defaultGhost = availableGhostIdentities[0] || 'The Ghost';
@@ -108,38 +108,35 @@ export async function createSession(name?: string): Promise<SessionResponse> { /
     name: name,
     currentGhostIdentity: settingsLoaded ? currentGhostIdentity : defaultGhost,
   }; // Create the request body
-  const res = await api.post('/api/Sessions', requestBody); // Send the request body
+  const res = await api.post('/api/Sessions', requestBody);
   return res.data as SessionResponse; // Changed return type
 }
 
 export async function getSession(id: string): Promise<SessionResponse> {
-    const res = await api.get(`/api/Sessions/${id}`);
-    const session = res.data as SessionResponse;
-
-    // Defensive: ensure messages are ordered by createdUtc ascending before returning to store/UI.
-    if (session?.messages && Array.isArray(session.messages)) {
-        session.messages.sort((a, b) => {
-            const ta = Date.parse(a.createdUtc || '') || 0;
-            const tb = Date.parse(b.createdUtc || '') || 0;
-            return ta - tb;
-        });
-    }
-
-    return session;
+    const res = await api.get(`/api/Sessions/${id}`)
+    return res.data as SessionResponse
 }
 
-export async function listSessions(skip = 0, take = 100): Promise<SessionResponse[]> { // Changed return type
+export async function listSessions(skip = 0, take = 100): Promise<SessionResponse[]> {
   const res = await api.get('/api/Sessions', { params: { skip, take } })
-  return res.data as SessionResponse[] // Changed return type
+  return res.data as SessionResponse[]
 }
 
 export async function deleteSession(id: string): Promise<void> {
   await api.delete(`/api/Sessions/${id}`)
 }
 
+/**
+ * Update only the session-level system instructions.
+ * Body: { systemInstructions: string | null }
+ */
+export async function updateSessionSystemInstructions(id: string, systemInstructions: string | null): Promise<void> {
+    await api.patch(`/api/Sessions/${id}/system-instructions`, { systemInstructions });
+}
+
 export async function updateSessionMetadata(id: string, name: string, currentGhostIdentity?: string): Promise<void> {
-  const requestBody: SessionRequest = { name: name, currentGhostIdentity: currentGhostIdentity }; // Create the request body
-  await api.put(`/api/Sessions/${id}`, requestBody) // Send the request body
+  const requestBody: SessionRequest = { name: name, currentGhostIdentity: currentGhostIdentity };
+  await api.put(`/api/Sessions/${id}`, requestBody)
 }
 
 export async function appendMessagesToSession(sessionId: string, messages: MessageDto[]): Promise<void> {

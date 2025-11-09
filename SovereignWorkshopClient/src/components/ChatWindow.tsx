@@ -19,7 +19,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ messages }) => {
 
     return (
         <div className="chat-window flex-grow-1 p-3" ref={scrollRef}>
-            {messages.filter(m => !m.isTransient || (developerMode && m.role === 'developer')).map((msg) => (
+            {messages.filter(m => !m.isTransient || (developerMode && m.role === 'developer' || m.role === "error" ||m.role === "diagnostics")).map((msg) => (
                 <MessageBubble key={msg.id} msg={msg} />
             ))}
         </div>

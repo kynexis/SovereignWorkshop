@@ -54,8 +54,7 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
         const { selectionStart, selectionEnd } = textareaRef.current!;
         const newText = text.substring(0, selectionStart) + emojiData.emoji + text.substring(selectionEnd);
         setText(newText);
-        // Optionally, close the picker after selection
-        // setShowEmojiPicker(false);
+        setShowEmojiPicker(false);
     };
 
     // Keyboard handling:
