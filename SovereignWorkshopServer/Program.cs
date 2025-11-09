@@ -311,9 +311,10 @@ builder.Services.AddScoped<ILLMClient>(sp =>
     {
         var kernel = sp.GetRequiredService<Kernel>();
         var logger = sp.GetRequiredService<ILogger<SKClientAdapter>>();
-        // Resolve the MEA embedding generator (provider-agnostic) from DI and pass it to SKClientAdapter.
-        var genericEmbeddingGenerator = sp.GetRequiredService<GenericEmbeddingGenerator>();
-        return new SKClientAdapter(kernel, logger, genericEmbeddingGenerator);
+        // Pass IServiceProvider to SKClientAdapter so it can resolve embedding generator lazily.
+        return new SKClientAdapter(kernel, logger, sp);
+        // Alternatively:
+        // return ActivatorUtilities.CreateInstance<SKClientAdapter>(sp, kernel, logger);
     }
     else if (llmSettings.UseVertexAI)
     {

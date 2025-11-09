@@ -9,18 +9,34 @@ namespace SovereignWorkshopServer.Services.Adapters;
 
 public class GenericEmbeddingGenerator : IEmbeddingGenerator<string, Embedding<float>>
 {
-    private readonly ILLMClient _llmClient;
+    private readonly IServiceProvider _serviceProvider;
     private bool _disposed;
 
-    public GenericEmbeddingGenerator(ILLMClient llmClient)
+    // Resolve ILLMClient lazily from the provider to avoid constructor-time circular dependency.
+    public GenericEmbeddingGenerator(IServiceProvider serviceProvider)
     {
-        _llmClient = llmClient;
+        _serviceProvider = serviceProvider ?? throw new ArgumentNullException(nameof(serviceProvider));
     }
 
-    public IReadOnlyDictionary<string, string> Attributes => _llmClient.Attributes;
+    public IReadOnlyDictionary<string, string> Attributes
+    {
+        get
+        {
+            // Try to provide attributes by resolving the current ILLMClient if available.
+            var client = (ILLMClient?)_serviceProvider.GetService(typeof(ILLMClient));
+            return client?.Attributes ?? new Dictionary<string, string>();
+        }
+    }
 
     public async Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(IEnumerable<string> data, EmbeddingGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
+        // Resolve the current ILLM client from DI at call time.
+        var llmClient = (ILLMClient?)_serviceProvider.GetService(typeof(ILLMClient));
+        if (llmClient == null)
+        {
+            throw new InvalidOperationException("No ILLMClient is registered in DI. Ensure an ILLMClient implementation is registered for the current scope.");
+        }
+
         // Determine EmbeddingType based on options or default to Document
         EmbeddingType embeddingType = EmbeddingType.Document;
         if (options?.AdditionalProperties?.TryGetValue("EmbeddingType", out var typeObj) == true && typeObj is EmbeddingType typeValue)
@@ -28,30 +44,19 @@ public class GenericEmbeddingGenerator : IEmbeddingGenerator<string, Embedding<f
             embeddingType = typeValue;
         }
 
-        var embeddings = await _llmClient.GenerateEmbeddingsAsync(data, embeddingType, cancellationToken);
+        var embeddings = await llmClient.GenerateEmbeddingsAsync(data, embeddingType, cancellationToken).ConfigureAwait(false);
+
+        // Map to MEA GeneratedEmbeddings<Embedding<float>>
         return new GeneratedEmbeddings<Embedding<float>>(embeddings.Select(e => new Embedding<float>(e.ToArray())).ToList());
     }
 
     public object? GetService(Type serviceType, object? serviceKey) => serviceType?.IsInstanceOfType(this) is true ? this : null;
 
-    // Implement IDisposable safely and idempotently.
+    // Generator does not own the ILLMClient lifetime, so Dispose is a safe no-op.
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
-
-        try
-        {
-            if (_llmClient is IDisposable disposable)
-            {
-                disposable.Dispose();
-            }
-            // If concrete ILLMClient does not implement IDisposable, nothing to do.
-        }
-        catch
-        {
-            // Do not throw from Dispose. Prefer logging here; swallowing avoids breaking DI disposal.
-        }
         GC.SuppressFinalize(this);
     }
 }

@@ -19,7 +19,7 @@ public class SKClientAdapter : ILLMClient
 {
     private readonly Kernel _kernel;
     private readonly ILogger<SKClientAdapter> _logger;
-    private readonly MEA.IEmbeddingGenerator<string, MEA.Embedding<float>> _embeddingGenerator;
+    private readonly IServiceProvider _serviceProvider;
 
     public IReadOnlyDictionary<string, string> Attributes
     {
@@ -41,11 +41,12 @@ public class SKClientAdapter : ILLMClient
         }
     }
 
-    public SKClientAdapter(Kernel kernel, ILogger<SKClientAdapter> logger, GenericEmbeddingGenerator embeddingGenerator)
+    // Note: removed direct GenericEmbeddingGenerator parameter to avoid constructor-time cycle.
+    public SKClientAdapter(Kernel kernel, ILogger<SKClientAdapter> logger, IServiceProvider serviceProvider)
     {
         _kernel = kernel;
         _logger = logger;
-        _embeddingGenerator = embeddingGenerator;
+        _serviceProvider = serviceProvider;
     }
 
     public async Task<LLMResponse> GetResponseAsync(
@@ -104,12 +105,18 @@ public class SKClientAdapter : ILLMClient
     public async Task<IReadOnlyList<ReadOnlyMemory<float>>> GenerateEmbeddingsAsync(IEnumerable<string> texts,
         EmbeddingType embeddingType, CancellationToken cancellationToken = default)
     {
-        // Use the provider-agnostic MEA embedding generator registered in DI.
+        // Resolve the MEA embedding generator lazily from the service provider to avoid constructor-time circular dependency.
+        var embeddingGenerator = (MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>?)_serviceProvider.GetService(typeof(MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>));
+        if (embeddingGenerator == null)
+        {
+            throw new InvalidOperationException("No embedding generator is registered in DI.");
+        }
+
         var options = new MEA.EmbeddingGenerationOptions
         {
             AdditionalProperties = new MEA.AdditionalPropertiesDictionary { { "EmbeddingType", embeddingType } }
         };
-        var generated = await _embeddingGenerator.GenerateAsync(texts.ToList(), options, cancellationToken)
+        var generated = await embeddingGenerator.GenerateAsync(texts.ToList(), options, cancellationToken)
             .ConfigureAwait(false);
         var embeddings = new List<ReadOnlyMemory<float>>();
         if (generated != null)
