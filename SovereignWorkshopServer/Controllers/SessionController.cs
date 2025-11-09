@@ -39,6 +39,17 @@ public class SessionsController : ControllerBase
         var created = await _repo.CreateAsync(dto); // Call repo method
         return CreatedAtAction(nameof(Get), new { id = created.Id }, SessionResponse.FromSessionEntityDto(created)); // Return SessionResponse
     }
+    
+    // endpoint for updating session metadata
+    [HttpPut("{id:guid}")] 
+    public async Task<IActionResult> Update(Guid id, [FromBody] SessionRequest request) // Changed request type
+    {
+        if (request == null || string.IsNullOrWhiteSpace(request.Name)) return BadRequest("Name required.");
+
+        var updated = await _repo.UpdateAsync(id, request.Name, request.CurrentGhostIdentity);
+        if (!updated) return NotFound($"Session with ID {id} not found for update.");
+        return NoContent(); // 204 No Content for successful update
+    }
 
     [HttpGet]
     public async Task<IActionResult> List([FromQuery] int skip = 0, [FromQuery] int take = 100)
@@ -63,16 +74,6 @@ public class SessionsController : ControllerBase
         var ok = await _repo.DeleteAsync(id);
         if (!ok) return NotFound();
         return NoContent();
-    }
-
-    [HttpPut("{id:guid}")] // New endpoint for updating session metadata
-    public async Task<IActionResult> Update(Guid id, [FromBody] SessionRequest request) // Changed request type
-    {
-        if (request == null || string.IsNullOrWhiteSpace(request.Name)) return BadRequest("Name required.");
-
-        var updated = await _repo.UpdateAsync(id, request.Name, request.CurrentGhostIdentity);
-        if (!updated) return NotFound($"Session with ID {id} not found for update.");
-        return NoContent(); // 204 No Content for successful update
     }
 
     [HttpPost("{id:guid}/messages")]

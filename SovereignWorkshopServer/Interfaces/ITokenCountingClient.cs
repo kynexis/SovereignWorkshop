@@ -2,7 +2,7 @@ namespace SovereignWorkshopServer.Interfaces;
 
 /// <summary>
 /// Abstraction for clients that can produce an accurate token count for a vendor-specific
-/// model request. The concrete implementation may delegate to vendor SDK helpers (e.g., GeminiTokenCounter).
+/// model request. The concrete implementation may delegate to vendor SDK helpers (e.g., GoogleTokenCounter).
 /// </summary>
 public interface ITokenCountingClient
 {

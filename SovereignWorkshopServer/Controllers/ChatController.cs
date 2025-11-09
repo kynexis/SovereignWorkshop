@@ -110,15 +110,17 @@ public class ChatController : ControllerBase
 
         // Ensure sessionDataDto is available (either existing or just created)
         var sessionDataDto = sessionDto.SessionData;
-        
-        // Process attachments and create the user message DTO
-        var (userDto, processedContents) =
-            await ProcessAttachmentsAndCreateUserDto(clientDto, sessionDataDto.Id, clientMessageId, ct);
+
+        // 1) Process attachments into content parts
+        var processedContents = await ProcessAttachmentsAsync(clientDto, sessionDataDto.Id, ct);
+
+        // 2) Create user DTO from client DTO  processed contents
+        var userDto = CreateUserDto(clientDto, sessionDataDto.Id, clientMessageId, processedContents);
         sessionDataDto.Messages.Add(userDto);
 
-        // Broadcast and persist the user message
+        // 3) Broadcast and persist the user message (persistence is conditional by semantic role)
         await BroadcastUserMessage(userDto, ct);
-        await PersistUserMessage(sessionDataDto.Id, userDto);
+        await EnqueuePersistMessageAsync(sessionDataDto.Id, userDto);
 
         // RAG: Retrieve context from Codex and process it with ContextWeaver
         var userMessageText = string.Join(" ", clientDto.contents?.Select(c => c.Text) ?? Enumerable.Empty<string>());
@@ -198,7 +200,7 @@ public class ChatController : ControllerBase
 
                         // Add to in-memory session DTO and enqueue persistence (no broadcast).
                         sessionDataDto.Messages.Add(systemMsg);
-                        await PersistUserMessage(sessionDataDto.Id, systemMsg);
+                        await EnqueuePersistMessageAsync(sessionDataDto.Id, systemMsg);
                     }
                 }
             }
@@ -251,7 +253,17 @@ public class ChatController : ControllerBase
         {
             var assistantText = string.Join(" ", assistantDto.Contents.Select(c => c.Text));
             sessionDataDto.Messages.Add(assistantDto);
-            await PersistAndBroadcastAssistantMessage(sessionDataDto.Id, assistantDto, ct);
+            // Persist (if allowed by semantic role) and broadcast assistant message
+            await EnqueuePersistMessageAsync(sessionDataDto.Id, assistantDto);
+            try
+            {
+                await _hub.Clients.All.SendAsync("MessageAdded", assistantDto, sessionDataDto.Id.ToString(),
+                    assistantDto.ClientMessageId, ct);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Broadcasting assistant message via SignalR failed.");
+            }
 
             // After both user and assistant messages are added, check token count and trigger ContextWeaver if necessary.
             // The ContextWeaver will handle pruning the history.
@@ -323,15 +335,17 @@ public class ChatController : ControllerBase
         });
     }
 
-    private async Task<(ServerMessage, List<ServerMessageContentPart>)> ProcessAttachmentsAndCreateUserDto(
-        ClientRequestDto clientDto, Guid sessionId, string? clientMessageId, CancellationToken ct)
+    private async Task<List<ServerMessageContentPart>> ProcessAttachmentsAsync(
+        ClientRequestDto clientDto, Guid sessionId, CancellationToken ct)
     {
         // Convert client-provided content parts into the same shape AttachmentProcessor expects.
-        // AttachmentProcessor.ProcessAsync previously accepted CreateMessageRequest; updated to accept ClientRequestDto as well.
-        var processedContents =
-            await _attachmentProcessor.ProcessAsync(clientDto, sessionId, ct).ConfigureAwait(false);
+        var processedContents = await _attachmentProcessor.ProcessAsync(clientDto, sessionId, ct).ConfigureAwait(false);
+        return processedContents;
+    }
 
-        // Build the ServerMessage directly from client DTO and processed contents.
+    private ServerMessage CreateUserDto(ClientRequestDto clientDto, Guid sessionId, string? clientMessageId,
+        List<ServerMessageContentPart> processedContents)
+    {
         var userDto = new ServerMessage
         {
             Id = Guid.NewGuid(),
@@ -352,40 +366,9 @@ public class ChatController : ControllerBase
             CreatedUtc = ParseClientCreatedUtcToUtc.Parse(clientDto.createdUtc)
         };
 
-        return (userDto, processedContents);
+        return userDto;
     }
-
-    private async Task BroadcastUserMessage(ServerMessage user, CancellationToken ct)
-    {
-        try
-        {
-            await _hub.Clients.All.SendAsync("MessageAdded", user, user.SessionId.ToString(), user.ClientMessageId,
-                ct);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Broadcasting user message via SignalR failed.");
-        }
-    }
-
-    private async Task PersistUserMessage(Guid sessionId, ServerMessage user)
-    {
-        try
-        {
-            _logger.LogDebug("Enqueuing persistence for user message {MessageId} in session {SessionId}", user.Id, sessionId);
-            await _bgQueue.EnqueueAsync(async _ =>
-            {
-                using var scope = _scopeFactory.CreateScope();
-                var repo = scope.ServiceProvider.GetRequiredService<ISessionRepository>();
-                await repo.AppendMessageAsync(sessionId, user);
-            });
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to enqueue background persistence for user message.");
-        }
-    }
-
+    
     private ServerMessage CreateAssistantDto(Guid sessionId, string assistantText, string? ghostIdentity)
     {
         return new ServerMessage
@@ -401,24 +384,63 @@ public class ChatController : ControllerBase
         };
     }
 
-    private async Task PersistAndBroadcastAssistantMessage(Guid sessionId, ServerMessage assistant,
-        CancellationToken ct)
+    private async Task BroadcastUserMessage(ServerMessage user, CancellationToken ct)
     {
         try
         {
-            _logger.LogDebug("Enqueuing persistence for assistant message {MessageId} in session {SessionId}", assistant.Id, sessionId);
+            await _hub.Clients.All.SendAsync("MessageAdded", user, user.SessionId.ToString(), user.ClientMessageId,
+                ct);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Broadcasting user message via SignalR failed.");
+        }
+    }
+
+    /// <summary>
+    /// Enqueue message persistence if the message semantic role is allowed to be persisted.
+    /// By policy, skip persisting messages of roles: notification, error, diagnostics.
+    /// Persist user, assistant, tool, system, developer, etc.
+    /// </summary>
+    private async Task EnqueuePersistMessageAsync(Guid sessionId, ServerMessage message)
+    {
+        try
+        {
+            if (message == null) return;
+
+            var role = (message.SemanticRole ?? string.Empty).Trim();
+            if (string.IsNullOrEmpty(role))
+            {
+                role = "User";
+            }
+
+            // Roles we DO NOT persist
+            var doNotPersist = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+            {
+                "notification",
+                "error",
+                "diagnostics"
+            };
+
+            if (doNotPersist.Contains(role))
+            {
+                _logger.LogDebug("Skipping persistence for message {MessageId} with semantic role {Role}", message.Id,
+                    role);
+                return;
+            }
+
+            _logger.LogDebug("Enqueuing persistence for message {MessageId} in session {SessionId} (role={Role})",
+                message.Id, sessionId, role);
             await _bgQueue.EnqueueAsync(async _ =>
             {
                 using var scope = _scopeFactory.CreateScope();
                 var repo = scope.ServiceProvider.GetRequiredService<ISessionRepository>();
-                await repo.AppendMessageAsync(sessionId, assistant);
+                await repo.AppendMessageAsync(sessionId, message);
             });
-
-            await _hub.Clients.All.SendAsync("MessageAdded", assistant, sessionId.ToString(), assistant.ClientMessageId, ct);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to enqueue or broadcast assistant message.");
+            _logger.LogError(ex, "Failed to enqueue background persistence for message {MessageId}.", message?.Id);
         }
     }
 }

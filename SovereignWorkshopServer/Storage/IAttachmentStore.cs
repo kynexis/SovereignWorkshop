@@ -12,5 +12,5 @@ public interface IAttachmentStore
     IEnumerable<AttachmentMetadata> List();
     bool Remove(string id);
     Task DeleteAttachmentAsync(string id);
-    Task<AttachmentMetadata> SaveAttachmentAsync(string base64Data, string fileName, string contentType, Guid? sessionId); // Add this
+    Task<AttachmentMetadata> SaveAttachmentAsync(string base64Data, string fileName, string contentType, Guid? sessionId);
 }
