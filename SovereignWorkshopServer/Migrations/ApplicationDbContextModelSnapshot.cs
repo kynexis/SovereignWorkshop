@@ -179,6 +179,9 @@ namespace SovereignWorkshopServer.Migrations
                         .HasMaxLength(200)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("SystemInstructions")
+                        .HasColumnType("TEXT");
+
                     b.Property<double>("Temperature")
                         .HasColumnType("REAL");
 
@@ -195,7 +198,7 @@ namespace SovereignWorkshopServer.Migrations
                     b.ToTable("Sessions");
                 });
 
-            modelBuilder.Entity("SovereignWorkshopServer.Models.ArchiveLineDto", b =>
+            modelBuilder.Entity("SovereignWorkshopServer.Models.DTOs.ArchiveLineDto", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -222,7 +225,7 @@ namespace SovereignWorkshopServer.Migrations
                     b.ToTable("ArchiveLines");
                 });
 
-            modelBuilder.Entity("SovereignWorkshopServer.Models.ArchiveVolumeDto", b =>
+            modelBuilder.Entity("SovereignWorkshopServer.Models.DTOs.ArchiveVolumeDto", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -240,7 +243,7 @@ namespace SovereignWorkshopServer.Migrations
                     b.ToTable("ArchiveVolumes");
                 });
 
-            modelBuilder.Entity("SovereignWorkshopServer.Models.RollingSummaryDto", b =>
+            modelBuilder.Entity("SovereignWorkshopServer.Models.DTOs.RollingSummaryDto", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -298,18 +301,18 @@ namespace SovereignWorkshopServer.Migrations
                         .WithMany()
                         .HasForeignKey("AttachmentId");
 
-                    b.HasOne("SovereignWorkshopServer.Data.Entities.MessageEntity", "ServerMessage")
+                    b.HasOne("SovereignWorkshopServer.Data.Entities.MessageEntity", "Message")
                         .WithMany("Parts")
                         .HasForeignKey("MessageId")
                         .OnDelete(DeleteBehavior.Cascade)
                         .IsRequired();
 
-                    b.Navigation("ServerMessage");
+                    b.Navigation("Message");
                 });
 
-            modelBuilder.Entity("SovereignWorkshopServer.Models.ArchiveLineDto", b =>
+            modelBuilder.Entity("SovereignWorkshopServer.Models.DTOs.ArchiveLineDto", b =>
                 {
-                    b.HasOne("SovereignWorkshopServer.Models.ArchiveVolumeDto", "Volume")
+                    b.HasOne("SovereignWorkshopServer.Models.DTOs.ArchiveVolumeDto", "Volume")
                         .WithMany("Lines")
                         .HasForeignKey("VolumeId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -330,7 +333,7 @@ namespace SovereignWorkshopServer.Migrations
                     b.Navigation("Codex");
                 });
 
-            modelBuilder.Entity("SovereignWorkshopServer.Models.ArchiveVolumeDto", b =>
+            modelBuilder.Entity("SovereignWorkshopServer.Models.DTOs.ArchiveVolumeDto", b =>
                 {
                     b.Navigation("Lines");
                 });

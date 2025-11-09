@@ -37,6 +37,7 @@ public class EfSessionRepository : ISessionRepository
             CurrentGhostIdentity = dto.CurrentGhostIdentity,
             Temperature = dto.Temperature,
             TopP = dto.TopP,
+            SystemInstructions = dto.SystemInstructions
         };
 
         _db.Sessions.Add(entity);
@@ -117,7 +118,8 @@ public class EfSessionRepository : ISessionRepository
             CurrentGhostIdentity = e.CurrentGhostIdentity,
             Temperature = e.Temperature,
             TopP = e.TopP,
-            Attachments = attachments
+            Attachments = attachments,
+            SystemInstructions = e.SystemInstructions
         };
         return new SessionEntityDto(e.Id, e.Name, e.CreatedUtc, e.UpdatedUtc, e.CodexCollectionName, sessionData);
     }
@@ -133,9 +135,20 @@ public class EfSessionRepository : ISessionRepository
                 CurrentGhostIdentity = e.CurrentGhostIdentity,
                 Temperature = e.Temperature,
                 TopP = e.TopP,
+                SystemInstructions = e.SystemInstructions
             };
             return new SessionEntityDto(e.Id, e.Name, e.CreatedUtc, e.UpdatedUtc, e.CodexCollectionName, sessionData);
         });
+    }
+
+    public async Task<bool> UpdateSystemInstructionsAsync(Guid id, string? newSystemInstructions)
+    {
+        var e = await _db.Sessions.FindAsync(id);
+        if (e == null) return false;
+        e.SystemInstructions = string.IsNullOrWhiteSpace(newSystemInstructions) ? null : newSystemInstructions;
+        e.UpdatedUtc = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        return true;
     }
 
     public async Task<bool> DeleteAsync(Guid id)

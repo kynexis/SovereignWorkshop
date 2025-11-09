@@ -98,6 +98,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             b.HasKey(s => s.Id);
             b.Property(s => s.Name).HasMaxLength(200);
             b.Property(s => s.CreatedUtc).IsRequired();
+            b.Property(s => s.SystemInstructions).HasColumnType("TEXT").IsRequired(false);
             b.HasIndex(s => s.CreatedUtc);
             b.HasMany(s => s.Attachments).WithOne().HasForeignKey(a => a.SessionId).OnDelete(DeleteBehavior.Cascade); // Add cascade delete
             b.HasMany<MessageEntity>().WithOne().HasForeignKey(m => m.SessionId).OnDelete(DeleteBehavior.Cascade); // Add relationship and cascade delete for Messages

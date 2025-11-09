@@ -14,6 +14,7 @@ public class SessionEntity
     public string? CurrentGhostIdentity { get; set; }
     public double Temperature { get; set; }
     public double TopP { get; set; }
+    public string? SystemInstructions { get; set; }
 
     // The name of the ChromaDB collection associated with this session for RAG.
     // If null, no specific collection is linked.

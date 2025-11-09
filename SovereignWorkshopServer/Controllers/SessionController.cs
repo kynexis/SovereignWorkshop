@@ -1,3 +1,4 @@
+using System.Text.Json;
 using SovereignWorkshopServer.Repositories;
 using SovereignWorkshopServer.Models;
 using SovereignWorkshopServer.Models.Domain;
@@ -36,19 +37,33 @@ public class SessionsController : ControllerBase
             CurrentGhostIdentity = request.CurrentGhostIdentity, // Map CurrentGhostIdentity
         };
 
-        var created = await _repo.CreateAsync(dto); // Call repo method
-        return CreatedAtAction(nameof(Get), new { id = created.Id }, SessionResponse.FromSessionEntityDto(created)); // Return SessionResponse
+        var created = await _repo.CreateAsync(dto);
+        return CreatedAtAction(nameof(Get), new { id = created.Id }, SessionResponse.FromSessionEntityDto(created));
     }
     
     // endpoint for updating session metadata
     [HttpPut("{id:guid}")] 
-    public async Task<IActionResult> Update(Guid id, [FromBody] SessionRequest request) // Changed request type
+    public async Task<IActionResult> Update(Guid id, [FromBody] SessionRequest request)
     {
         if (request == null || string.IsNullOrWhiteSpace(request.Name)) return BadRequest("Name required.");
 
         var updated = await _repo.UpdateAsync(id, request.Name, request.CurrentGhostIdentity);
         if (!updated) return NotFound($"Session with ID {id} not found for update.");
         return NoContent(); // 204 No Content for successful update
+    }
+
+    // Patch session-level system instructions (single-source-of-truth for system prompts).
+    // Request body: { "systemInstructions": "..." }
+    [HttpPatch("{id:guid}/system-instructions")]
+    public async Task<IActionResult> UpdateSystemInstructions(Guid id, [FromBody] JsonElement body)
+    {
+        if (!body.TryGetProperty("systemInstructions", out var prop))
+            return BadRequest("systemInstructions required in body.");
+        var newSystem = prop.ValueKind == JsonValueKind.Null ? null : prop.GetString()?.Trim();
+
+        var ok = await _repo.UpdateSystemInstructionsAsync(id, newSystem);
+        if (!ok) return NotFound($"Session with ID {id} not found for update.");
+        return NoContent();
     }
 
     [HttpGet]

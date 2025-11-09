@@ -122,6 +122,43 @@ public class ChatController : ControllerBase
         await BroadcastUserMessage(userDto, ct);
         await EnqueuePersistMessageAsync(sessionDataDto.Id, userDto);
 
+        // Determine effective system instruction:
+        // - Prefer the persisted session-level instruction if present.
+        // - Otherwise fall back to incoming client instruction.
+        // If the client supplied a different instruction, update the session-level instruction (single source of truth).
+        string? sessionLevelSystem = sessionDataDto.SystemInstructions?.Trim();
+        string? incomingSystem = string.IsNullOrWhiteSpace(clientDto.systemInstructions)
+            ? null
+            : clientDto.systemInstructions.Trim();
+
+        // Decide the effective system instruction to pass to the LLM:
+        var effectiveSystemInstruction = sessionLevelSystem ?? incomingSystem;
+
+        // If the client provided a system instruction and it differs from the stored session-level one,
+        // update the session-level value (do not persist as a message).
+        if (!string.IsNullOrWhiteSpace(incomingSystem) &&
+            !string.Equals(incomingSystem, sessionLevelSystem, StringComparison.Ordinal))
+        {
+            try
+            {
+                var updateSucceeded =
+                    await _sessionRepo.UpdateSystemInstructionsAsync(sessionDataDto.Id, incomingSystem);
+                if (updateSucceeded)
+                {
+                    sessionDataDto.SystemInstructions = incomingSystem; // keep in-memory DTO up-to-date
+                    _logger.LogInformation("Updated session-level SystemInstructions for session {SessionId}.",
+                        sessionDataDto.Id);
+                    effectiveSystemInstruction = incomingSystem;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex,
+                    "Failed to update session-level system instructions for session {SessionId}. Continuing without failing request.",
+                    sessionDataDto.Id);
+            }
+        }
+
         // RAG: Retrieve context from Codex and process it with ContextWeaver
         var userMessageText = string.Join(" ", clientDto.contents?.Select(c => c.Text) ?? Enumerable.Empty<string>());
         List<string>? rawRetrievedContextChunks = null;
@@ -153,8 +190,13 @@ public class ChatController : ControllerBase
         });
 
         // Build the LLM request from the client DTO
+        // Create a small "override" ClientRequestDto that has systemInstructions set to the effective value,
+        // so BuildFromClientDto will prepend the correct system instruction into the LLM history.
+        var clientDtoEffective = clientDto with { systemInstructions = effectiveSystemInstruction };
         var llmRequest =
-            LLMRequestBuilder.BuildFromClientDto(clientDto, sessionDataDto.Messages, processedContext, overrides: null);
+            LLMRequestBuilder.BuildFromClientDto(clientDtoEffective, sessionDataDto.Messages, processedContext,
+                overrides: null);
+
         _logger.LogDebug("LLM Request History (count={Count}): {@LlmRequestHistory}", llmRequest.History.Count,
             llmRequest.History);
 

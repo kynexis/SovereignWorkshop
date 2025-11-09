@@ -10,6 +10,9 @@ public interface ISessionRepository
     Task<IEnumerable<SessionEntityDto>> ListAsync(int skip = 0, int take = 100);
     Task<bool> DeleteAsync(Guid id);
     Task<bool> UpdateAsync(Guid id, string newName, string? newCurrentGhostIdentity);
+    // Update only the session-level system instructions (single source of truth for system prompts)
+    Task<bool> UpdateSystemInstructionsAsync(Guid id, string? newSystemInstructions);
+
 
     // Append a single message to the session in an append-only way.
     // Returns true if the append succeeded.

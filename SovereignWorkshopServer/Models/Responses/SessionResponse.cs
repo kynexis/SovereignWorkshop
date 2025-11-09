@@ -16,6 +16,7 @@ public sealed record SessionResponse
     public string? CurrentGhostIdentity { get; init; }
     public double Temperature { get; init; }
     public double TopP { get; init; }
+    public string? SystemInstructions { get; init; }
     public List<AttachmentMetadata>? Attachments { get; init; }
 
     // Factory method to create from SessionEntityDto
@@ -33,6 +34,7 @@ public sealed record SessionResponse
             CurrentGhostIdentity = entityDto.SessionData.CurrentGhostIdentity,
             Temperature = entityDto.SessionData.Temperature,
             TopP = entityDto.SessionData.TopP,
+            SystemInstructions = entityDto.SessionData.SystemInstructions,
             Attachments = entityDto.SessionData.Attachments
         };
     }
