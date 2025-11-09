@@ -13,4 +13,5 @@ public interface IAttachmentStore
     bool Remove(string id);
     Task DeleteAttachmentAsync(string id);
     Task<AttachmentMetadata> SaveAttachmentAsync(string base64Data, string fileName, string contentType, Guid? sessionId);
+    Task<byte[]?> ReadAllBytesAsync(string id);
 }

@@ -130,7 +130,7 @@ builder.Services.AddHttpClient("VertexResilientClient")
     .AddPolicyHandler((sp, request) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
 
 // Register the concrete GeminiClientAdapter with a resilient HttpClient pipeline
-builder.Services.AddSingleton<GeminiClientAdapter>(sp =>
+builder.Services.AddScoped<GeminiClientAdapter>(sp =>
 {
     var cfg = sp.GetRequiredService<IConfiguration>();
     var logger = sp.GetRequiredService<ILogger<GeminiClientAdapter>>();
@@ -145,13 +145,18 @@ builder.Services.AddSingleton<GeminiClientAdapter>(sp =>
     
     // Resolve and pass the GeminiEmbeddingGenerator so the adapter is constructed with a non-null embedding generator.
     var geminiEmbeddingGenerator = sp.GetRequiredService<GeminiEmbeddingGenerator>();
+    
+    // Resolve attachment store and options for adapter (so it can send inline bytes or build URLs)
+    var attachmentStore = sp.GetRequiredService<IAttachmentStore>();
+    var attachOpts = sp.GetRequiredService<AttachmentsOptions>();
 
     // Pass the resilient factory into the client so it's used by the underlying GenerativeModel.
-    return new GeminiClientAdapter(apiKey, model, logger, resilientFactory, geminiEmbeddingGenerator);
+    return new GeminiClientAdapter(apiKey, model, logger, resilientFactory, geminiEmbeddingGenerator, attachmentStore, attachOpts);
+
 });
 
 // Register VertexAIClientAdapter (project/region-based access)
-builder.Services.AddSingleton<VertexAIClientAdapter>(sp =>
+builder.Services.AddScoped<VertexAIClientAdapter>(sp =>
 {
     var cfg = sp.GetRequiredService<IConfiguration>();
     var logger = sp.GetRequiredService<ILogger<VertexAIClientAdapter>>();
@@ -164,14 +169,18 @@ builder.Services.AddSingleton<VertexAIClientAdapter>(sp =>
     
     // Resolve and pass the VertexEmbeddingGenerator so the adapter is constructed with a non-null embedding generator.
     var vertexEmbeddingGenerator = sp.GetRequiredService<VertexEmbeddingGenerator>();
+    
+    // Resolve attachment store and options for adapter (so it can send inline bytes or build URLs)
+    var attachmentStoreV = sp.GetRequiredService<IAttachmentStore>();
+    var attachOptsV = sp.GetRequiredService<AttachmentsOptions>();
 
-    return new VertexAIClientAdapter(projectId, region, model, logger, resilientFactory, vertexEmbeddingGenerator);;
+    return new VertexAIClientAdapter(projectId, region, model, logger, resilientFactory, vertexEmbeddingGenerator, attachmentStoreV, attachOptsV);
 });
 
 // --- Embedding generator registrations ---
 // Register provider-specific embedding generators so we can resolve MEA.IEmbeddingGenerator<> to the correct implementation.
 // Register Gemini embedding generator (used when Gemini/GenerativeAI-based embeddings are desired).
-builder.Services.AddSingleton<GeminiEmbeddingGenerator>(sp =>
+builder.Services.AddScoped<GeminiEmbeddingGenerator>(sp =>
 {
     var cfg = sp.GetRequiredService<IConfiguration>();
     var httpFactory = sp.GetRequiredService<IHttpClientFactory>();
@@ -181,7 +190,7 @@ builder.Services.AddSingleton<GeminiEmbeddingGenerator>(sp =>
 });
 
 // Register Vertex embedding generator (separate robust implementation for Vertex REST predict)
-builder.Services.AddSingleton<VertexEmbeddingGenerator>(sp =>
+builder.Services.AddScoped<VertexEmbeddingGenerator>(sp =>
 {
     var cfg = sp.GetRequiredService<IConfiguration>();
     var httpFactory = sp.GetRequiredService<IHttpClientFactory>();
@@ -277,7 +286,7 @@ builder.Services.AddSingleton<Kernel>(sp =>
 
 // Register the ITokenCountingClient so consumers can depend on the interface.
 // If Vertex is enabled use Vertex adapter for token counting; otherwise use Gemini adapter.
-builder.Services.AddSingleton<ITokenCountingClient>(sp =>
+builder.Services.AddScoped<ITokenCountingClient>(sp =>
 {
     var cfg = sp.GetRequiredService<IConfiguration>();
     var llmSettingsLocal = cfg.GetSection("LLMSettings").Get<LLMSettings>() ?? new LLMSettings();
@@ -292,8 +301,8 @@ builder.Services.AddSingleton<ITokenCountingClient>(sp =>
     }
 });
 
-// Register the new abstracted LLM client based on configuration
-builder.Services.AddSingleton<ILLMClient>(sp =>
+// Register the abstracted LLM client based on configuration
+builder.Services.AddScoped<ILLMClient>(sp =>
 {
     var config = sp.GetRequiredService<IConfiguration>();
     var llmSettings = config.GetSection("LLMSettings").Get<LLMSettings>() ?? new LLMSettings();
@@ -321,7 +330,7 @@ builder.Services.AddScoped<ICodexService, CodexService>();
 
 // Register Summarizer service (use the vendor-agnostic GenericSummarizer)
 // It will use the configured ITokenCountingClient and ILLMClient (these are already wired to GeminiClientAdapter or SKClientAdapter).
-builder.Services.AddSingleton<ISummarizer>(sp =>
+builder.Services.AddScoped<ISummarizer>(sp =>
 {
     var tokenCounter = sp.GetRequiredService<ITokenCountingClient>();
     var llmClient = sp.GetRequiredService<ILLMClient>();
@@ -333,7 +342,7 @@ builder.Services.AddSingleton<ISummarizer>(sp =>
 builder.Services.AddScoped<IContextSynthesizer, ContextSynthesizer>();
 
 // Register Weaver service
-builder.Services.AddSingleton<IContextWeaver>(sp =>
+builder.Services.AddScoped<IContextWeaver>(sp =>
 {
     var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
     var summarizer = sp.GetRequiredService<ISummarizer>();

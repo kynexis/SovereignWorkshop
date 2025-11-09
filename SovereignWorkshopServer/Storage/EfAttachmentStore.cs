@@ -94,6 +94,27 @@ public class EfAttachmentStore : IAttachmentStore
         // when the parent SessionEntity is deleted. We only handle physical file deletion here.
     }
 
+    public async Task<byte[]?> ReadAllBytesAsync(string id)
+    {
+        if (string.IsNullOrWhiteSpace(id)) return null;
+
+        var e = await _db.Attachments.AsNoTracking().FirstOrDefaultAsync(a => a.Id == id).ConfigureAwait(false);
+        if (e == null) return null;
+
+        try
+        {
+            var attachmentsFolder = Path.Combine(_webHostEnvironment.ContentRootPath, "Attachments");
+            var fullPath = Path.Combine(attachmentsFolder, e.RelativePath);
+            if (!File.Exists(fullPath)) return null;
+            return await File.ReadAllBytesAsync(fullPath).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to read attachment bytes for id={Id}", id);
+            return null;
+        }
+    }
+
     public async Task<AttachmentMetadata> SaveAttachmentAsync(string base64Data, string fileName, string contentType, Guid? sessionId)
     {
         _logger.LogInformation("Starting SaveAttachmentAsync for file: {FileName}, sessionId: {SessionId}", fileName, sessionId);

@@ -40,7 +40,29 @@ public static class LLMRequestBuilder
             llm.History.Add(new LLMMessage
             {
                 Role = MessageMapper.ToLlmRole(msg.SemanticRole),
-                Content = string.Join(" ", msg.Contents.Select(c => c.Text).Where(t => !string.IsNullOrEmpty(t)))
+                // Build content composed of textual parts plus attachment markers so the LLM is aware of attachments.
+                Content = string.Join(" ", msg.Contents.Select(c =>
+                {
+                    // Prefer textual label if available
+                    var textPart = string.IsNullOrWhiteSpace(c.Text) ? null : c.Text.Trim();
+
+                    // If the content part references a saved attachment, append an attachment marker.
+                    if (!string.IsNullOrWhiteSpace(c.AttachmentId))
+                    {
+                        // c.Text often holds the filename; include that if present.
+                        var name = !string.IsNullOrWhiteSpace(textPart) ? textPart : "(attachment)";
+                        return $"{name} [Attachment:{c.AttachmentId}|{c.MediaType ?? "unknown"}]";
+                    }
+
+                    // If inline DataUri is still present (not expected after processing) include a marker
+                    if (!string.IsNullOrWhiteSpace(c.DataUri))
+                    {
+                        return $"{(textPart ?? "(inline attachment)")} [InlineAttachment:{(c.MediaType ?? "unknown")}]";
+                    }
+
+                    // fallback to plain text or empty string
+                    return textPart ?? string.Empty;
+                }).Where(s => !string.IsNullOrEmpty(s)))
             });
         }
 
