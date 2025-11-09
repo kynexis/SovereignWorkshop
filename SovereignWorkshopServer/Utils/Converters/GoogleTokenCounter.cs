@@ -6,7 +6,7 @@ using Mscc.GenerativeAI;
 
 namespace SovereignWorkshopServer.Utils.Converters;
 
-public static class GeminiTokenCounter
+public static class GoogleTokenCounter
 {
     private static readonly ConcurrentDictionary<string, int> _tokenCountCache = new();
 

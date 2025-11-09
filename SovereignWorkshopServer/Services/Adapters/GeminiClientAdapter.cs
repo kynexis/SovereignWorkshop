@@ -193,13 +193,13 @@ public sealed class GeminiClientAdapter : ITokenCountingClient, ILLMClient, IDis
         return response;
     }
 
-    // Implement new ITokenCountingClient.CountTokensAsync by delegating to GeminiTokenCounter
+    // Implement new ITokenCountingClient.CountTokensAsync by delegating to GoogleTokenCounter
     public async Task<int> CountTokensAsync(GenerateContentRequest request,
         CancellationToken cancellationToken = default)
     {
         if (_client == null)
             throw new InvalidOperationException("GenerativeModel client is not available for token counting.");
-        return await GeminiTokenCounter.CountTokensAsync(_client, request, cancellationToken).ConfigureAwait(false);
+        return await GoogleTokenCounter.CountTokensAsync(_client, request, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<int> CountTokensForMessagesAsync(IEnumerable<ServerMessage> messages, string? conversationId,

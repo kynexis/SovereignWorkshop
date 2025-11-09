@@ -203,7 +203,7 @@ public sealed class VertexAIClientAdapter : ITokenCountingClient, ILLMClient, ID
     {
         if (_client == null)
             throw new InvalidOperationException("GenerativeModel client is not available for token counting.");
-        return await GeminiTokenCounter.CountTokensAsync(_client, request, cancellationToken).ConfigureAwait(false);
+        return await GoogleTokenCounter.CountTokensAsync(_client, request, cancellationToken).ConfigureAwait(false);
     }
 
     public async Task<int> CountTokensForMessagesAsync(IEnumerable<ServerMessage> messages, string? conversationId,
