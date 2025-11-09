@@ -109,9 +109,9 @@ public class SKClientAdapter : ILLMClient, IEmbeddingProvider
     {
         if (texts == null) return Array.Empty<ReadOnlyMemory<float>>();
 
-        // Try to obtain the kernel's configured embedding generator (MEA) first.
-        // This should be the Kernel's native embedding provider and will not call back into OpenAiEmbeddingGenerator.
-        var kernelEmbeddingGenerator = _kernel.GetRequiredService<MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>>();
+        // Prefer the kernel's internal MEA IEmbeddingGenerator if present (use kernel.Services to avoid KernelException).
+        var kernelEmbeddingGenerator =
+            _kernel.Services.GetService<MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>>();
         if (kernelEmbeddingGenerator != null)
         {
             var options = new MEA.EmbeddingGenerationOptions
@@ -133,7 +133,7 @@ public class SKClientAdapter : ILLMClient, IEmbeddingProvider
             return embeddings;
         }
 
-        // Fallback: resolve MEA embedding generator from IServiceProvider, but guard against recursion (OpenAiEmbeddingGenerator).
+        // Fallback: resolve MEA embedding generator from IServiceProvider (application DI), but guard against recursion.
         var optionsFallback = new MEA.EmbeddingGenerationOptions
         {
             AdditionalProperties = new MEA.AdditionalPropertiesDictionary { { "EmbeddingType", embeddingType } }
@@ -145,14 +145,14 @@ public class SKClientAdapter : ILLMClient, IEmbeddingProvider
         if (embeddingGenerator == null)
         {
             throw new InvalidOperationException(
-                "No embedding mechanism available: Kernel has no MEA IEmbeddingGenerator and none is registered in DI.");
+                "No embedding mechanism available: Kernel has no MEA IEmbeddingGenerator and none is registered in app DI.");
         }
 
         // Prevent calling back into OpenAiEmbeddingGenerator which would cause recursion.
         if (embeddingGenerator.GetType().Name.Contains("OpenAiEmbeddingGenerator", StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException(
-                "Refusing to call OpenAiEmbeddingGenerator from SKClientAdapter to avoid recursion. Ensure Kernel's MEA embedding generator is configured for local embeddings.");
+                "Refusing to call OpenAiEmbeddingGenerator from SKClientAdapter to avoid recursion. Ensure a kernel-backed MEA embedding generator is configured when UseLocalLLM is enabled.");
         }
 
         var generatedFallback = await embeddingGenerator
