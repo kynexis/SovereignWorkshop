@@ -110,6 +110,43 @@ builder.Services.AddScoped<VertexEmbeddingGenerator>(sp =>
         logger: logger, apiKey: null);
 });
 
+// Register KernelEmbeddingGenerator (wraps kernel-registered embedding generator)
+builder.Services.AddScoped<KernelEmbeddingGenerator>();
+
+// OpenAiEmbeddingGenerator (used as MEA IEmbeddingGenerator adapter)
+builder.Services.AddScoped<OpenAiEmbeddingGenerator>();
+
+// Resolve the MEA embedding generator interface to the appropriate concrete implementation based on configuration.
+// Preference order:
+//  - Vertex -> VertexEmbeddingGenerator
+//  - Gemini -> GeminiEmbeddingGenerator
+//  - Local/kernel -> KernelEmbeddingGenerator (wraps kernel's configured MEA implementation)
+//  - Otherwise -> OpenAiEmbeddingGenerator
+builder.Services.AddScoped<MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>>(sp =>
+{
+    var cfg = sp.GetRequiredService<IConfiguration>();
+    var llmSettings = cfg.GetSection("LLMSettings").Get<LLMSettings>() ?? new LLMSettings();
+
+    if (llmSettings.UseVertexAI)
+    {
+        return sp.GetRequiredService<VertexEmbeddingGenerator>();
+    }
+
+    if (llmSettings.UseGemini)
+    {
+        return sp.GetRequiredService<GeminiEmbeddingGenerator>();
+    }
+
+    if (llmSettings.UseLocalLLM)
+    {
+        return sp.GetRequiredService<KernelEmbeddingGenerator>();
+    }
+
+    // Default: fallback to OpenAI-compatible generator
+    return sp.GetRequiredService<OpenAiEmbeddingGenerator>();
+});
+
+
 // Gemini adapter
 builder.Services.AddScoped<GeminiClientAdapter>(sp =>
 {
@@ -147,15 +184,15 @@ builder.Services.AddScoped<IEmbeddingProvider>(sp => sp.GetRequiredService<Verte
 builder.Services.AddScoped<SKClientAdapter>();
 builder.Services.AddScoped<IEmbeddingProvider>(sp => sp.GetRequiredService<SKClientAdapter>());
 
-// GenericEmbeddingGenerator (used as MEA IEmbeddingGenerator adapter)
-builder.Services.AddScoped<GenericEmbeddingGenerator>();
+// OpenAiEmbeddingGenerator (used as MEA IEmbeddingGenerator adapter)
+builder.Services.AddScoped<OpenAiEmbeddingGenerator>();
 builder.Services.AddScoped<MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>>(sp =>
 {
     var cfg = sp.GetRequiredService<IConfiguration>();
     var llmSettings = cfg.GetSection("LLMSettings").Get<LLMSettings>() ?? new LLMSettings();
     if (llmSettings.UseVertexAI) return sp.GetRequiredService<VertexEmbeddingGenerator>();
     if (llmSettings.UseGemini) return sp.GetRequiredService<GeminiEmbeddingGenerator>();
-    return sp.GetRequiredService<GenericEmbeddingGenerator>();
+    return sp.GetRequiredService<OpenAiEmbeddingGenerator>();
 });
 
 // LLM client wiring: register concrete adapters earlier, return the configured one here

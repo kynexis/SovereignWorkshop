@@ -42,7 +42,7 @@ public class SKClientAdapter : ILLMClient, IEmbeddingProvider
         }
     }
 
-    // Note: removed direct GenericEmbeddingGenerator parameter to avoid constructor-time cycle.
+    // Note: removed direct OpenAiEmbeddingGenerator parameter to avoid constructor-time cycle.
     public SKClientAdapter(Kernel kernel, ILogger<SKClientAdapter> logger, IServiceProvider serviceProvider)
     {
         _kernel = kernel;
@@ -107,33 +107,66 @@ public class SKClientAdapter : ILLMClient, IEmbeddingProvider
     public async Task<IReadOnlyList<ReadOnlyMemory<float>>> GenerateEmbeddingsAsync(IEnumerable<string> texts,
         EmbeddingType embeddingType, CancellationToken cancellationToken = default)
     {
-        // Use the provider-agnostic MEA embedding generator registered in DI.
-        var options = new MEA.EmbeddingGenerationOptions
+        if (texts == null) return Array.Empty<ReadOnlyMemory<float>>();
+
+        // Try to obtain the kernel's configured embedding generator (MEA) first.
+        // This should be the Kernel's native embedding provider and will not call back into OpenAiEmbeddingGenerator.
+        var kernelEmbeddingGenerator = _kernel.GetRequiredService<MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>>();
+        if (kernelEmbeddingGenerator != null)
+        {
+            var options = new MEA.EmbeddingGenerationOptions
+            {
+                AdditionalProperties = new MEA.AdditionalPropertiesDictionary { { "EmbeddingType", embeddingType } }
+            };
+
+            var generated = await kernelEmbeddingGenerator.GenerateAsync(texts.ToList(), options, cancellationToken)
+                .ConfigureAwait(false);
+            var embeddings = new List<ReadOnlyMemory<float>>();
+            if (generated != null)
+            {
+                foreach (var e in generated)
+                {
+                    embeddings.Add(e.Vector);
+                }
+            }
+
+            return embeddings;
+        }
+
+        // Fallback: resolve MEA embedding generator from IServiceProvider, but guard against recursion (OpenAiEmbeddingGenerator).
+        var optionsFallback = new MEA.EmbeddingGenerationOptions
         {
             AdditionalProperties = new MEA.AdditionalPropertiesDictionary { { "EmbeddingType", embeddingType } }
         };
-        // Resolve MEA embedding generator lazily (this is separate from IEmbeddingProvider).
+
         var embeddingGenerator =
             (MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>?)_serviceProvider.GetService(
                 typeof(MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>));
         if (embeddingGenerator == null)
         {
             throw new InvalidOperationException(
-                "No MEA IEmbeddingGenerator<string, Embedding<float>> is registered in DI.");
+                "No embedding mechanism available: Kernel has no MEA IEmbeddingGenerator and none is registered in DI.");
         }
 
-        var generated = await embeddingGenerator.GenerateAsync(texts.ToList(), options, cancellationToken)
-            .ConfigureAwait(false);
-        var embeddings = new List<ReadOnlyMemory<float>>();
-        if (generated != null)
+        // Prevent calling back into OpenAiEmbeddingGenerator which would cause recursion.
+        if (embeddingGenerator.GetType().Name.Contains("OpenAiEmbeddingGenerator", StringComparison.OrdinalIgnoreCase))
         {
-            foreach (var e in generated)
+            throw new InvalidOperationException(
+                "Refusing to call OpenAiEmbeddingGenerator from SKClientAdapter to avoid recursion. Ensure Kernel's MEA embedding generator is configured for local embeddings.");
+        }
+
+        var generatedFallback = await embeddingGenerator
+            .GenerateAsync(texts.ToList(), optionsFallback, cancellationToken)
+            .ConfigureAwait(false);
+        var embeddingsFallback = new List<ReadOnlyMemory<float>>();
+        if (generatedFallback != null)
+        {
+            foreach (var e in generatedFallback)
             {
-                // Embedding<T>.Vector is ReadOnlyMemory<T>
-                embeddings.Add(e.Vector);
+                embeddingsFallback.Add(e.Vector);
             }
         }
 
-        return embeddings;
+        return embeddingsFallback;
     }
 }

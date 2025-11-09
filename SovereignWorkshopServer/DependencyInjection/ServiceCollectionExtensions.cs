@@ -16,8 +16,8 @@ public static class ServiceCollectionExtensions
     {
         var chromaEndpoint = configuration?["Chroma:Endpoint"] ?? "http://127.0.0.1:8000";
 
-        // Register GenericEmbeddingGenerator to use the ILLMClient for embeddings
-        services.AddScoped<IEmbeddingGenerator<string, Embedding<float>>, GenericEmbeddingGenerator>();
+        // Register OpenAiEmbeddingGenerator to use the ILLMClient for embeddings
+        services.AddScoped<IEmbeddingGenerator<string, Embedding<float>>, OpenAiEmbeddingGenerator>();
 
         services.AddHttpClient<ChromaClient>(client =>
         {

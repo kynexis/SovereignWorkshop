@@ -7,13 +7,13 @@ using System.Threading.Tasks;
 
 namespace SovereignWorkshopServer.Services.Adapters;
 
-public class GenericEmbeddingGenerator : IEmbeddingGenerator<string, Embedding<float>>
+public class OpenAiEmbeddingGenerator : IEmbeddingGenerator<string, Embedding<float>>
 {
     private readonly IEmbeddingProvider _embeddingProvider;
     private bool _disposed;
 
     // Now depends on the extracted IEmbeddingProvider (no direct ILLMClient dependency).
-    public GenericEmbeddingGenerator(IEmbeddingProvider embeddingProvider)
+    public OpenAiEmbeddingGenerator(IEmbeddingProvider embeddingProvider)
     {
         _embeddingProvider = embeddingProvider ?? throw new ArgumentNullException(nameof(embeddingProvider));
     }
