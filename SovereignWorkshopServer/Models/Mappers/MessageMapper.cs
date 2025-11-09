@@ -79,9 +79,12 @@ public static class MessageMapper
     {
         return semanticRole.ToLowerInvariant() switch
         {
-            "assistant" => "assistant",
+            "assistant" or "model" => "assistant",
             "system" => "system",
             "developer" => "developer",
+            "error" => "error",
+            "notification" => "notification",
+            "diagnostics" => "diagnostics",
             _ => "user"
         };
     }

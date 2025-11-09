@@ -170,12 +170,12 @@ export const useChatStore = create<ChatStore>((set, get) => ({
         try { localStorage.setItem('currentChatSessionId', created.id) } catch { /* ignore */ }
         const dtoMessages: MessageDto[] = store.messages.map((m) => ({
             id: m.id,
-            semanticRole: m.role === 'user' ? 'User' : m.role === 'assistant' ? 'Assistant' : m.role === 'tool' ? 'Tool' : 'System',
+            semanticRole: m.role === 'user' ? 'User' : m.role === 'assistant' ? 'Assistant' : 'User',
             contents: [{ text: m.text }],
             createdUtc: m.createdAt,
-            isForModel: m.role === 'user' || m.role === 'assistant' || m.role === 'tool',
-            isTransient: m.role === 'system' || m.role === 'developer' || m.role === 'tool',
-            doNotSummarize: m.role === 'system' || m.role === 'developer' || m.role === 'tool',
+            isForModel: m.role === 'user' || m.role === 'assistant' || m.role === 'system' || m.role === 'tool',
+            isTransient: m.role === 'system' || m.role === 'developer' || m.role === 'tool' || m.role === 'diagnostics',
+            doNotSummarize: m.role === 'system' || m.role === 'developer' || m.role === 'tool' || m.role === 'notification' || m.role === 'diagnostics',
         }))
         if (dtoMessages.length > 0) {
             await api.appendMessagesToSession(created.id, dtoMessages)

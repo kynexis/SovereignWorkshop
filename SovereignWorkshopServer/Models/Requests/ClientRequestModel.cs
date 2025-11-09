@@ -13,7 +13,7 @@ public sealed record ClientRequestModel
     }
 
     public Guid Id { get; init; }
-    public string SemanticRole { get; init; } = "User"; // e.g. "User", "Assistant", "System", "Tool"
+    public string SemanticRole { get; init; } = "User"; // e.g. "User", "Assistant", "Tool", "System", "Developer", "Error", "Notification", "Diagnostics"
     public List<ServerMessageContentPart> Contents { get; init; } = new();
     public string? GhostIdentity { get; init; }
     public bool IsTransient { get; init; }
@@ -21,6 +21,6 @@ public sealed record ClientRequestModel
     public bool IsForModel { get; init; } = true;
     public List<string>? AttachmentBookmarks { get; init; } = new();
     public string? ClientMessageId { get; set; }
-    public DateTime CreatedUtc { get; init; } = DateTime.UtcNow;
+    public DateTime CreatedUtc { get; init; }
     public DateTime? UpdatedUtc { get; init; }
 }
