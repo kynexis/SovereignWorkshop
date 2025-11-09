@@ -13,7 +13,7 @@ namespace SovereignWorkshopServer.Services.Adapters;
 /// - Authentication is expected to be provided via Application Default Credentials (ADC) in production, but an API key may be accepted if provided.
 /// See Vertex AI docs for get-text-embeddings / predict usage for details [[1]](https://docs.cloud.google.com/vertex-ai/generative-ai/docs/embeddings/get-text-embeddings).
 /// </summary>
-public sealed class VertexEmbeddingGenerator : MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>, IDisposable
+public sealed class VertexEmbeddingGenerator : MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>
 {
     private readonly IHttpClientFactory _httpClientFactory;
     private readonly ILogger<VertexEmbeddingGenerator> _logger;

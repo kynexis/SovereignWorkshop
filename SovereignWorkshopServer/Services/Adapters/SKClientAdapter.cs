@@ -1,21 +1,22 @@
-using Microsoft.SemanticKernel;
-using Microsoft.SemanticKernel.ChatCompletion;
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Threading;
 using Microsoft.Extensions.Logging;
+using Microsoft.SemanticKernel.Embeddings;
+using Microsoft.SemanticKernel;
+using Microsoft.SemanticKernel.ChatCompletion;
+using MEA = Microsoft.Extensions.AI;
 using SovereignWorkshopServer.Interfaces;
 using SovereignWorkshopServer.Models.Domain;
 using SovereignWorkshopServer.Models.Requests;
 using SovereignWorkshopServer.Models.Responses;
 using SovereignWorkshopServer.Utils;
-using Microsoft.SemanticKernel.Embeddings;
-using MEA = Microsoft.Extensions.AI;
 
 namespace SovereignWorkshopServer.Services.Adapters;
 
-public class SKClientAdapter : ILLMClient
+public class SKClientAdapter : ILLMClient, IEmbeddingProvider
 {
     private readonly Kernel _kernel;
     private readonly ILogger<SKClientAdapter> _logger;
@@ -79,7 +80,8 @@ public class SKClientAdapter : ILLMClient
 
         AdapterMappingHelper.ApplyToolFlags(request.ModelSettings, _logger);
 
-        _logger.LogDebug("SKClientAdapter: Sending ChatHistory with {Count} messages. Resolved settings: temperature={Temp}, topP={TopP}, maxTokens={MaxTokens}, topK={TopK}, stream={Stream}",
+        _logger.LogDebug(
+            "SKClientAdapter: Sending ChatHistory with {Count} messages. Resolved settings: temperature={Temp}, topP={TopP}, maxTokens={MaxTokens}, topK={TopK}, stream={Stream}",
             request.History.Count, temperature, topP, maxTokens, topK, stream);
 
         var result = await chatService.GetChatMessageContentAsync(history, null, _kernel, cancellationToken);
@@ -105,17 +107,21 @@ public class SKClientAdapter : ILLMClient
     public async Task<IReadOnlyList<ReadOnlyMemory<float>>> GenerateEmbeddingsAsync(IEnumerable<string> texts,
         EmbeddingType embeddingType, CancellationToken cancellationToken = default)
     {
-        // Resolve the MEA embedding generator lazily from the service provider to avoid constructor-time circular dependency.
-        var embeddingGenerator = (MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>?)_serviceProvider.GetService(typeof(MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>));
-        if (embeddingGenerator == null)
-        {
-            throw new InvalidOperationException("No embedding generator is registered in DI.");
-        }
-
+        // Use the provider-agnostic MEA embedding generator registered in DI.
         var options = new MEA.EmbeddingGenerationOptions
         {
             AdditionalProperties = new MEA.AdditionalPropertiesDictionary { { "EmbeddingType", embeddingType } }
         };
+        // Resolve MEA embedding generator lazily (this is separate from IEmbeddingProvider).
+        var embeddingGenerator =
+            (MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>?)_serviceProvider.GetService(
+                typeof(MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>));
+        if (embeddingGenerator == null)
+        {
+            throw new InvalidOperationException(
+                "No MEA IEmbeddingGenerator<string, Embedding<float>> is registered in DI.");
+        }
+
         var generated = await embeddingGenerator.GenerateAsync(texts.ToList(), options, cancellationToken)
             .ConfigureAwait(false);
         var embeddings = new List<ReadOnlyMemory<float>>();

@@ -22,7 +22,7 @@ namespace SovereignWorkshopServer.Services.Adapters;
 /// VertexAIClientAdapter - adapter for Vertex AI / Gemini via the same GenerativeModel surface.
 /// Mirrors the GeminiClientAdapter public API so it can be used interchangeably where ILLMClient/ITokenCountingClient are required.
 /// </summary>
-public sealed class VertexAIClientAdapter : ITokenCountingClient, ILLMClient, IDisposable
+public sealed class VertexAIClientAdapter : ITokenCountingClient, ILLMClient, IEmbeddingProvider, IDisposable
 {
     private readonly GenerativeModel _client;
     private readonly ILogger<VertexAIClientAdapter> _logger;
@@ -50,11 +50,8 @@ public sealed class VertexAIClientAdapter : ITokenCountingClient, ILLMClient, ID
         Model = model ?? "gemini-2.5-flash";
         ProjectId = projectId;
         Region = region;
-
-        // Use the Vertex-specific constructor on GenerativeModel via GoogleAI.
-        // The library exposes an overload that accepts projectId and region (no API key).
+        
         var vertexAi = new VertexAI(projectId: ProjectId, region: Region, httpClientFactory: httpClientFactory);
-        // Use the Vertex-specific constructor that takes projectId, region and model.
         _client = vertexAi.GenerativeModel(model: Model);
 
         _logger.LogDebug("VertexAIClientAdapter created for Project={Project}, Region={Region}, Model={Model}",
@@ -366,16 +363,6 @@ public sealed class VertexAIClientAdapter : ITokenCountingClient, ILLMClient, ID
             CreatedUtc = DateTime.UtcNow,
             ClientMessageId = null
         };
-    }
-
-    public async Task<GenerateContentResponse> GetResponseAsync(
-        GenerateContentRequest request,
-        RequestOptions? requestOptions = null,
-        CancellationToken cancellationToken = default)
-    {
-        if (_client == null) throw new InvalidOperationException("Vertex GenerativeModel client unavailable.");
-        var response = await _client.GenerateContent(request, requestOptions, cancellationToken).ConfigureAwait(false);
-        return response;
     }
 
     public async Task<int> CountTokensAsync(GenerateContentRequest request,

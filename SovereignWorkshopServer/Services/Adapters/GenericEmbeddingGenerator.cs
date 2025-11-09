@@ -9,50 +9,48 @@ namespace SovereignWorkshopServer.Services.Adapters;
 
 public class GenericEmbeddingGenerator : IEmbeddingGenerator<string, Embedding<float>>
 {
-    private readonly IServiceProvider _serviceProvider;
+    private readonly IEmbeddingProvider _embeddingProvider;
     private bool _disposed;
 
-    // Resolve ILLMClient lazily from the provider to avoid constructor-time circular dependency.
-    public GenericEmbeddingGenerator(IServiceProvider serviceProvider)
+    // Now depends on the extracted IEmbeddingProvider (no direct ILLMClient dependency).
+    public GenericEmbeddingGenerator(IEmbeddingProvider embeddingProvider)
     {
-        _serviceProvider = serviceProvider ?? throw new ArgumentNullException(nameof(serviceProvider));
+        _embeddingProvider = embeddingProvider ?? throw new ArgumentNullException(nameof(embeddingProvider));
     }
 
     public IReadOnlyDictionary<string, string> Attributes
     {
         get
         {
-            // Try to provide attributes by resolving the current ILLMClient if available.
-            var client = (ILLMClient?)_serviceProvider.GetService(typeof(ILLMClient));
-            return client?.Attributes ?? new Dictionary<string, string>();
+            // No strong Attributes source here; return empty dictionary by default.
+            return new Dictionary<string, string>();
         }
     }
 
-    public async Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(IEnumerable<string> data, EmbeddingGenerationOptions? options = null, CancellationToken cancellationToken = default)
+    public async Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(IEnumerable<string> data,
+        EmbeddingGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
-        // Resolve the current ILLM client from DI at call time.
-        var llmClient = (ILLMClient?)_serviceProvider.GetService(typeof(ILLMClient));
-        if (llmClient == null)
-        {
-            throw new InvalidOperationException("No ILLMClient is registered in DI. Ensure an ILLMClient implementation is registered for the current scope.");
-        }
+        if (data == null) throw new ArgumentNullException(nameof(data));
 
         // Determine EmbeddingType based on options or default to Document
         EmbeddingType embeddingType = EmbeddingType.Document;
-        if (options?.AdditionalProperties?.TryGetValue("EmbeddingType", out var typeObj) == true && typeObj is EmbeddingType typeValue)
+        if (options?.AdditionalProperties?.TryGetValue("EmbeddingType", out var typeObj) == true &&
+            typeObj is EmbeddingType typeValue)
         {
             embeddingType = typeValue;
         }
 
-        var embeddings = await llmClient.GenerateEmbeddingsAsync(data, embeddingType, cancellationToken).ConfigureAwait(false);
+        var embeddings = await _embeddingProvider.GenerateEmbeddingsAsync(data, embeddingType, cancellationToken)
+            .ConfigureAwait(false);
 
-        // Map to MEA GeneratedEmbeddings<Embedding<float>>
-        return new GeneratedEmbeddings<Embedding<float>>(embeddings.Select(e => new Embedding<float>(e.ToArray())).ToList());
+        return new GeneratedEmbeddings<Embedding<float>>(embeddings.Select(e => new Embedding<float>(e.ToArray()))
+            .ToList());
     }
 
-    public object? GetService(Type serviceType, object? serviceKey) => serviceType?.IsInstanceOfType(this) is true ? this : null;
+    public object? GetService(Type serviceType, object? serviceKey) =>
+        serviceType?.IsInstanceOfType(this) is true ? this : null;
 
-    // Generator does not own the ILLMClient lifetime, so Dispose is a safe no-op.
+    // Generator doesn't own the provider lifetime; dispose is a safe no-op (idempotent).
     public void Dispose()
     {
         if (_disposed) return;

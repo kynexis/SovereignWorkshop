@@ -12,7 +12,7 @@ using SovereignWorkshopServer.Utils.Converters;
 
 namespace SovereignWorkshopServer.Services.Adapters;
 
-public sealed class GeminiClientAdapter : ITokenCountingClient, ILLMClient, IDisposable
+public sealed class GeminiClientAdapter : ITokenCountingClient, ILLMClient, IEmbeddingProvider ,IDisposable
 {
     private readonly GenerativeModel _client;
     private readonly ILogger<GeminiClientAdapter> _logger;
@@ -357,17 +357,6 @@ public sealed class GeminiClientAdapter : ITokenCountingClient, ILLMClient, IDis
             CreatedUtc = DateTime.UtcNow,
             ClientMessageId = null
         };
-    }
-
-    public async Task<GenerateContentResponse> GetResponseAsync(
-        GenerateContentRequest request,
-        RequestOptions? requestOptions = null,
-        CancellationToken cancellationToken = default)
-    {
-        if (_client == null) throw new InvalidOperationException();
-
-        var response = await _client.GenerateContent(request, requestOptions, cancellationToken);
-        return response;
     }
 
     // Implement new ITokenCountingClient.CountTokensAsync by delegating to GoogleTokenCounter
