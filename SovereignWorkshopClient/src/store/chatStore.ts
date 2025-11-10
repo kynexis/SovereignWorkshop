@@ -187,8 +187,8 @@ export const useChatStore = create<ChatStore>((set, get) => ({
             contents: [{ text: m.text }],
             createdUtc: m.createdAt,
             isForModel: m.role === 'user' || m.role === 'assistant' || m.role === 'system' || m.role === 'tool',
-            isTransient: m.role === 'system' || m.role === 'developer' || m.role === 'tool' || m.role === 'diagnostics',
-            doNotSummarize: m.role === 'system' || m.role === 'developer' || m.role === 'tool' || m.role === 'notification' || m.role === 'diagnostics',
+            isTransient: m.role === 'system' || m.role === 'developer' || m.role === 'error' || m.role === 'diagnostics',
+            doNotSummarize: m.role === 'system' || m.role === 'developer' || m.role === 'error' || m.role === 'tool' || m.role === 'notification' || m.role === 'diagnostics',
         }))
         if (dtoMessages.length > 0) {
             await api.appendMessagesToSession(created.id, dtoMessages)

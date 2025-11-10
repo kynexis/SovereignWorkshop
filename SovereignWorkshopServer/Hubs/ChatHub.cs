@@ -2,8 +2,10 @@ using Newtonsoft.Json;
 using SovereignWorkshopServer.Interfaces;
 using SovereignWorkshopServer.Models.Domain;
 using SovereignWorkshopServer.Models.Internal;
+using SovereignWorkshopServer.Models.Requests;
 using SovereignWorkshopServer.Repositories;
 using SovereignWorkshopServer.Policies;
+using SovereignWorkshopServer.Services;
 
 namespace SovereignWorkshopServer.Hubs;
 
@@ -11,35 +13,39 @@ public class ChatHub : Hub
 {
     private readonly ILogger<ChatHub> _logger;
     private readonly IMcpService _mcpService;
-    private readonly ISessionRepository _sessionRepository; // Changed from IMessageRepository
+    private readonly ISessionRepository _sessionRepository;
     private readonly ToolExecutionPolicyProvider _policyProvider;
+    private readonly ChatRequestHandler _chatRequestHandler;
 
-    public ChatHub(ILogger<ChatHub> logger, IMcpService mcpService, ISessionRepository sessionRepository, ToolExecutionPolicyProvider policyProvider) // Changed constructor
+    public ChatHub(ILogger<ChatHub> logger, IMcpService mcpService, ISessionRepository sessionRepository,
+        ToolExecutionPolicyProvider policyProvider, ChatRequestHandler chatRequestHandler)
     {
         _logger = logger;
         _mcpService = mcpService;
-        _sessionRepository = sessionRepository; // Assigned to new repo
+        _sessionRepository = sessionRepository;
         _policyProvider = policyProvider;
+        _chatRequestHandler = chatRequestHandler;
     }
 
-    // Example: client calls "SendMessage" -> server broadcasts "MessageReceived"
-    public async Task SendMessage(string user, string message)
+    // allow clients to send a full chat request via SignalR. Returns a lightweight ack.
+    public async Task<object> SendChat(ClientRequestDto clientDto)
     {
-        // You can add server-side handling, persistence, model calls, etc. here
-        await Clients.All.SendAsync("MessageReceived", user, message);
+        // Delegate to the ChatRequestHandler which mirrors the old ChatController flow.
+        // We return a small ack object containing sessionId, sessionName and clientMessageId to preserve client behaviors.
+        var ct = Context.ConnectionAborted;
+        var ack = await _chatRequestHandler.ProcessClientRequestAsync(clientDto, ct).ConfigureAwait(false);
+        return new
+        {
+            sessionId = ack.SessionId.ToString(),
+            sessionName = ack.SessionName,
+            clientMessageId = ack.ClientMessageId
+        };
     }
 
     // Example: send partial streaming updates (if you implement token streaming)
     public async Task StreamToken(string conversationId, string token)
     {
         await Clients.Group(conversationId).SendAsync("Token", token);
-    }
-
-    // You can override OnConnectedAsync/OnDisconnectedAsync as needed to manage groups/sessions
-    public override Task OnConnectedAsync()
-    {
-        // Optionally associate connection with user/session
-        return base.OnConnectedAsync();
     }
     
     // Placeholder / minimal MCP integration:
@@ -74,7 +80,7 @@ public class ChatHub : Hub
         {
             Id = Guid.NewGuid(),
             SemanticRole = "tool",
-            Contents = new List<ServerMessageContentPart> { new ServerMessageContentPart(resultJson) },
+            Contents = new List<ServerMessageContentPart> { new(resultJson) },
             GhostIdentity = null,
             IsTransient = false,
             DoNotSummarize = false,

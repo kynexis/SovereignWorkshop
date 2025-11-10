@@ -1,0 +1,468 @@
+using System.Text;
+using System.Globalization;
+using Microsoft.AspNetCore.SignalR;
+using SovereignWorkshopServer.Models.Requests;
+using SovereignWorkshopServer.Repositories;
+using SovereignWorkshopServer.Hubs;
+using SovereignWorkshopServer.Configuration;
+using SovereignWorkshopServer.Data;
+using SovereignWorkshopServer.Interfaces;
+using SovereignWorkshopServer.Models.Domain;
+using SovereignWorkshopServer.Models.DTOs;
+using SovereignWorkshopServer.Models.Internal;
+using SovereignWorkshopServer.Models.Mappers;
+using SovereignWorkshopServer.Services.Adapters;
+using SovereignWorkshopServer.Storage;
+using SovereignWorkshopServer.Utils;
+using SovereignWorkshopServer.Utils.BackgroundQueue;
+using SovereignWorkshopServer.Utils.Converters;
+
+namespace SovereignWorkshopServer.Services
+{
+    // Lightweight ack returned to hub caller
+    public sealed record ChatHubAck(Guid SessionId, string? SessionName, string? ClientMessageId);
+
+    /// <summary>
+    /// Centralized handler that processes an incoming ClientRequestDto and performs:
+    /// - session retrieval/creation
+    /// - attachment processing
+    /// - broadcasting user message
+    /// - enqueuing persistence
+    /// - RAG/context synthesis
+    /// - building LLM request and calling adapters
+    /// - persisting and broadcasting assistant message
+    /// This is a direct-purpose refactor of ChatController.Post so Hub can call the same logic.
+    /// </summary>
+    public class ChatRequestHandler
+    {
+        private readonly ILLMClient _chatClient;
+        private readonly ILogger<ChatRequestHandler> _logger;
+        private readonly ISessionRepository _sessionRepo;
+        private readonly IServiceScopeFactory _scopeFactory;
+        private readonly IHubContext<ChatHub> _hub;
+        private readonly IAttachmentStore _attachmentStore;
+        private readonly IAttachmentProcessor _attachmentProcessor;
+        private readonly AttachmentsOptions _attachOpts;
+        private readonly IBackgroundTaskQueue _bgQueue;
+        private readonly ApplicationDbContext _db;
+        private readonly ICodexService? _codexService;
+        private readonly IContextWeaver _contextWeaver;
+        private readonly IContextSynthesizer _contextSynthesizer;
+        private readonly IDiagnosticsService _diagnosticsService;
+
+        public ChatRequestHandler(ILLMClient chatClient, ILogger<ChatRequestHandler> logger,
+            ISessionRepository sessionRepo, IHubContext<ChatHub> hub,
+            IAttachmentStore attachmentStore, AttachmentsOptions attachOpts, IBackgroundTaskQueue bgQueue,
+            IServiceScopeFactory scopeFactory, ApplicationDbContext db, IServiceProvider serviceProvider,
+            IContextWeaver contextWeaver, IContextSynthesizer contextSynthesizer, IDiagnosticsService diagnosticsService, IAttachmentProcessor attachmentProcessor)
+        {
+            _chatClient = chatClient;
+            _logger = logger;
+            _sessionRepo = sessionRepo;
+            _hub = hub;
+            _attachmentStore = attachmentStore;
+            _attachmentProcessor = attachmentProcessor;
+            _attachOpts = attachOpts;
+            _bgQueue = bgQueue;
+            _scopeFactory = scopeFactory;
+            _db = db;
+            _codexService = serviceProvider.GetService(typeof(ICodexService)) as ICodexService;
+            _contextWeaver = contextWeaver;
+            _contextSynthesizer = contextSynthesizer;
+            _diagnosticsService = diagnosticsService;
+        }
+
+        /// <summary>
+        /// Processes the full ClientRequestDto and returns a ChatHubAck. The operation will perform
+        /// broadcasting and queuing of persistence; it will also call the configured LLM adapter to
+        /// generate an assistant reply that is persisted and broadcast.
+        /// </summary>
+        public async Task<ChatHubAck> ProcessClientRequestAsync(ClientRequestDto clientDto, CancellationToken ct = default)
+        {
+            if (clientDto == null) throw new ArgumentNullException(nameof(clientDto));
+
+            Guid? sessionId = null;
+            if (!string.IsNullOrWhiteSpace(clientDto.sessionId) &&
+                Guid.TryParse(clientDto.sessionId, out var parsedFromBody))
+            {
+                sessionId = parsedFromBody;
+            }
+
+            var clientMessageId = string.IsNullOrWhiteSpace(clientDto.clientMessageId) ? null : clientDto.clientMessageId;
+
+            // Retrieve or create session
+            SessionEntityDto? sessionDto = null;
+            if (sessionId.HasValue && sessionId.Value != Guid.Empty)
+            {
+                sessionDto = await _sessionRepo.GetByIdAsync(sessionId.Value).ConfigureAwait(false);
+            }
+
+            if (sessionDto == null)
+            {
+                var newInternal = await CreateNewSessionInternalDtoAsync(clientDto.ghostIdentity,
+                    id: sessionId.HasValue && sessionId.Value != Guid.Empty ? sessionId.Value : null).ConfigureAwait(false);
+                sessionDto = await _sessionRepo.CreateAsync(newInternal).ConfigureAwait(false);
+                _logger.LogInformation("Created new session {SessionId} for incoming chat request.", sessionDto.Id);
+            }
+
+            var sessionDataDto = sessionDto.SessionData;
+
+            // 1) Process attachments into content parts
+            var processedContents = await ProcessAttachmentsAsync(clientDto, sessionDataDto.Id, ct).ConfigureAwait(false);
+
+            // 2) Create user DTO from client DTO and add to in-memory session
+            var userDto = CreateUserDto(clientDto, sessionDataDto.Id, clientMessageId, processedContents);
+            sessionDataDto.Messages.Add(userDto);
+
+            // 3) Broadcast and persist the user message (persistence is queued)
+            await BroadcastUserMessage(userDto, ct).ConfigureAwait(false);
+            await EnqueuePersistMessageAsync(sessionDataDto.Id, userDto).ConfigureAwait(false);
+
+            // Determine effective system instruction (session-level preferred)
+            string? sessionLevelSystem = sessionDataDto.SystemInstructions?.Trim();
+            string? incomingSystem = string.IsNullOrWhiteSpace(clientDto.systemInstructions)
+                ? null
+                : clientDto.systemInstructions.Trim();
+            var effectiveSystemInstruction = sessionLevelSystem ?? incomingSystem;
+
+            if (!string.IsNullOrWhiteSpace(incomingSystem) &&
+                !string.Equals(incomingSystem, sessionLevelSystem, StringComparison.Ordinal))
+            {
+                try
+                {
+                    var updateSucceeded =
+                        await _sessionRepo.UpdateSystemInstructionsAsync(sessionDataDto.Id, incomingSystem).ConfigureAwait(false);
+                    if (updateSucceeded)
+                    {
+                        sessionDataDto.SystemInstructions = incomingSystem;
+                        effectiveSystemInstruction = incomingSystem;
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex,
+                        "Failed to update session-level system instructions for session {SessionId}. Continuing without failing request.",
+                        sessionDataDto.Id);
+                }
+            }
+
+            // RAG: Retrieve context from Codex and process it with ContextWeaver
+            var userMessageText = string.Join(" ", clientDto.contents?.Select(c => c.Text) ?? Enumerable.Empty<string>());
+            List<string>? rawRetrievedContextChunks = null;
+            string processedContext = string.Empty;
+
+            if (!string.IsNullOrWhiteSpace(sessionDto.CodexCollectionName) && _codexService != null)
+            {
+                rawRetrievedContextChunks = await _codexService.GetContextForMessageAsync(sessionDto.CodexCollectionName,
+                    userMessageText, clientDto.modelSettings?.minRelevanceScore ?? 0.0, ct).ConfigureAwait(false);
+
+                if (rawRetrievedContextChunks != null && rawRetrievedContextChunks.Any())
+                {
+                    var mappedModelSettings = ModelSettingsMapper.Map(clientDto.modelSettings);
+                    processedContext = await _contextSynthesizer.ProcessAndInjectContextAsync(rawRetrievedContextChunks,
+                        userMessageText, sessionDataDto.Messages, mappedModelSettings, ct).ConfigureAwait(false);
+                }
+            }
+
+            _diagnosticsService.LogRagOperation(new RagOperationDto
+            {
+                UserQuery = userMessageText,
+                RawChunks = rawRetrievedContextChunks ?? new List<string>(),
+                ProcessedContext = processedContext
+            });
+
+            // Build the LLM request from the client DTO (with effective system instructions)
+            var clientDtoEffective = clientDto with { systemInstructions = effectiveSystemInstruction };
+            var llmRequest =
+                LLMRequestBuilder.BuildFromClientDto(clientDtoEffective, sessionDataDto.Messages, processedContext,
+                    overrides: null);
+
+            _logger.LogDebug("LLM Request History (count={Count}): {@LlmRequestHistory}", llmRequest.History.Count,
+                llmRequest.History);
+
+            // Persist synthesized system context if injected and not already persisted
+            try
+            {
+                if (!string.IsNullOrWhiteSpace(processedContext))
+                {
+                    var markerContent = $"[Retrieved Context]\n{processedContext.Trim()}";
+                    var injectedInHistory = llmRequest.History.Any(h =>
+                        string.Equals(h.Role ?? string.Empty, "system", StringComparison.OrdinalIgnoreCase)
+                        && string.Equals((h.Content ?? string.Empty).Trim(), markerContent,
+                            StringComparison.OrdinalIgnoreCase));
+
+                    if (injectedInHistory)
+                    {
+                        var alreadyPersisted = sessionDataDto.Messages.Any(m =>
+                            string.Equals(m.SemanticRole ?? string.Empty, "System", StringComparison.OrdinalIgnoreCase)
+                            && string.Equals(
+                                string.Join(" ",
+                                    m.Contents?.Select(c => c.Text).Where(t => !string.IsNullOrEmpty(t)) ??
+                                    Enumerable.Empty<string>()).Trim(),
+                                processedContext.Trim(), StringComparison.OrdinalIgnoreCase));
+
+                        if (!alreadyPersisted)
+                        {
+                            var systemMsg = new ServerMessage
+                            {
+                                Id = Guid.NewGuid(),
+                                SessionId = sessionDataDto.Id,
+                                SemanticRole = "System",
+                                Contents = new List<ServerMessageContentPart>
+                                    { new ServerMessageContentPart(processedContext) },
+                                GhostIdentity = sessionDataDto.CurrentGhostIdentity,
+                                IsTransient = true,
+                                DoNotSummarize = true,
+                                IsForModel = true,
+                                ClientMessageId = null,
+                                CreatedUtc = DateTime.UtcNow
+                            };
+
+                            sessionDataDto.Messages.Add(systemMsg);
+                            await EnqueuePersistMessageAsync(sessionDataDto.Id, systemMsg).ConfigureAwait(false);
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to persist synthesized system context for session {SessionId}",
+                    sessionDataDto.Id);
+            }
+
+            // Call the LLM client and build assistant DTO
+            ServerMessage assistantDto;
+            try
+            {
+                if (_chatClient is GeminiClientAdapter geminiAdapter)
+                {
+                    assistantDto = await geminiAdapter.GetAssistantServerMessageAsync(
+                        llmRequest,
+                        sessionDataDto.Id,
+                        sessionDataDto.CurrentGhostIdentity,
+                        clientMessageId,
+                        ct).ConfigureAwait(false);
+                }
+                else if (_chatClient is VertexAIClientAdapter vertexAdapter)
+                {
+                    assistantDto = await vertexAdapter.GetAssistantServerMessageAsync(
+                        llmRequest,
+                        sessionDataDto.Id,
+                        sessionDataDto.CurrentGhostIdentity,
+                        clientMessageId,
+                        ct).ConfigureAwait(false);
+                }
+                else
+                {
+                    var chatResponse = await _chatClient.GetResponseAsync(llmRequest, ct).ConfigureAwait(false);
+                    assistantDto = CreateAssistantDto(sessionDataDto.Id, chatResponse.Content,
+                        sessionDataDto.CurrentGhostIdentity);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Chat client call failed.");
+                // Broadcast an error message to caller and return ack with session info.
+                var errMsg = new ServerMessage
+                {
+                    Id = Guid.NewGuid(),
+                    SessionId = sessionDataDto.Id,
+                    SemanticRole = "error",
+                    Contents = new List<ServerMessageContentPart> { new ServerMessageContentPart("Chat client call failed") },
+                    GhostIdentity = sessionDataDto.CurrentGhostIdentity,
+                    CreatedUtc = DateTime.UtcNow,
+                    ClientMessageId = clientMessageId
+                };
+
+                await EnqueuePersistMessageAsync(sessionDataDto.Id, errMsg).ConfigureAwait(false);
+                try
+                {
+                    await _hub.Clients.All.SendAsync("MessageAdded", errMsg, sessionDataDto.Id.ToString(), clientMessageId, ct).ConfigureAwait(false);
+                }
+                catch
+                {
+                    // best-effort
+                }
+
+                return new ChatHubAck(sessionDataDto.Id, sessionDataDto.Name, clientMessageId);
+            }
+
+            // Process and persist the assistant's response
+            if (assistantDto != null)
+            {
+                var assistantText = string.Join(" ", assistantDto.Contents.Select(c => c.Text));
+                sessionDataDto.Messages.Add(assistantDto);
+                await EnqueuePersistMessageAsync(sessionDataDto.Id, assistantDto).ConfigureAwait(false);
+                try
+                {
+                    await _hub.Clients.All.SendAsync("MessageAdded", assistantDto, sessionDataDto.Id.ToString(),
+                        assistantDto.ClientMessageId, ct).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Broadcasting assistant message via SignalR failed.");
+                }
+
+                // Optionally trigger ContextWeaver based on token count
+                const int weaverTokenThreshold = 50_000;
+                try
+                {
+                    var currentSessionTokenCount =
+                        await _chatClient.CountTokensForMessagesAsync(sessionDataDto.Messages,
+                            sessionDataDto.Id.ToString(), ct).ConfigureAwait(false);
+                    if (currentSessionTokenCount > weaverTokenThreshold)
+                    {
+                        _logger.LogInformation(
+                            "Session {SessionId} token count ({TokenCount}) exceeded threshold ({Threshold}). Triggering ContextWeaver.",
+                            sessionDataDto.Id, currentSessionTokenCount, weaverTokenThreshold);
+
+                        await _contextWeaver.TriggerWeaveInBackgroundAsync(
+                            sessionDataDto.Messages,
+                            sessionDataDto.Id.ToString(),
+                            (archivedMessages, summary, archivedTokenCount) =>
+                            {
+                                foreach (var msg in archivedMessages)
+                                {
+                                    sessionDataDto.Messages.Remove(msg);
+                                }
+
+                                _logger.LogInformation(
+                                    "ContextWeaver callback: Removed {Count} messages from active session history for session {SessionId}.",
+                                    archivedMessages.Count, sessionDataDto.Id);
+
+                                return Task.CompletedTask;
+                            },
+                            ct).ConfigureAwait(false);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex,
+                        "Error checking token count or triggering ContextWeaver for session {SessionId}.",
+                        sessionDataDto.Id);
+                }
+
+                return new ChatHubAck(sessionDataDto.Id, sessionDataDto.Name, clientMessageId);
+            }
+
+            _logger.LogWarning("Chat response contained no candidates for session {SessionId}.", sessionDataDto.Id);
+            return new ChatHubAck(sessionDataDto.Id, sessionDataDto.Name, clientMessageId);
+        }
+
+        private async Task<SessionInternalDto> CreateNewSessionInternalDtoAsync(string? currentGhostIdentity,
+            Guid? id = null)
+        {
+            return await Task.FromResult(new SessionInternalDto
+            {
+                Id = id ?? Guid.NewGuid(),
+                Name = $"session-{DateTime.UtcNow:yyyyMMddHHmmss}",
+                CreatedUtc = DateTime.UtcNow,
+                Messages = new List<ServerMessage>(),
+                CurrentGhostIdentity = currentGhostIdentity,
+            }).ConfigureAwait(false);
+        }
+
+        private async Task<List<ServerMessageContentPart>> ProcessAttachmentsAsync(
+            ClientRequestDto clientDto, Guid sessionId, CancellationToken ct)
+        {
+            var processedContents = await _attachmentProcessor.ProcessAsync(clientDto, sessionId, ct).ConfigureAwait(false);
+            return processedContents;
+        }
+
+        private ServerMessage CreateUserDto(ClientRequestDto clientDto, Guid sessionId, string? clientMessageId,
+            List<ServerMessageContentPart> processedContents)
+        {
+            var userDto = new ServerMessage
+            {
+                Id = Guid.NewGuid(),
+                SessionId = sessionId,
+                SemanticRole = string.IsNullOrWhiteSpace(clientDto.semanticRole) ? "User" : clientDto.semanticRole,
+                Contents = processedContents,
+                GhostIdentity = clientDto.ghostIdentity,
+                IsTransient = clientDto.isTransient,
+                DoNotSummarize = clientDto.doNotSummarize,
+                IsForModel = clientDto.isForModel,
+                AttachmentBookmarks = clientDto.attachmentBookmarks != null
+                    ? new List<string>(clientDto.attachmentBookmarks)
+                    : null,
+                ClientMessageId = string.IsNullOrWhiteSpace(clientMessageId)
+                    ? clientDto.clientMessageId
+                    : clientMessageId,
+                CreatedUtc = ParseClientCreatedUtcToUtc.Parse(clientDto.createdUtc)
+            };
+
+            return userDto;
+        }
+
+        private ServerMessage CreateAssistantDto(Guid sessionId, string assistantText, string? ghostIdentity)
+        {
+            return new ServerMessage
+            {
+                Id = Guid.NewGuid(),
+                SessionId = sessionId,
+                SemanticRole = "Assistant",
+                Contents = new List<ServerMessageContentPart> { new(assistantText) },
+                GhostIdentity = ghostIdentity,
+                CreatedUtc = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Utc),
+                ClientMessageId = null
+            };
+        }
+
+        private async Task BroadcastUserMessage(ServerMessage user, CancellationToken ct)
+        {
+            try
+            {
+                await _hub.Clients.All.SendAsync("MessageAdded", user, user.SessionId.ToString(), user.ClientMessageId,
+                    ct).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Broadcasting user message via SignalR failed.");
+            }
+        }
+
+        /// <summary>
+        /// Enqueue message persistence (same policy as prior code).
+        /// </summary>
+        private async Task EnqueuePersistMessageAsync(Guid sessionId, ServerMessage message)
+        {
+            try
+            {
+                if (message == null) return;
+
+                var role = (message.SemanticRole ?? string.Empty).Trim();
+                if (string.IsNullOrEmpty(role))
+                {
+                    role = "User";
+                }
+
+                var doNotPersist = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+                {
+                    "notification",
+                    "error",
+                    "diagnostics"
+                };
+
+                if (doNotPersist.Contains(role))
+                {
+                    _logger.LogDebug("Skipping persistence for message {MessageId} with semantic role {Role}", message.Id,
+                        role);
+                    return;
+                }
+
+                _logger.LogDebug("Enqueuing persistence for message {MessageId} in session {SessionId} (role={Role})",
+                    message.Id, sessionId, role);
+                await _bgQueue.EnqueueAsync(async _ =>
+                {
+                    using var scope = _scopeFactory.CreateScope();
+                    var repo = scope.ServiceProvider.GetRequiredService<ISessionRepository>();
+                    await repo.AppendMessageAsync(sessionId, message);
+                }).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to enqueue background persistence for message {MessageId}.", message?.Id);
+            }
+        }
+    }
+}

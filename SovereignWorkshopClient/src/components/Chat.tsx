@@ -5,9 +5,8 @@ import { ChatWindow } from './ChatWindow'
 import { MessageInput } from './MessageInput'
 import { startHub, stopHub } from '../services/hub'
 import { sendChat, buildCreateMessageRequest } from '../services/api'
-import * as api from '../services/api'
 import { useSettingsStore } from '../store/settingsStore'
-import type { MessageDto, UiMessage, ClientAttachment } from '../types/chat'
+import type {MessageDto, UiMessage, ClientAttachment, ChatHubAck} from '../types/chat'
 import { mapDtoToUi } from '../types/mappers'
 
 function newId() {
@@ -139,7 +138,7 @@ export default function Chat() {
         if (sendingCounterRef.current === 1) setIsSending(true)
         try {
             const req = await buildCreateMessageRequest(text, attachments, currentSessionId || undefined, clientMessageId);
-            const res = await sendChat(req);
+            const res = await sendChat(req) as ChatHubAck;
 
             // If server returned a sessionId, adopt it and mark session saved.
             if (res && res.sessionId && res.sessionId !== useChatStore.getState().currentSessionId) {
@@ -160,6 +159,7 @@ export default function Chat() {
             }
             useChatStore.getState().addUiMessage({ id: newId(), role: 'error', text: errorMessage, createdAt: new Date().toISOString(), doNotSummarize: true, isTransient: false });
         } finally {
+
             try {
                 sendingCounterRef.current = Math.max(0, sendingCounterRef.current - 1);
                 if (sendingCounterRef.current === 0) setIsSending(false);

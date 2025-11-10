@@ -30,7 +30,5 @@ namespace SovereignWorkshopServer.Interfaces
             CancellationToken cancellationToken = default);
 
         Task<int> CountTokensForMessagesAsync(IEnumerable<ServerMessage> messages, string? conversationId, CancellationToken cancellationToken = default);
-
-        Task<IReadOnlyList<ReadOnlyMemory<float>>> GenerateEmbeddingsAsync(IEnumerable<string> texts, EmbeddingType embeddingType, CancellationToken cancellationToken = default);
     }
 }

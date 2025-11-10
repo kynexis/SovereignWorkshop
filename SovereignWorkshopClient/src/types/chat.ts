@@ -134,3 +134,11 @@ export interface SessionSummary {
     createdUtc: string;
     codexCollectionName?: string;
 }
+
+// lightweight ack returned by ChatHub.SendChat
+export interface ChatHubAck {
+    sessionId: string;
+    sessionName?: string | null;
+    clientMessageId?: string | null;
+}
+

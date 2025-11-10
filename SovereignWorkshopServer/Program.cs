@@ -32,6 +32,16 @@ Env.Load();
 
 var builder = WebApplication.CreateBuilder(args);
 
+// Enable console logging and set minimum level to Debug for diagnostics
+builder.Logging.ClearProviders();
+builder.Logging.AddConsole();
+builder.Logging.SetMinimumLevel(Microsoft.Extensions.Logging.LogLevel.Debug);
+
+// Add selective filters so we get verbose SignalR/Kestrel logs without noise for all namespaces
+builder.Logging.AddFilter("Microsoft.AspNetCore.SignalR", Microsoft.Extensions.Logging.LogLevel.Debug);
+builder.Logging.AddFilter("Microsoft.AspNetCore.Http.Connections", Microsoft.Extensions.Logging.LogLevel.Debug);
+builder.Logging.AddFilter("Microsoft.AspNetCore.Server.Kestrel", Microsoft.Extensions.Logging.LogLevel.Debug);
+
 // Attachments options binding + computed instance
 builder.Services.Configure<AttachmentsOptions>(builder.Configuration.GetSection("Attachments"));
 builder.Services.AddSingleton(sp =>
@@ -66,7 +76,14 @@ builder.Services.AddCors(options =>
                 "http://localhost:3000", "http://127.0.0.1:3000")
             .AllowAnyHeader().AllowAnyMethod().AllowCredentials());
 });
-builder.Services.AddSignalR();
+builder.Services.AddSignalR(options =>
+{
+    options.MaximumReceiveMessageSize = 1024 * 1024 * 20; // 20 MB
+    options.HandshakeTimeout = TimeSpan.FromMinutes(5);
+    options.ClientTimeoutInterval = TimeSpan.FromMinutes(10);
+    options.KeepAliveInterval = TimeSpan.FromSeconds(15);
+    options.EnableDetailedErrors = false;
+});
 
 builder.Services.AddScoped<IMessageRepository, EfMessageRepository>();
 builder.Services.AddScoped<IAttachmentStore, EfAttachmentStore>();
@@ -264,6 +281,7 @@ builder.Services.AddScoped<ISummarizer>(sp =>
     var logger = sp.GetRequiredService<ILogger<GenericSummarizer>>();
     return new GenericSummarizer(tokenCounter, llmClient, logger);
 });
+
 builder.Services.AddScoped<IContextSynthesizer, ContextSynthesizer>();
 builder.Services.AddScoped<IContextWeaver>(sp =>
 {
@@ -275,6 +293,9 @@ builder.Services.AddScoped<IContextWeaver>(sp =>
     var kernel = sp.GetRequiredService<Kernel>();
     return new ContextWeaver(scopeFactory, summarizer, logger, backgroundQueue, chatClient, kernel);
 });
+
+builder.Services.AddScoped<ChatRequestHandler>();
+
 builder.Services.AddScoped<IAttachmentProcessor, AttachmentProcessor>();
 
 builder.Services.AddHttpClient("McpServer", (sp, client) =>
