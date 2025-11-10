@@ -439,7 +439,6 @@ namespace SovereignWorkshopServer.Services
                 var doNotPersist = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
                 {
                     "notification",
-                    "error",
                     "diagnostics"
                 };
 

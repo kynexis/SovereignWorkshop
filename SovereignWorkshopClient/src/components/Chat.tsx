@@ -35,10 +35,14 @@ export default function Chat() {
         const initHub = async () => {
             try {
                 const onMessageAdded = async (dto: MessageDto, sessionId: string) => {
+                    // DEBUG: log every MessageAdded received for troubleshooting rendering issues
+                    console.debug('[Hub] MessageAdded received:', { id: dto.id, clientMessageId: dto.clientMessageId, sessionId, semanticRole: dto.semanticRole, contentsCount: dto.contents?.length });
+
                     const store = useChatStore.getState();
 
                     // If this is the first message of a new session, adopt the session ID
                     if (store.currentSessionId === null && sessionId) {
+                        console.debug('[Hub] Adopting session id from first server message:', sessionId);
                         store.setCurrentSessionId(sessionId);
                         store.setIsSessionSaved(true);
                     }
@@ -49,19 +53,29 @@ export default function Chat() {
                             // Check if this is an update to an optimistically rendered message
                             const existingMessage = store.messages.find(m => m.raw?.clientMessageId === dto.clientMessageId);
                             if (existingMessage) {
+                                console.debug('[Hub] Updating optimistic message by clientMessageId:', dto.clientMessageId, '-> server id', dto.id);
                                 // Update the existing message with the server-generated ID and full DTO
                                 const mapped = mapDtoToUi(dto);
                                 store.updateMessageByClientMessageId(dto.clientMessageId, dto.id, mapped.text, dto);
                             } else if (!store.messages.some(m => m.id === dto.id)) {
+                                console.debug('[Hub] Adding server message (no optimistic match) id:', dto.id);
                                 // If not an optimistic update and not already in store, add it
                                 store.addDtoMessage(dto);
+                            } else {
+                                console.debug('[Hub] Message already present by id:', dto.id);
                             }
                         } else if (!store.messages.some(m => m.id === dto.id)) {
+                            console.debug('[Hub] Adding server message without clientMessageId (likely assistant) id:', dto.id);
                             // If no clientMessageId, and not already in store, add it (e.g., assistant message)
                             store.addDtoMessage(dto);
                             store.setLastSavedMessageCount(store.lastSavedMessageCount + 1);
+                        } else {
+                            console.debug('[Hub] Message without clientMessageId already present id:', dto.id);
                         }
                         store.setLastActivityTime(Date.now());
+                    } else {
+                        // DEBUG: message is for a different session than currently active
+                        console.debug('[Hub] Ignoring MessageAdded for different session. messageSession:', sessionId, 'currentSession:', store.currentSessionId, 'messageId:', dto.id);
                     }
                 }
 

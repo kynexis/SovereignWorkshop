@@ -126,6 +126,8 @@ export interface UiMessage {
     doNotSummarize?: boolean
     isTransient?: boolean
     raw?: MessageDto
+    ghostIdentity?: string | null
+    displayName?: string
 }
 
 export interface SessionSummary {

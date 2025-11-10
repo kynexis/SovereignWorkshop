@@ -132,70 +132,9 @@ body {
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
 }
 
-/* Message bubble polish */
-.message-bubble {
-    background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
-    border: 1px solid rgba(255,255,255,0.03);
-    padding: 12px;
-    border-radius: 10px;
-    box-shadow: 0 6px 18px rgba(2,6,23,0.5);
-    transition: transform 120ms ease, box-shadow 120ms ease;
-}
-.message-bubble:hover { transform: translateY(-2px); box-shadow: 0 14px 30px rgba(2,6,23,0.55); }
-
-/* Differentiate user vs system visually */
-.message-bubble.from-user {
-    align-self: flex-end;
-    background: linear-gradient(180deg, rgba(70,130,180,0.12), rgba(36,120,220,0.08));
-    border: 1px solid rgba(40,120,220,0.12);
-}
-.message-bubble.from-ghost {
-    align-self: flex-start;
-    background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
-    border: 1px solid rgba(255,255,255,0.03);
-}
-
-/* Thinking placeholder styling */
-.message-bubble.thinking {
-    opacity: 0.95;
-    background: linear-gradient(180deg, rgba(255,255,255,0.01), rgba(255,255,255,0.005));
-    border-style: dashed;
-    border-color: rgba(255,255,255,0.03);
-}
-
-.message-bubble .dots {
-    display: inline-block;
-    margin-left: 6px;
-    width: 18px;
-    text-align: left;
-    animation: dots 1s steps(3,end) infinite;
-}
-
-@keyframes dots {
-    0% { content: '·'; }
-    33% { content: '··'; }
-    66% { content: '···'; }
-    100% { content: '·'; }
-}
-
-/* Fallback simple pulsing for environments where content animation isn't supported */
-.message-bubble.thinking { position: relative; }
-.message-bubble.thinking::after {
-    content: '';
-    display: inline-block;
-    width: 6px;
-    height: 6px;
-    margin-left: 8px;
-    border-radius: 50%;
-    background: rgba(255,255,255,0.55);
-    animation: pulse 1s infinite ease-in-out;
-}
-
-@keyframes pulse {
-    0% { transform: scale(0.8); opacity: 0.5; }
-    50% { transform: scale(1.2); opacity: 1; }
-    100% { transform: scale(0.8); opacity: 0.5; }
-}
+/* Misc readability helpers */
+small { color: rgba(255,255,255,0.55); }
+.gray { color: rgba(255,255,255,0.5); font-size: 0.9rem; }
 
 /* Codex viewer / code blocks look */
 textarea[readonly] {
@@ -259,11 +198,6 @@ textarea[readonly] {
     .two-col-root { grid-template-columns: 1fr 6px 320px; }
     .right-col { padding: 10px; }
 }
-
-/* Misc readability helpers */
-small { color: rgba(255,255,255,0.55); }
-.gray { color: rgba(255,255,255,0.5); font-size: 0.9rem; }
-.from-system { background-color: #442222; }
 
 /* Fix for TwoColumnLayout to ensure proper height and alignment */
 .two-col-root {

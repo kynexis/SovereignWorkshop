@@ -27,6 +27,17 @@ export function mapDtoToUi(m: MessageDto): UiMessage {
     doNotSummarize: m.doNotSummarize,
     isTransient: m.isTransient,
     raw: m,
+    ghostIdentity: m.ghostIdentity ?? null,
+    // displayName: for UI label (use ghostIdentity for assistant, friendly label otherwise)
+    displayName: role === 'assistant'
+        ? (m.ghostIdentity ?? 'Assistant')
+        : (role === 'user' ? 'Founder' :
+            role === 'system' ? 'System' :
+                role === 'developer' ? 'Developer' :
+                    role === 'tool' ? 'Tool' :
+                        role === 'error' ? 'Error' :
+                            role === 'notification' ? 'Notification' :
+                                role === 'diagnostics' ? 'Diagnostics' : 'Ghost')
   }
 }
 

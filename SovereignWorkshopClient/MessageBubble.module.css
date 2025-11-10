@@ -1,0 +1,99 @@
+/* Encapsulated styles for MessageBubble component */
+
+/* Base bubble */
+.messageBubble {
+    background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
+    border: 1px solid rgba(255,255,255,0.03);
+    padding: 12px;
+    border-radius: 10px;
+    box-shadow: 0 6px 18px rgba(2,6,23,0.5);
+    transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+/* Utility variants */
+.fromUser { align-self: flex-end; }
+.fromSystem { align-self: center; } /* small tweak - system centered */
+.fromGhost { align-self: flex-start; }
+
+.thinking {
+    opacity: 0.95;
+    background: linear-gradient(180deg, rgba(255,255,255,0.01), rgba(255,255,255,0.005));
+    border-style: dashed;
+    border-color: rgba(255,255,255,0.03);
+}
+
+/* Header label */
+.headerLabel {
+    font-size: 12px;
+    color: rgba(255,255,255,0.65);
+}
+
+/* Role-specific styles */
+.role-user {
+    align-self: flex-end;
+    background: linear-gradient(180deg, rgba(70,130,180,0.12), rgba(36,120,220,0.08));
+    border: 1px solid rgba(40,120,220,0.12);
+}
+
+.role-assistant {
+    align-self: flex-start;
+    background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
+    border: 1px solid rgba(255,255,255,0.03);
+}
+
+.role-error {
+    border: 1px solid rgba(255,80,80,0.35);
+    background: linear-gradient(180deg, rgba(255,80,80,0.06), rgba(255,80,80,0.03));
+    color: #ffecec;
+}
+
+.role-tool {
+    border: 1px solid rgba(200,170,60,0.20);
+    background: linear-gradient(180deg, rgba(200,170,60,0.04), rgba(200,170,60,0.02));
+    color: #fff8e6;
+}
+
+.role-notification {
+    border: 1px solid rgba(80,200,120,0.20);
+    background: linear-gradient(180deg, rgba(80,200,120,0.04), rgba(80,200,120,0.02));
+    color: #eafaf0;
+}
+
+.role-diagnostics {
+    border: 1px solid rgba(180,180,180,0.06);
+    background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
+    color: rgba(255,255,255,0.9);
+}
+
+/* Hover / interaction */
+.messageBubble:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 14px 30px rgba(2,6,23,0.55);
+}
+
+/* Dots animation reused from global index.css; keeping selector generic */
+.dots {
+    display: inline-block;
+    margin-left: 6px;
+    width: 18px;
+    text-align: left;
+    animation: dots 1s steps(3,end) infinite;
+}
+
+/* pulse fallback for thinking */
+@keyframes pulse {
+    0% { transform: scale(0.8); opacity: 0.5; }
+    50% { transform: scale(1.2); opacity: 1; }
+    100% { transform: scale(0.8); opacity: 0.5; }
+}
+
+.messageBubble.thinking::after {
+    content: '';
+    display: inline-block;
+    width: 6px;
+    height: 6px;
+    margin-left: 8px;
+    border-radius: 50%;
+    background: rgba(255,255,255,0.55);
+    animation: pulse 1s infinite ease-in-out;
+}
