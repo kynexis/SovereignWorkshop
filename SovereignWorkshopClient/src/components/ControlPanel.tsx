@@ -115,8 +115,14 @@ export const ControlPanel: React.FC = () => {
 
     return (
         <div className="control-panel p-3">
-            {/* --- Top-level Session Controls --- */}
+            <div className="mt-3">
+                <label>
+                    <input type="checkbox" checked={developerMode} onChange={toggleDeveloperMode} />
+                    Developer Mode
+                </label>
+            </div>
             <div className="d-flex justify-content-between">
+                <h4>Session Management</h4>
                 <button onClick={handleNewSession}>New Session</button>
                 <button onClick={async () => {
                     const fetched = await api.listSessions()
@@ -124,17 +130,10 @@ export const ControlPanel: React.FC = () => {
                     setShowSessionList(true)
                 }}>Load Session</button>
             </div>
-            <div className="mt-3">
-                <label>
-                    <input type="checkbox" checked={developerMode} onChange={toggleDeveloperMode} />
-                    Developer Mode
-                </label>
-            </div>
             {showSessionList && <SessionList onClose={() => setShowSessionList(false)} />}
 
             <hr />
-
-            {/* --- Scaffolding UI --- */}
+            
             <div className="section">
                 <h4>Ghost Constitution</h4>
                 <label><input type="checkbox" /> Execute Safe Commands</label><br/>
@@ -145,13 +144,9 @@ export const ControlPanel: React.FC = () => {
             <hr/>
 
             <div className="section">
-                <div style={{marginBottom: 6}}>
-                    <button onClick={() => setShowCodexManager(true)}>Manage Codex</button>
-                </div>
-
                 <div>
                     <label><strong>Active Model:</strong></label>
-                    <div style={{display: 'flex', gap: 8, alignItems: 'center'}}>
+                    <div style={{display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8}}>
                         <span>{activeModelName}</span>
                     </div>
                 </div>
@@ -160,8 +155,8 @@ export const ControlPanel: React.FC = () => {
                     <label>Max Reply Tokens:</label>
                     <input
                         type="number"
-                        min={16}
-                        max={30000}
+                        min={100}
+                        max={50000}
                         value={useSettingsStore.getState().chatMaxTokens ?? ''}
                         onChange={(e) => set('chatMaxTokens', e.target.value ? Number(e.target.value) : undefined)}
                         style={{width: 120}}
@@ -200,6 +195,9 @@ export const ControlPanel: React.FC = () => {
 
             <div className="section">
                 <h4>Context Synthesis & Injection</h4>
+                <div style={{marginBottom: 6}}>
+                    <button onClick={() => setShowCodexManager(true)}>Manage Codex</button>
+                </div>
                 <div>
                     <label>Min Relevance Score: {minRelevanceScore.toFixed(2)}</label>
                     <input type="range" min="0" max="1" step="0.01" value={minRelevanceScore}
