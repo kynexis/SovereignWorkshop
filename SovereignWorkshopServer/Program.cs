@@ -191,6 +191,33 @@ builder.Services.AddScoped<ILLMClient>(sp =>
     throw new InvalidOperationException("No LLM provider configured.");
 });
 
+// register IEmbeddingProvider to point to the concrete adapter chosen by LLMSettings.
+// This is required because OpenAiEmbeddingGenerator depends on IEmbeddingProvider.
+builder.Services.AddScoped<IEmbeddingProvider>(sp =>
+{
+    var cfg = sp.GetRequiredService<IConfiguration>();
+    var settings = cfg.GetSection("LLMSettings").Get<LLMSettings>() ?? new LLMSettings();
+
+    if (settings.UseLocalLLM)
+    {
+        return sp.GetRequiredService<SKClientAdapter>();
+    }
+
+    if (settings.UseVertexAI)
+    {
+        return sp.GetRequiredService<VertexAIClientAdapter>();
+    }
+
+    if (settings.UseGemini)
+    {
+        return sp.GetRequiredService<GeminiClientAdapter>();
+    }
+
+    // If nothing configured, prefer a failing explicit message rather than returning OpenAiEmbeddingGenerator
+    // which would create a dependency loop.
+    throw new InvalidOperationException("No embedding provider configured for IEmbeddingProvider. Set UseVertexAI/UseGemini/UseLocalLLM in LLMSettings.");
+});
+
 // Kernel singleton (configured for available providers)
 builder.Services.AddSingleton<Kernel>(sp =>
 {
