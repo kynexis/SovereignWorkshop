@@ -24,7 +24,7 @@ public sealed class GeminiEmbeddingGenerator : MEA.IEmbeddingGenerator<string, M
     {
         _httpClientFactory = httpClientFactory;
         _apiKey = apiKey ?? null;
-        _model = model ?? TextEmbeddingModel;
+        _model = model ?? "gemini-embedding-001";
     }
 
     public async Task<MEA.GeneratedEmbeddings<MEA.Embedding<float>>> GenerateAsync(

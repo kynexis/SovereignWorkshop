@@ -1,9 +1,3 @@
-
-// --- Sovereign Workshop ---
-
-// --- Workshop Library ---
-global using static SovereignWorkshopServer.WorkshopConstants; // Workshop constants
-
 // --- System ---
 global using System; // base types
 global using System.Collections.Generic; // collections
