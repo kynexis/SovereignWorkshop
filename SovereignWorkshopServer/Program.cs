@@ -21,6 +21,7 @@ using SovereignWorkshopServer.Policies;
 using SovereignWorkshopServer.Services;
 using SovereignWorkshopServer.Services.Adapters;
 using SovereignWorkshopServer.Services.BackgroundWorkers;
+using SovereignWorkshopServer.Services.Plugins;
 using SovereignWorkshopServer.Utils;
 using SovereignWorkshopServer.Utils.BackgroundQueue;
 using SovereignWorkshopServer.Utils.Converters;
@@ -116,12 +117,8 @@ builder.Services.AddScoped<KernelEmbeddingGenerator>();
 // OpenAiEmbeddingGenerator (used as MEA IEmbeddingGenerator adapter)
 builder.Services.AddScoped<OpenAiEmbeddingGenerator>();
 
-// Resolve the MEA embedding generator interface to the appropriate concrete implementation based on configuration.
-// Preference order:
-//  - Vertex -> VertexEmbeddingGenerator
-//  - Gemini -> GeminiEmbeddingGenerator
-//  - Local/kernel -> KernelEmbeddingGenerator (wraps kernel's configured MEA implementation)
-//  - Otherwise -> OpenAiEmbeddingGenerator
+// Register KernelEmbeddingGenerator and OpenAiEmbeddingGenerator earlier in Program.cs before this block.
+// Single authoritative MEA.IEmbeddingGenerator<> mapping (no duplicates).
 builder.Services.AddScoped<MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>>(sp =>
 {
     var cfg = sp.GetRequiredService<IConfiguration>();
@@ -146,7 +143,6 @@ builder.Services.AddScoped<MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>
     return sp.GetRequiredService<OpenAiEmbeddingGenerator>();
 });
 
-
 // Gemini adapter
 builder.Services.AddScoped<GeminiClientAdapter>(sp =>
 {
@@ -161,7 +157,6 @@ builder.Services.AddScoped<GeminiClientAdapter>(sp =>
     var attachOpts = sp.GetRequiredService<AttachmentsOptions>();
     return new GeminiClientAdapter(apiKey, model, logger, resilientFactory, geminiEmbeddingGenerator, attachmentStore, attachOpts);
 });
-builder.Services.AddScoped<IEmbeddingProvider>(sp => sp.GetRequiredService<GeminiClientAdapter>());
 
 // Vertex adapter
 builder.Services.AddScoped<VertexAIClientAdapter>(sp =>
@@ -178,22 +173,9 @@ builder.Services.AddScoped<VertexAIClientAdapter>(sp =>
     var attachOptsV = sp.GetRequiredService<AttachmentsOptions>();
     return new VertexAIClientAdapter(projectId, region, model, logger, resilientFactory, vertexEmbeddingGenerator, attachmentStoreV, attachOptsV);
 });
-builder.Services.AddScoped<IEmbeddingProvider>(sp => sp.GetRequiredService<VertexAIClientAdapter>());
 
 // SK adapter (kernel/local)
 builder.Services.AddScoped<SKClientAdapter>();
-builder.Services.AddScoped<IEmbeddingProvider>(sp => sp.GetRequiredService<SKClientAdapter>());
-
-// OpenAiEmbeddingGenerator (used as MEA IEmbeddingGenerator adapter)
-builder.Services.AddScoped<OpenAiEmbeddingGenerator>();
-builder.Services.AddScoped<MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>>(sp =>
-{
-    var cfg = sp.GetRequiredService<IConfiguration>();
-    var llmSettings = cfg.GetSection("LLMSettings").Get<LLMSettings>() ?? new LLMSettings();
-    if (llmSettings.UseVertexAI) return sp.GetRequiredService<VertexEmbeddingGenerator>();
-    if (llmSettings.UseGemini) return sp.GetRequiredService<GeminiEmbeddingGenerator>();
-    return sp.GetRequiredService<OpenAiEmbeddingGenerator>();
-});
 
 // LLM client wiring: register concrete adapters earlier, return the configured one here
 var llmSettings = builder.Configuration.GetSection("LLMSettings").Get<LLMSettings>() ?? new LLMSettings();
@@ -205,7 +187,8 @@ builder.Services.AddScoped<ILLMClient>(sp =>
     var settings = cfg.GetSection("LLMSettings").Get<LLMSettings>() ?? new LLMSettings();
     if (settings.UseLocalLLM) return sp.GetRequiredService<SKClientAdapter>();
     if (settings.UseVertexAI) return sp.GetRequiredService<VertexAIClientAdapter>();
-    return sp.GetRequiredService<GeminiClientAdapter>();
+    if (settings.UseGemini) return sp.GetRequiredService<GeminiClientAdapter>();
+    throw new InvalidOperationException("No LLM provider configured.");
 });
 
 // Kernel singleton (configured for available providers)
@@ -234,7 +217,7 @@ builder.Services.AddSingleton<Kernel>(sp =>
         }
     }
     var kernel = kernelBuilder.Build();
-    kernel.ImportPluginFromObject(new SovereignWorkshopServer.Services.Plugins.ContextProcessingPlugin(), "ContextProcessing");
+    kernel.ImportPluginFromObject(new ContextProcessingPlugin(), "ContextProcessing");
     return kernel;
 });
 
