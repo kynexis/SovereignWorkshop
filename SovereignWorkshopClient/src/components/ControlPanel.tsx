@@ -157,7 +157,7 @@ export const ControlPanel: React.FC = () => {
                 </div>
 
                 <div>
-                    <label>Max Reply Tokens (final LLM maxTokens):</label>
+                    <label>Max Reply Tokens:</label>
                     <input
                         type="number"
                         min={16}
@@ -195,16 +195,16 @@ export const ControlPanel: React.FC = () => {
                     <input type="range" min="0" max="2" step="0.01" value={frequencyPenalty}
                            onChange={(e) => set('frequencyPenalty', Number(e.target.value))}/>
                 </div>
+                
+            </div>
 
+            <div className="section">
+                <h4>Context Synthesis & Injection</h4>
                 <div>
                     <label>Min Relevance Score: {minRelevanceScore.toFixed(2)}</label>
                     <input type="range" min="0" max="1" step="0.01" value={minRelevanceScore}
                            onChange={(e) => set('minRelevanceScore', Number(e.target.value))}/>
                 </div>
-            </div>
-
-            <div className="section">
-                <h4>Context Synthesis</h4>
                 <div>
                     <label> Synthesis Temperature: {synthTemp.toFixed(2)}</label>
                     <input type="range" min="0" max="1" step="0.01" value={synthTemp}

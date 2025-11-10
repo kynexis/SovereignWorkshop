@@ -1,4 +1,3 @@
-/* Minimal styles, feel free to replace with Tailwind later */
 :root { color-scheme: dark; }
 
 /* Global reset / base */
@@ -36,31 +35,16 @@ body {
 /* Button colors */
 .bg-blue-600 { background-color: #2563eb; color: #fff; }
 .bg-gray-200 { background-color: rgba(255,255,255,0.04); color: #e6eef8; }
-.bg-yellow-100 { background-color: #3b2f00; color: #fff; } /* unused, kept for parity */
 .text-white { color: #fff; }
 .text-gray-900 { color: #0b0f13; }
 .border-gray-700 { border-color: rgba(255,255,255,0.1); }
 
-/* Two-column layout */
-.two-col-root {
-    display: grid;
-    grid-template-columns: 1fr 6px 420px; /* left, splitter, right */
-    gap: 0;
-    height: 100vh;
-    overflow: hidden;
-}
-
+/* Grid Columns (2-col)*/
 .left-col {
     overflow: auto;
     padding: 12px;
     background: linear-gradient(180deg,#06070a 0%,#0b0f13 100%);
     color: #e6eef8;
-}
-
-.splitter {
-    background: #23272a;
-    width: 6px;
-    cursor: col-resize;
 }
 
 .right-col {
@@ -70,6 +54,9 @@ body {
     padding: 12px;
     border-left: 1px solid rgba(255,255,255,0.03);
 }
+
+/* Chat Window */
+.flex-grow-1 { flex-grow: 1; overflow-y: auto; }
 
 /* Control panel styling */
 .control-panel .section {
@@ -106,6 +93,149 @@ body {
     accent-color: #4cc0ff;
 }
 
+/* --- New: Modernized form controls for control panel --- */
+/* Card-like background for each control section for visual grouping */
+.control-panel .section {
+    background: linear-gradient(180deg, rgba(255,255,255,0.015), rgba(255,255,255,0.01));
+    padding: 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(255,255,255,0.03);
+}
+
+/* Uniform label styling */
+.control-panel .field {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+    margin-bottom: 10px;
+}
+.control-panel .field > label {
+    font-size: 0.875rem;
+    color: rgba(230,238,248,0.9);
+    font-weight: 600;
+}
+
+/* Inputs, selects and textareas */
+.control-panel input[type="number"],
+.control-panel select,
+.control-panel textarea,
+.control-panel input[type="text"] {
+    background: rgba(255,255,255,0.02);
+    border: 1px solid rgba(255,255,255,0.04);
+    color: #e6eef8;
+    padding: 8px 10px;
+    border-radius: 8px;
+    transition: box-shadow 120ms ease, transform 120ms ease, border-color 120ms ease;
+    font-size: 0.95rem;
+    width: 100%;
+}
+
+/* Slight lift + brighter border when focused */
+.control-panel input[type="number"]:focus,
+.control-panel select:focus,
+.control-panel textarea:focus,
+.control-panel input[type="text"]:focus {
+    outline: none;
+    border-color: rgba(76,192,255,0.6);
+    box-shadow: 0 6px 18px rgba(34,139,230,0.06);
+    transform: translateY(-1px);
+}
+
+/* Tighter textarea styling */
+.control-panel textarea {
+    font-family: Consolas, "Courier New", monospace;
+    min-height: 120px;
+    resize: vertical;
+    line-height: 1.4;
+}
+
+/* Styled select (dropdown) */
+.control-panel select {
+    appearance: none;
+    background-image:
+            linear-gradient(45deg, transparent 50%, rgba(230,238,248,0.7) 50%),
+            linear-gradient(135deg, rgba(230,238,248,0.7) 50%, transparent 50%);
+    background-position: calc(100% - 18px) calc(1em + 2px), calc(100% - 13px) calc(1em + 2px);
+    background-size: 6px 6px, 6px 6px;
+    background-repeat: no-repeat;
+    padding-right: 34px;
+}
+
+/* Range slider styling - modern thin track with bright handle */
+.control-panel input[type="range"] {
+    -webkit-appearance: none;
+    height: 10px;
+    background: linear-gradient(90deg, rgba(76,192,255,0.85) 0%, rgba(255,255,255,0.06) 0%);
+    border-radius: 999px;
+    position: relative;
+    overflow: hidden;
+}
+.control-panel input[type="range"]::-webkit-slider-runnable-track {
+    height: 8px;
+    background: linear-gradient(90deg, rgba(255,255,255,0.06), rgba(255,255,255,0.04));
+    border-radius: 999px;
+}
+.control-panel input[type="range"]::-webkit-slider-thumb {
+    -webkit-appearance: none;
+    width: 22px;
+    height: 16px;
+    margin-top: -4px;
+    border-radius: 40%;
+    background: rgba(65, 93, 108, 0.95);
+    box-shadow: 0 6px 16px rgba(2,6,23,0.45);
+    border: 3px solid rgba(28, 147, 209, 0.95);
+    cursor: pointer;
+}
+
+/* Firefox styles for range */
+.control-panel input[type="range"]::-moz-range-track {
+    height: 8px;
+    background: linear-gradient(90deg, rgba(255,255,255,0.06), rgba(255,255,255,0.04));
+    border-radius: 999px;
+}
+.control-panel input[type="range"]::-moz-range-thumb {
+    width: 16px;
+    height: 12px;
+    border-radius: 40%;
+    background: rgba(65, 93, 108, 0.95);
+    border: 3px solid rgba(28, 147, 209, 0.95);
+    box-shadow: 0 6px 16px rgba(2,6,23,0.45);
+    cursor: pointer;
+}
+
+/* Compact row for small inline controls (used by some controls) */
+.control-panel .inline-row {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+}
+
+/* Make control buttons slightly more modern */
+.control-panel button {
+    padding: 8px 12px;
+    border-radius: 8px;
+    font-weight: 600;
+    box-shadow: 0 6px 18px rgba(2,6,23,0.25);
+}
+
+/* Secondary ghost button variant */
+.control-panel .btn-ghost {
+    background: rgba(255,255,255,0.03);
+    border: 1px solid rgba(255,255,255,0.03);
+    color: #e6eef8;
+}
+.control-panel .btn-ghost:hover {
+    background: rgba(255,255,255,0.055);
+    transform: translateY(-1px);
+}
+
+/* Help text smaller and more muted */
+.control-panel .help {
+    font-size: 12px;
+    color: rgba(230,238,248,0.6);
+    margin-top: 6px;
+}
+
 /* Message area and small components */
 .chat-area { color: #e6eef8; }
 
@@ -114,37 +244,30 @@ body {
     resize: none;
 }
 
-/* Minimal keyboard hint (Ctrl+Enter) styling */
-.kbd-hint {
-    position: absolute;
-    left: 12px;
-    bottom: 8px;
-    font-size: 11px;
-    color: rgba(230,238,248,0.65);
-    background: rgba(255,255,255,0.02);
-    padding: 4px 8px;
-    border-radius: 6px;
-    border: 1px solid rgba(255,255,255,0.02);
-    box-shadow: 0 6px 14px rgba(2,6,23,0.35);
-    pointer-events: none; /* non-interactive */
-    user-select: none;
-    opacity: 0.95;
-    font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
+/* Add hover/interaction styles for inline controls inside the message input */
+.inline-control-btn {
+    background: rgba(255,255,255,0.03);
+    transition: background-color 120ms ease, transform 120ms ease;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+}
+
+/* Slightly brighter on hover */
+.inline-control-btn:hover {
+    background: rgba(255,255,255,0.06);
+    transform: translateY(-1px);
+}
+
+/* Also provide a subtle focus ring for accessibility when tabbing */
+.inline-control-btn:focus {
+    outline: 2px solid rgba(76,192,255,0.25);
+    outline-offset: 2px;
 }
 
 /* Misc readability helpers */
 small { color: rgba(255,255,255,0.55); }
 .gray { color: rgba(255,255,255,0.5); font-size: 0.9rem; }
-
-/* Codex viewer / code blocks look */
-textarea[readonly] {
-    background: #0f1113;
-    color: #dbeafe;
-    border: 1px solid rgba(255,255,255,0.03);
-    border-radius: 6px;
-    padding: 8px;
-    font-family: Consolas, "Courier New", monospace;
-}
 
 /* Session drawer / modal styles and animation */
 /* Many session list implementations in the app use absolute + inset classes.
@@ -198,30 +321,6 @@ textarea[readonly] {
     .two-col-root { grid-template-columns: 1fr 6px 320px; }
     .right-col { padding: 10px; }
 }
-
-/* Fix for TwoColumnLayout to ensure proper height and alignment */
-.two-col-root {
-    display: flex;
-    height: 100vh; /* Make the root container fill the viewport height */
-    width: 100vw;
-}
-.left-col {
-    width: 400px; /* A fixed width for the control panel */
-    overflow-y: auto; /* Allow scrolling if content overflows */
-}
-.splitter {
-    width: 4px;
-    background: #444;
-    cursor: col-resize;
-}
-.right-col {
-    flex-grow: 1; /* Allow the right column to take up remaining space */
-    display: flex; /* Make it a flex container */
-    flex-direction: column; /* Stack its children vertically */
-    max-height: 100vh; /* Prevent it from exceeding the viewport height */
-}
-
-.flex-grow-1 { flex-grow: 1; overflow-y: auto; }
 
 .modal-backdrop {
     position: fixed;

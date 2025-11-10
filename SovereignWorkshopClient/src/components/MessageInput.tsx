@@ -96,25 +96,76 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
                     </ul>
                 </div>
             )}
-            <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end' }}>
-                <textarea
-                    ref={textareaRef}
-                    className="flex-1 p-3 rounded"
-                    rows={3}
-                    placeholder="Enter your message..."
-                    value={text}
-                    onChange={(e) => setText(e.target.value)}
-                    disabled={disabled}
-                    style={{ background: '#0f1113', color: '#e6eef8', border: '1px solid rgba(255,255,255,0.03)', borderRadius: 8 }}
-                />
-                <div className="kbd-hint" aria-hidden>Ctrl+Enter to send</div>
-                <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-                    <button onClick={pickFiles} disabled={disabled} className="px-3 py-2" style={{ background: 'rgba(255,255,255,0.03)', color: '#e6eef8', borderRadius: 6 }}>Attach
+            {/* Container that visually groups textarea and controls so the controls appear "inside" the input area */}
+            <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 8 }}>
+                            <textarea
+                                ref={textareaRef}
+                                className="flex-1 p-3 rounded"
+                                rows={3}
+                                placeholder="Enter your message..."
+                                value={text}
+                                onChange={(e) => setText(e.target.value)}
+                                disabled={disabled}
+                                style={{ background: '#0f1113', color: '#e6eef8', border: '1px solid rgba(255,255,255,0.03)', borderRadius: 8, paddingBottom: 44 /* leave room for controls row */ }}
+                            />
+
+                {/* Controls row shown inside the textarea container (visually) */}
+                <div
+                    style={{
+                        position: 'absolute',
+                        right: 12,
+                        bottom: 8,
+                        display: 'flex',
+                        gap: 8,
+                        alignItems: 'center',
+                        background: 'transparent',
+                    }}
+                >
+                    <button
+                        onClick={pickFiles}
+                        disabled={disabled}
+                        title="Attach file"
+                        className="inline-control-btn"
+                        style={{
+                            width: 26,
+                            height: 26,
+                            borderRadius: 8,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            color: '#e6eef8',
+                            border: 'none',
+                            fontSize: 18,
+                            lineHeight: 1,
+                            cursor: 'pointer'
+                        }}
+                    >
+                        +
                     </button>
-                    <button onClick={() => setShowEmojiPicker(!showEmojiPicker)} disabled={disabled} className="px-3 py-2" style={{ background: 'rgba(255,255,255,0.03)', color: '#e6eef8', borderRadius: 6 }}>Emoji
+
+                    <button
+                        onClick={() => setShowEmojiPicker(!showEmojiPicker)}
+                        disabled={disabled}
+                        title="Insert emoji"
+                        className="inline-control-btn"
+                        style={{
+                            width: 26,
+                            height: 26,
+                            borderRadius: 8,
+                            display: 'flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            color: '#e6eef8',
+                            border: 'none',
+                            fontSize: 18,
+                            lineHeight: 1,
+                            cursor: 'pointer'
+                        }}
+                    >
+                        😊
                     </button>
+                    <input ref={fileRef} type="file" hidden multiple onChange={handleFileChange} />
                 </div>
-                <input ref={fileRef} type="file" hidden multiple onChange={handleFileChange} />
             </div>
             {showEmojiPicker && (
                 <div style={{ position: 'absolute', bottom: '100px', right: '10px', zIndex: 1000 }}>
@@ -122,6 +173,6 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
                 </div>
             )}
         </div>
+
     )
 }
-
