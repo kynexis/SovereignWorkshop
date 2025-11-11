@@ -19,13 +19,13 @@ using SovereignWorkshopServer.Utils.Converters;
 namespace SovereignWorkshopServer.Services.Adapters;
 
 /// <summary>
-/// VertexAIClientAdapter - adapter for Vertex AI / Gemini via the same GenerativeModel surface.
+/// VertexClientAdapter - adapter for Vertex AI / Gemini via the same GenerativeModel surface.
 /// Mirrors the GeminiClientAdapter public API so it can be used interchangeably where ILLMClient/ITokenCountingClient are required.
 /// </summary>
-public sealed class VertexAIClientAdapter : ITokenCountingClient, ILLMClient, IEmbeddingProvider, IDisposable
+public sealed class VertexClientAdapter : ITokenCountingClient, ILLMClient, IEmbeddingProvider, IDisposable
 {
     private readonly GenerativeModel _client;
-    private readonly ILogger<VertexAIClientAdapter> _logger;
+    private readonly ILogger<VertexClientAdapter> _logger;
     private readonly VertexEmbeddingGenerator? _embeddingGenerator;
     private readonly IAttachmentStore _attachmentStore;
     private readonly AttachmentsOptions _attachOpts;
@@ -41,8 +41,8 @@ public sealed class VertexAIClientAdapter : ITokenCountingClient, ILLMClient, IE
     public string? ProjectId { get; }
     public string? Region { get; }
 
-    public VertexAIClientAdapter(string? projectId = null, string? region = null, string? model = null,
-        ILogger<VertexAIClientAdapter>? logger = null, IHttpClientFactory? httpClientFactory = null,
+    public VertexClientAdapter(string? projectId = null, string? region = null, string? model = null,
+        ILogger<VertexClientAdapter>? logger = null, IHttpClientFactory? httpClientFactory = null,
         VertexEmbeddingGenerator? embeddingGenerator = null,
         IAttachmentStore? attachmentStore = null, AttachmentsOptions? attachOpts = null)
     {
@@ -54,7 +54,7 @@ public sealed class VertexAIClientAdapter : ITokenCountingClient, ILLMClient, IE
         var vertexAi = new VertexAI(projectId: ProjectId, region: Region, httpClientFactory: httpClientFactory);
         _client = vertexAi.GenerativeModel(model: Model);
 
-        _logger.LogDebug("VertexAIClientAdapter created for Project={Project}, Region={Region}, Model={Model}",
+        _logger.LogDebug("VertexClientAdapter created for Project={Project}, Region={Region}, Model={Model}",
             ProjectId, Region, Model);
         _embeddingGenerator = embeddingGenerator ?? throw new ArgumentNullException(nameof(embeddingGenerator));
         _attachmentStore = attachmentStore ?? throw new ArgumentNullException(nameof(attachmentStore));

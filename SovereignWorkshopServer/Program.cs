@@ -176,10 +176,10 @@ builder.Services.AddScoped<GeminiClientAdapter>(sp =>
 });
 
 // Vertex adapter
-builder.Services.AddScoped<VertexAIClientAdapter>(sp =>
+builder.Services.AddScoped<VertexClientAdapter>(sp =>
 {
     var cfg = sp.GetRequiredService<IConfiguration>();
-    var logger = sp.GetRequiredService<ILogger<VertexAIClientAdapter>>();
+    var logger = sp.GetRequiredService<ILogger<VertexClientAdapter>>();
     var projectId = cfg.GetValue<string?>("GeminiChat:GcpProjectId") ?? cfg.GetValue<string?>("GCP_PROJECT_ID");
     var region = cfg.GetValue<string?>("GeminiChat:GcpRegion") ?? cfg.GetValue<string?>("GCP_REGION");
     var model = cfg.GetValue<string?>("GeminiChat:Model");
@@ -188,11 +188,11 @@ builder.Services.AddScoped<VertexAIClientAdapter>(sp =>
     var vertexEmbeddingGenerator = sp.GetRequiredService<VertexEmbeddingGenerator>();
     var attachmentStoreV = sp.GetRequiredService<IAttachmentStore>();
     var attachOptsV = sp.GetRequiredService<AttachmentsOptions>();
-    return new VertexAIClientAdapter(projectId, region, model, logger, resilientFactory, vertexEmbeddingGenerator, attachmentStoreV, attachOptsV);
+    return new VertexClientAdapter(projectId, region, model, logger, resilientFactory, vertexEmbeddingGenerator, attachmentStoreV, attachOptsV);
 });
 
 // SK adapter (kernel/local)
-builder.Services.AddScoped<SKClientAdapter>();
+builder.Services.AddScoped<KernelClientAdapter>();
 
 // LLM client wiring: register concrete adapters earlier, return the configured one here
 var llmSettings = builder.Configuration.GetSection("LLMSettings").Get<LLMSettings>() ?? new LLMSettings();
@@ -202,8 +202,8 @@ builder.Services.AddScoped<ILLMClient>(sp =>
 {
     var cfg = sp.GetRequiredService<IConfiguration>();
     var settings = cfg.GetSection("LLMSettings").Get<LLMSettings>() ?? new LLMSettings();
-    if (settings.UseLocalLLM) return sp.GetRequiredService<SKClientAdapter>();
-    if (settings.UseVertexAI) return sp.GetRequiredService<VertexAIClientAdapter>();
+    if (settings.UseLocalLLM) return sp.GetRequiredService<KernelClientAdapter>();
+    if (settings.UseVertexAI) return sp.GetRequiredService<VertexClientAdapter>();
     if (settings.UseGemini) return sp.GetRequiredService<GeminiClientAdapter>();
     throw new InvalidOperationException("No LLM provider configured.");
 });
@@ -217,12 +217,12 @@ builder.Services.AddScoped<IEmbeddingProvider>(sp =>
 
     if (settings.UseLocalLLM)
     {
-        return sp.GetRequiredService<SKClientAdapter>();
+        return sp.GetRequiredService<KernelClientAdapter>();
     }
 
     if (settings.UseVertexAI)
     {
-        return sp.GetRequiredService<VertexAIClientAdapter>();
+        return sp.GetRequiredService<VertexClientAdapter>();
     }
 
     if (settings.UseGemini)
@@ -270,7 +270,7 @@ builder.Services.AddScoped<ITokenCountingClient>(sp =>
 {
     var cfg = sp.GetRequiredService<IConfiguration>();
     var settings = cfg.GetSection("LLMSettings").Get<LLMSettings>() ?? new LLMSettings();
-    return settings.UseVertexAI ? sp.GetRequiredService<VertexAIClientAdapter>() : sp.GetRequiredService<GeminiClientAdapter>();
+    return settings.UseVertexAI ? sp.GetRequiredService<VertexClientAdapter>() : sp.GetRequiredService<GeminiClientAdapter>();
 });
 
 builder.Services.AddScoped<ICodexService, CodexService>();

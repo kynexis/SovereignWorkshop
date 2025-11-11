@@ -243,7 +243,7 @@ namespace SovereignWorkshopServer.Services
                         clientMessageId,
                         ct).ConfigureAwait(false);
                 }
-                else if (_chatClient is VertexAIClientAdapter vertexAdapter)
+                else if (_chatClient is VertexClientAdapter vertexAdapter)
                 {
                     assistantDto = await vertexAdapter.GetAssistantServerMessageAsync(
                         llmRequest,

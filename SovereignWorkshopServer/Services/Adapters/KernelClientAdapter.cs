@@ -16,10 +16,10 @@ using SovereignWorkshopServer.Utils;
 
 namespace SovereignWorkshopServer.Services.Adapters;
 
-public class SKClientAdapter : ILLMClient, IEmbeddingProvider
+public class KernelClientAdapter : ILLMClient, IEmbeddingProvider
 {
     private readonly Kernel _kernel;
-    private readonly ILogger<SKClientAdapter> _logger;
+    private readonly ILogger<KernelClientAdapter> _logger;
     private readonly IServiceProvider _serviceProvider;
 
     public IReadOnlyDictionary<string, string> Attributes
@@ -43,7 +43,7 @@ public class SKClientAdapter : ILLMClient, IEmbeddingProvider
     }
 
     // Note: removed direct OpenAiEmbeddingGenerator parameter to avoid constructor-time cycle.
-    public SKClientAdapter(Kernel kernel, ILogger<SKClientAdapter> logger, IServiceProvider serviceProvider)
+    public KernelClientAdapter(Kernel kernel, ILogger<KernelClientAdapter> logger, IServiceProvider serviceProvider)
     {
         _kernel = kernel;
         _logger = logger;
@@ -81,7 +81,7 @@ public class SKClientAdapter : ILLMClient, IEmbeddingProvider
         AdapterMappingHelper.ApplyToolFlags(request.ModelSettings, _logger);
 
         _logger.LogDebug(
-            "SKClientAdapter: Sending ChatHistory with {Count} messages. Resolved settings: temperature={Temp}, topP={TopP}, maxTokens={MaxTokens}, topK={TopK}, stream={Stream}",
+            "KernelClientAdapter: Sending ChatHistory with {Count} messages. Resolved settings: temperature={Temp}, topP={TopP}, maxTokens={MaxTokens}, topK={TopK}, stream={Stream}",
             request.History.Count, temperature, topP, maxTokens, topK, stream);
 
         var result = await chatService.GetChatMessageContentAsync(history, null, _kernel, cancellationToken);
@@ -98,7 +98,7 @@ public class SKClientAdapter : ILLMClient, IEmbeddingProvider
         var totalChars = messages.SelectMany(m => m.Contents).Sum(p => p.Text?.Length ?? 0);
         var estimatedTokens = (int)Math.Ceiling(totalChars / 4.0);
 
-        _logger.LogDebug("SKClientAdapter: Estimated token count using heuristic: {EstimatedTokens}",
+        _logger.LogDebug("KernelClientAdapter: Estimated token count using heuristic: {EstimatedTokens}",
             estimatedTokens);
 
         return Task.FromResult(estimatedTokens);
@@ -152,7 +152,7 @@ public class SKClientAdapter : ILLMClient, IEmbeddingProvider
         if (embeddingGenerator.GetType().Name.Contains("OpenAiEmbeddingGenerator", StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException(
-                "Refusing to call OpenAiEmbeddingGenerator from SKClientAdapter to avoid recursion. Ensure a kernel-backed MEA embedding generator is configured when UseLocalLLM is enabled.");
+                "Refusing to call OpenAiEmbeddingGenerator from KernelClientAdapter to avoid recursion. Ensure a kernel-backed MEA embedding generator is configured when UseLocalLLM is enabled.");
         }
 
         var generatedFallback = await embeddingGenerator
