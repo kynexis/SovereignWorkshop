@@ -35,7 +35,7 @@ You're right that the challenges will be in the implementation. Based on the pla
 * **Network Resilience:** The main `SovereignWorkshopServer` (System A) is now dependent on the Librarian (System B) for all context. If that `POST /retrieve` call fails or times out, the Weaver gets no context.
     * **Solution:** Your mention of **Polly** is correct. You'll want to implement solid **Retry and Circuit Breaker** policies for that high-priority `ILibrarianClient`.
 
-* **The ModeSwitcher Lag:** The act of unloading a 70B model and loading two new ones on the 3090 won't be instant. There will be a noticeable **"mode switch" delay**.
+* **The ModeSwitcher Lag:** The act of unloading a large model and loading two new ones on the 3090 won't be instant. There will be a noticeable **"mode switch" delay**.
     * **Design Note:** This isn't a flaw, just a reality to design for. You'll want the UI to clearly show a **"Loading..."** or **"Switching to Implementer Mode..."** state so it doesn't just feel "stuck."
 
 * **The Observer's Prompting:** This will be the "final boss" of R&D.
