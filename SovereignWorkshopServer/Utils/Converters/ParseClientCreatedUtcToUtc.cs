@@ -4,6 +4,8 @@ namespace SovereignWorkshopServer.Utils.Converters;
 
 public class ParseClientCreatedUtcToUtc
 {
+    // TODO: Delete helper class and ensure explicit DateTimeKind.Utc everywhere.
+    
     // Helper: parse client-provided createdUtc string into a DateTime in UTC.
     // - If value contains offset or 'Z' we respect it and convert to UTC.
     // - If value contains no offset, treat it as local time then convert to UTC.
