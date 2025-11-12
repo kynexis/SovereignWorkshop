@@ -6,25 +6,26 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
-using MEA = Microsoft.Extensions.AI;
 using OpenAI;
 using Polly;
 using Scalar.AspNetCore;
-using SovereignWorkshopServer.Hubs;
+using SovereignWorkshopServer.Clients;
 using SovereignWorkshopServer.Configuration;
-using SovereignWorkshopServer.Repositories;
-using SovereignWorkshopServer.Storage;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.DependencyInjection;
+using SovereignWorkshopServer.Hubs;
 using SovereignWorkshopServer.Interfaces;
 using SovereignWorkshopServer.Policies;
+using SovereignWorkshopServer.Repositories;
 using SovereignWorkshopServer.Services;
 using SovereignWorkshopServer.Services.Adapters;
 using SovereignWorkshopServer.Services.BackgroundWorkers;
 using SovereignWorkshopServer.Services.Plugins;
+using SovereignWorkshopServer.Storage;
 using SovereignWorkshopServer.Utils;
 using SovereignWorkshopServer.Utils.BackgroundQueue;
 using SovereignWorkshopServer.Utils.Converters;
+using MEA = Microsoft.Extensions.AI;
 
 #pragma warning disable SKEXP0010
 
@@ -35,12 +36,12 @@ var builder = WebApplication.CreateBuilder(args);
 // Enable console logging and set minimum level to Debug for diagnostics
 builder.Logging.ClearProviders();
 builder.Logging.AddConsole();
-builder.Logging.SetMinimumLevel(Microsoft.Extensions.Logging.LogLevel.Debug);
+builder.Logging.SetMinimumLevel(LogLevel.Debug);
 
 // Add selective filters so we get verbose SignalR/Kestrel logs without noise for all namespaces
-builder.Logging.AddFilter("Microsoft.AspNetCore.SignalR", Microsoft.Extensions.Logging.LogLevel.Debug);
-builder.Logging.AddFilter("Microsoft.AspNetCore.Http.Connections", Microsoft.Extensions.Logging.LogLevel.Debug);
-builder.Logging.AddFilter("Microsoft.AspNetCore.Server.Kestrel", Microsoft.Extensions.Logging.LogLevel.Debug);
+builder.Logging.AddFilter("Microsoft.AspNetCore.SignalR", LogLevel.Debug);
+builder.Logging.AddFilter("Microsoft.AspNetCore.Http.Connections", LogLevel.Debug);
+builder.Logging.AddFilter("Microsoft.AspNetCore.Server.Kestrel", LogLevel.Debug);
 
 // Attachments options binding + computed instance
 builder.Services.Configure<AttachmentsOptions>(builder.Configuration.GetSection("Attachments"));
@@ -292,8 +293,7 @@ builder.Services.AddScoped<IContextWeaver>(sp =>
     var chatClient = sp.GetRequiredService<ILLMClient>();
     var kernel = sp.GetRequiredService<Kernel>();
     var configuration = sp.GetRequiredService<IConfiguration>();
-    // Resolve ILibrarianClient if registered (typed HttpClient)
-    var librarianClient = sp.GetService<SovereignWorkshopServer.Clients.ILibrarianClient>();
+    var librarianClient = sp.GetService<ILibrarianClient>();
     return new ContextWeaver(scopeFactory, summarizer, logger, backgroundQueue, chatClient, kernel, configuration, librarianClient);
 });
 
@@ -301,14 +301,25 @@ builder.Services.AddScoped<ChatRequestHandler>();
 
 builder.Services.AddScoped<IAttachmentProcessor, AttachmentProcessor>();
 
-// Register typed Librarian HTTP client so the server can call System B (Librarian).
+// Register retrieval-focused client
 var librarianBase = builder.Configuration["Librarian:BaseUrl"] ?? "http://archivist:5000";
-builder.Services.AddHttpClient<SovereignWorkshopServer.Clients.ILibrarianClient, SovereignWorkshopServer.Clients.LibrarianClient>(client =>
-{
-    client.BaseAddress = new Uri(librarianBase);
-    // TODO: wrap with Polly resilience policies
-    client.Timeout = TimeSpan.FromSeconds(10);
-});
+builder.Services.AddHttpClient("Librarian.Retrieve", client =>
+    {
+        client.BaseAddress = new Uri(librarianBase);
+    })
+    // Use the general HTTP resilience policy registered by AddHttpResiliencePolicies
+    .AddPolicyHandler((sp, request) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
+
+// Register intake-focused client
+builder.Services.AddHttpClient("Librarian.Intake", client =>
+    {
+        client.BaseAddress = new Uri(librarianBase);
+    })
+    // Use the general HTTP resilience policy for now (you can specialize later)
+    .AddPolicyHandler((sp, request) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
+
+// Register a wrapper ILibrarianClient which DI will construct.
+builder.Services.AddScoped<ILibrarianClient, LibrarianClient>();
 
 builder.Services.AddHttpClient("McpServer", (sp, client) =>
 {
@@ -329,7 +340,7 @@ builder.Services.AddToolExecutionPolicies(opts =>
 });
 
 builder.Services.AddScoped<IMcpService, McpService>();
-builder.Services.AddGoogleResiliencePolicies();
+builder.Services.AddHttpResiliencePolicies();
 builder.Services.AddWorkshopMemory(builder.Configuration);
 
 builder.Services.Configure<ScalarOptions>(options => { options.Title = builder.Configuration["Scalar:Title"] ?? "Sovereign Workshop API"; });
@@ -356,7 +367,7 @@ _ = Task.Run(async () =>
     try
     {
         using var scope = app.Services.CreateScope();
-        var librarianClient = scope.ServiceProvider.GetService<SovereignWorkshopServer.Clients.ILibrarianClient>();
+        var librarianClient = scope.ServiceProvider.GetService<ILibrarianClient>();
         if (librarianClient != null)
         {
             try
