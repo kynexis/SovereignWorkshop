@@ -103,6 +103,53 @@ builder.Services.AddHttpClient("VertexResilientClient")
     .AddHttpMessageHandler<VertexAuthHandler>()
     .AddPolicyHandler((sp, request) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
 
+// Register retrieval-focused client
+var librarianBase = builder.Configuration["Librarian:BaseUrl"] ?? "http://archivist:5000";
+builder.Services.AddHttpClient("Librarian.Retrieve", client =>
+    {
+        client.BaseAddress = new Uri(librarianBase);
+    })
+    // Use the general HTTP resilience policy registered by AddHttpResiliencePolicies
+    .AddPolicyHandler((sp, request) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
+
+// Register intake-focused client
+builder.Services.AddHttpClient("Librarian.Intake", client =>
+    {
+        client.BaseAddress = new Uri(librarianBase);
+    })
+    // Use the general HTTP resilience policy for now (you can specialize later)
+    .AddPolicyHandler((sp, request) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
+
+// --- Add named Ollama HttpClients (Local + Archivist) ---
+var ollamaLocalEndpoint = builder.Configuration["Ollama:Local:Endpoint"];
+var ollamaArchivistEndpoint = builder.Configuration["Ollama:Archivist:Endpoint"];
+
+if (!string.IsNullOrWhiteSpace(ollamaLocalEndpoint))
+{
+    builder.Services.AddHttpClient("Ollama.Local", client =>
+    {
+        client.BaseAddress = new Uri(ollamaLocalEndpoint);
+        client.Timeout = TimeSpan.FromSeconds(builder.Configuration.GetValue<int?>("Ollama:Local:TimeoutSeconds") ?? 30);
+    });
+}
+
+if (!string.IsNullOrWhiteSpace(ollamaArchivistEndpoint))
+{
+    builder.Services.AddHttpClient("Ollama.Archivist", client =>
+    {
+        client.BaseAddress = new Uri(ollamaArchivistEndpoint);
+        client.Timeout = TimeSpan.FromSeconds(builder.Configuration.GetValue<int?>("Ollama:Archivist:TimeoutSeconds") ?? 30);
+    });
+}
+
+builder.Services.AddHttpClient("McpServer", (sp, client) =>
+{
+    var cfg = sp.GetRequiredService<IConfiguration>();
+    var baseAddr = cfg["McpServer:BaseAddress"] ?? "http://localhost:5150/";
+    client.BaseAddress = new Uri(baseAddr);
+    client.Timeout = TimeSpan.FromSeconds(30);
+});
+
 // Adapter concrete registrations (Gemini, Vertex, SK) and mapping of IEmbeddingProvider
 builder.Services.AddScoped<GeminiEmbeddingGenerator>(sp =>
 {
@@ -140,9 +187,9 @@ builder.Services.AddScoped<OpenAiEmbeddingGenerator>();
 builder.Services.AddScoped<MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>>(sp =>
 {
     var cfg = sp.GetRequiredService<IConfiguration>();
-    var llmSettings = cfg.GetSection("LLMSettings").Get<LLMSettings>() ?? new LLMSettings();
+    var llmSettings = cfg.GetSection("LLMSettings").Get<LlmSettings>() ?? new LlmSettings();
 
-    if (llmSettings.UseVertexAI)
+    if (llmSettings.UseVertexAi)
     {
         return sp.GetRequiredService<VertexEmbeddingGenerator>();
     }
@@ -152,7 +199,7 @@ builder.Services.AddScoped<MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>
         return sp.GetRequiredService<GeminiEmbeddingGenerator>();
     }
 
-    if (llmSettings.UseLocalLLM)
+    if (llmSettings.UseLocalLlm)
     {
         return sp.GetRequiredService<KernelEmbeddingGenerator>();
     }
@@ -196,15 +243,15 @@ builder.Services.AddScoped<VertexClientAdapter>(sp =>
 builder.Services.AddScoped<KernelClientAdapter>();
 
 // LLM client wiring: register concrete adapters earlier, return the configured one here
-var llmSettings = builder.Configuration.GetSection("LLMSettings").Get<LLMSettings>() ?? new LLMSettings();
+var llmSettings = builder.Configuration.GetSection("LLMSettings").Get<LlmSettings>() ?? new LlmSettings();
 builder.Services.AddSingleton(llmSettings);
 
 builder.Services.AddScoped<ILLMClient>(sp =>
 {
     var cfg = sp.GetRequiredService<IConfiguration>();
-    var settings = cfg.GetSection("LLMSettings").Get<LLMSettings>() ?? new LLMSettings();
-    if (settings.UseLocalLLM) return sp.GetRequiredService<KernelClientAdapter>();
-    if (settings.UseVertexAI) return sp.GetRequiredService<VertexClientAdapter>();
+    var settings = cfg.GetSection("LLMSettings").Get<LlmSettings>() ?? new LlmSettings();
+    if (settings.UseLocalLlm) return sp.GetRequiredService<KernelClientAdapter>();
+    if (settings.UseVertexAi) return sp.GetRequiredService<VertexClientAdapter>();
     if (settings.UseGemini) return sp.GetRequiredService<GeminiClientAdapter>();
     throw new InvalidOperationException("No LLM provider configured.");
 });
@@ -214,14 +261,14 @@ builder.Services.AddScoped<ILLMClient>(sp =>
 builder.Services.AddScoped<IEmbeddingProvider>(sp =>
 {
     var cfg = sp.GetRequiredService<IConfiguration>();
-    var settings = cfg.GetSection("LLMSettings").Get<LLMSettings>() ?? new LLMSettings();
+    var settings = cfg.GetSection("LLMSettings").Get<LlmSettings>() ?? new LlmSettings();
 
-    if (settings.UseLocalLLM)
+    if (settings.UseLocalLlm)
     {
         return sp.GetRequiredService<KernelClientAdapter>();
     }
 
-    if (settings.UseVertexAI)
+    if (settings.UseVertexAi)
     {
         return sp.GetRequiredService<VertexClientAdapter>();
     }
@@ -240,27 +287,30 @@ builder.Services.AddScoped<IEmbeddingProvider>(sp =>
 builder.Services.AddSingleton<Kernel>(sp =>
 {
     var kernelBuilder = Kernel.CreateBuilder();
-    var currentLlmSettings = sp.GetRequiredService<LLMSettings>();
+    var currentLlmSettings = sp.GetRequiredService<LlmSettings>();
+    var cfg = sp.GetRequiredService<IConfiguration>();
+
     if (currentLlmSettings.UseGemini)
     {
         kernelBuilder.AddGoogleAIGeminiChatCompletion(currentLlmSettings.GeminiModelName ?? "gemini-2.5-flash", currentLlmSettings.GeminiApiKey ?? string.Empty);
     }
-    if (currentLlmSettings.UseLocalLLM)
+
+    if (currentLlmSettings.UseLocalLlm)
     {
-        kernelBuilder.AddOpenAIChatCompletion(
-            modelId: currentLlmSettings.LocalLLMModelName ?? "llama3",
-            apiKey: "sk-no-key-required",
-            endpoint: new Uri(currentLlmSettings.LocalLLMEndpoint ?? "http://localhost:11434/v1"));
-        if (currentLlmSettings.UseLocalEmbedding)
+        var ollamaLocal = cfg["Ollama:Local:Endpoint"] ?? "http://localhost:11434";
+        if (string.IsNullOrWhiteSpace(ollamaLocal))
         {
-            var clientOptions = new OpenAIClientOptions { Endpoint = new Uri(currentLlmSettings.LocalLLMEndpoint ?? "http://localhost:11434/v1") };
-            var credential = new ApiKeyCredential("sk-no-key-required");
-            var openAIEmbeddingClient = new OpenAIClient(credential, clientOptions);
-            kernelBuilder.AddOpenAIEmbeddingGenerator(
-                modelId: currentLlmSettings.LocalEmbeddingModelName ?? "nomic-embed-text",
-                openAIClient: openAIEmbeddingClient);
+            throw new InvalidOperationException("Local LLM endpoint not configured. Set Ollama:Local:Endpoint.");
         }
+        
+        // Use Kernel's OpenAI-compatible registration pointed at Ollama endpoint for chat
+        kernelBuilder.AddOpenAIChatCompletion(
+            modelId: cfg["Ollama:Local:ChatModel"] ?? "ollama-chat",
+            apiKey: "sk-no-key-required",
+            endpoint: new Uri(ollamaLocal)
+        );
     }
+
     var kernel = kernelBuilder.Build();
     kernel.ImportPluginFromObject(new ContextProcessingPlugin(), "ContextProcessing");
     return kernel;
@@ -270,8 +320,8 @@ builder.Services.AddSingleton<Kernel>(sp =>
 builder.Services.AddScoped<ITokenCountingClient>(sp =>
 {
     var cfg = sp.GetRequiredService<IConfiguration>();
-    var settings = cfg.GetSection("LLMSettings").Get<LLMSettings>() ?? new LLMSettings();
-    return settings.UseVertexAI ? sp.GetRequiredService<VertexClientAdapter>() : sp.GetRequiredService<GeminiClientAdapter>();
+    var settings = cfg.GetSection("LLMSettings").Get<LlmSettings>() ?? new LlmSettings();
+    return settings.UseVertexAi ? sp.GetRequiredService<VertexClientAdapter>() : sp.GetRequiredService<GeminiClientAdapter>();
 });
 
 builder.Services.AddScoped<ICodexService, CodexService>();
@@ -301,33 +351,7 @@ builder.Services.AddScoped<ChatRequestHandler>();
 
 builder.Services.AddScoped<IAttachmentProcessor, AttachmentProcessor>();
 
-// Register retrieval-focused client
-var librarianBase = builder.Configuration["Librarian:BaseUrl"] ?? "http://archivist:5000";
-builder.Services.AddHttpClient("Librarian.Retrieve", client =>
-    {
-        client.BaseAddress = new Uri(librarianBase);
-    })
-    // Use the general HTTP resilience policy registered by AddHttpResiliencePolicies
-    .AddPolicyHandler((sp, request) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
-
-// Register intake-focused client
-builder.Services.AddHttpClient("Librarian.Intake", client =>
-    {
-        client.BaseAddress = new Uri(librarianBase);
-    })
-    // Use the general HTTP resilience policy for now (you can specialize later)
-    .AddPolicyHandler((sp, request) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
-
-// Register a wrapper ILibrarianClient which DI will construct.
 builder.Services.AddScoped<ILibrarianClient, LibrarianClient>();
-
-builder.Services.AddHttpClient("McpServer", (sp, client) =>
-{
-    var cfg = sp.GetRequiredService<IConfiguration>();
-    var baseAddr = cfg["McpServer:BaseAddress"] ?? "http://localhost:5150/";
-    client.BaseAddress = new Uri(baseAddr);
-    client.Timeout = TimeSpan.FromSeconds(30);
-});
 
 builder.Services.AddToolExecutionPolicies(opts =>
 {

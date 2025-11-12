@@ -1,11 +1,10 @@
 namespace SovereignWorkshopServer.Models.Requests;
 
-public class LLMSettingsRequest
+public class LlmSettingsRequest
 {
-    public bool UseLocalLLM { get; set; }
-    public string? LocalLLMModelName { get; set; }
+    public bool UseLocalLlm { get; set; }
     public bool UseGemini { get; set; }
-    public bool UseVertexAI { get; set; }
+    public bool UseVertexAi { get; set; }
     public string? GeminiModelName { get; set; }
     public string ActiveModelName { get; set; } = string.Empty;
 }

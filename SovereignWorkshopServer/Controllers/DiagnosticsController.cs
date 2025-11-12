@@ -26,12 +26,13 @@ public class DiagnosticsController : ControllerBase
     private readonly IMemoryStore? _memoryStore;
     private readonly IContextWeaver _weaver;
     private readonly ILogger<DiagnosticsController> _logger;
-    private readonly LLMSettings _llmSettings;
+    private readonly LlmSettings _llmSettings;
+    private readonly OllamaOptions _ollamaOptions;
 
 
     public DiagnosticsController(IDiagnosticsService diagnosticsService, IBackgroundTaskQueue queue,
         ApplicationDbContext db, IHostEnvironment env, IServiceProvider serviceProvider, IContextWeaver weaver,
-        ILogger<DiagnosticsController> logger, LLMSettings llmSettings)
+        ILogger<DiagnosticsController> logger, LlmSettings llmSettings)
     {
         _diagnosticsService = diagnosticsService;
         _queue = queue;
@@ -48,13 +49,12 @@ public class DiagnosticsController : ControllerBase
     [HttpGet("llm-settings")]
     public IActionResult GetLlmSettings()
     {
-        var activeModelName = _llmSettings.UseLocalLLM ? _llmSettings.LocalLLMModelName : _llmSettings.GeminiModelName;
-        return Ok(new LLMSettingsRequest
+        var activeModelName = _llmSettings.UseLocalLlm ? _ollamaOptions.ChatModel : _llmSettings.GeminiModelName;
+        return Ok(new LlmSettingsRequest
         {
-            UseLocalLLM = _llmSettings.UseLocalLLM,
-            LocalLLMModelName = _llmSettings.LocalLLMModelName,
+            UseLocalLlm = _llmSettings.UseLocalLlm,
             UseGemini = _llmSettings.UseGemini,
-            UseVertexAI = _llmSettings.UseVertexAI,
+            UseVertexAi = _llmSettings.UseVertexAi,
             GeminiModelName = _llmSettings.GeminiModelName,
             ActiveModelName = activeModelName ?? "Unknown"
         });
@@ -72,12 +72,12 @@ public class DiagnosticsController : ControllerBase
         var geminiApiKeyConfigured = !string.IsNullOrWhiteSpace(cfg["GeminiChat:ApiKey"]);
         var projectId = cfg["GeminiChat:GcpProjectId"] ?? cfg["GCP_PROJECT_ID"];
         var region = cfg["GeminiChat:GcpRegion"] ?? cfg["GCP_REGION"];
-        var model = cfg["GeminiChat:Model"] ?? cfg["LLMSettings:LocalLLMModelName"];
+        var model = cfg["GeminiChat:Model"] ?? string.Empty;
 
         return Ok(new
         {
             AdapterType = adapterType,
-            UseVertexAI = _llmSettings.UseVertexAI,
+            UseVertexAI = _llmSettings.UseVertexAi,
             UseGemini = _llmSettings.UseGemini,
             GeminiApiKeyConfigured = geminiApiKeyConfigured,
             ProjectId = projectId,

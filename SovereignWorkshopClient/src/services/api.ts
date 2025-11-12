@@ -174,7 +174,7 @@ export async function linkSessionToCollection(sessionId: string, collectionName:
     await api.put(`/api/diagnostics/sessions/${sessionId}/collection`, { collectionName });
 }
 
-export async function getLlmSettings(): Promise<{ UseLocalLLM: boolean; LocalLLMModelName?: string; UseGemini: boolean; GeminiModelName?: string; ActiveModelName: string }> {
+export async function getLlmSettings(): Promise<{ UseLocalLLM: boolean; UseGemini: boolean; GeminiModelName?: string; ActiveModelName: string }> {
     const res = await api.get('/api/diagnostics/llm-settings');
     return res.data;
 }
