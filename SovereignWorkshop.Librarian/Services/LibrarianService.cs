@@ -48,7 +48,7 @@ namespace SovereignWorkshop.Librarian.Services
 
                 // Placeholder: query using a fake embedding (zero vector) expecting Chroma will return something.
                 // Replace with real embeddings in Phase 1.
-                var fakeEmbedding = new float[512];
+                var fakeEmbedding = new float[1024];
                 var queryResult = await _chroma.QueryEmbeddingsAsync(request.CollectionName, fakeEmbedding, request.TopK, null, cancellationToken);
 
                 if (queryResult?.Documents != null && queryResult.Documents.Count > 0)

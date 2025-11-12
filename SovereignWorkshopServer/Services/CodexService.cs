@@ -30,7 +30,7 @@ public class CodexService : ICodexService
 
     public async Task<CodexEntity> SaveAndEmbedCodexAsync(Guid sessionId, string collectionName, string fileName,
         string content,
-        int dimension = 512, CancellationToken ct = default)
+        int dimension = 1024, CancellationToken ct = default)
     {
         var existingCodex = await _db.Codexes.FirstOrDefaultAsync(c => c.SessionId == sessionId, ct);
 
@@ -148,7 +148,7 @@ public class CodexService : ICodexService
         return existingCodex;
     }
 
-    public async Task EmbedDocumentAsync(string collectionName, string fileName, string content, int dimension = 512,
+    public async Task EmbedDocumentAsync(string collectionName, string fileName, string content, int dimension = 1024,
         CancellationToken ct = default)
     {
         // This will either create the collection or do nothing if it already exists.
@@ -269,12 +269,12 @@ public class CodexService : ICodexService
             }
             else
             {
-                options.Dimensions = 512;
+                options.Dimensions = 1024;
             }
         }
         catch
         {
-            options.Dimensions = 512;
+            options.Dimensions = 1024;
         }
         var queryEmbeddingResult = await _embeddingGenerator.GenerateAsync(new[] { message }, options, ct);
 
