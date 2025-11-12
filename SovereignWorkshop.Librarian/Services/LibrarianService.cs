@@ -1,55 +1,48 @@
-using System;
-using System.Collections.Concurrent;
-using System.Collections.Generic;
-using System.Net.Http;
-using System.Threading;
-using System.Threading.Tasks;
-using Microsoft.Extensions.Logging;
 using System.Threading.Channels;
-using SovereignWorkshop.Librarian.Models;
 using SovereignWorkshop.Librarian.Chroma;
+using SovereignWorkshop.Librarian.Interfaces;
+using SovereignWorkshop.Librarian.Models;
 
 namespace SovereignWorkshop.Librarian.Services
 {
-    // Very small, phase-0 librarian service:
-    // - RetrieveAsync: generates an embedding (stub or injected provider) and queries Chroma via a local ChromaClient (copied into this project).
-    // - EnqueueIntakeAsync: enqueues intake items into an in-memory queue for background processing.
     public class LibrarianService : ILibrarianService
     {
-        private readonly Chroma.ChromaClient _chroma;
+        private readonly ChromaClient _chroma;
         private readonly ILogger<LibrarianService> _logger;
         private readonly Channel<IntakeRequest> _channel;
+        private readonly IEmbeddingProvider _embeddingProvider;
 
-        public LibrarianService(Chroma.ChromaClient chroma, ILogger<LibrarianService> logger)
+        public LibrarianService(ChromaClient chroma, IEmbeddingProvider embeddingProvider, ILogger<LibrarianService> logger)
         {
             _chroma = chroma ?? throw new ArgumentNullException(nameof(chroma));
+            _embeddingProvider = embeddingProvider ?? throw new ArgumentNullException(nameof(embeddingProvider));
             _logger = logger;
             _channel = Channel.CreateUnbounded<IntakeRequest>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
-            // Start background consumer
             _ = Task.Run(() => ProcessQueueAsync(CancellationToken.None));
         }
 
         public async Task<RetrieveResponse> RetrieveAsync(RetrieveRequest request, CancellationToken cancellationToken = default)
         {
-            // Phase 0: For now assume an embedding provider is available - but to keep phase-0 simple,
-            // we'll rely on a naive hack: query Chroma without embedding by using query text in a where clause is not supported.
-            // So for now this method delegates to a (potentially) existing Chroma collection name and uses a placeholder.
-            //
-            // In subsequent iterations, inject a real IEmbeddingProvider here and call _chroma.QueryEmbeddingsAsync.
             var response = new RetrieveResponse();
             try
             {
-                // For phase 0, attempt to use a collection name if provided, otherwise return empty.
                 if (string.IsNullOrWhiteSpace(request.CollectionName))
                 {
                     _logger.LogDebug("Retrieve called without collection name; returning empty response for now.");
                     return response;
                 }
 
-                // Placeholder: query using a fake embedding (zero vector) expecting Chroma will return something.
-                // Replace with real embeddings in Phase 1.
-                var fakeEmbedding = new float[1024];
-                var queryResult = await _chroma.QueryEmbeddingsAsync(request.CollectionName, fakeEmbedding, request.TopK, null, cancellationToken);
+                // Use embedding provider to create query embedding
+                var generated = await _embeddingProvider.GenerateEmbeddingsAsync(new[] { request.Query ?? string.Empty }, EmbeddingType.Query, cancellationToken).ConfigureAwait(false);
+                var queryVec = generated?.FirstOrDefault().ToArray() ?? Array.Empty<float>();
+
+                if (queryVec.Length == 0)
+                {
+                    _logger.LogWarning("Retrieve: embedding provider returned empty embedding; returning empty response.");
+                    return response;
+                }
+
+                var queryResult = await _chroma.QueryEmbeddingsAsync(request.CollectionName, queryVec, request.TopK, null, cancellationToken);
 
                 if (queryResult?.Documents != null && queryResult.Documents.Count > 0)
                 {
@@ -67,10 +60,24 @@ namespace SovereignWorkshop.Librarian.Services
 
             return response;
         }
-
+        
         public async Task EnqueueIntakeAsync(IntakeRequest request, CancellationToken cancellationToken = default)
         {
-            await _channel.Writer.WriteAsync(request, cancellationToken);
+            if (request == null) throw new ArgumentNullException(nameof(request));
+            try
+            {
+                await _channel.Writer.WriteAsync(request, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                _logger.LogWarning("EnqueueIntakeAsync cancelled while writing to channel.");
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to enqueue intake request.");
+                throw;
+            }
         }
 
         private async Task ProcessQueueAsync(CancellationToken cancellationToken)
@@ -80,10 +87,22 @@ namespace SovereignWorkshop.Librarian.Services
                 try
                 {
                     _logger.LogInformation("Processing intake item for collection {Collection}", item.CollectionName);
-                    // Phase 0: Minimal processing - persist to DB or call Chroma upsert in later phases.
-                    // For now just log the item and continue.
-                    _logger.LogDebug("Intake item: SourceId={SourceId}, SummaryCandidate={Summary}", item.SourceId, item.SummaryCandidate?.Substring(0, Math.Min(200, item.SummaryCandidate?.Length ?? 0)));
-                    // TODO: later -> embed + upsert into Chroma and persist metadata to Librarian DB
+
+                    // Generate document embedding for the summary candidate
+                    var embeddings = await _embeddingProvider.GenerateEmbeddingsAsync(new[] { item.SummaryCandidate ?? string.Empty }, EmbeddingType.Document, cancellationToken).ConfigureAwait(false);
+                    var vec = embeddings?.FirstOrDefault().ToArray() ?? Array.Empty<float>();
+
+                    if (vec.Length > 0 && !string.IsNullOrWhiteSpace(item.CollectionName))
+                    {
+                        // upsert to chroma with deterministic id (e.g., sourceId or new guid)
+                        var id = !string.IsNullOrWhiteSpace(item.SourceId) ? item.SourceId : Guid.NewGuid().ToString();
+                        var metadatas = new[] { new Dictionary<string, object> { { "text", item.SummaryCandidate }, { "sourceId", item.SourceId ?? string.Empty } } };
+                        await _chroma.UpsertEmbeddingsAsync(await _chroma.GetOrCreateCollectionAsync(item.CollectionName, cancellationToken).ConfigureAwait(false) is ChromaClient.ChromaCollection col ? col.Id : throw new InvalidOperationException("collection missing"), new[] { id }, new[] { vec }, metadatas, cancellationToken);
+                    }
+                    else
+                    {
+                        _logger.LogWarning("Intake processing: no embedding generated or no collection specified - skipping upsert.");
+                    }
                 }
                 catch (Exception ex)
                 {
