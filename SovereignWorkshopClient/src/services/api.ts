@@ -69,9 +69,8 @@ export async function buildCreateMessageRequest(
             useComputerUse: g.useComputerUse,
             useFileSearch: g.useFileSearch
         },
-        minRelevanceScore: s.minRelevanceScore,
-
         contextSynthesis: {
+            minRelevanceScore: s.minRelevanceScore,
             temperature: s.contextSynthesisTemperature ?? undefined,
             maxOutputTokens: s.contextSynthesisMaxOutputTokens ?? undefined,
             injectedContextTokenBudget: s.contextSynthesisInjectedBudget ?? undefined,

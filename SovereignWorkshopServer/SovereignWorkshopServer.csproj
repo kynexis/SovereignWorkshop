@@ -67,4 +67,8 @@
       <Compile Remove="Utils\ClientDtoMapper.cs" />
     </ItemGroup>
 
+    <ItemGroup>
+      <ProjectReference Include="..\SovereignWorkshop.Librarian\SovereignWorkshop.Librarian.csproj" />
+    </ItemGroup>
+
 </Project>

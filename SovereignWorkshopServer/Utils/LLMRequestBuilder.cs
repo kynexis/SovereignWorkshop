@@ -129,7 +129,10 @@ public static class LLMRequestBuilder
                 UseComputerUse = dto.modelSettings?.tools?.useComputerUse,
                 UseFileSearch = dto.modelSettings?.tools?.useFileSearch
             },
-            MinRelevanceScore = dto.modelSettings?.minRelevanceScore,
+            ContextSynthesis = new ContextSynthesisSettings
+            {
+                MinRelevanceScore = dto.modelSettings?.minRelevanceScore
+            }
         };
     }
 }

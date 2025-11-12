@@ -40,4 +40,18 @@ public static class ServiceCollectionExtensions
 
         return services;
     }
+    
+    // register the typed ILibrarianClient for the external Librarian service (Phase 0).
+    public static IServiceCollection AddLibrarianClient(this IServiceCollection services, IConfiguration? configuration = null)
+    {
+        var baseUrl = configuration?["Librarian:BaseUrl"] ?? "http://archivist:5000";
+
+        services.AddHttpClient<SovereignWorkshopServer.Clients.ILibrarianClient, SovereignWorkshopServer.Clients.LibrarianClient>(client =>
+        {
+            client.BaseAddress = new Uri(baseUrl);
+            client.Timeout = TimeSpan.FromSeconds(10); // default short timeout for synchronous retrieval calls
+        });
+
+        return services;
+    }
 }

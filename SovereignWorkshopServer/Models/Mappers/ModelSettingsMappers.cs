@@ -1,6 +1,6 @@
-namespace SovereignWorkshopServer.Models.Mappers;
-
 using SovereignWorkshopServer.Models.Requests;
+
+namespace SovereignWorkshopServer.Models.Mappers;
 
 /// <summary>
 /// Maps client-facing model settings DTOs to server/internal ModelSettings instances.
@@ -43,7 +43,7 @@ public static class ModelSettingsMapper
                 : null,
             // Provider overrides intentionally left null here; map when needed.
             Provider = null,
-            MinRelevanceScore = client.minRelevanceScore
+            
         };
 
         if (client.contextSynthesis is not null)
@@ -52,6 +52,7 @@ public static class ModelSettingsMapper
             {
                 ContextSynthesis = new ContextSynthesisSettings
                 {
+                    MinRelevanceScore = client.minRelevanceScore,
                     Temperature = client.contextSynthesis.temperature,
                     MaxOutputTokens = client.contextSynthesis.maxOutputTokens,
                     InjectedContextTokenBudget = client.contextSynthesis.injectedContextTokenBudget,

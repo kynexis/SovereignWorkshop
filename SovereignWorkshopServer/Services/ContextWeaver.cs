@@ -1,5 +1,6 @@
 using System.Text;
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.SemanticKernel.Connectors.OpenAI;
@@ -8,16 +9,10 @@ using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Interfaces;
 using SovereignWorkshopServer.Utils.BackgroundQueue;
 using SovereignWorkshopServer.Models.Domain;
-using SovereignWorkshopServer.Services.Adapters;
-using SovereignWorkshopServer.Models.Requests;
+using SovereignWorkshopServer.Clients;
+
 
 #pragma warning disable SKEXP0060
-
-namespace SovereignWorkshopServer.Services;
-
-/* TODO: Change Database Schema from ConversationId = SessionId to something more specific/understandable
-         Add ForeignKey relationship between ConversationId and SessionId?
-         Update chunking logic */
 
 public class ContextWeaver : IContextWeaver
 {
@@ -28,6 +23,8 @@ public class ContextWeaver : IContextWeaver
     private readonly ILLMClient _clientAdapter;
     private readonly Kernel _kernel;
     private readonly IContextSynthesizer _synthesizer;
+    private readonly ILibrarianClient? _librarianClient;
+    private readonly bool _useExternalLibrarian;
     private const int DefaultArchiveRotationTokenLimit = 250_000;
 
     public ContextWeaver(
@@ -36,7 +33,9 @@ public class ContextWeaver : IContextWeaver
         ILogger<ContextWeaver> logger,
         IBackgroundTaskQueue backgroundTaskQueue,
         ILLMClient clientAdapter,
-        Kernel kernel)
+        Kernel kernel,
+        IConfiguration configuration,
+        ILibrarianClient? librarianClient = null)
     {
         _scopeFactory = scopeFactory ?? throw new ArgumentNullException(nameof(scopeFactory));
         _summarizer = summarizer ?? throw new ArgumentNullException(nameof(summarizer));
@@ -49,6 +48,9 @@ public class ContextWeaver : IContextWeaver
         _synthesizer =
             scopeFactory?.CreateScope().ServiceProvider.GetService(typeof(IContextSynthesizer)) as IContextSynthesizer
             ?? throw new InvalidOperationException("IContextSynthesizer is required but not registered.");
+
+        _librarianClient = librarianClient;
+        _useExternalLibrarian = configuration?.GetValue<bool?>("Librarian:UseExternalLibrarian") ?? false;
     }
 
     public Task TriggerWeaveInBackgroundAsync(
@@ -150,45 +152,104 @@ public class ContextWeaver : IContextWeaver
                     // Commit transaction only after all writes succeed
                     await tx.CommitAsync(ct).ConfigureAwait(false);
 
-                    // 3) Embed the summary and store it in the vector database
+                    // 3) Embed the summary and store it in the vector database or send to external Librarian
                     if (!string.IsNullOrWhiteSpace(batchSummary))
                     {
-                        if (Guid.TryParse(conversationId, out var sessionId))
+                        // Attempt to resolve a session-specific collection name (if available)
+                        string? resolvedCollectionName = null;
+                        if (!string.IsNullOrWhiteSpace(conversationId) && Guid.TryParse(conversationId, out var sessionId))
                         {
                             try
                             {
-                                _logger.LogInformation("ContextWeaver: Embedding summary for session {SessionId}",
-                                    sessionId);
-
-                                var codexService = scope.ServiceProvider.GetRequiredService<ICodexService>();
-
-                                // ICodexService.SaveAndEmbedCodexAsync requires (sessionId, fileName, content, CancellationToken).
-                                // Generate a deterministic filename for this rolling summary and pass the cancellation token.
-                                var summaryFileName = $"weave-summary-{DateTime.UtcNow:yyyyMMddHHmmss}.md";
-                                // TODO: Use a more descriptive name for the collection.
-                                var collectionName = $"weave-summary-{sessionId}";
-
-                                await codexService.SaveAndEmbedCodexAsync(sessionId, collectionName, summaryFileName,
-                                        batchSummary!, ct: ct)
-                                    .ConfigureAwait(false);
-
-
-                                _logger.LogInformation(
-                                    "ContextWeaver: Successfully embedded summary for session {SessionId}", sessionId);
+                                // Try to fetch session row and read CodexCollectionName directly from the SessionEntity.
+                                var sessionEntity = await db.Sessions.FirstOrDefaultAsync(s => s.Id == sessionId, ct).ConfigureAwait(false);
+                                if (sessionEntity != null)
+                                {
+                                    resolvedCollectionName = sessionEntity.CodexCollectionName;
+                                }
                             }
                             catch (Exception ex)
                             {
-                                _logger.LogError(ex, "ContextWeaver: Failed to embed summary for session {SessionId}",
-                                    sessionId);
+                                _logger.LogDebug(ex, "ContextWeaver: unable to resolve session collection name; falling back to default naming.");
+                            }
+                        }
 
-                                // Do not rethrow; the archival was successful, and we don't want to fail the whole background task.
+                        if (_useExternalLibrarian && _librarianClient != null)
+                        {
+                            try
+                            {
+                                _logger.LogInformation("ContextWeaver: sending summary to external Librarian for ingestion.");
+                                // Fire-and-forget the intake call but log result when available
+                                var intakeReq = new SovereignWorkshop.Librarian.Models.IntakeRequest
+                                {
+                                    SummaryCandidate = batchSummary,
+                                    // prefer resolvedCollectionName if available, otherwise use deterministic default per session
+                                    CollectionName = !string.IsNullOrWhiteSpace(resolvedCollectionName)
+                                        ? resolvedCollectionName
+                                        : (!string.IsNullOrWhiteSpace(conversationId) ? $"weave-summary-{conversationId}" : $"weave-summary-{DateTime.UtcNow:yyyyMMddHHmmss}"),
+                                    SourceId = conversationId
+                                };
+
+                                _ = Task.Run(async () =>
+                                {
+                                    try
+                                    {
+                                        var resp = await _librarianClient.IntakeAsync(intakeReq, CancellationToken.None).ConfigureAwait(false);
+                                        if (!resp.IsSuccessStatusCode)
+                                        {
+                                            _logger.LogWarning("ContextWeaver: Librarian intake returned non-success {StatusCode}", resp.StatusCode);
+                                        }
+                                        else
+                                        {
+                                            _logger.LogInformation("ContextWeaver: Librarian accepted intake for conversation {ConversationId}", conversationId);
+                                        }
+                                    }
+                                    catch (Exception ex)
+                                    {
+                                        _logger.LogError(ex, "ContextWeaver: Librarian intake failed.");
+                                    }
+                                });
+                            }
+                            catch (Exception ex)
+                            {
+                                _logger.LogError(ex, "ContextWeaver: Failed to queue Librarian intake call.");
                             }
                         }
                         else
                         {
-                            _logger.LogWarning(
-                                "ContextWeaver: Could not embed summary because conversationId '{ConversationId}' is not a valid Guid.",
-                                conversationId);
+                            // Local embedding path (existing behavior) — keep calling ICodexService
+                            if (Guid.TryParse(conversationId, out var sessionIdLocal))
+                            {
+                                try
+                                {
+                                    _logger.LogInformation("ContextWeaver: Embedding summary for session {SessionId}", sessionIdLocal);
+
+                                    var codexService = scope.ServiceProvider.GetRequiredService<ICodexService>();
+                                    var summaryFileName = $"weave-summary-{DateTime.UtcNow:yyyyMMddHHmmss}.md";
+                                    var collectionName = !string.IsNullOrWhiteSpace(resolvedCollectionName)
+                                        ? resolvedCollectionName
+                                        : $"weave-summary-{sessionIdLocal}";
+
+                                    await codexService.SaveAndEmbedCodexAsync(sessionIdLocal, collectionName, summaryFileName,
+                                            batchSummary!, ct: ct)
+                                        .ConfigureAwait(false);
+
+                                    _logger.LogInformation(
+                                        "ContextWeaver: Successfully embedded summary for session {SessionId}", sessionIdLocal);
+                                }
+                                catch (Exception ex)
+                                {
+                                    _logger.LogError(ex, "ContextWeaver: Failed to embed summary for session {SessionId}",
+                                        sessionIdLocal);
+                                    // Do not rethrow; continue.
+                                }
+                            }
+                            else
+                            {
+                                _logger.LogWarning(
+                                    "ContextWeaver: Could not embed summary because conversationId '{ConversationId}' is not a valid Guid.",
+                                    conversationId);
+                            }
                         }
                     }
                     // Invoke callback outside transaction

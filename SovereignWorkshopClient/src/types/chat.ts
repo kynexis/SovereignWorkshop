@@ -52,11 +52,11 @@ export interface ClientModelSettings {
     prompt?: ClientPromptSettings;
     tools?: ClientToolSettings;
     provider?: ClientProviderOverrides;
-    minRelevanceScore?: number;
     contextSynthesis?: ClientContextSynthesisSettings;
 }
 
 export interface ClientContextSynthesisSettings {
+    minRelevanceScore?: number;
     temperature?: number;
     maxOutputTokens?: number;
     injectedContextTokenBudget?: number;

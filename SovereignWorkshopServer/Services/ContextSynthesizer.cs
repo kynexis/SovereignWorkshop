@@ -5,20 +5,29 @@ using Microsoft.SemanticKernel.Connectors.OpenAI;
 using SovereignWorkshopServer.Interfaces;
 using SovereignWorkshopServer.Models.Domain;
 using SovereignWorkshopServer.Models.Requests;
+using SovereignWorkshopServer.Clients;
 
 namespace SovereignWorkshopServer.Services;
+
+// TODO: If later you want the synthesizer to request a particular collection, we can add a way to pass session-level collection name into this method (e.g., add a parameter or read session via a service).
 
 public class ContextSynthesizer : IContextSynthesizer
 {
     private readonly ILLMClient _clientAdapter;
     private readonly Kernel _kernel;
     private readonly ILogger<ContextSynthesizer> _logger;
+    private readonly ILibrarianClient? _librarianClient;
+    private readonly bool _useExternalLibrarian;
+    private readonly int _retrieveTimeoutSeconds;
 
-    public ContextSynthesizer(ILLMClient clientAdapter, Kernel kernel, ILogger<ContextSynthesizer> logger)
+    public ContextSynthesizer(ILLMClient clientAdapter, Kernel kernel, ILogger<ContextSynthesizer> logger, IConfiguration configuration, ILibrarianClient? librarianClient = null)
     {
         _clientAdapter = clientAdapter ?? throw new ArgumentNullException(nameof(clientAdapter));
         _kernel = kernel ?? throw new ArgumentNullException(nameof(kernel));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _librarianClient = librarianClient;
+        _useExternalLibrarian = configuration?.GetValue<bool?>("Librarian:UseExternalLibrarian") ?? false;
+        _retrieveTimeoutSeconds = configuration?.GetValue<int?>("Librarian:RetrieveTimeoutSeconds") ?? 8;
     }
 
     public async Task<string> ProcessAndInjectContextAsync(List<string> rawContextChunks, string userQuery,
@@ -26,7 +35,47 @@ public class ContextSynthesizer : IContextSynthesizer
         CancellationToken ct = default)
     {
         // Defensive: normalize and filter retrieved chunks before any synthesis.
-        if (rawContextChunks == null || !rawContextChunks.Any()) return string.Empty;
+        if (rawContextChunks == null) rawContextChunks = new List<string>();
+
+        // If there are no local chunks and external librarian is enabled, try to retrieve synchronously.
+        if (_useExternalLibrarian && (rawContextChunks == null || !rawContextChunks.Any()))
+        {
+            if (_librarianClient != null)
+            {
+                try
+                {
+                    _logger.LogDebug("ContextSynthesizer: no local chunks, attempting synchronous retrieve from Librarian.");
+                    using var cts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                    cts.CancelAfter(TimeSpan.FromSeconds(_retrieveTimeoutSeconds));
+
+                    // Use MinRelevanceScore from ModelSettings.ContextSynthesis (if provided).
+                    double? minRelevance = modelSettings?.ContextSynthesis?.MinRelevanceScore;
+
+                    var rr = new SovereignWorkshop.Librarian.Models.RetrieveRequest
+                    {
+                        Query = userQuery ?? string.Empty,
+                        TopK = modelSettings?.ContextSynthesis is null ? 5 : (modelSettings.ContextSynthesis?.MaxOutputTokens is int mt ? Math.Min(10, Math.Max(1, mt / 100)) : 5),
+                        MinRelevanceScore = minRelevance
+                        // Note: CollectionName is intentionally left null here. Collection awareness is handled by Codex uploads and session metadata.
+                    };
+
+                    var resp = await _librarianClient.RetrieveAsync(rr, cts.Token).ConfigureAwait(false);
+                    if (resp != null && resp.Contexts != null && resp.Contexts.Count > 0)
+                    {
+                        rawContextChunks = resp.Contexts.ToList();
+                        _logger.LogDebug("ContextSynthesizer: received {Count} chunks from Librarian.", rawContextChunks.Count);
+                    }
+                }
+                catch (OperationCanceledException)
+                {
+                    _logger.LogWarning("ContextSynthesizer: Librarian retrieval timed out.");
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "ContextSynthesizer: Librarian retrieval failed; continuing without external context.");
+                }
+            }
+        }
 
         // Normalize: trim and remove empty entries, dedupe, and remove chunks that are
         // identical to the user's query or appear in recent conversation text to avoid echoing user content.

@@ -53,16 +53,13 @@ public sealed record ModelSettings
     public PromptSettings? Prompt { get; init; }
     public ToolSettings? Tools { get; init; }
     public ProviderOverrides? Provider { get; init; }
-    public double? MinRelevanceScore { get; init; } // RAG hint (keeps here for request-level RAG)
-    
-    // Optional settings that control how retrieved context chunks are synthesized/condensed
-    // before being injected into the user's prompt. Kept separate from PromptSettings to preserve
-    // the conceptual separation between "synthesis" and "final response generation".
     public ContextSynthesisSettings? ContextSynthesis { get; init; }
 }
 
 public sealed record ContextSynthesisSettings
 {
+    public double? MinRelevanceScore { get; init; } // RAG hint (keeps here for request-level RAG)
+    
     // Desired temperature for the synthesis/composition stage. Low values (~0.0-0.3) favour determinism.
     public float? Temperature { get; init; }
 

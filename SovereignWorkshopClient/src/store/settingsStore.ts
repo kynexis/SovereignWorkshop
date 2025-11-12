@@ -2,12 +2,12 @@ import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
 type SettingsState = {
+    chatMaxTokens?: number
     temperature: number
     topP: number
     topK: number
     presencePenalty: number
     frequencyPenalty: number;
-    minRelevanceScore: number;
     currentGhostIdentity: string;
     activeModelName: string;
     availableGhostIdentities: string[]
@@ -15,15 +15,13 @@ type SettingsState = {
     developerMode: boolean
     settingsLoaded: boolean;
 
-    // NEW: typed fields for context synthesis settings (client -> server)
+    // typed fields for context synthesis settings (client -> server)
+    minRelevanceScore: number;
     contextSynthesisTemperature: number
     contextSynthesisMaxOutputTokens: number
     contextSynthesisInjectedBudget?: number
     contextSynthesisPreferKernel: boolean
     contextSynthesisStyle: string
-
-    // NEW: typed field for final chat maxTokens (controls LLM reply max tokens)
-    chatMaxTokens?: number
 
     // Local Actions
     set: <K extends keyof SettingsState>(key: K, value: SettingsState[K]) => void

@@ -291,12 +291,24 @@ builder.Services.AddScoped<IContextWeaver>(sp =>
     var backgroundQueue = sp.GetRequiredService<IBackgroundTaskQueue>();
     var chatClient = sp.GetRequiredService<ILLMClient>();
     var kernel = sp.GetRequiredService<Kernel>();
-    return new ContextWeaver(scopeFactory, summarizer, logger, backgroundQueue, chatClient, kernel);
+    var configuration = sp.GetRequiredService<IConfiguration>();
+    // Resolve ILibrarianClient if registered (typed HttpClient)
+    var librarianClient = sp.GetService<SovereignWorkshopServer.Clients.ILibrarianClient>();
+    return new ContextWeaver(scopeFactory, summarizer, logger, backgroundQueue, chatClient, kernel, configuration, librarianClient);
 });
 
 builder.Services.AddScoped<ChatRequestHandler>();
 
 builder.Services.AddScoped<IAttachmentProcessor, AttachmentProcessor>();
+
+// Register typed Librarian HTTP client so the server can call System B (Librarian).
+var librarianBase = builder.Configuration["Librarian:BaseUrl"] ?? "http://archivist:5000";
+builder.Services.AddHttpClient<SovereignWorkshopServer.Clients.ILibrarianClient, SovereignWorkshopServer.Clients.LibrarianClient>(client =>
+{
+    client.BaseAddress = new Uri(librarianBase);
+    // TODO: wrap with Polly resilience policies
+    client.Timeout = TimeSpan.FromSeconds(10);
+});
 
 builder.Services.AddHttpClient("McpServer", (sp, client) =>
 {
@@ -337,6 +349,43 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 app.UseCors("LocalDev");
+
+// Startup probe: non-blocking attempt to contact external Librarian health endpoint and log result.
+_ = Task.Run(async () =>
+{
+    try
+    {
+        using var scope = app.Services.CreateScope();
+        var librarianClient = scope.ServiceProvider.GetService<SovereignWorkshopServer.Clients.ILibrarianClient>();
+        if (librarianClient != null)
+        {
+            try
+            {
+                var resp = await librarianClient.HealthCheckAsync(CancellationToken.None).ConfigureAwait(false);
+                if (resp.IsSuccessStatusCode)
+                {
+                    app.Logger.LogInformation("Startup probe: Librarian reachable at {BaseUrl}", app.Configuration["Librarian:BaseUrl"] ?? "http://archivist:5000");
+                }
+                else
+                {
+                    app.Logger.LogWarning("Startup probe: Librarian health check returned {StatusCode}", resp.StatusCode);
+                }
+            }
+            catch (Exception ex)
+            {
+                app.Logger.LogWarning(ex, "Startup probe: failed to call Librarian health endpoint.");
+            }
+        }
+        else
+        {
+            app.Logger.LogInformation("Startup probe: ILibrarianClient not registered; skipping Librarian health check.");
+        }
+    }
+    catch (Exception ex)
+    {
+        app.Logger.LogWarning(ex, "Startup probe: unexpected error while probing Librarian.");
+    }
+});
 
 // Static files for attachments if configured
 var attachOpts = app.Services.GetService<AttachmentsOptions>();
