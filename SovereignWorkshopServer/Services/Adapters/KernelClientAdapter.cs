@@ -112,6 +112,19 @@ public class KernelClientAdapter : ILLMClient, IEmbeddingProvider
         // Prefer the kernel's internal MEA IEmbeddingGenerator if present (use kernel.Services to avoid KernelException).
         var kernelEmbeddingGenerator =
             _kernel.Services.GetService<MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>>();
+        
+        _logger.LogDebug("KernelClientAdapter: kernelImpl resolved = {KernelImplType}", kernelEmbeddingGenerator?.GetType().FullName ?? "null");
+
+        if (kernelEmbeddingGenerator is not null)
+        {
+            try
+            {
+                // Try to log inner metadata if available (OpenTelemetry wrapper / OpenAI wrapper)
+                _logger.LogDebug("KernelImpl.ToString(): {KernelImpl}", kernelEmbeddingGenerator.ToString());
+            }
+            catch { /* ignore logging errors */ }
+        }
+        
         if (kernelEmbeddingGenerator != null)
         {
             var options = new MEA.EmbeddingGenerationOptions

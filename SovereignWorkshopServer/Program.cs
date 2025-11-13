@@ -41,7 +41,7 @@ builder.Logging.SetMinimumLevel(LogLevel.Debug);
 // Add selective filters so we get verbose SignalR/Kestrel logs without noise for all namespaces
 builder.Logging.AddFilter("Microsoft.AspNetCore.SignalR", LogLevel.Debug);
 builder.Logging.AddFilter("Microsoft.AspNetCore.Http.Connections", LogLevel.Debug);
-builder.Logging.AddFilter("Microsoft.AspNetCore.Server.Kestrel", LogLevel.Debug);
+// builder.Logging.AddFilter("Microsoft.AspNetCore.Server.Kestrel", LogLevel.Debug);
 
 // Attachments options binding + computed instance
 builder.Services.Configure<AttachmentsOptions>(builder.Configuration.GetSection("Attachments"));
@@ -176,37 +176,8 @@ builder.Services.AddScoped<VertexEmbeddingGenerator>(sp =>
         logger: logger, apiKey: null);
 });
 
-// Register KernelEmbeddingGenerator (wraps kernel-registered embedding generator)
-builder.Services.AddScoped<KernelEmbeddingGenerator>();
-
-// OpenAiEmbeddingGenerator (used as MEA IEmbeddingGenerator adapter)
+// OpenAiEmbeddingGenerator
 builder.Services.AddScoped<OpenAiEmbeddingGenerator>();
-
-// Register KernelEmbeddingGenerator and OpenAiEmbeddingGenerator earlier in Program.cs before this block.
-// Single authoritative MEA.IEmbeddingGenerator<> mapping (no duplicates).
-builder.Services.AddScoped<MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>>(sp =>
-{
-    var cfg = sp.GetRequiredService<IConfiguration>();
-    var llmSettings = cfg.GetSection("LLMSettings").Get<LlmSettings>() ?? new LlmSettings();
-
-    if (llmSettings.UseVertexAi)
-    {
-        return sp.GetRequiredService<VertexEmbeddingGenerator>();
-    }
-
-    if (llmSettings.UseGemini)
-    {
-        return sp.GetRequiredService<GeminiEmbeddingGenerator>();
-    }
-
-    if (llmSettings.UseLocalLlm)
-    {
-        return sp.GetRequiredService<KernelEmbeddingGenerator>();
-    }
-
-    // Default: fallback to OpenAI-compatible generator
-    return sp.GetRequiredService<OpenAiEmbeddingGenerator>();
-});
 
 // Gemini adapter
 builder.Services.AddScoped<GeminiClientAdapter>(sp =>
@@ -297,23 +268,67 @@ builder.Services.AddSingleton<Kernel>(sp =>
 
     if (currentLlmSettings.UseLocalLlm)
     {
+        // Prefer explicit Ollama.Local config if present, otherwise fall back to legacy LocalLLMEndpoint.
         var ollamaLocal = cfg["Ollama:Local:Endpoint"] ?? "http://localhost:11434";
+        var ollamaArchivist = cfg["Ollama:Archivist:Endpoint"] ?? "http://archivist:11434";
         if (string.IsNullOrWhiteSpace(ollamaLocal))
         {
-            throw new InvalidOperationException("Local LLM endpoint not configured. Set Ollama:Local:Endpoint.");
+            throw new InvalidOperationException("Local LLM endpoint not configured. Set Ollama:Local:Endpoint or LLMSettings:LocalLLMEndpoint.");
         }
-        
-        // Use Kernel's OpenAI-compatible registration pointed at Ollama endpoint for chat
+
+        // Register chat completion against Ollama
         kernelBuilder.AddOpenAIChatCompletion(
             modelId: cfg["Ollama:Local:ChatModel"] ?? "ollama-chat",
             apiKey: "sk-no-key-required",
             endpoint: new Uri(ollamaLocal)
         );
-    }
 
+        // IMPORTANT: Always register a kernel-backed embedding generator when using a local LLM.
+        // Use Ollama for embeddings so KernelClientAdapter can use kernelImpl and avoid recursion.
+        var embeddingModel = cfg["Ollama:Archivist:EmbeddingModel"] ?? "mxbai-embed-large";
+        var clientOptions = new OpenAIClientOptions { Endpoint = new Uri(ollamaArchivist) };
+        var credential = new ApiKeyCredential("sk-no-key-required");
+        var openAiEmbeddingClient = new OpenAIClient(credential, clientOptions);
+
+        // This adds a kernel-registered MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>
+        kernelBuilder.AddOpenAIEmbeddingGenerator(
+            modelId: embeddingModel,
+            openAIClient: openAiEmbeddingClient
+        );
+    }
     var kernel = kernelBuilder.Build();
     kernel.ImportPluginFromObject(new ContextProcessingPlugin(), "ContextProcessing");
     return kernel;
+});
+
+// Register KernelEmbeddingGenerator (wraps kernel-registered embedding generator)
+builder.Services.AddScoped<KernelEmbeddingGenerator>();
+
+// Single authoritative MEA.IEmbeddingGenerator<> mapping (no duplicates).
+builder.Services.AddScoped<MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>>(sp =>
+{
+    var cfg = sp.GetRequiredService<IConfiguration>();
+    var llmSettings = cfg.GetSection("LLMSettings").Get<LlmSettings>() ?? new LlmSettings();
+
+    // If using kernel-backed LLM locally, prefer the KernelEmbeddingGenerator adapter (it delegates into Kernel's registered MEA generator).
+    if (llmSettings.UseLocalLlm)
+    {
+        return sp.GetRequiredService<KernelEmbeddingGenerator>();
+    }
+
+    // Cloud/backed providers
+    if (llmSettings.UseVertexAi)
+    {
+        return sp.GetRequiredService<VertexEmbeddingGenerator>();
+    }
+
+    if (llmSettings.UseGemini)
+    {
+        return sp.GetRequiredService<GeminiEmbeddingGenerator>();
+    }
+
+    // Default: fallback to OpenAI-compatible generator (only used when local kernel not selected)
+    return sp.GetRequiredService<OpenAiEmbeddingGenerator>();
 });
 
 // Token counting, codex, summarizer, synthesizer, weaver, attachments, MCP service, policies, memory

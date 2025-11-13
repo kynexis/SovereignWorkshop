@@ -27,7 +27,7 @@ public class OpenAiEmbeddingGenerator : IEmbeddingGenerator<string, Embedding<fl
         }
     }
 
-    public async Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(IEnumerable<string> data,
+     public async Task<GeneratedEmbeddings<Embedding<float>>> GenerateAsync(IEnumerable<string> data,
         EmbeddingGenerationOptions? options = null, CancellationToken cancellationToken = default)
     {
         if (data == null) throw new ArgumentNullException(nameof(data));
@@ -40,11 +40,47 @@ public class OpenAiEmbeddingGenerator : IEmbeddingGenerator<string, Embedding<fl
             embeddingType = typeValue;
         }
 
-        var embeddings = await _embeddingProvider.GenerateEmbeddingsAsync(data, embeddingType, cancellationToken)
-            .ConfigureAwait(false);
+        // Call into the underlying IEmbeddingProvider (may be kernel-backed or a direct HTTP provider).
+        // Wrap the call to log / surface provider HTTP response bodies when the provider's client throws
+        // a ClientResultException from the OpenAI client (or similar SDK exceptions).
+        try
+        {
+            var embeddings = await _embeddingProvider.GenerateEmbeddingsAsync(data, embeddingType, cancellationToken)
+                .ConfigureAwait(false);
 
-        return new GeneratedEmbeddings<Embedding<float>>(embeddings.Select(e => new Embedding<float>(e.ToArray()))
-            .ToList());
+            return new GeneratedEmbeddings<Embedding<float>>(embeddings.Select(e => new Embedding<float>(e.ToArray()))
+                .ToList());
+        }
+        catch (Exception ex)
+        {
+            // Attempt to extract richer information for SDK-style HTTP errors (e.g. System.ClientModel.ClientResultException)
+            try
+            {
+                // Avoid adding a direct dependency on the SDK's type by using the full type name.
+                var creType = Type.GetType("System.ClientModel.ClientResultException, System.ClientModel");
+                if (creType != null && creType.IsInstanceOfType(ex))
+                {
+                    // Try to read Response.Content if present on that exception type.
+                    var responseProp = creType.GetProperty("Response");
+                    if (responseProp != null)
+                    {
+                        var responseObj = responseProp.GetValue(ex);
+                        if (responseObj is System.Net.Http.HttpResponseMessage httpResp && httpResp.Content != null)
+                        {
+                            var body = await httpResp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                            throw new InvalidOperationException($"Embedding provider failed: {ex.Message}. Response body: {body}", ex);
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // If any reflection or read fails, fall through to rethrow the original exception below.
+            }
+
+            // Fallback: rethrow original exception with minimal additional context.
+            throw;
+        }
     }
 
     public object? GetService(Type serviceType, object? serviceKey) =>

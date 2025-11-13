@@ -32,7 +32,7 @@ public class DiagnosticsController : ControllerBase
 
     public DiagnosticsController(IDiagnosticsService diagnosticsService, IBackgroundTaskQueue queue,
         ApplicationDbContext db, IHostEnvironment env, IServiceProvider serviceProvider, IContextWeaver weaver,
-        ILogger<DiagnosticsController> logger, LlmSettings llmSettings)
+        ILogger<DiagnosticsController> logger, LlmSettings llmSettings, OllamaOptions ollamaOptions)
     {
         _diagnosticsService = diagnosticsService;
         _queue = queue;
@@ -43,6 +43,7 @@ public class DiagnosticsController : ControllerBase
         _weaver = weaver;
         _logger = logger;
         _llmSettings = llmSettings;
+        _ollamaOptions = ollamaOptions;
     }
 
 
