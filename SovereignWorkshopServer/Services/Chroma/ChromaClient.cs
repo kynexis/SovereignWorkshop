@@ -24,7 +24,14 @@ public class ChromaClient
 
     public async Task<ChromaCollection> CreateCollectionAsync(string collectionName, CancellationToken cancellationToken = default)
     {
-        var payload = new { name = collectionName };
+        // Default configuration: HNSW index using cosine space for semantic text embeddings.
+        var payload = new
+        {
+            name = collectionName,
+            // ensure the hnsw index uses cosine distance by default for semantic text
+            configuration = new { hnsw = new { space = "cosine" } }
+        };
+
         var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
         var response = await _httpClient.PostAsync($"/api/v2/tenants/{Tenant}/databases/{Database}/collections", content, cancellationToken);
 

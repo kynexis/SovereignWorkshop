@@ -11,12 +11,27 @@ namespace SovereignWorkshop.Librarian.Services
         private readonly ILogger<LibrarianService> _logger;
         private readonly Channel<IntakeRequest> _channel;
         private readonly IEmbeddingProvider _embeddingProvider;
+        private readonly IConfiguration _configuration;
 
-        public LibrarianService(ChromaClient chroma, IEmbeddingProvider embeddingProvider, ILogger<LibrarianService> logger)
+        // Configurable defaults read from IConfiguration
+        private readonly int _queryTopK;
+        private readonly double _minRelevance;
+        private readonly int _retryCount;
+        private readonly int _baseBackoffMs;
+
+        public LibrarianService(ChromaClient chroma, IEmbeddingProvider embeddingProvider, ILogger<LibrarianService> logger, IConfiguration configuration)
         {
             _chroma = chroma ?? throw new ArgumentNullException(nameof(chroma));
             _embeddingProvider = embeddingProvider ?? throw new ArgumentNullException(nameof(embeddingProvider));
-            _logger = logger;
+            _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+            _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
+
+            // Read tuning values from configuration with sensible fallbacks
+            _queryTopK = _configuration.GetValue<int?>("Librarian:IntakeTopK") ?? 10;
+            _minRelevance = _configuration.GetValue<double?>("Codex:MinRelevanceScore") ?? 0.75;
+            _retryCount = _configuration.GetValue<int?>("Librarian:RetryCount") ?? 3;
+            _baseBackoffMs = _configuration.GetValue<int?>("Librarian:BaseBackoffMs") ?? 200;
+
             _channel = Channel.CreateUnbounded<IntakeRequest>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
             _ = Task.Run(() => ProcessQueueAsync(CancellationToken.None));
         }
@@ -82,12 +97,6 @@ namespace SovereignWorkshop.Librarian.Services
 
         private async Task ProcessQueueAsync(CancellationToken cancellationToken)
         {
-            // Configuration defaults (can be made configurable later)
-            const double defaultMinRelevance = 0.75;
-            const int defaultRetryCount = 3;
-            const int baseBackoffMs = 200;
-            const int queryTopK = 3;
-
             await foreach (var item in _channel.Reader.ReadAllAsync(cancellationToken))
             {
                 try
@@ -108,14 +117,12 @@ namespace SovereignWorkshop.Librarian.Services
                         continue;
                     }
 
-                    // 2) Resolve or create collection
                     if (string.IsNullOrWhiteSpace(item.CollectionName))
                     {
                         _logger.LogWarning("Intake processing: no collection name specified for SourceId={SourceId}; skipping upsert.", item.SourceId);
                         continue;
                     }
 
-                    // Retry wrapper for Chroma/HTTP transient failures
                     int attempt = 0;
                     while (true)
                     {
@@ -132,11 +139,12 @@ namespace SovereignWorkshop.Librarian.Services
 
                             var collectionId = collection.Id;
 
-                            // 3) Check for near-duplicates / similarity via Chroma query
+                            // Query top-K nearest neighbors (use configured TopK)
+                            var usedTopK = _queryTopK;
                             ChromaClient.ChromaQueryResult? queryResult = null;
                             try
                             {
-                                queryResult = await _chroma.QueryEmbeddingsAsync(collectionId, vec, queryTopK, null, cancellationToken).ConfigureAwait(false);
+                                queryResult = await _chroma.QueryEmbeddingsAsync(collectionId, vec, usedTopK, null, cancellationToken).ConfigureAwait(false);
                             }
                             catch (Exception qex)
                             {
@@ -144,36 +152,40 @@ namespace SovereignWorkshop.Librarian.Services
                                 throw;
                             }
 
-                            // Map distances -> relevance (the ChromaClient returns distances; earlier code computed relevance = 1 - distance)
-                            var topRelevance = 0.0;
+                            // Compute max relevance across returned distances
+                            double maxRelevance = 0.0;
                             if (queryResult?.Distances != null && queryResult.Distances.Count > 0 && queryResult.Distances[0].Count > 0)
                             {
-                                topRelevance = 1.0 - queryResult.Distances[0][0];
+                                var dists = queryResult.Distances[0];
+                                var relevances = dists.Select(d => 1.0 - d).ToArray();
+                                maxRelevance = relevances.Max();
+                                _logger.LogDebug("Chroma query distances for collection {Collection}: {Distances}. Computed relevances: {Relevances}. MaxRelevance={Max}",
+                                    item.CollectionName, string.Join(",", dists.Select(d => d.ToString("F6"))),
+                                    string.Join(",", relevances.Select(r => r.ToString("F6"))),
+                                    maxRelevance);
+                            }
+                            else
+                            {
+                                _logger.LogDebug("Chroma query returned no distances for collection {Collection}.", item.CollectionName);
                             }
 
-                            var minRelevance = defaultMinRelevance;
-                            try
+                            // Decide threshold from configuration
+                            var threshold = _minRelevance;
+                            if (maxRelevance >= threshold)
                             {
-                                var configured = _chroma != null ? (double?)null : null; // placeholder (no config access here); stays as default
-                                if (configured.HasValue) minRelevance = configured.Value;
-                            }
-                            catch { /* ignore */ }
-
-                            if (topRelevance >= minRelevance)
-                            {
-                                _logger.LogInformation("Intake processing: candidate (SourceId={SourceId}) is similar to existing content (relevance={Relevance:F3}) in collection {CollectionName} - skipping upsert.",
-                                    item.SourceId, topRelevance, item.CollectionName);
+                                _logger.LogInformation("Intake processing: candidate (SourceId={SourceId}) is similar (maxRelevance={Relevance:F3}) to existing content in collection {CollectionName}; skipping upsert.",
+                                    item.SourceId, maxRelevance, item.CollectionName);
                                 break;
                             }
 
-                            // 4) Upsert embedding into Chroma
+                            // Upsert embedding
                             var id = !string.IsNullOrWhiteSpace(item.SourceId) ? item.SourceId : Guid.NewGuid().ToString();
                             var metadatas = new[] { new Dictionary<string, object> { { "text", item.SummaryCandidate ?? string.Empty }, { "sourceId", item.SourceId ?? string.Empty }, { "timestampUtc", DateTime.UtcNow } } };
 
                             await _chroma.UpsertEmbeddingsAsync(collectionId, new[] { id }, new[] { vec }, metadatas, cancellationToken).ConfigureAwait(false);
 
                             _logger.LogInformation("Intake processing: upserted embedding id={Id} into collection {CollectionName}", id, item.CollectionName);
-                            break; // success -> exit retry loop
+                            break; // success
                         }
                         catch (OperationCanceledException)
                         {
@@ -183,14 +195,13 @@ namespace SovereignWorkshop.Librarian.Services
                         catch (Exception ex)
                         {
                             _logger.LogError(ex, "Intake processing attempt {Attempt} failed for SourceId={SourceId}.", attempt, item.SourceId);
-                            if (attempt >= defaultRetryCount)
+                            if (attempt >= _retryCount)
                             {
                                 _logger.LogError("Intake processing: exhausted retries for SourceId={SourceId}; dropping item.", item.SourceId);
                                 break;
                             }
 
-                            // Exponential backoff with jitter
-                            var backoff = baseBackoffMs * Math.Pow(2, attempt - 1);
+                            var backoff = _baseBackoffMs * Math.Pow(2, attempt - 1);
                             var jitter = new Random().Next(0, (int)backoff);
                             var delayMs = (int)backoff + jitter;
                             _logger.LogInformation("Intake processing: retrying after {Delay}ms (attempt {Attempt}).", delayMs, attempt + 1);
@@ -206,7 +217,7 @@ namespace SovereignWorkshop.Librarian.Services
                 catch (Exception ex)
                 {
                     _logger.LogError(ex, "Error processing intake queue item");
-                    // Swallow to keep loop alive; next items will still be processed.
+                    // continue processing subsequent items
                 }
             }
         }
