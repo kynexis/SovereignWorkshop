@@ -6,7 +6,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
-using OpenAI;
 using Polly;
 using Scalar.AspNetCore;
 using SovereignWorkshopServer.Clients;
@@ -276,24 +275,18 @@ builder.Services.AddSingleton<Kernel>(sp =>
             throw new InvalidOperationException("Local LLM endpoint not configured. Set Ollama:Local:Endpoint or LLMSettings:LocalLLMEndpoint.");
         }
 
-        // Register chat completion against Ollama
-        kernelBuilder.AddOpenAIChatCompletion(
-            modelId: cfg["Ollama:Local:ChatModel"] ?? "ollama-chat",
-            apiKey: "sk-no-key-required",
-            endpoint: new Uri(ollamaLocal)
+        // Register chat completion against Ollama (use SK Ollama connector)
+        kernelBuilder.AddOllamaChatClient(
+            endpoint: new Uri(ollamaLocal),
+            modelId: cfg["Ollama:Local:ChatModel"] ?? "ollama-chat"
         );
 
         // IMPORTANT: Always register a kernel-backed embedding generator when using a local LLM.
-        // Use Ollama for embeddings so KernelClientAdapter can use kernelImpl and avoid recursion.
+        // Use the Semantic Kernel Ollama embedding connector (clean, avoids OpenAI SDK HTTP mismatch).
         var embeddingModel = cfg["Ollama:Archivist:EmbeddingModel"] ?? "mxbai-embed-large";
-        var clientOptions = new OpenAIClientOptions { Endpoint = new Uri(ollamaArchivist) };
-        var credential = new ApiKeyCredential("sk-no-key-required");
-        var openAiEmbeddingClient = new OpenAIClient(credential, clientOptions);
-
-        // This adds a kernel-registered MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>
-        kernelBuilder.AddOpenAIEmbeddingGenerator(
-            modelId: embeddingModel,
-            openAIClient: openAiEmbeddingClient
+        kernelBuilder.AddOllamaEmbeddingGenerator(
+            endpoint: new Uri(ollamaArchivist),
+            modelId: embeddingModel
         );
     }
     var kernel = kernelBuilder.Build();
