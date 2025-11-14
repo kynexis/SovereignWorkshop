@@ -305,9 +305,17 @@ namespace SovereignWorkshop.Librarian.Services
                                 break;
                             }
 
-                            // Upsert embedding
+                            // Build metadata with canonical text (not request.SummaryCandidate), include sourceId for traceability
                             var id = !string.IsNullOrWhiteSpace(item.SourceId) ? item.SourceId : Guid.NewGuid().ToString();
-                            var metadatas = new[] { new Dictionary<string, object> { { "text", item.SummaryCandidate ?? string.Empty }, { "sourceId", item.SourceId ?? string.Empty }, { "timestampUtc", DateTime.UtcNow } } };
+                            var metadatas = new[]
+                            {
+                                new Dictionary<string, object>
+                                {
+                                    { "text", canonicalText ?? string.Empty },
+                                    { "sourceId", item.SourceId ?? string.Empty },
+                                    { "timestampUtc", DateTime.UtcNow }
+                                }
+                            };
 
                             await _chroma.UpsertEmbeddingsAsync(collectionId, new[] { id }, new[] { vec }, metadatas, cancellationToken).ConfigureAwait(false);
 

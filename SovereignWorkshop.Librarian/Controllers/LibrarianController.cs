@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
@@ -101,10 +102,9 @@ namespace SovereignWorkshop.Librarian.Controllers
             _db.Parts.Add(part);
             await _db.SaveChangesAsync(cancellationToken);
 
-            // Create the canonical RevelationItem record using the full summary candidate
-            var title = request.SourceId ?? (request.SummaryCandidate.Length > 120
-                ? request.SummaryCandidate.Substring(0, 120)
-                : request.SummaryCandidate);
+            // Create the canonical RevelationItem record using the full summary candidate.
+            // Use MakeTitleFromText to produce a cleaner title from markdown/text.
+            var title = MakeTitleFromText(request.SummaryCandidate ?? string.Empty);
             var item = new Data.RevelationItem
             {
                 PartId = part.Id,
@@ -123,22 +123,26 @@ namespace SovereignWorkshop.Librarian.Controllers
             await _service.EnqueueIntakeAsync(request, cancellationToken);
             return Accepted(new { id = item.Id });
         }
+        
+        [HttpGet("diagnostics/intake-history")]
+        public IActionResult GetIntakeHistory()
+        {
+            // Resolve concrete service from DI so we don't need to change the ILibrarianService interface.
+            var concrete = HttpContext.RequestServices.GetService(typeof(SovereignWorkshop.Librarian.Services.LibrarianService)) as SovereignWorkshop.Librarian.Services.LibrarianService;
+            if (concrete == null)
+            {
+                return StatusCode(500, new { error = "Diagnostics not available: concrete LibrarianService not resolvable." });
+            }
+
+            var list = concrete.GetRecentIntakeDecisions();
+            return Ok(new { recentIntakeDecisions = list });
+        }
 
         [HttpPost("admin/seed")]
-        public async Task<IActionResult> SeedFromFile([FromForm] IFormFile? file, [FromForm] string? serverPath,
+        [Consumes("multipart/form-data")]
+        public async Task<IActionResult> SeedFromFile([FromForm] SeedFileRequest request,
             CancellationToken cancellationToken = default)
         {
-            // Protect: only enabled when config flag is set
-            if (!bool.TryParse(_db.Database.GetDbConnection().ConnectionString != null ? "true" : "true", out var _))
-            {
-                /* no-op to satisfy analyzer */
-            }
-
-            if (!(_db.Database.GetDbConnection() != null))
-            {
-                /* no-op */
-            }
-
             var enabled = _db.GetService<IConfiguration>().GetValue<bool?>("Admin:EnableSeedingEndpoint") ?? false;
             if (!enabled)
             {
@@ -146,28 +150,30 @@ namespace SovereignWorkshop.Librarian.Controllers
             }
 
             string content;
-            if (file != null)
+            if (request.File != null)
             {
-                using var sr = new StreamReader(file.OpenReadStream());
+                using var sr = new StreamReader(request.File.OpenReadStream());
                 content = await sr.ReadToEndAsync(cancellationToken).ConfigureAwait(false);
             }
-            else if (!string.IsNullOrWhiteSpace(serverPath))
+            else if (!string.IsNullOrWhiteSpace(request.ServerPath))
             {
-                if (!System.IO.File.Exists(serverPath))
+                if (!System.IO.File.Exists(request.ServerPath))
                     return BadRequest(new { error = "serverPath not found." });
-                content = await System.IO.File.ReadAllTextAsync(serverPath, cancellationToken).ConfigureAwait(false);
+                content = await System.IO.File.ReadAllTextAsync(request.ServerPath, cancellationToken)
+                    .ConfigureAwait(false);
             }
             else
             {
                 return BadRequest(new { error = "Either file upload or serverPath form field is required." });
             }
 
-            // Use same DB-first ingestion flow as /intake: create Book/Part/RevelationItem, then enqueue.
-            var bookTitle = "Genesis-Document-Seed";
+            var bookTitle = string.IsNullOrWhiteSpace(request.CollectionName)
+                ? "Genesis-Document"
+                : request.CollectionName!;
             var book = await _db.Books.FirstOrDefaultAsync(b => b.Title == bookTitle, cancellationToken);
             if (book == null)
             {
-                book = new Data.Book { Title = bookTitle };
+                book = new Data.Book { Title = bookTitle, Preamble = null };
                 _db.Books.Add(book);
                 await _db.SaveChangesAsync(cancellationToken);
             }
@@ -188,15 +194,42 @@ namespace SovereignWorkshop.Librarian.Controllers
 
             var intake = new IntakeRequest
             {
-                SummaryCandidate = string.Empty, // Service will pull canonical text by SourceId
+                SummaryCandidate = string.Empty,
                 CollectionName = bookTitle,
                 SourceId = item.Id.ToString(),
                 MetadataJson = "{}"
             };
 
             await _service.EnqueueIntakeAsync(intake, cancellationToken).ConfigureAwait(false);
-
             return Accepted(new { id = item.Id, message = "Seed accepted and queued for processing." });
+        }
+        
+        // Helper: build a concise title from a block of text/markdown.
+        // Prefer a Markdown heading if present, otherwise the first non-empty line; fallback to a trimmed substring.
+        private static string MakeTitleFromText(string text, int maxLen = 120)
+        {
+            if (string.IsNullOrWhiteSpace(text)) return "Untitled";
+
+            var lines = text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                .Select(l => l.Trim())
+                .Where(l => !string.IsNullOrWhiteSpace(l))
+                .ToArray();
+
+            if (lines.Length == 0) return "Untitled";
+
+            // Prefer a heading line (#, ##, ###...)
+            var heading = lines.FirstOrDefault(l => l.StartsWith("#"));
+            var candidate = heading ?? lines[0];
+
+            // Remove leading markdown heading markers if present
+            candidate = Regex.Replace(candidate, @"^\s*#+\s*", string.Empty).Trim();
+
+            if (candidate.Length <= maxLen) return candidate;
+
+            var trimmed = candidate.Substring(0, maxLen);
+            var lastSpace = trimmed.LastIndexOf(' ');
+            if (lastSpace > 0) trimmed = trimmed.Substring(0, lastSpace);
+            return trimmed + "...";
         }
     }
 }
