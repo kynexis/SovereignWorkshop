@@ -37,9 +37,9 @@ namespace SovereignWorkshop.Librarian.Services
             _retryCount = _configuration.GetValue<int?>("Librarian:RetryCount") ?? 3;
             _baseBackoffMs = _configuration.GetValue<int?>("Librarian:BaseBackoffMs") ?? 200;
 
-            _channel = Channel.CreateUnbounded<IntakeRequest>(new UnboundedChannelOptions
-                { SingleReader = true, SingleWriter = false });
-            _ = Task.Run(() => ProcessQueueAsync(CancellationToken.None));
+            // NOTE: Do NOT start background processing in constructor anymore.
+            // Background processing will be started by LibrarianBackgroundWorker (IHostedService).
+            _channel = Channel.CreateUnbounded<IntakeRequest>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
         }
 
         public async Task<RetrieveResponse> RetrieveAsync(RetrieveRequest request,
@@ -195,7 +195,7 @@ namespace SovereignWorkshop.Librarian.Services
             return _recentIntakeDecisions.ToList();
         }
 
-        private async Task ProcessQueueAsync(CancellationToken cancellationToken)
+        public async Task ProcessQueueAsync(CancellationToken cancellationToken)
         {
             await foreach (var item in _channel.Reader.ReadAllAsync(cancellationToken))
             {
@@ -213,17 +213,13 @@ namespace SovereignWorkshop.Librarian.Services
 
                     if (vec.Length == 0)
                     {
-                        _logger.LogWarning(
-                            "Intake processing: no embedding generated for item with SourceId={SourceId}; skipping.",
-                            item.SourceId);
+                        _logger.LogWarning("Intake processing: no embedding generated for item with SourceId={SourceId}; skipping.", item.SourceId);
                         continue;
                     }
 
                     if (string.IsNullOrWhiteSpace(item.CollectionName))
                     {
-                        _logger.LogWarning(
-                            "Intake processing: no collection name specified for SourceId={SourceId}; skipping upsert.",
-                            item.SourceId);
+                        _logger.LogWarning("Intake processing: no collection name specified for SourceId={SourceId}; skipping upsert.", item.SourceId);
                         continue;
                     }
 
@@ -234,14 +230,10 @@ namespace SovereignWorkshop.Librarian.Services
                         try
                         {
                             // Ensure collection exists and get its id
-                            var collection = await _chroma
-                                .GetOrCreateCollectionAsync(item.CollectionName, cancellationToken)
-                                .ConfigureAwait(false);
+                            var collection = await _chroma.GetOrCreateCollectionAsync(item.CollectionName, cancellationToken).ConfigureAwait(false);
                             if (collection == null || string.IsNullOrWhiteSpace(collection.Id))
                             {
-                                _logger.LogWarning(
-                                    "Intake processing: could not get or create Chroma collection '{CollectionName}'.",
-                                    item.CollectionName);
+                                _logger.LogWarning("Intake processing: could not get or create Chroma collection '{CollectionName}'.", item.CollectionName);
                                 break;
                             }
 
@@ -252,69 +244,48 @@ namespace SovereignWorkshop.Librarian.Services
                             ChromaClient.ChromaQueryResult? queryResult = null;
                             try
                             {
-                                queryResult = await _chroma
-                                    .QueryEmbeddingsAsync(collectionId, vec, usedTopK, null, cancellationToken)
-                                    .ConfigureAwait(false);
+                                queryResult = await _chroma.QueryEmbeddingsAsync(collectionId, vec, usedTopK, null, cancellationToken).ConfigureAwait(false);
                             }
                             catch (Exception qex)
                             {
-                                _logger.LogWarning(qex,
-                                    "Intake processing: Chroma query failed for collection {CollectionId} on attempt {Attempt}.",
-                                    collectionId, attempt);
+                                _logger.LogWarning(qex, "Intake processing: Chroma query failed for collection {CollectionId} on attempt {Attempt}.", collectionId, attempt);
                                 throw;
                             }
 
                             // Compute max relevance across returned distances
                             double maxRelevance = 0.0;
-                            if (queryResult?.Distances != null && queryResult.Distances.Count > 0 &&
-                                queryResult.Distances[0].Count > 0)
+                            if (queryResult?.Distances != null && queryResult.Distances.Count > 0 && queryResult.Distances[0].Count > 0)
                             {
                                 var dists = queryResult.Distances[0];
                                 var relevances = dists.Select(d => 1.0 - d).ToArray();
                                 maxRelevance = relevances.Max();
-                                _logger.LogDebug(
-                                    "Chroma query distances for collection {Collection}: {Distances}. Computed relevances: {Relevances}. MaxRelevance={Max}",
+                                _logger.LogDebug("Chroma query distances for collection {Collection}: {Distances}. Computed relevances: {Relevances}. MaxRelevance={Max}",
                                     item.CollectionName, string.Join(",", dists.Select(d => d.ToString("F6"))),
                                     string.Join(",", relevances.Select(r => r.ToString("F6"))),
                                     maxRelevance);
                             }
                             else
                             {
-                                _logger.LogDebug("Chroma query returned no distances for collection {Collection}.",
-                                    item.CollectionName);
+                                _logger.LogDebug("Chroma query returned no distances for collection {Collection}.", item.CollectionName);
                             }
 
                             // Decide threshold from configuration
                             var threshold = _minRelevance;
                             if (maxRelevance >= threshold)
                             {
-                                var skipMsg =
-                                    $"Intake processing: candidate (SourceId={item.SourceId}) is similar (maxRelevance={maxRelevance:F3}) to existing content in collection {item.CollectionName}; skipping upsert.";
+                                var skipMsg = $"Intake processing: candidate (SourceId={item.SourceId}) is similar (maxRelevance={maxRelevance:F3}) to existing content in collection {item.CollectionName}; skipping upsert.";
                                 _logger.LogInformation(skipMsg);
-                                // record decision
                                 RecordIntakeDecision(skipMsg);
                                 break;
                             }
 
-
                             // Upsert embedding
-                            var id = !string.IsNullOrWhiteSpace(item.SourceId)
-                                ? item.SourceId
-                                : Guid.NewGuid().ToString();
-                            var metadatas = new[]
-                            {
-                                new Dictionary<string, object>
-                                {
-                                    { "text", item.SummaryCandidate ?? string.Empty },
-                                    { "sourceId", item.SourceId ?? string.Empty }, { "timestampUtc", DateTime.UtcNow }
-                                }
-                            };
+                            var id = !string.IsNullOrWhiteSpace(item.SourceId) ? item.SourceId : Guid.NewGuid().ToString();
+                            var metadatas = new[] { new Dictionary<string, object> { { "text", item.SummaryCandidate ?? string.Empty }, { "sourceId", item.SourceId ?? string.Empty }, { "timestampUtc", DateTime.UtcNow } } };
 
-                            await _chroma.UpsertEmbeddingsAsync(collectionId, new[] { id }, new[] { vec }, metadatas,
-                                cancellationToken).ConfigureAwait(false);
+                            await _chroma.UpsertEmbeddingsAsync(collectionId, new[] { id }, new[] { vec }, metadatas, cancellationToken).ConfigureAwait(false);
 
-                            var upsertMsg =
-                                $"Intake processing: upserted embedding id={id} into collection {item.CollectionName}";
+                            var upsertMsg = $"Intake processing: upserted embedding id={id} into collection {item.CollectionName}";
                             _logger.LogInformation(upsertMsg);
                             RecordIntakeDecision(upsertMsg);
                             break; // success
@@ -326,21 +297,17 @@ namespace SovereignWorkshop.Librarian.Services
                         }
                         catch (Exception ex)
                         {
-                            _logger.LogError(ex, "Intake processing attempt {Attempt} failed for SourceId={SourceId}.",
-                                attempt, item.SourceId);
+                            _logger.LogError(ex, "Intake processing attempt {Attempt} failed for SourceId={SourceId}.", attempt, item.SourceId);
                             if (attempt >= _retryCount)
                             {
-                                _logger.LogError(
-                                    "Intake processing: exhausted retries for SourceId={SourceId}; dropping item.",
-                                    item.SourceId);
+                                _logger.LogError("Intake processing: exhausted retries for SourceId={SourceId}; dropping item.", item.SourceId);
                                 break;
                             }
 
                             var backoff = _baseBackoffMs * Math.Pow(2, attempt - 1);
                             var jitter = new Random().Next(0, (int)backoff);
                             var delayMs = (int)backoff + jitter;
-                            _logger.LogInformation("Intake processing: retrying after {Delay}ms (attempt {Attempt}).",
-                                delayMs, attempt + 1);
+                            _logger.LogInformation("Intake processing: retrying after {Delay}ms (attempt {Attempt}).", delayMs, attempt + 1);
                             await Task.Delay(delayMs, cancellationToken).ConfigureAwait(false);
                         }
                     }

@@ -1,9 +1,11 @@
 using Microsoft.AspNetCore.Builder;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using SovereignWorkshop.Librarian.Services;
 using SovereignWorkshop.Librarian.Chroma;
+using SovereignWorkshop.Librarian.Data;
 using SovereignWorkshop.Librarian.Interfaces;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -17,6 +19,18 @@ var enableSwaggerInNonDev = builder.Configuration.GetValue<bool?>("Swagger:Enabl
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
+
+builder.Services.AddDbContext<LibrarianDbContext>(options =>
+{
+    var conn = builder.Configuration.GetConnectionString("LibrarianDb");
+    if (string.IsNullOrWhiteSpace(conn))
+    {
+        // default to a local sqlite file in content root
+        var dbPath = Path.Combine(builder.Environment.ContentRootPath, "librarian.db");
+        conn = $"Data Source={dbPath}";
+    }
+    options.UseSqlite(conn);
+});
 
 // Register Chroma HttpClient (copied Chroma client will use this)
 builder.Services.AddHttpClient<ChromaClient>(client =>
@@ -40,9 +54,12 @@ builder.Services.AddScoped<IEmbeddingProvider>(sp =>
     return new OllamaEmbeddingProvider(http, cfg, logger);
 });
 
+// Register the Librarian service as scoped (controllers/requests get a scoped instance).
+builder.Services.AddScoped<ILibrarianService, LibrarianService>();
 
-// Register the Librarian service
-builder.Services.AddSingleton<ILibrarianService, LibrarianService>();
+// Register the background worker which will create a scope and run the LibrarianService queue loop.
+// The worker is a singleton hosted service that resolves a scoped ILibrarianService inside a scope.
+builder.Services.AddHostedService<LibrarianBackgroundWorker>();
 
 var app = builder.Build();
 

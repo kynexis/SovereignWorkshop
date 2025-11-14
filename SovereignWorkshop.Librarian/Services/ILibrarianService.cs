@@ -8,5 +8,6 @@ namespace SovereignWorkshop.Librarian.Services
     {
         Task<RetrieveResponse> RetrieveAsync(RetrieveRequest request, CancellationToken cancellationToken = default);
         Task EnqueueIntakeAsync(IntakeRequest request, CancellationToken cancellationToken = default);
+        Task ProcessQueueAsync(CancellationToken cancellationToken);
     }
 }
