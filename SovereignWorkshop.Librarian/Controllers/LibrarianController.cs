@@ -24,7 +24,8 @@ namespace SovereignWorkshop.Librarian.Controllers
         public IActionResult Health() => Ok(new { status = "ok" });
 
         [HttpPost("retrieve")]
-        public async Task<IActionResult> Retrieve([FromBody] RetrieveRequest request, CancellationToken cancellationToken)
+        public async Task<IActionResult> Retrieve([FromBody] RetrieveRequest request,
+            CancellationToken cancellationToken)
         {
             // === DEBUG: log raw request body/headers to confirm model binding ===
             try
@@ -34,12 +35,14 @@ namespace SovereignWorkshop.Librarian.Controllers
                 using var reader = new StreamReader(Request.Body, leaveOpen: true);
                 Request.Body.Position = 0;
                 var raw = await reader.ReadToEndAsync().ConfigureAwait(false);
-                Request.Body.Position = 0; // reset so model binding (already happened) / other readers can still read if needed
+                Request.Body.Position =
+                    0; // reset so model binding (already happened) / other readers can still read if needed
 
                 _logger.LogDebug("LibrarianController.Retrieve: Raw request body: {RawBody}", raw);
                 foreach (var h in Request.Headers)
                 {
-                    _logger.LogDebug("LibrarianController.Retrieve: Header {Header}: {Value}", h.Key, h.Value.ToString());
+                    _logger.LogDebug("LibrarianController.Retrieve: Header {Header}: {Value}", h.Key,
+                        h.Value.ToString());
                 }
             }
             catch (Exception ex)
@@ -48,7 +51,8 @@ namespace SovereignWorkshop.Librarian.Controllers
             }
             // === end debug logging ===
 
-            if (request == null || string.IsNullOrWhiteSpace(request.Query) && string.IsNullOrWhiteSpace(request.CollectionName))
+            if (request == null || string.IsNullOrWhiteSpace(request.Query) &&
+                string.IsNullOrWhiteSpace(request.CollectionName))
             {
                 return BadRequest("Either Query or CollectionName must be provided.");
             }
@@ -68,6 +72,22 @@ namespace SovereignWorkshop.Librarian.Controllers
             // Enqueue for background processing immediately, then return 202.
             await _service.EnqueueIntakeAsync(request, cancellationToken);
             return Accepted();
+        }
+
+        // Diagnostics: return recent intake decisions (helpful for tuning)
+        [HttpGet("diagnostics/intake-history")]
+        public IActionResult GetIntakeHistory()
+        {
+            // Resolve concrete service from DI so we don't need to change the ILibrarianService interface.
+            var concrete = HttpContext.RequestServices.GetService(typeof(LibrarianService)) as LibrarianService;
+            if (concrete == null)
+            {
+                return StatusCode(500,
+                    new { error = "Diagnostics not available: concrete LibrarianService not resolvable." });
+            }
+
+            var list = concrete.GetRecentIntakeDecisions();
+            return Ok(new { recentIntakeDecisions = list });
         }
     }
 }

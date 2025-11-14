@@ -13,13 +13,18 @@ namespace SovereignWorkshop.Librarian.Services
         private readonly IEmbeddingProvider _embeddingProvider;
         private readonly IConfiguration _configuration;
 
+        // Recent intake decisions (kept in-memory for diagnostics)
+        private readonly System.Collections.Concurrent.ConcurrentQueue<string> _recentIntakeDecisions = new();
+        private const int RecentIntakeHistoryLimit = 200;
+
         // Configurable defaults read from IConfiguration
         private readonly int _queryTopK;
         private readonly double _minRelevance;
         private readonly int _retryCount;
         private readonly int _baseBackoffMs;
 
-        public LibrarianService(ChromaClient chroma, IEmbeddingProvider embeddingProvider, ILogger<LibrarianService> logger, IConfiguration configuration)
+        public LibrarianService(ChromaClient chroma, IEmbeddingProvider embeddingProvider,
+            ILogger<LibrarianService> logger, IConfiguration configuration)
         {
             _chroma = chroma ?? throw new ArgumentNullException(nameof(chroma));
             _embeddingProvider = embeddingProvider ?? throw new ArgumentNullException(nameof(embeddingProvider));
@@ -32,11 +37,13 @@ namespace SovereignWorkshop.Librarian.Services
             _retryCount = _configuration.GetValue<int?>("Librarian:RetryCount") ?? 3;
             _baseBackoffMs = _configuration.GetValue<int?>("Librarian:BaseBackoffMs") ?? 200;
 
-            _channel = Channel.CreateUnbounded<IntakeRequest>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
+            _channel = Channel.CreateUnbounded<IntakeRequest>(new UnboundedChannelOptions
+                { SingleReader = true, SingleWriter = false });
             _ = Task.Run(() => ProcessQueueAsync(CancellationToken.None));
         }
 
-        public async Task<RetrieveResponse> RetrieveAsync(RetrieveRequest request, CancellationToken cancellationToken = default)
+        public async Task<RetrieveResponse> RetrieveAsync(RetrieveRequest request,
+            CancellationToken cancellationToken = default)
         {
             var response = new RetrieveResponse();
             try
@@ -48,10 +55,12 @@ namespace SovereignWorkshop.Librarian.Services
                 }
 
                 // Resolve the collection (ensure it exists) and use its id for querying
-                var collection = await _chroma.GetOrCreateCollectionAsync(request.CollectionName, cancellationToken).ConfigureAwait(false);
+                var collection = await _chroma.GetOrCreateCollectionAsync(request.CollectionName, cancellationToken)
+                    .ConfigureAwait(false);
                 if (collection == null || string.IsNullOrWhiteSpace(collection.Id))
                 {
-                    _logger.LogWarning("Retrieve: could not resolve Chroma collection for '{CollectionName}'", request.CollectionName);
+                    _logger.LogWarning("Retrieve: could not resolve Chroma collection for '{CollectionName}'",
+                        request.CollectionName);
                     return response;
                 }
 
@@ -59,30 +68,39 @@ namespace SovereignWorkshop.Librarian.Services
                 response.CollectionName = collection.Name ?? request.CollectionName;
 
                 // Use embedding provider to create query embedding
-                var generated = await _embeddingProvider.GenerateEmbeddingsAsync(new[] { request.Query ?? string.Empty }, EmbeddingType.Query, cancellationToken).ConfigureAwait(false);
+                var generated = await _embeddingProvider
+                    .GenerateEmbeddingsAsync(new[] { request.Query ?? string.Empty }, EmbeddingType.Query,
+                        cancellationToken).ConfigureAwait(false);
                 var queryVec = generated?.FirstOrDefault().ToArray() ?? Array.Empty<float>();
 
                 if (queryVec.Length == 0)
                 {
-                    _logger.LogWarning("Retrieve: embedding provider returned empty embedding; returning empty response.");
+                    _logger.LogWarning(
+                        "Retrieve: embedding provider returned empty embedding; returning empty response.");
                     return response;
                 }
 
-                var queryResult = await _chroma.QueryEmbeddingsAsync(collection.Id, queryVec, request.TopK, null, cancellationToken);
+                var queryResult =
+                    await _chroma.QueryEmbeddingsAsync(collection.Id, queryVec, request.TopK, null, cancellationToken);
 
 // Debug: log a short summary about what Chroma returned so we can inspect documents vs metadatas
-_logger.LogDebug("Retrieve: Chroma query result summary for collection {CollectionId}: idsCount={IdsCount}, docsCount={DocsCount}, metadatasCount={MetasCount}",
-    collection.Id,
-    queryResult?.Ids?.Count ?? 0,
-    queryResult?.Documents?.Count ?? 0,
-    queryResult?.Metadatas?.Count ?? 0);
+                _logger.LogDebug(
+                    "Retrieve: Chroma query result summary for collection {CollectionId}: idsCount={IdsCount}, docsCount={DocsCount}, metadatasCount={MetasCount}",
+                    collection.Id,
+                    queryResult?.Ids?.Count ?? 0,
+                    queryResult?.Documents?.Count ?? 0,
+                    queryResult?.Metadatas?.Count ?? 0);
 
                 if (queryResult != null)
                 {
                     // Prefer Documents if they contain text; fallback to metadata["text"] if documents are empty or missing.
                     var docsList = new List<string>();
-                    var docs = queryResult.Documents != null && queryResult.Documents.Count > 0 ? queryResult.Documents[0] : null;
-                    var metas = queryResult.Metadatas != null && queryResult.Metadatas.Count > 0 ? queryResult.Metadatas[0] : null;
+                    var docs = queryResult.Documents != null && queryResult.Documents.Count > 0
+                        ? queryResult.Documents[0]
+                        : null;
+                    var metas = queryResult.Metadatas != null && queryResult.Metadatas.Count > 0
+                        ? queryResult.Metadatas[0]
+                        : null;
 
                     // Determine count to iterate
                     var count = docs?.Count ?? metas?.Count ?? 0;
@@ -95,7 +113,8 @@ _logger.LogDebug("Retrieve: Chroma query result summary for collection {Collecti
                         {
                             outText = docs[i] ?? string.Empty;
                         }
-                        else if (metas != null && i < metas.Count && metas[i] is System.Collections.Generic.IDictionary<string, object> metaDict)
+                        else if (metas != null && i < metas.Count &&
+                                 metas[i] is System.Collections.Generic.IDictionary<string, object> metaDict)
                         {
                             // Attempt to extract "text" key from metadata dictionary
                             if (metaDict.TryGetValue("text", out var txtObj) && txtObj != null)
@@ -117,6 +136,13 @@ _logger.LogDebug("Retrieve: Chroma query result summary for collection {Collecti
                         response.Contexts.Add(outText);
                     }
                 }
+
+                // Trim, remove empty entries and dedupe before returning to caller
+                response.Contexts = response.Contexts
+                    .Where(c => !string.IsNullOrWhiteSpace(c))
+                    .Select(c => c.Trim())
+                    .Distinct(StringComparer.OrdinalIgnoreCase)
+                    .ToList();
             }
             catch (Exception ex)
             {
@@ -125,7 +151,7 @@ _logger.LogDebug("Retrieve: Chroma query result summary for collection {Collecti
 
             return response;
         }
-        
+
         public async Task EnqueueIntakeAsync(IntakeRequest request, CancellationToken cancellationToken = default)
         {
             if (request == null) throw new ArgumentNullException(nameof(request));
@@ -143,6 +169,30 @@ _logger.LogDebug("Retrieve: Chroma query result summary for collection {Collecti
                 _logger.LogError(ex, "Failed to enqueue intake request.");
                 throw;
             }
+        }
+
+        // Record intake decisions in a bounded in-memory queue for diagnostics
+        private void RecordIntakeDecision(string message)
+        {
+            try
+            {
+                _recentIntakeDecisions.Enqueue($"{DateTime.UtcNow:O} {message}");
+                while (_recentIntakeDecisions.Count > RecentIntakeHistoryLimit &&
+                       _recentIntakeDecisions.TryDequeue(out _))
+                {
+                    /* drop oldest */
+                }
+            }
+            catch
+            {
+                // ignore diagnostics failures
+            }
+        }
+
+        // Expose read-only snapshot for diagnostics callers
+        public List<string> GetRecentIntakeDecisions()
+        {
+            return _recentIntakeDecisions.ToList();
         }
 
         private async Task ProcessQueueAsync(CancellationToken cancellationToken)
@@ -163,13 +213,17 @@ _logger.LogDebug("Retrieve: Chroma query result summary for collection {Collecti
 
                     if (vec.Length == 0)
                     {
-                        _logger.LogWarning("Intake processing: no embedding generated for item with SourceId={SourceId}; skipping.", item.SourceId);
+                        _logger.LogWarning(
+                            "Intake processing: no embedding generated for item with SourceId={SourceId}; skipping.",
+                            item.SourceId);
                         continue;
                     }
 
                     if (string.IsNullOrWhiteSpace(item.CollectionName))
                     {
-                        _logger.LogWarning("Intake processing: no collection name specified for SourceId={SourceId}; skipping upsert.", item.SourceId);
+                        _logger.LogWarning(
+                            "Intake processing: no collection name specified for SourceId={SourceId}; skipping upsert.",
+                            item.SourceId);
                         continue;
                     }
 
@@ -180,10 +234,14 @@ _logger.LogDebug("Retrieve: Chroma query result summary for collection {Collecti
                         try
                         {
                             // Ensure collection exists and get its id
-                            var collection = await _chroma.GetOrCreateCollectionAsync(item.CollectionName, cancellationToken).ConfigureAwait(false);
+                            var collection = await _chroma
+                                .GetOrCreateCollectionAsync(item.CollectionName, cancellationToken)
+                                .ConfigureAwait(false);
                             if (collection == null || string.IsNullOrWhiteSpace(collection.Id))
                             {
-                                _logger.LogWarning("Intake processing: could not get or create Chroma collection '{CollectionName}'.", item.CollectionName);
+                                _logger.LogWarning(
+                                    "Intake processing: could not get or create Chroma collection '{CollectionName}'.",
+                                    item.CollectionName);
                                 break;
                             }
 
@@ -194,47 +252,71 @@ _logger.LogDebug("Retrieve: Chroma query result summary for collection {Collecti
                             ChromaClient.ChromaQueryResult? queryResult = null;
                             try
                             {
-                                queryResult = await _chroma.QueryEmbeddingsAsync(collectionId, vec, usedTopK, null, cancellationToken).ConfigureAwait(false);
+                                queryResult = await _chroma
+                                    .QueryEmbeddingsAsync(collectionId, vec, usedTopK, null, cancellationToken)
+                                    .ConfigureAwait(false);
                             }
                             catch (Exception qex)
                             {
-                                _logger.LogWarning(qex, "Intake processing: Chroma query failed for collection {CollectionId} on attempt {Attempt}.", collectionId, attempt);
+                                _logger.LogWarning(qex,
+                                    "Intake processing: Chroma query failed for collection {CollectionId} on attempt {Attempt}.",
+                                    collectionId, attempt);
                                 throw;
                             }
 
                             // Compute max relevance across returned distances
                             double maxRelevance = 0.0;
-                            if (queryResult?.Distances != null && queryResult.Distances.Count > 0 && queryResult.Distances[0].Count > 0)
+                            if (queryResult?.Distances != null && queryResult.Distances.Count > 0 &&
+                                queryResult.Distances[0].Count > 0)
                             {
                                 var dists = queryResult.Distances[0];
                                 var relevances = dists.Select(d => 1.0 - d).ToArray();
                                 maxRelevance = relevances.Max();
-                                _logger.LogDebug("Chroma query distances for collection {Collection}: {Distances}. Computed relevances: {Relevances}. MaxRelevance={Max}",
+                                _logger.LogDebug(
+                                    "Chroma query distances for collection {Collection}: {Distances}. Computed relevances: {Relevances}. MaxRelevance={Max}",
                                     item.CollectionName, string.Join(",", dists.Select(d => d.ToString("F6"))),
                                     string.Join(",", relevances.Select(r => r.ToString("F6"))),
                                     maxRelevance);
                             }
                             else
                             {
-                                _logger.LogDebug("Chroma query returned no distances for collection {Collection}.", item.CollectionName);
+                                _logger.LogDebug("Chroma query returned no distances for collection {Collection}.",
+                                    item.CollectionName);
                             }
 
                             // Decide threshold from configuration
                             var threshold = _minRelevance;
                             if (maxRelevance >= threshold)
                             {
-                                _logger.LogInformation("Intake processing: candidate (SourceId={SourceId}) is similar (maxRelevance={Relevance:F3}) to existing content in collection {CollectionName}; skipping upsert.",
-                                    item.SourceId, maxRelevance, item.CollectionName);
+                                var skipMsg =
+                                    $"Intake processing: candidate (SourceId={item.SourceId}) is similar (maxRelevance={maxRelevance:F3}) to existing content in collection {item.CollectionName}; skipping upsert.";
+                                _logger.LogInformation(skipMsg);
+                                // record decision
+                                RecordIntakeDecision(skipMsg);
                                 break;
                             }
 
+
                             // Upsert embedding
-                            var id = !string.IsNullOrWhiteSpace(item.SourceId) ? item.SourceId : Guid.NewGuid().ToString();
-                            var metadatas = new[] { new Dictionary<string, object> { { "text", item.SummaryCandidate ?? string.Empty }, { "sourceId", item.SourceId ?? string.Empty }, { "timestampUtc", DateTime.UtcNow } } };
+                            var id = !string.IsNullOrWhiteSpace(item.SourceId)
+                                ? item.SourceId
+                                : Guid.NewGuid().ToString();
+                            var metadatas = new[]
+                            {
+                                new Dictionary<string, object>
+                                {
+                                    { "text", item.SummaryCandidate ?? string.Empty },
+                                    { "sourceId", item.SourceId ?? string.Empty }, { "timestampUtc", DateTime.UtcNow }
+                                }
+                            };
 
-                            await _chroma.UpsertEmbeddingsAsync(collectionId, new[] { id }, new[] { vec }, metadatas, cancellationToken).ConfigureAwait(false);
+                            await _chroma.UpsertEmbeddingsAsync(collectionId, new[] { id }, new[] { vec }, metadatas,
+                                cancellationToken).ConfigureAwait(false);
 
-                            _logger.LogInformation("Intake processing: upserted embedding id={Id} into collection {CollectionName}", id, item.CollectionName);
+                            var upsertMsg =
+                                $"Intake processing: upserted embedding id={id} into collection {item.CollectionName}";
+                            _logger.LogInformation(upsertMsg);
+                            RecordIntakeDecision(upsertMsg);
                             break; // success
                         }
                         catch (OperationCanceledException)
@@ -244,17 +326,21 @@ _logger.LogDebug("Retrieve: Chroma query result summary for collection {Collecti
                         }
                         catch (Exception ex)
                         {
-                            _logger.LogError(ex, "Intake processing attempt {Attempt} failed for SourceId={SourceId}.", attempt, item.SourceId);
+                            _logger.LogError(ex, "Intake processing attempt {Attempt} failed for SourceId={SourceId}.",
+                                attempt, item.SourceId);
                             if (attempt >= _retryCount)
                             {
-                                _logger.LogError("Intake processing: exhausted retries for SourceId={SourceId}; dropping item.", item.SourceId);
+                                _logger.LogError(
+                                    "Intake processing: exhausted retries for SourceId={SourceId}; dropping item.",
+                                    item.SourceId);
                                 break;
                             }
 
                             var backoff = _baseBackoffMs * Math.Pow(2, attempt - 1);
                             var jitter = new Random().Next(0, (int)backoff);
                             var delayMs = (int)backoff + jitter;
-                            _logger.LogInformation("Intake processing: retrying after {Delay}ms (attempt {Attempt}).", delayMs, attempt + 1);
+                            _logger.LogInformation("Intake processing: retrying after {Delay}ms (attempt {Attempt}).",
+                                delayMs, attempt + 1);
                             await Task.Delay(delayMs, cancellationToken).ConfigureAwait(false);
                         }
                     }
