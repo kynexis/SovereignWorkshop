@@ -26,6 +26,28 @@ namespace SovereignWorkshop.Librarian.Controllers
         [HttpPost("retrieve")]
         public async Task<IActionResult> Retrieve([FromBody] RetrieveRequest request, CancellationToken cancellationToken)
         {
+            // === DEBUG: log raw request body/headers to confirm model binding ===
+            try
+            {
+                // Ensure the request body can be read multiple times
+                Request.EnableBuffering();
+                using var reader = new StreamReader(Request.Body, leaveOpen: true);
+                Request.Body.Position = 0;
+                var raw = await reader.ReadToEndAsync().ConfigureAwait(false);
+                Request.Body.Position = 0; // reset so model binding (already happened) / other readers can still read if needed
+
+                _logger.LogDebug("LibrarianController.Retrieve: Raw request body: {RawBody}", raw);
+                foreach (var h in Request.Headers)
+                {
+                    _logger.LogDebug("LibrarianController.Retrieve: Header {Header}: {Value}", h.Key, h.Value.ToString());
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to read raw request body for debug logging.");
+            }
+            // === end debug logging ===
+
             if (request == null || string.IsNullOrWhiteSpace(request.Query) && string.IsNullOrWhiteSpace(request.CollectionName))
             {
                 return BadRequest("Either Query or CollectionName must be provided.");

@@ -11,6 +11,7 @@ var builder = WebApplication.CreateBuilder(args);
 // Configuration keys
 var chromaEndpoint = builder.Configuration["Chroma:Endpoint"] ?? "http://localhost:8000";
 var ollamaEndpoint = builder.Configuration["Ollama:Archivist:Endpoint"] ?? builder.Configuration["Ollama:Endpoint"] ?? "http://localhost:11434";
+var enableSwaggerInNonDev = builder.Configuration.GetValue<bool?>("Swagger:EnableOnNonDev") ?? false;
 
 // Add services
 builder.Services.AddControllers();
@@ -45,7 +46,7 @@ builder.Services.AddSingleton<ILibrarianService, LibrarianService>();
 
 var app = builder.Build();
 
-if (app.Environment.IsDevelopment())
+if (app.Environment.IsDevelopment() || enableSwaggerInNonDev)
 {
     app.UseDeveloperExceptionPage();
     app.UseSwagger();
