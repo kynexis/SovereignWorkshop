@@ -54,6 +54,9 @@ builder.Services.AddScoped<IEmbeddingProvider>(sp =>
     return new OllamaEmbeddingProvider(http, cfg, logger);
 });
 
+// Register the Librarian repository used by the service
+builder.Services.AddScoped<SovereignWorkshop.Librarian.Repositories.LibrarianRepository>();
+
 // Register the Librarian service as scoped (controllers/requests get a scoped instance).
 builder.Services.AddScoped<ILibrarianService, LibrarianService>();
 

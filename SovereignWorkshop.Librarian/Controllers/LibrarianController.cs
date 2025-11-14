@@ -1,6 +1,7 @@
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Librarian.Models;
 using SovereignWorkshop.Librarian.Services;
@@ -13,11 +14,13 @@ namespace SovereignWorkshop.Librarian.Controllers
     {
         private readonly ILibrarianService _service;
         private readonly ILogger<LibrarianController> _logger;
+        private readonly Data.LibrarianDbContext _db;
 
-        public LibrarianController(ILibrarianService service, ILogger<LibrarianController> logger)
+        public LibrarianController(ILibrarianService service, ILogger<LibrarianController> logger, Data.LibrarianDbContext db)
         {
             _service = service;
             _logger = logger;
+            _db = db;
         }
 
         [HttpGet("health")]
@@ -69,25 +72,50 @@ namespace SovereignWorkshop.Librarian.Controllers
                 return BadRequest("SummaryCandidate is required.");
             }
 
-            // Enqueue for background processing immediately, then return 202.
-            await _service.EnqueueIntakeAsync(request, cancellationToken);
-            return Accepted();
-        }
-
-        // Diagnostics: return recent intake decisions (helpful for tuning)
-        [HttpGet("diagnostics/intake-history")]
-        public IActionResult GetIntakeHistory()
-        {
-            // Resolve concrete service from DI so we don't need to change the ILibrarianService interface.
-            var concrete = HttpContext.RequestServices.GetService(typeof(LibrarianService)) as LibrarianService;
-            if (concrete == null)
+            // Persist a canonical record first (DB-first intake)
+            // Create or find a Book using CollectionName if provided, otherwise use a default book
+            var bookTitle = string.IsNullOrWhiteSpace(request.CollectionName) ? "Uncategorized" : request.CollectionName!;
+            var book = await _db.Books.FirstOrDefaultAsync(b => b.Title == bookTitle, cancellationToken);
+            if (book == null)
             {
-                return StatusCode(500,
-                    new { error = "Diagnostics not available: concrete LibrarianService not resolvable." });
+                book = new Data.Book
+                {
+                    Title = bookTitle,
+                    Preamble = null
+                };
+                _db.Books.Add(book);
+                await _db.SaveChangesAsync(cancellationToken);
             }
 
-            var list = concrete.GetRecentIntakeDecisions();
-            return Ok(new { recentIntakeDecisions = list });
+            // Create a simple Part under the book to hold the incoming item (could be improved later)
+            var part = new Data.Part
+            {
+                BookId = book.Id,
+                Title = "Imported",
+                Order = 1
+            };
+            _db.Parts.Add(part);
+            await _db.SaveChangesAsync(cancellationToken);
+
+            // Create the canonical RevelationItem record using the full summary candidate
+            var title = request.SourceId ?? (request.SummaryCandidate.Length > 120 ? request.SummaryCandidate.Substring(0, 120) : request.SummaryCandidate);
+            var item = new Data.RevelationItem
+            {
+                PartId = part.Id,
+                Title = title,
+                RoleHint = null,
+                CanonicalText = request.SummaryCandidate ?? string.Empty
+            };
+
+            _db.RevelationItems.Add(item);
+            await _db.SaveChangesAsync(cancellationToken);
+
+            // Set the SourceId so the background worker / intake processor can reference the canonical DB id.
+            request.SourceId = item.Id.ToString();
+
+            // Enqueue for background processing immediately, then return 202.
+            await _service.EnqueueIntakeAsync(request, cancellationToken);
+            return Accepted(new { id = item.Id });
         }
     }
 }

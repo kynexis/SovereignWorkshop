@@ -12,6 +12,7 @@ namespace SovereignWorkshop.Librarian.Services
         private readonly Channel<IntakeRequest> _channel;
         private readonly IEmbeddingProvider _embeddingProvider;
         private readonly IConfiguration _configuration;
+        private readonly Repositories.LibrarianRepository _repo;
 
         // Recent intake decisions (kept in-memory for diagnostics)
         private readonly System.Collections.Concurrent.ConcurrentQueue<string> _recentIntakeDecisions = new();
@@ -24,12 +25,14 @@ namespace SovereignWorkshop.Librarian.Services
         private readonly int _baseBackoffMs;
 
         public LibrarianService(ChromaClient chroma, IEmbeddingProvider embeddingProvider,
-            ILogger<LibrarianService> logger, IConfiguration configuration)
+            ILogger<LibrarianService> logger, IConfiguration configuration,
+            Repositories.LibrarianRepository repo) // constructor param
         {
             _chroma = chroma ?? throw new ArgumentNullException(nameof(chroma));
             _embeddingProvider = embeddingProvider ?? throw new ArgumentNullException(nameof(embeddingProvider));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
+            _repo = repo ?? throw new ArgumentNullException(nameof(repo)); // assign
 
             // Read tuning values from configuration with sensible fallbacks
             _queryTopK = _configuration.GetValue<int?>("Librarian:IntakeTopK") ?? 10;
@@ -203,9 +206,32 @@ namespace SovereignWorkshop.Librarian.Services
                 {
                     _logger.LogInformation("Processing intake item for collection {Collection}", item.CollectionName);
 
-                    // 1) Generate document embedding for the summary candidate
+                    // If a SourceId is present and it looks like a GUID, prefer loading canonical text from DB.
+                    string canonicalText = item.SummaryCandidate ?? string.Empty;
+                    if (!string.IsNullOrWhiteSpace(item.SourceId) && Guid.TryParse(item.SourceId, out var canonicalId))
+                    {
+                        try
+                        {
+                            var rev = await _repo.GetRevelationItemAsync(canonicalId, cancellationToken).ConfigureAwait(false);
+                            if (rev != null && !string.IsNullOrWhiteSpace(rev.CanonicalText))
+                            {
+                                canonicalText = rev.CanonicalText;
+                                _logger.LogDebug("ProcessQueueAsync: loaded canonical text for RevelationItem {Id}", canonicalId);
+                            }
+                            else
+                            {
+                                _logger.LogWarning("ProcessQueueAsync: RevelationItem {Id} exists but has no canonical text; falling back to SummaryCandidate.", canonicalId);
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.LogWarning(ex, "ProcessQueueAsync: failed to load RevelationItem {Id}; falling back to SummaryCandidate.", canonicalId);
+                        }
+                    }
+
+                    // 1) Generate document embedding for the (possibly DB-sourced) canonicalText
                     var embeddings = await _embeddingProvider.GenerateEmbeddingsAsync(
-                        new[] { item.SummaryCandidate ?? string.Empty },
+                        new[] { canonicalText ?? string.Empty },
                         EmbeddingType.Document,
                         cancellationToken).ConfigureAwait(false);
 
