@@ -1,5 +1,7 @@
-using System.Threading.Channels;
+using System.Collections.Concurrent;
+using System.Text.Json;
 using SovereignWorkshop.Librarian.Chroma;
+using SovereignWorkshop.Librarian.Data;
 using SovereignWorkshop.Librarian.Interfaces;
 using SovereignWorkshop.Librarian.Models;
 using SovereignWorkshop.Librarian.Repositories;
@@ -13,10 +15,12 @@ namespace SovereignWorkshop.Librarian.Services
         private readonly IIntakeQueue _intakeQueue;
         private readonly IEmbeddingProvider _embeddingProvider;
         private readonly IConfiguration _configuration;
-        private readonly Repositories.LibrarianRepository _repo;
+        private readonly LibrarianRepository _repo;
+        private readonly IChunker _chunker;
+
 
         // Recent intake decisions (kept in-memory for diagnostics)
-        private readonly System.Collections.Concurrent.ConcurrentQueue<string> _recentIntakeDecisions = new();
+        private readonly ConcurrentQueue<string> _recentIntakeDecisions = new();
         private const int RecentIntakeHistoryLimit = 200;
 
         // Configurable defaults read from IConfiguration
@@ -24,10 +28,11 @@ namespace SovereignWorkshop.Librarian.Services
         private readonly double _minRelevance;
         private readonly int _retryCount;
         private readonly int _baseBackoffMs;
+        private readonly int _embeddingBatchSize;
 
         public LibrarianService(ChromaClient chroma, IEmbeddingProvider embeddingProvider,
             ILogger<LibrarianService> logger, IConfiguration configuration,
-            LibrarianRepository repo, IIntakeQueue intakeQueue)
+            LibrarianRepository repo, IIntakeQueue intakeQueue, IChunker chunker)
         {
             _chroma = chroma ?? throw new ArgumentNullException(nameof(chroma));
             _embeddingProvider = embeddingProvider ?? throw new ArgumentNullException(nameof(embeddingProvider));
@@ -35,15 +40,125 @@ namespace SovereignWorkshop.Librarian.Services
             _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
             _repo = repo ?? throw new ArgumentNullException(nameof(repo));
             _intakeQueue = intakeQueue ?? throw new ArgumentNullException(nameof(intakeQueue));
+            _chunker = chunker ?? throw new ArgumentNullException(nameof(chunker));
 
             // Read tuning values from configuration with sensible fallbacks
             _queryTopK = _configuration.GetValue<int?>("Librarian:IntakeTopK") ?? 10;
             _minRelevance = _configuration.GetValue<double?>("Codex:MinRelevanceScore") ?? 0.75;
             _retryCount = _configuration.GetValue<int?>("Librarian:RetryCount") ?? 3;
             _baseBackoffMs = _configuration.GetValue<int?>("Librarian:BaseBackoffMs") ?? 200;
+            _embeddingBatchSize = _configuration.GetValue<int?>("Librarian:EmbeddingBatchSize") ?? 100;
 
             // NOTE: Do NOT start background processing in constructor anymore.
             // Background processing will be started by LibrarianBackgroundWorker (IHostedService).
+        }
+        
+        // Public admin method to re-chunk & embed a specific RevelationItem immediately.
+        public async Task RechunkRevelationAsync(Guid revelationItemId, CancellationToken cancellationToken = default)
+        {
+            var rev = await _repo.GetRevelationItemAsync(revelationItemId, cancellationToken).ConfigureAwait(false);
+            if (rev == null)
+            {
+                _logger.LogWarning("RechunkRevelationAsync: RevelationItem {Id} not found.", revelationItemId);
+                return;
+            }
+
+            var collectionName = rev.Part?.Book?.Title ?? "Imported";
+            var candidates = _chunker.Chunk(rev.CanonicalText ?? string.Empty, collectionName, rev.Part?.Book?.Id, rev.PartId).ToList();
+            if (!candidates.Any())
+            {
+                _logger.LogInformation("RechunkRevelationAsync: no chunks produced for RevelationItem {Id}.", revelationItemId);
+                return;
+            }
+
+            // Map ChunkCandidate -> Data.Chunk entities
+            var chunks = candidates.Select(c => new Data.Chunk
+            {
+                Id = c.Id,
+                RevelationItemId = rev.Id,
+                PartId = rev.PartId,
+                BookId = rev.Part?.Book?.Id,
+                CollectionName = c.CollectionName,
+                ChunkType = c.ChunkType,
+                SequenceInParent = c.SequenceInParent,
+                Text = c.Text,
+                Title = c.Title,
+                SourceHash = c.SourceHash,
+                Version = 1,
+                CreatedUtc = DateTime.UtcNow,
+                UpdatedUtc = DateTime.UtcNow
+            }).ToList();
+
+            // Persist chunks
+            var persisted = await _repo.AddChunksAsync(chunks, cancellationToken).ConfigureAwait(false);
+
+            // Batch-embed and upsert to Chroma
+            await UpsertChunksToChromaAsync(persisted, cancellationToken).ConfigureAwait(false);
+        }
+
+        // Helper: embed and upsert a list of chunks in batches
+        private async Task UpsertChunksToChromaAsync(IEnumerable<Data.Chunk> chunks, CancellationToken cancellationToken)
+        {
+            var list = chunks.ToList();
+            if (!list.Any()) return;
+
+            for (int i = 0; i < list.Count; i += _embeddingBatchSize)
+            {
+                var batch = list.Skip(i).Take(_embeddingBatchSize).ToList();
+                var texts = batch.Select(b => b.Text ?? string.Empty).ToArray();
+
+                IReadOnlyList<ReadOnlyMemory<float>> embeddings;
+                try
+                {
+                    embeddings = await _embeddingProvider.GenerateEmbeddingsAsync(texts, EmbeddingType.Document, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "UpsertChunksToChromaAsync: embedding generation failed for batch starting at index {Index}", i);
+                    continue;
+                }
+
+                if (embeddings == null || embeddings.Count == 0)
+                {
+                    _logger.LogWarning("UpsertChunksToChromaAsync: no embeddings returned for batch starting at index {Index}", i);
+                    continue;
+                }
+
+                // Prepare arrays for Chroma upsert
+                var ids = batch.Select(b => b.Id.ToString()).ToArray();
+                var vecs = embeddings.Select(e => e.ToArray()).ToArray();
+                var metadatas = batch.Select(b => new Dictionary<string, object>
+                {
+                    { "chunkId", b.Id.ToString() },
+                    { "revelationItemId", b.RevelationItemId?.ToString() ?? string.Empty },
+                    { "partId", b.PartId?.ToString() ?? string.Empty },
+                    { "bookId", b.BookId?.ToString() ?? string.Empty },
+                    { "collectionName", b.CollectionName ?? string.Empty },
+                    { "chunkType", b.ChunkType ?? string.Empty },
+                    { "title", b.Title ?? string.Empty },
+                    { "sourceHash", b.SourceHash ?? string.Empty },
+                    { "version", b.Version },
+                    { "timestampUtc", DateTime.UtcNow }
+                }).ToArray();
+
+                try
+                {
+                    // Ensure collection exists and upsert
+                    var collection = await _chroma.GetOrCreateCollectionAsync(batch.First().CollectionName ?? "Default", cancellationToken).ConfigureAwait(false);
+                    if (collection == null || string.IsNullOrWhiteSpace(collection.Id))
+                    {
+                        _logger.LogWarning("UpsertChunksToChromaAsync: could not resolve Chroma collection for {Collection}", batch.First().CollectionName);
+                        continue;
+                    }
+
+                    await _chroma.UpsertEmbeddingsAsync(collection.Id, ids, vecs, metadatas, cancellationToken).ConfigureAwait(false);
+                    _logger.LogInformation("UpsertChunksToChromaAsync: upserted {Count} chunks into collection {Collection}", batch.Count, collection.Name);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "UpsertChunksToChromaAsync: Chroma upsert failed for batch starting at index {Index}", i);
+                }
+            }
         }
 
         public async Task<RetrieveResponse> RetrieveAsync(RetrieveRequest request,
@@ -118,7 +233,7 @@ namespace SovereignWorkshop.Librarian.Services
                             outText = docs[i] ?? string.Empty;
                         }
                         else if (metas != null && i < metas.Count &&
-                                 metas[i] is System.Collections.Generic.IDictionary<string, object> metaDict)
+                                 metas[i] is IDictionary<string, object> metaDict)
                         {
                             // Attempt to extract "text" key from metadata dictionary
                             if (metaDict.TryGetValue("text", out var txtObj) && txtObj != null)
@@ -128,7 +243,7 @@ namespace SovereignWorkshop.Librarian.Services
                             else
                             {
                                 // Fallback: try to stringify the metadata entry
-                                outText = System.Text.Json.JsonSerializer.Serialize(metaDict);
+                                outText = JsonSerializer.Serialize(metaDict);
                             }
                         }
                         else
@@ -221,11 +336,12 @@ namespace SovereignWorkshop.Librarian.Services
 
                     // If a SourceId is present and it looks like a GUID, prefer loading canonical text from DB.
                     string canonicalText = item.SummaryCandidate ?? string.Empty;
+                    RevelationItem? rev = null;
                     if (!string.IsNullOrWhiteSpace(item.SourceId) && Guid.TryParse(item.SourceId, out var canonicalId))
                     {
                         try
                         {
-                            var rev = await _repo.GetRevelationItemAsync(canonicalId, cancellationToken).ConfigureAwait(false);
+                            rev = await _repo.GetRevelationItemAsync(canonicalId, cancellationToken).ConfigureAwait(false);
                             if (rev != null && !string.IsNullOrWhiteSpace(rev.CanonicalText))
                             {
                                 canonicalText = rev.CanonicalText;
@@ -239,6 +355,45 @@ namespace SovereignWorkshop.Librarian.Services
                         catch (Exception ex)
                         {
                             _logger.LogWarning(ex, "ProcessQueueAsync: failed to load RevelationItem {Id}; falling back to SummaryCandidate.", canonicalId);
+                        }
+                    }
+
+                    // If we have a RevelationItem and canonical text, chunk & persist chunks before embedding/upsert
+                    if (rev != null && !string.IsNullOrWhiteSpace(canonicalText))
+                    {
+                        try
+                        {
+                            var collectionName = item.CollectionName ?? rev.Part?.Book?.Title ?? "Imported";
+                            var candidates = _chunker.Chunk(canonicalText, collectionName, rev.Part?.Book?.Id, rev.PartId).ToList();
+                            if (candidates.Any())
+                            {
+                                var chunks = candidates.Select(c => new Data.Chunk
+                                {
+                                    Id = c.Id,
+                                    RevelationItemId = rev.Id,
+                                    PartId = rev.PartId,
+                                    BookId = rev.Part?.Book?.Id,
+                                    CollectionName = c.CollectionName,
+                                    ChunkType = c.ChunkType,
+                                    SequenceInParent = c.SequenceInParent,
+                                    Text = c.Text,
+                                    Title = c.Title,
+                                    SourceHash = c.SourceHash,
+                                    Version = 1,
+                                    CreatedUtc = DateTime.UtcNow,
+                                    UpdatedUtc = DateTime.UtcNow
+                                }).ToList();
+
+                                var persisted = await _repo.AddChunksAsync(chunks, cancellationToken).ConfigureAwait(false);
+                                RecordIntakeDecision($"Intake processing: created {persisted.Count} chunks for RevelationItem {rev.Id}");
+
+                                // Upsert chunks into Chroma in batches
+                                await UpsertChunksToChromaAsync(persisted, cancellationToken).ConfigureAwait(false);
+                            }
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.LogError(ex, "ProcessQueueAsync: chunking or upsert failed for RevelationItem {Id}", rev.Id);
                         }
                     }
 

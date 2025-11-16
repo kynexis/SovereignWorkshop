@@ -246,6 +246,37 @@ namespace SovereignWorkshop.Librarian.Controllers
             return Accepted(new { id = item.Id, message = "Seed accepted and queued for processing." });
         }
         
+        // Admin: re-chunk a RevelationItem and embed the resulting chunks immediately.
+        [HttpPost("admin/rechunk/{id:guid}")]
+        public async Task<IActionResult> RechunkRevelation([FromRoute] Guid id, CancellationToken cancellationToken)
+        {
+            var enabled = _db.GetService<IConfiguration>().GetValue<bool?>("Admin:EnableSeedingEndpoint") ?? false;
+            if (!enabled)
+            {
+                return StatusCode(403, new { error = "Admin endpoints disabled in configuration." });
+            }
+
+            // Resolve the canonical item
+            var rev = await _db.RevelationItems.Include(r => r.Part).ThenInclude(p => p.Book)
+                .FirstOrDefaultAsync(r => r.Id == id, cancellationToken);
+            if (rev == null)
+            {
+                return NotFound(new { error = $"RevelationItem {id} not found." });
+            }
+
+            // Call service to re-chunk and embed
+            try
+            {
+                await _service.RechunkRevelationAsync(rev.Id, cancellationToken).ConfigureAwait(false);
+                return Ok(new { message = "Rechunk and embed scheduled/done", id = rev.Id });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "RechunkRevelation: failed for {Id}", rev.Id);
+                return StatusCode(500, new { error = "Failed to re-chunk and embed item.", details = ex.Message });
+            }
+        }
+        
         // Helper: build a concise title from a block of text/markdown.
         // Prefer a Markdown heading if present, otherwise the first non-empty line; fallback to a trimmed substring.
         private static string MakeTitleFromText(string text, int maxLen = 120)

@@ -10,7 +10,11 @@ namespace SovereignWorkshop.Librarian.Services
         Task EnqueueIntakeAsync(IntakeRequest request, CancellationToken cancellationToken = default);
         Task ProcessQueueAsync(CancellationToken cancellationToken);
         
+        // Administrative: rechunk a revelation item
+        Task RechunkRevelationAsync(Guid revelationItemId, CancellationToken cancellationToken = default);
+        
         // Diagnostics: return a snapshot of recent intake decisions for health/tuning
         List<string> GetRecentIntakeDecisions();
+        
     }
 }

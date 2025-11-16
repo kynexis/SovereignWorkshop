@@ -1,12 +1,9 @@
-using Microsoft.AspNetCore.Builder;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Hosting;
-using SovereignWorkshop.Librarian.Services;
 using SovereignWorkshop.Librarian.Chroma;
 using SovereignWorkshop.Librarian.Data;
 using SovereignWorkshop.Librarian.Interfaces;
+using SovereignWorkshop.Librarian.Repositories;
+using SovereignWorkshop.Librarian.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -56,11 +53,20 @@ builder.Services.AddScoped<IEmbeddingProvider>(sp =>
     return new OllamaEmbeddingProvider(http, cfg, logger);
 });
 
+// Register chunker for intake/chunking work
+builder.Services.AddSingleton<IChunker>(sp =>
+    new Chunker(
+        new ChunkerOptions
+        {
+            MinChunkChars = 200,
+            MaxChunkChars = 6000
+        }));
+
 // Register the shared intake queue as a singleton so controller, service and background worker share it.
 builder.Services.AddSingleton<IIntakeQueue, IntakeQueue>();
 
 // Register the Librarian repository used by the service
-builder.Services.AddScoped<SovereignWorkshop.Librarian.Repositories.LibrarianRepository>();
+builder.Services.AddScoped<LibrarianRepository>();
 
 // Register the Librarian service as scoped (controllers/requests get a scoped instance).
 builder.Services.AddScoped<ILibrarianService, LibrarianService>();
