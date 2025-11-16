@@ -127,15 +127,57 @@ namespace SovereignWorkshop.Librarian.Controllers
         [HttpGet("diagnostics/intake-history")]
         public IActionResult GetIntakeHistory()
         {
-            // Resolve concrete service from DI so we don't need to change the ILibrarianService interface.
-            var concrete = HttpContext.RequestServices.GetService(typeof(SovereignWorkshop.Librarian.Services.LibrarianService)) as SovereignWorkshop.Librarian.Services.LibrarianService;
-            if (concrete == null)
+            var svc = HttpContext.RequestServices.GetService(typeof(ILibrarianService)) as ILibrarianService;
+            if (svc == null)
             {
-                return StatusCode(500, new { error = "Diagnostics not available: concrete LibrarianService not resolvable." });
+                return StatusCode(500, new { error = "Diagnostics not available: ILibrarianService not resolvable." });
             }
 
-            var list = concrete.GetRecentIntakeDecisions();
+            var list = svc.GetRecentIntakeDecisions();
             return Ok(new { recentIntakeDecisions = list });
+        }
+        
+        // Admin: force processing of a single RevelationItem by Id (handy for debugging)
+        [HttpPost("admin/process/{id:guid}")]
+        public async Task<IActionResult> ProcessRevelationItem([FromRoute] Guid id, CancellationToken cancellationToken)
+        {
+            // Guard: ensure admin seeding/ops enabled in config for dev
+            var enabled = _db.GetService<IConfiguration>().GetValue<bool?>("Admin:EnableSeedingEndpoint") ?? false;
+            if (!enabled)
+            {
+                return StatusCode(403, new { error = "Admin endpoints disabled in configuration." });
+            }
+
+            // Resolve the canonical item
+            var rev = await _db.RevelationItems.AsNoTracking().FirstOrDefaultAsync(r => r.Id == id, cancellationToken);
+            if (rev == null)
+            {
+                return NotFound(new { error = $"RevelationItem {id} not found." });
+            }
+
+            // Create an intake request that references the canonical DB entry and enqueue it.
+            // Use the scalar FK (PartId) instead of dereferencing rev.Part (navigation may be null)
+            var bookTitle = "Imported";
+            if (rev.PartId != Guid.Empty)
+            {
+                var book = await _db.Books.FirstOrDefaultAsync(b => b.Id == rev.PartId, cancellationToken);
+                if (book != null)
+                {
+                    bookTitle = book.Title ?? bookTitle;
+                }
+            }
+
+            var intake = new IntakeRequest
+            {
+                SummaryCandidate = string.Empty,
+                CollectionName = bookTitle,
+                SourceId = rev.Id.ToString(),
+                MetadataJson = "{}"
+            };
+
+
+            await _service.EnqueueIntakeAsync(intake, cancellationToken).ConfigureAwait(false);
+            return Accepted(new { message = "Processing enqueued", id = rev.Id });
         }
 
         [HttpPost("admin/seed")]

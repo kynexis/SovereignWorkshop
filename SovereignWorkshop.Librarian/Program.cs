@@ -10,6 +10,8 @@ using SovereignWorkshop.Librarian.Interfaces;
 
 var builder = WebApplication.CreateBuilder(args);
 
+builder.Logging.AddDebug();
+
 // Configuration keys
 var chromaEndpoint = builder.Configuration["Chroma:Endpoint"] ?? "http://localhost:8000";
 var ollamaEndpoint = builder.Configuration["Ollama:Archivist:Endpoint"] ?? builder.Configuration["Ollama:Endpoint"] ?? "http://localhost:11434";
@@ -53,6 +55,9 @@ builder.Services.AddScoped<IEmbeddingProvider>(sp =>
     var logger = sp.GetRequiredService<ILogger<OllamaEmbeddingProvider>>();
     return new OllamaEmbeddingProvider(http, cfg, logger);
 });
+
+// Register the shared intake queue as a singleton so controller, service and background worker share it.
+builder.Services.AddSingleton<IIntakeQueue, IntakeQueue>();
 
 // Register the Librarian repository used by the service
 builder.Services.AddScoped<SovereignWorkshop.Librarian.Repositories.LibrarianRepository>();

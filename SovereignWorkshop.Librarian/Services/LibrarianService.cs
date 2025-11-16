@@ -2,6 +2,7 @@ using System.Threading.Channels;
 using SovereignWorkshop.Librarian.Chroma;
 using SovereignWorkshop.Librarian.Interfaces;
 using SovereignWorkshop.Librarian.Models;
+using SovereignWorkshop.Librarian.Repositories;
 
 namespace SovereignWorkshop.Librarian.Services
 {
@@ -9,7 +10,7 @@ namespace SovereignWorkshop.Librarian.Services
     {
         private readonly ChromaClient _chroma;
         private readonly ILogger<LibrarianService> _logger;
-        private readonly Channel<IntakeRequest> _channel;
+        private readonly IIntakeQueue _intakeQueue;
         private readonly IEmbeddingProvider _embeddingProvider;
         private readonly IConfiguration _configuration;
         private readonly Repositories.LibrarianRepository _repo;
@@ -26,13 +27,14 @@ namespace SovereignWorkshop.Librarian.Services
 
         public LibrarianService(ChromaClient chroma, IEmbeddingProvider embeddingProvider,
             ILogger<LibrarianService> logger, IConfiguration configuration,
-            Repositories.LibrarianRepository repo) // constructor param
+            LibrarianRepository repo, IIntakeQueue intakeQueue)
         {
             _chroma = chroma ?? throw new ArgumentNullException(nameof(chroma));
             _embeddingProvider = embeddingProvider ?? throw new ArgumentNullException(nameof(embeddingProvider));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
-            _repo = repo ?? throw new ArgumentNullException(nameof(repo)); // assign
+            _repo = repo ?? throw new ArgumentNullException(nameof(repo));
+            _intakeQueue = intakeQueue ?? throw new ArgumentNullException(nameof(intakeQueue));
 
             // Read tuning values from configuration with sensible fallbacks
             _queryTopK = _configuration.GetValue<int?>("Librarian:IntakeTopK") ?? 10;
@@ -42,7 +44,6 @@ namespace SovereignWorkshop.Librarian.Services
 
             // NOTE: Do NOT start background processing in constructor anymore.
             // Background processing will be started by LibrarianBackgroundWorker (IHostedService).
-            _channel = Channel.CreateUnbounded<IntakeRequest>(new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
         }
 
         public async Task<RetrieveResponse> RetrieveAsync(RetrieveRequest request,
@@ -86,7 +87,7 @@ namespace SovereignWorkshop.Librarian.Services
                 var queryResult =
                     await _chroma.QueryEmbeddingsAsync(collection.Id, queryVec, request.TopK, null, cancellationToken);
 
-// Debug: log a short summary about what Chroma returned so we can inspect documents vs metadatas
+                // Debug: log a short summary about what Chroma returned so we can inspect documents vs metadatas
                 _logger.LogDebug(
                     "Retrieve: Chroma query result summary for collection {CollectionId}: idsCount={IdsCount}, docsCount={DocsCount}, metadatasCount={MetasCount}",
                     collection.Id,
@@ -160,11 +161,11 @@ namespace SovereignWorkshop.Librarian.Services
             if (request == null) throw new ArgumentNullException(nameof(request));
             try
             {
-                await _channel.Writer.WriteAsync(request, cancellationToken).ConfigureAwait(false);
+                await _intakeQueue.Writer.WriteAsync(request, cancellationToken).ConfigureAwait(false);
             }
             catch (OperationCanceledException)
             {
-                _logger.LogWarning("EnqueueIntakeAsync cancelled while writing to channel.");
+                _logger.LogWarning("EnqueueIntakeAsync cancelled while writing to queue.");
                 throw;
             }
             catch (Exception ex)
@@ -200,10 +201,22 @@ namespace SovereignWorkshop.Librarian.Services
 
         public async Task ProcessQueueAsync(CancellationToken cancellationToken)
         {
-            await foreach (var item in _channel.Reader.ReadAllAsync(cancellationToken))
+            await foreach (var item in _intakeQueue.Reader.ReadAllAsync(cancellationToken))
             {
                 try
                 {
+                    // Defensive: ensure the queued item is non-null and log useful diagnostics early.
+                    if (item == null)
+                    {
+                        _logger.LogWarning("ProcessQueueAsync: dequeued a null IntakeRequest; skipping.");
+                        continue;
+                    }
+
+                    _logger.LogDebug("ProcessQueueAsync: dequeued item. CollectionName='{CollectionName}', SourceId='{SourceId}', SummaryCandidateLength={SumLen}",
+                        item.CollectionName ?? "<null>",
+                        item.SourceId ?? "<null>",
+                        item.SummaryCandidate?.Length ?? 0);
+
                     _logger.LogInformation("Processing intake item for collection {Collection}", item.CollectionName);
 
                     // If a SourceId is present and it looks like a GUID, prefer loading canonical text from DB.

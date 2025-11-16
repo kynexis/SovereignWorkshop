@@ -14,7 +14,7 @@ public class OllamaEmbeddingProvider : IEmbeddingProvider
     {
         _http = http ?? throw new ArgumentNullException(nameof(http));
         _logger = logger;
-        _model = cfg["Ollama:Archivist:EmbeddingModel"] ?? cfg["Ollama:Local:EmbeddingModel"] ?? "mxbai-embed-large";
+        _model = cfg["Ollama:Archivist:EmbeddingModel"] ?? "mxbai-embed-large";
     }
 
     public async Task<IReadOnlyList<ReadOnlyMemory<float>>> GenerateEmbeddingsAsync(IEnumerable<string> texts, EmbeddingType embeddingType, CancellationToken cancellationToken = default)
@@ -26,10 +26,14 @@ public class OllamaEmbeddingProvider : IEmbeddingProvider
         {
             // Example OpenAI-style request for embeddings; adjust keys to the Ollama API you run.
             var payload = new { model = _model, input = input };
+            
+            _logger.LogDebug("OllamaEmbeddingProvider: Requesting embeddings model={Model} inputsCount={Count}", _model, input.Length);
+            _logger.LogDebug("OllamaEmbeddingProvider: Payload preview: {PayloadPreview}", JsonSerializer.Serialize(new { model = _model, input = input.Take(1) }));
             var resp = await _http.PostAsJsonAsync("/v1/embeddings", payload, cancellationToken).ConfigureAwait(false);
 
             resp.EnsureSuccessStatusCode();
             var json = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            _logger.LogDebug("OllamaEmbeddingProvider: Response status={Status} bodyPreview={BodyPreview}", resp.StatusCode, json?.Length > 1000 ? json.Substring(0,1000) + "..." : json);
 
             // Try parse common responses: { "data": [ { "embedding": [ ... ] }, ... ] }
             using var doc = JsonDocument.Parse(json);
