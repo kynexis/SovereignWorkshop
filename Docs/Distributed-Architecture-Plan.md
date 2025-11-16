@@ -52,6 +52,8 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 | **1.4** | **Genesis Document Data Model** | `LibrarianDbContext.cs` | Implement the `Book`, `Part`, `Doctrine`, `Artifact`, `Revelation` classes and the `DbContext` (using EF Core). <br> > This structured, relational data is the **critical foundation** for the *future* 'Layer 2' LLM, as it provides the hierarchy the LLM will eventually reason over. |
 | **1.5** | **(New) Implement 'Layer 2' - LLM Reasoning Service** | `LibrarianDecisionService.cs` | **This is the *next* logical step *after* Phase 1.4 is complete.** <br> 1. Integrate the `7B` 'Librarian Model' (via `Ollama`) into a new service. <br> 2. Modify the Phase 1.3 flow: Candidates that *pass* the "Layer 1" rule-based filter are now sent to this service. <br> 3. The LLM will perform **nuanced, contextual reasoning** (e.g., "Is this a new perspective on an existing 'Artifact'?" or "Is this redundant given its 'Doctrine'?"). <br> 4. The LLM will provide **generative justifications** for its final "Accept" or "Reject" decisions. |
 
+Note to self: 1.1 could be improved via a Text Reranking Model.
+
 ---
 
 ### Phase 2: Refactoring The Weaver (System A - 3090) 🕸️
