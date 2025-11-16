@@ -67,7 +67,29 @@ namespace SovereignWorkshop.Librarian.Services
                         // For each section, produce a chunk text that includes a header + the section content
                         var header = MakeHeader(bookTitle, part.Title, section.Title);
                         var body = RenderBlocksToText(section.Blocks);
-                        var text = (header + "\n\n" + body).Trim();
+                        // Defensive: if the body begins with the section title (duplicated), remove the leading line
+                        if (!string.IsNullOrWhiteSpace(section.Title))
+                        {
+                            var normalizedSectionTitle = section.Title.Trim();
+                            // take first non-empty line of body
+                            var bodyLines = body.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None)
+                                .Select(l => l.Trim()).ToList();
+                            if (bodyLines.Count > 0)
+                            {
+                                var firstLine = bodyLines[0];
+                                // consider matches like "The Title:" or "The Title"
+                                if (string.Equals(firstLine, normalizedSectionTitle, StringComparison.OrdinalIgnoreCase)
+                                    || string.Equals(firstLine.TrimEnd(':'), normalizedSectionTitle,
+                                        StringComparison.OrdinalIgnoreCase))
+                                {
+                                    // drop the first line from the body
+                                    body = string.Join("\n",
+                                        bodyLines.Skip(1).Where(l => !string.IsNullOrWhiteSpace(l)));
+                                }
+                            }
+                        }
+
+                        var text = (header + (string.IsNullOrWhiteSpace(body) ? string.Empty : "\n\n" + body)).Trim();
 
                         // If the chunk is too large, split on paragraphs
                         var chunkTexts = SplitIfTooLarge(text, _opts.MaxChunkChars, _opts.MinChunkChars);

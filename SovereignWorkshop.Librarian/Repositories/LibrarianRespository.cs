@@ -41,9 +41,29 @@ namespace SovereignWorkshop.Librarian.Repositories
             var list = chunks.ToList();
             if (list.Count == 0) return list;
 
-            _db.Chunks.AddRange(list);
-            await _db.SaveChangesAsync(ct);
-            return list;
+            // Avoid adding chunks with IDs that already exist in the DB (idempotent behavior).
+            var ids = list.Select(c => c.Id).ToList();
+            var existingIds = await _db.Chunks.Where(c => ids.Contains(c.Id)).Select(c => c.Id).ToListAsync(ct)
+                .ConfigureAwait(false);
+
+            var toAdd = list.Where(c => !existingIds.Contains(c.Id)).ToList();
+            if (toAdd.Count > 0)
+            {
+                _db.Chunks.AddRange(toAdd);
+                await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+            }
+
+            // Return the persisted/known set for the caller (both newly added and pre-existing)
+            var persisted = await _db.Chunks.Where(c => ids.Contains(c.Id)).ToListAsync(ct).ConfigureAwait(false);
+            // If some ids were not found for any reason, include them from the original list (they might be tracked)
+            var missing = list.Where(c => persisted.All(p => p.Id != c.Id)).ToList();
+            if (missing.Any())
+            {
+                // Append the missing ones (these are likely the newly added items we just added)
+                persisted.AddRange(missing);
+            }
+
+            return persisted;
         }
 
         // Retrieve all chunks for a given revelation item (ordered by SequenceInParent)

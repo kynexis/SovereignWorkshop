@@ -1,4 +1,3 @@
-// Language: C#
 using System;
 using System.Linq;
 using SovereignWorkshop.Librarian.Services;
@@ -41,6 +40,7 @@ namespace SovereignWorkshop.Librarian.Tests
             {
                 sb.Append("word ");
             }
+
             var content = sb.ToString();
             var chunker = new Chunker(new ChunkerOptions { MinChunkChars = 200, MaxChunkChars = 6000 });
             var chunks = chunker.Chunk(content, "Genesis Document").ToList();
