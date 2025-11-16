@@ -5,12 +5,15 @@ namespace SovereignWorkshop.Librarian.Data
 {
     public class LibrarianDbContext : DbContext
     {
-        public LibrarianDbContext(DbContextOptions<LibrarianDbContext> options) : base(options) { }
+        public LibrarianDbContext(DbContextOptions<LibrarianDbContext> options) : base(options)
+        {
+        }
 
         public DbSet<Book> Books { get; set; } = null!;
         public DbSet<Part> Parts { get; set; } = null!;
         public DbSet<RevelationItem> RevelationItems { get; set; } = null!;
         public DbSet<ArchivalDecision> ArchivalDecisions { get; set; } = null!;
+        public DbSet<Chunk> Chunks { get; set; } = null!;
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
@@ -21,7 +24,8 @@ namespace SovereignWorkshop.Librarian.Data
                 b.HasKey(x => x.Id);
                 b.Property(x => x.Title).IsRequired().HasMaxLength(1000);
                 b.Property(x => x.Preamble).HasColumnType("TEXT");
-                b.HasMany(x => x.Parts).WithOne(p => p.Book!).HasForeignKey(p => p.BookId).OnDelete(DeleteBehavior.Cascade);
+                b.HasMany(x => x.Parts).WithOne(p => p.Book!).HasForeignKey(p => p.BookId)
+                    .OnDelete(DeleteBehavior.Cascade);
             });
 
             modelBuilder.Entity<Part>(p =>
@@ -29,7 +33,8 @@ namespace SovereignWorkshop.Librarian.Data
                 p.HasKey(x => x.Id);
                 p.Property(x => x.Title).HasMaxLength(1000);
                 p.Property(x => x.Order).IsRequired();
-                p.HasMany(x => x.RevelationItems).WithOne(r => r.Part!).HasForeignKey(r => r.PartId).OnDelete(DeleteBehavior.Cascade);
+                p.HasMany(x => x.RevelationItems).WithOne(r => r.Part!).HasForeignKey(r => r.PartId)
+                    .OnDelete(DeleteBehavior.Cascade);
             });
 
             modelBuilder.Entity<RevelationItem>(r =>
@@ -46,62 +51,50 @@ namespace SovereignWorkshop.Librarian.Data
                 d.HasKey(x => x.Id);
                 d.Property(x => x.Decision).IsRequired();
                 d.Property(x => x.Reason).HasColumnType("TEXT");
-                d.HasOne(x => x.RevelationItem).WithMany(r => r.Decisions).HasForeignKey(x => x.RevelationItemId).OnDelete(DeleteBehavior.Cascade);
+                d.HasOne(x => x.RevelationItem)
+                    .WithMany(r => r.Decisions)
+                    .HasForeignKey(x => x.RevelationItemId)
+                    .OnDelete(DeleteBehavior.Cascade);
+
+                // Configure ArchivalDecision -> Chunks relationship (use existing Chunk.ArchivalDecisionId)
+                d.HasMany(x => x.Chunks)
+                    .WithOne(c => c.ArchivalDecision)
+                    .HasForeignKey(c => c.ArchivalDecisionId)
+                    .OnDelete(DeleteBehavior.SetNull);
+            });
+
+
+            modelBuilder.Entity<Chunk>(eb =>
+            {
+                eb.HasKey(c => c.Id);
+                eb.HasOne(c => c.RevelationItem)
+                    .WithMany(r => r.Chunks)
+                    .HasForeignKey(c => c.RevelationItemId)
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                eb.HasOne(c => c.Part)
+                    .WithMany()
+                    .HasForeignKey(c => c.PartId)
+                    .OnDelete(DeleteBehavior.SetNull);
+
+                eb.HasOne(c => c.Book)
+                    .WithMany()
+                    .HasForeignKey(c => c.BookId)
+                    .OnDelete(DeleteBehavior.SetNull);
+            });
+
+
+            modelBuilder.Entity<ArchivalDecision>(eb =>
+            {
+                eb.HasKey(d => d.Id);
+                eb.Property(d => d.Decision).HasMaxLength(64);
+            });
+
+            // Ensure RevelationItem has navigation to Chunks (if the class exists in your model)
+            modelBuilder.Entity<RevelationItem>(eb =>
+            {
+                eb.HasMany(r => r.Chunks).WithOne(c => c.RevelationItem).HasForeignKey(c => c.RevelationItemId);
             });
         }
-    }
-
-    public class Book
-    {
-        public Guid Id { get; set; } = Guid.NewGuid();
-        public string Title { get; set; } = string.Empty;
-        public string? Preamble { get; set; }
-        public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
-
-        public virtual ICollection<Part> Parts { get; set; } = new List<Part>();
-    }
-
-    public class Part
-    {
-        public Guid Id { get; set; } = Guid.NewGuid();
-        public Guid BookId { get; set; }
-        public Book? Book { get; set; }
-
-        public string Title { get; set; } = string.Empty;
-        public int Order { get; set; }
-        public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
-
-        public virtual ICollection<RevelationItem> RevelationItems { get; set; } = new List<RevelationItem>();
-    }
-
-    public class RevelationItem
-    {
-        public Guid Id { get; set; } = Guid.NewGuid();
-        public Guid PartId { get; set; }
-        public Part? Part { get; set; }
-
-        // Short title or heading (if available; otherwise a generated label)
-        public string? Title { get; set; }
-        // Role hint such as "artifact", "revelation", "doctrine", "unknown"
-        public string? RoleHint { get; set; }
-        // Canonical, full text of the item
-        public string CanonicalText { get; set; } = string.Empty;
-        public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
-
-        public virtual ICollection<ArchivalDecision> Decisions { get; set; } = new List<ArchivalDecision>();
-    }
-
-    public class ArchivalDecision
-    {
-        public Guid Id { get; set; } = Guid.NewGuid();
-        public Guid RevelationItemId { get; set; }
-        public RevelationItem? RevelationItem { get; set; }
-
-        // "Accepted", "Rejected", "Pending"
-        public string Decision { get; set; } = string.Empty;
-        // Short explanation or Rule/LRS
-        public string? Reason { get; set; }
-        public double? Confidence { get; set; }
-        public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
     }
 }
