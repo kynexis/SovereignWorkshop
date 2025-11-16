@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Librarian.Models;
+using SovereignWorkshop.Librarian.Repositories;
 using SovereignWorkshop.Librarian.Services;
 
 namespace SovereignWorkshop.Librarian.Controllers
@@ -17,13 +18,17 @@ namespace SovereignWorkshop.Librarian.Controllers
         private readonly ILibrarianService _service;
         private readonly ILogger<LibrarianController> _logger;
         private readonly Data.LibrarianDbContext _db;
+        private readonly IChunker _chunker;
+        private readonly LibrarianRepository _repo;
 
         public LibrarianController(ILibrarianService service, ILogger<LibrarianController> logger,
-            Data.LibrarianDbContext db)
+            Data.LibrarianDbContext db, IChunker chunker, LibrarianRepository repo)
         {
             _service = service;
             _logger = logger;
             _db = db;
+            _chunker = chunker;
+            _repo = repo;
         }
 
         [HttpGet("health")]
@@ -123,7 +128,7 @@ namespace SovereignWorkshop.Librarian.Controllers
             await _service.EnqueueIntakeAsync(request, cancellationToken);
             return Accepted(new { id = item.Id });
         }
-        
+
         [HttpGet("diagnostics/intake-history")]
         public IActionResult GetIntakeHistory()
         {
@@ -136,7 +141,7 @@ namespace SovereignWorkshop.Librarian.Controllers
             var list = svc.GetRecentIntakeDecisions();
             return Ok(new { recentIntakeDecisions = list });
         }
-        
+
         // Admin: force processing of a single RevelationItem by Id (handy for debugging)
         [HttpPost("admin/process/{id:guid}")]
         public async Task<IActionResult> ProcessRevelationItem([FromRoute] Guid id, CancellationToken cancellationToken)
@@ -209,43 +214,113 @@ namespace SovereignWorkshop.Librarian.Controllers
                 return BadRequest(new { error = "Either file upload or serverPath form field is required." });
             }
 
-            var bookTitle = string.IsNullOrWhiteSpace(request.CollectionName)
+            // Use chunker to parse the uploaded document into chunk candidates (which include Book/Part headers)
+            var collectionName = string.IsNullOrWhiteSpace(request.CollectionName)
                 ? "Genesis-Document"
                 : request.CollectionName!;
-            var book = await _db.Books.FirstOrDefaultAsync(b => b.Title == bookTitle, cancellationToken);
-            if (book == null)
+            var candidates = _chunker.Chunk(content, collectionName).ToList();
+            if (!candidates.Any())
             {
-                book = new Data.Book { Title = bookTitle, Preamble = null };
-                _db.Books.Add(book);
-                await _db.SaveChangesAsync(cancellationToken);
+                return BadRequest(new { error = "No chunk candidates extracted from the seed file." });
             }
 
-            var part = new Data.Part { BookId = book.Id, Title = "SeedImported", Order = 1 };
-            _db.Parts.Add(part);
-            await _db.SaveChangesAsync(cancellationToken);
-
-            var item = new Data.RevelationItem
+            // Group candidates by Book title (extracted from the candidate.Text header "Book: <title>")
+            static string ExtractHeaderValue(string text, string prefix)
             {
-                PartId = part.Id,
-                Title = content.Length > 120 ? content.Substring(0, 120) : content,
-                RoleHint = null,
-                CanonicalText = content
-            };
-            _db.RevelationItems.Add(item);
-            await _db.SaveChangesAsync(cancellationToken);
+                if (string.IsNullOrWhiteSpace(text)) return string.Empty;
+                var lines = text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                    .Select(l => l.Trim()).ToList();
+                var line = lines.FirstOrDefault(l => l.StartsWith(prefix, StringComparison.OrdinalIgnoreCase));
+                if (line == null) return string.Empty;
+                return line.Substring(prefix.Length).Trim();
+            }
 
-            var intake = new IntakeRequest
+            static string NormalizeTitleForKey(string t)
             {
-                SummaryCandidate = string.Empty,
-                CollectionName = bookTitle,
-                SourceId = item.Id.ToString(),
-                MetadataJson = "{}"
-            };
+                if (string.IsNullOrWhiteSpace(t)) return string.Empty;
+                return string.Join(" ",
+                        t.Trim().Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
+                    .ToLowerInvariant();
+            }
 
-            await _service.EnqueueIntakeAsync(intake, cancellationToken).ConfigureAwait(false);
-            return Accepted(new { id = item.Id, message = "Seed accepted and queued for processing." });
+            var byBook = candidates.GroupBy(c => NormalizeTitleForKey(ExtractHeaderValue(c.Text, "Book:"))).ToList();
+            // We still need to know the original (display) title for creation; map normalized -> sample original
+            var originalBookTitle = candidates.ToLookup(c => NormalizeTitleForKey(ExtractHeaderValue(c.Text, "Book:")),
+                c => ExtractHeaderValue(c.Text, "Book:"));
+            var createdRevs = new List<Guid>();
+
+            foreach (var bookGroup in byBook)
+            {
+                var rawTitle = originalBookTitle[bookGroup.Key].FirstOrDefault();
+                var bookTitle = string.IsNullOrWhiteSpace(rawTitle) ? collectionName : rawTitle;
+                var book = await _repo.GetOrCreateBookByTitleAsync(bookTitle, cancellationToken).ConfigureAwait(false);
+
+                // Partition by Part header inside each book
+                var partsGroups = bookGroup.GroupBy(c => NormalizeTitleForKey(ExtractHeaderValue(c.Text, "Part:")));
+                var originalPartTitle =
+                    bookGroup.ToLookup(c => NormalizeTitleForKey(ExtractHeaderValue(c.Text, "Part:")),
+                        c => ExtractHeaderValue(c.Text, "Part:"));
+                foreach (var partGroup in partsGroups)
+                {
+                    var rawPartTitle = originalPartTitle[partGroup.Key].FirstOrDefault();
+                    var partTitle = string.IsNullOrWhiteSpace(rawPartTitle) ? "Imported" : rawPartTitle;
+                    var part = await _repo.GetOrCreatePartAsync(book.Id, partTitle, cancellationToken)
+                        .ConfigureAwait(false);
+
+                    // For each candidate in this part, create a RevelationItem and then insert/update its chunk
+                    foreach (var cand in partGroup)
+                    {
+                        var rev = new Data.RevelationItem
+                        {
+                            PartId = part.Id,
+                            Title = cand.Title?.Length > 120 ? cand.Title.Substring(0, 120) : cand.Title,
+                            RoleHint = null,
+                            CanonicalText = cand.Text
+                        };
+                        _db.RevelationItems.Add(rev);
+                        await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+                        // Convert candidate -> chunk entity
+                        var chunk = new Data.Chunk
+                        {
+                            Id = cand.Id,
+                            RevelationItemId = rev.Id,
+                            PartId = part.Id,
+                            BookId = book.Id,
+                            CollectionName = cand.CollectionName,
+                            ChunkType = cand.ChunkType,
+                            SequenceInParent = cand.SequenceInParent,
+                            Text = cand.Text,
+                            Title = cand.Title,
+                            SourceHash = cand.SourceHash,
+                            Version = 1,
+                            CreatedUtc = DateTime.UtcNow,
+                            UpdatedUtc = DateTime.UtcNow
+                        };
+
+                        // Add or update chunk idempotently
+                        var persisted = await _repo.AddOrUpdateChunksAsync(new[] { chunk }, cancellationToken)
+                            .ConfigureAwait(false);
+
+                        // Enqueue embedding/upsert for the created revelation item (re-use existing admin/process pattern)
+                        var intake = new IntakeRequest
+                        {
+                            SummaryCandidate = string.Empty,
+                            CollectionName = bookTitle,
+                            SourceId = rev.Id.ToString(),
+                            MetadataJson = "{}"
+                        };
+                        await _service.EnqueueIntakeAsync(intake, cancellationToken).ConfigureAwait(false);
+
+                        createdRevs.Add(rev.Id);
+                    }
+                }
+            }
+
+            return Accepted(new
+                { created = createdRevs.Count, message = "Seed accepted and queued for chunking/processing." });
         }
-        
+
         // Admin: re-chunk a RevelationItem and embed the resulting chunks immediately.
         [HttpPost("admin/rechunk/{id:guid}")]
         public async Task<IActionResult> RechunkRevelation([FromRoute] Guid id, CancellationToken cancellationToken)
@@ -276,7 +351,7 @@ namespace SovereignWorkshop.Librarian.Controllers
                 return StatusCode(500, new { error = "Failed to re-chunk and embed item.", details = ex.Message });
             }
         }
-        
+
         // Helper: build a concise title from a block of text/markdown.
         // Prefer a Markdown heading if present, otherwise the first non-empty line; fallback to a trimmed substring.
         private static string MakeTitleFromText(string text, int maxLen = 120)

@@ -12,12 +12,10 @@ namespace SovereignWorkshop.Librarian.Repositories
         public LibrarianRepository(LibrarianDbContext db) => _db = db;
 
         public async Task<Book?> GetBookAsync(Guid id, CancellationToken ct = default) =>
-            await _db.Books.Include(b => b.Parts).ThenInclude(p => p.RevelationItems)
-                .FirstOrDefaultAsync(b => b.Id == id, ct);
+            await _db.Books.Include(b => b.Parts).ThenInclude(p => p.RevelationItems).FirstOrDefaultAsync(b => b.Id == id, ct);
 
         public async Task<RevelationItem?> GetRevelationItemAsync(Guid id, CancellationToken ct = default) =>
-            await _db.RevelationItems.Include(r => r.Part).ThenInclude(p => p.Book).Include(r => r.Decisions)
-                .FirstOrDefaultAsync(r => r.Id == id, ct);
+            await _db.RevelationItems.Include(r => r.Part).ThenInclude(p => p.Book).Include(r => r.Decisions).Include(r => r.Chunks).FirstOrDefaultAsync(r => r.Id == id, ct);
 
         public async Task AddRevelationItemAsync(RevelationItem item, CancellationToken ct = default)
         {
@@ -43,8 +41,7 @@ namespace SovereignWorkshop.Librarian.Repositories
 
             // Avoid adding chunks with IDs that already exist in the DB (idempotent behavior).
             var ids = list.Select(c => c.Id).ToList();
-            var existingIds = await _db.Chunks.Where(c => ids.Contains(c.Id)).Select(c => c.Id).ToListAsync(ct)
-                .ConfigureAwait(false);
+            var existingIds = await _db.Chunks.Where(c => ids.Contains(c.Id)).Select(c => c.Id).ToListAsync(ct).ConfigureAwait(false);
 
             var toAdd = list.Where(c => !existingIds.Contains(c.Id)).ToList();
             if (toAdd.Count > 0)
@@ -65,6 +62,97 @@ namespace SovereignWorkshop.Librarian.Repositories
 
             return persisted;
         }
+
+        // Add or update chunks: if chunk exists and SourceHash differs, update text & increment version.
+        // If exists and same hash -> skip. If not exists -> insert.
+        public async Task<List<Chunk>> AddOrUpdateChunksAsync(IEnumerable<Chunk> candidates,
+            CancellationToken ct = default)
+        {
+            var list = candidates?.ToList() ?? new List<Chunk>();
+            if (!list.Any()) return new List<Chunk>();
+
+            var ids = list.Select(c => c.Id).ToList();
+            var existing = await _db.Chunks.Where(c => ids.Contains(c.Id)).ToDictionaryAsync(c => c.Id, ct)
+                .ConfigureAwait(false);
+
+            var toAdd = new List<Chunk>();
+            var toUpdate = new List<Chunk>();
+
+            foreach (var cand in list)
+            {
+                if (existing.TryGetValue(cand.Id, out var existingChunk))
+                {
+                    // If source hash changed, update text & version
+                    if (!string.Equals(existingChunk.SourceHash ?? string.Empty, cand.SourceHash ?? string.Empty,
+                            StringComparison.OrdinalIgnoreCase))
+                    {
+                        existingChunk.Text = cand.Text;
+                        existingChunk.Title = cand.Title;
+                        existingChunk.SourceHash = cand.SourceHash;
+                        existingChunk.Version = (existingChunk.Version <= 0) ? 1 : existingChunk.Version + 1;
+                        existingChunk.UpdatedUtc = DateTime.UtcNow;
+                        toUpdate.Add(existingChunk);
+                    }
+                    else
+                    {
+                        // identical — no action
+                    }
+                }
+                else
+                {
+                    toAdd.Add(cand);
+                }
+            }
+
+            if (toAdd.Any())
+            {
+                _db.Chunks.AddRange(toAdd);
+            }
+
+            if (toUpdate.Any() || toAdd.Any())
+            {
+                await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+            }
+
+            // Return current rows for these ids
+            var result = await _db.Chunks.Where(c => ids.Contains(c.Id)).ToListAsync(ct).ConfigureAwait(false);
+            return result;
+        }
+
+         // Find or create book by title (case-insensitive, normalized)
+        public async Task<Book> GetOrCreateBookByTitleAsync(string title, CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(title)) title = "Untitled";
+
+            // Normalize for consistent lookup: trim and collapse spaces, compare lower-case
+            string Normalize(string s) => string.Join(" ", s.Trim().Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant();
+            var normalized = Normalize(title);
+            
+            // Look up by normalized title
+            var existing = await _db.Books.AsQueryable().FirstOrDefaultAsync(b => b.Title.ToLower() == normalized, ct).ConfigureAwait(false);
+            if (existing != null) return existing;
+            // Persist the canonical (normalized-looking) title but preserve original capitalization as provided
+            var book = new Book { Title = title.Trim(), Preamble = null, CreatedUtc = DateTime.UtcNow };
+             _db.Books.Add(book);
+             await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+             return book;
+         }
+
+         // Find or create part by title under book
+         public async Task<Part> GetOrCreatePartAsync(Guid bookId, string partTitle, CancellationToken ct = default)
+         {
+             if (string.IsNullOrWhiteSpace(partTitle)) partTitle = "Imported";
+            // Normalize comparison to be case-insensitive / whitespace-normalized
+            string Normalize(string s) => string.Join(" ", s.Trim().Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant();
+            var normalized = Normalize(partTitle);
+            var existing = await _db.Parts.AsQueryable().FirstOrDefaultAsync(p => p.BookId == bookId && p.Title.ToLower() == normalized, ct).ConfigureAwait(false);
+             if (existing != null) return existing;
+             var order = (await _db.Parts.Where(p => p.BookId == bookId).CountAsync(ct).ConfigureAwait(false)) + 1;
+            var part = new Part { BookId = bookId, Title = partTitle.Trim(), Order = order, CreatedUtc = DateTime.UtcNow };
+             _db.Parts.Add(part);
+             await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+             return part;
+         }
 
         // Retrieve all chunks for a given revelation item (ordered by SequenceInParent)
         public async Task<List<Chunk>> GetChunksForRevelationAsync(Guid revelationItemId,
