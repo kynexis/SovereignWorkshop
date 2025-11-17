@@ -11,7 +11,7 @@ using SovereignWorkshop.Librarian.Data;
 namespace SovereignWorkshop.Librarian.Migrations
 {
     [DbContext(typeof(LibrarianDbContext))]
-    [Migration("20251116062549_InitialCreate")]
+    [Migration("20251117072138_InitialCreate")]
     partial class InitialCreate
     {
         /// <inheritdoc />
@@ -155,6 +155,9 @@ namespace SovereignWorkshop.Librarian.Migrations
 
                     b.Property<int>("Order")
                         .HasColumnType("INTEGER");
+
+                    b.Property<string>("Preamble")
+                        .HasColumnType("TEXT");
 
                     b.Property<string>("Title")
                         .IsRequired()
