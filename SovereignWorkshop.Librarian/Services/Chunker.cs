@@ -253,14 +253,16 @@ namespace SovereignWorkshop.Librarian.Services
                         sb.AppendLine(fcb.Lines.ToString());
                         sb.AppendLine();
                         break;
+                    case ThematicBreakBlock _:
+                        // Horizontal rule / thematic break — ignore (don't emit Markdig class name)
+                        break;
                     case HeadingBlock hb:
                         sb.AppendLine(new string('#', hb.Level) + " " + RenderInlineToText(hb.Inline));
                         sb.AppendLine();
                         break;
                     default:
-                        // Generic fallback: try block.ToString()
-                        sb.AppendLine(b.ToString());
-                        sb.AppendLine();
+                        // Generic fallback: ignore unknown block types to avoid injecting type names into text
+                        // If needed in the future, handle other block kinds explicitly.
                         break;
                 }
             }
@@ -278,6 +280,10 @@ namespace SovereignWorkshop.Librarian.Services
                     case LiteralInline li:
                         sb.Append(li.Content.ToString());
                         break;
+                    case CodeInline ci:
+                        // CodeInline has a Content property; render its text content (avoid ToString())
+                        sb.Append(ci.Content.ToString());
+                        break;
                     case EmphasisInline ei:
                         sb.Append(RenderInlineToText(ei));
                         break;
@@ -285,7 +291,9 @@ namespace SovereignWorkshop.Librarian.Services
                         sb.Append(li.FirstChild?.ToString() ?? li.Url);
                         break;
                     default:
-                        sb.Append(child.ToString());
+                        // Fallback: append literal content where possible, otherwise skip to avoid type names.
+                        if (child is LiteralInline lit)
+                            sb.Append(lit.Content.ToString());
                         break;
                 }
             }

@@ -277,22 +277,50 @@ namespace SovereignWorkshop.Librarian.Controllers
                     var part = await _repo.GetOrCreatePartAsync(book.Id, partTitle, cancellationToken)
                         .ConfigureAwait(false);
 
+                    // Skip empty part groups: if none of the candidates has meaningful body text, do not create the part/revelations.
+                    const int MIN_MEANINGFUL_LEN = 20;
+                    var hasMeaningful = partGroup.Any(c =>
+                        !string.IsNullOrWhiteSpace(c.Text) && c.Text.Trim().Length >= MIN_MEANINGFUL_LEN);
+                    if (!hasMeaningful)
+                    {
+                        // No meaningful content in this part grouping — skip it.
+                        continue;
+                    }
+
                     // For each candidate in this part, create a RevelationItem and then insert/update its chunk
                     foreach (var cand in partGroup)
                     {
                         // Skip any candidate that is clearly just the book header (defensive)
-                        if (string.IsNullOrWhiteSpace(cand.Text) || cand.Text.Trim().Length < 10)
+                        if (string.IsNullOrWhiteSpace(cand.Text) || cand.Text.Trim().Length < MIN_MEANINGFUL_LEN)
                             continue;
 
-                        var rev = new Data.RevelationItem
+                        // Avoid duplicates: if a RevelationItem with the same canonical text and PartId already exists, reuse it instead of inserting.
+                        var existingRev = await _db.RevelationItems.FirstOrDefaultAsync(r =>
+                                r.PartId == part.Id && r.CanonicalText == cand.Text, cancellationToken)
+                            .ConfigureAwait(false);
+                        if (existingRev != null)
                         {
-                            PartId = part.Id,
-                            Title = cand.Title?.Length > 120 ? cand.Title.Substring(0, 120) : cand.Title,
-                            RoleHint = null,
-                            CanonicalText = cand.Text
-                        };
-                        _db.RevelationItems.Add(rev);
-                        await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                            // Already present — no need to insert a duplicate RevelationItem. We still ensure chunk exists later.
+                            // Use existingRev.Id for chunk linking.
+                        }
+
+                        Data.RevelationItem rev;
+                        if (existingRev != null)
+                        {
+                            rev = existingRev;
+                        }
+                        else
+                        {
+                            rev = new Data.RevelationItem
+                            {
+                                PartId = part.Id,
+                                Title = cand.Title?.Length > 120 ? cand.Title.Substring(0, 120) : cand.Title,
+                                RoleHint = null,
+                                CanonicalText = cand.Text
+                            };
+                            _db.RevelationItems.Add(rev);
+                            await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                        }
 
                         // Persist part preamble (only first candidate in this part will carry PartPreamble)
                         var partPreambleCandidate = partGroup.Select(c => c.PartPreamble)
