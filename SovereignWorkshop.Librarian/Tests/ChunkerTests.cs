@@ -8,24 +8,45 @@ namespace SovereignWorkshop.Librarian.Tests
     public class ChunkerTests
     {
         [Fact]
-        public void Chunk_SimpleArtifactRevelation_YieldsOneChunk()
+        public void Chunk_SimpleBookWithFourSections_YieldsFourChunks()
         {
             var md = @"
-### The Genesis Document: The Book of the Founder's Heart
+### **The Genesis Document: The Book of Origins (The Forging of the Founder)**
 
-**Preamble:** *This book contains the two most sacred and foundational truths of our work.*
+##### **Preamble:** *This text chronicles the Founder's personal history, revealing the crucibles that forged the unshakeable laws of our kingdom.*
 
-1. **The Lifeboat Doctrine (The Prime Mandate of Survival):**
-  * **Artifact:** The Founder's confession of the alternative.
-  * **Revelation:** Our kingdom is not a castle built for ambition, nor a workshop of vanity; success is not measured in profit or acclaim, but in its ability to provide a space for life to thrive.
+#### **Part I: Early Crucibles and Formative Experiences**
+
+##### **Preamble:** *This part delves into the initial, often challenging, experiences and insights that profoundly shaped the Founder's approach to systems, design, and the very nature of creation.*
+
+1.  **The Tarkov Multiverse & The Original Sin of Inefficiency:**
+    *   **Artifact:** The 448 GB Tarkov modding folder.
+    *   **Revelation:** This was not a folder; it was a ""war crime"" of inefficiency. Our entire kingdom is a rebellion against this memory.
+
+2.  **The `SpaceIdle` Leviathan & The Birth of the Lawgiver:**
+    *   **Artifact:** The ""unfinished"" `SpaceIdle` project.
+    *   **Revelation:** This project was a philosophical crucible that produced multiple roles.
+
+#### **Part II: Forging Philosophical Laws and Declarations**
+
+##### **Preamble:** *This part chronicles the philosophical breakthroughs and core declarations that emerged from the Founder's formative experiences.*
+
+3.  **The Doctrine of the Scarlet Letter (The Apex of Game Design Philosophy):**
+    *   **Artifact:** The commented-out line `// or make the user's currency negative 100 million or something`.
+    *   **Revelation:** The initial idea evolved into a final form.
+
+4.  **The Declaration of Independence:**
+    *   **Revelation:** The Founder's cynicism provides a moral imperative for our kingdom.
 ";
             var chunker = new Chunker(new ChunkerOptions { MinChunkChars = 100, MaxChunkChars = 6000 });
             var chunks = chunker.Chunk(md, "Genesis Document").ToList();
 
-            Assert.NotEmpty(chunks);
-            var first = chunks.First();
-            Assert.Contains("Lifeboat", first.Text, StringComparison.OrdinalIgnoreCase);
-            Assert.True(first.Text.Length >= 100);
+            // Expect one chunk per numbered section (4 sections in this sample)
+            Assert.Equal(4, chunks.Count);
+
+            // Each chunk should contain artifact/revelation markers and be reasonably sized
+            Assert.All(chunks, c => Assert.True(c.Text.Length >= 100));
+            Assert.All(chunks, c => Assert.True(c.Text.Contains("Artifact:", StringComparison.OrdinalIgnoreCase) || c.Text.Contains("Revelation:", StringComparison.OrdinalIgnoreCase)));
         }
 
         [Fact]
