@@ -18,7 +18,17 @@ namespace SovereignWorkshop.Librarian.Services
         public string SourceHash { get; set; } = string.Empty;
         public int SequenceInParent { get; set; } = 0;
         public string? CollectionName { get; set; }
+
+        // preambles discovered during parsing. Populated only for the first candidate
+        // of a book/part so callers can persist Book/Part preamble separately.
+        public string? BookPreamble { get; set; }
+        public string? PartPreamble { get; set; }
     }
+    
+    // Small, named record types to represent parse slices
+    public record BookSlice(string Title, IEnumerable<Block> Blocks, string? Preamble);
+    public record PartSlice(string? Title, IEnumerable<Block> Blocks, string? Preamble);
+    public record SectionSlice(string? Title, IEnumerable<Block> Blocks, string? DetectedType);
 
     public class ChunkerOptions
     {
@@ -43,34 +53,46 @@ namespace SovereignWorkshop.Librarian.Services
             _pipeline = new MarkdownPipelineBuilder().UseAdvancedExtensions().DisableHtml().Build();
         }
 
-        public IEnumerable<ChunkCandidate> Chunk(string canonicalText, string collectionName = "Default", Guid? bookId = null, Guid? partId = null)
+        public IEnumerable<ChunkCandidate> Chunk(string canonicalText, string collectionName = "Default",
+            Guid? bookId = null, Guid? partId = null)
         {
             if (string.IsNullOrWhiteSpace(canonicalText)) yield break;
 
             var doc = Markdown.Parse(canonicalText, _pipeline);
 
             // Partition by book headings and then parts/sections
+            // SplitByBook now returns List<(string Title, IEnumerable<Block> Blocks, string? Preamble)>
             var books = SplitByBook(doc);
-            foreach (var bookChunk in books)
+            foreach (var bookSlice in books)
             {
-                var bookTitle = bookChunk.Title ?? collectionName;
-                var parts = SplitByPart(bookChunk.Blocks);
+                var bookTitle = bookSlice.Title ?? collectionName;
+                var bookPreamble = bookSlice.Preamble;
+                // bookPreamble is the optional H5 preamble immediately after the H3 book heading
+                var parts = SplitByPart(bookSlice.Blocks); // returns List<PartSlice>
                 int partSeq = 0;
-                foreach (var part in parts)
+                foreach (var partSlice in parts)
                 {
                     partSeq++;
-                    var sections = SplitBySection(part.Blocks);
+                    var partTitle = partSlice.Title;
+                    var partBlocks = partSlice.Blocks;
+                    var partPreamble = partSlice.Preamble;
+                    // partPreamble is the optional H5 preamble immediately after the H4 part heading
+                    var sections = SplitBySection(partBlocks);
                     int sectionSeq = 0;
-                    foreach (var section in sections)
+                    foreach (var sectionSlice in sections)
                     {
                         sectionSeq++;
+                        var sectionTitle = sectionSlice.Title;
+                        var sectionBlocks = sectionSlice.Blocks;
+                        var sectionDetectedType = sectionSlice.DetectedType;
                         // For each section, produce a chunk text that includes a header + the section content
-                        var header = MakeHeader(bookTitle, part.Title, section.Title);
-                        var body = RenderBlocksToText(section.Blocks);
+                        var header = MakeHeader(bookTitle, partTitle, sectionTitle);
+                        var body = RenderBlocksToText(sectionBlocks);
+
                         // Defensive: if the body begins with the section title (duplicated), remove the leading line
-                        if (!string.IsNullOrWhiteSpace(section.Title))
+                        if (!string.IsNullOrWhiteSpace(sectionTitle))
                         {
-                            var normalizedSectionTitle = section.Title.Trim();
+                            var normalizedSectionTitle = sectionTitle.Trim();
                             // take first non-empty line of body
                             var bodyLines = body.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None)
                                 .Select(l => l.Trim()).ToList();
@@ -101,11 +123,21 @@ namespace SovereignWorkshop.Librarian.Services
                             var candidate = new ChunkCandidate
                             {
                                 Text = ct,
-                                Title = section.Title ?? part.Title ?? bookTitle ?? "Untitled",
-                                ChunkType = section.DetectedType ?? "Revelation",
+                                Title = sectionTitle ?? partTitle ?? bookTitle ?? "Untitled",
+                                ChunkType = sectionDetectedType ?? "Revelation",
                                 SequenceInParent = sectionSeq * 1000 + seq, // coarse ordering
                                 CollectionName = collectionName
                             };
+
+                            // Attach preambles only for the first candidate in the part/book so callers can persist them.
+                            if (seq == 1 && sectionSeq == 1)
+                            {
+                                candidate.BookPreamble =
+                                    string.IsNullOrWhiteSpace(bookPreamble) ? null : bookPreamble.Trim();
+                                candidate.PartPreamble =
+                                    string.IsNullOrWhiteSpace(partPreamble) ? null : partPreamble.Trim();
+                            }
+
                             candidate.SourceHash = ComputeSha256Hex(candidate.Text);
                             candidate.Id = GuidFromSha256(candidate.SourceHash);
                             yield return candidate;
@@ -251,43 +283,57 @@ namespace SovereignWorkshop.Librarian.Services
             return sb.ToString();
         }
 
-        private static List<(string? Title, IEnumerable<Block> Blocks, string? DetectedType)> SplitByPart(IEnumerable<Block> docBlocks)
+        // Return strongly-typed PartSlice list
+        private static List<PartSlice> SplitByPart(IEnumerable<Block> docBlocks)
         {
-            // Find H4 or H3 headings that look like Part markers. If none, return whole doc as one part
-            var parts = new List<(string? Title, IEnumerable<Block> Blocks, string? DetectedType)>();
+            // Find H4 headings that look like Part markers. If none, return whole doc as one part.
+            var parts = new List<PartSlice>();
             var current = new List<Block>();
             string? currentTitle = null;
+            string? currentPreamble = null;
 
             foreach (var block in docBlocks)
             {
-                if (block is HeadingBlock hb && (hb.Level == 4 || hb.Level == 3) && hb.Inline != null)
+                if (block is HeadingBlock hb && hb.Level == 4 && hb.Inline != null)
                 {
                     // flush previous
                     if (current.Count > 0)
                     {
-                        parts.Add((currentTitle, current.ToList(), null));
+                        parts.Add(new PartSlice(currentTitle, current.ToList(), currentPreamble));
+                        current.Clear();
                     }
-                    current.Clear();
+
                     currentTitle = RenderInlineToText(hb.Inline);
+                    currentPreamble = null;
+                    continue;
                 }
-                else
+
+                // detect H5 as part preamble if it appears before any blocks in the part
+                if (block is HeadingBlock hb5 && hb5.Level == 5)
                 {
-                    current.Add(block);
+                    if (current.Count == 0 && !string.IsNullOrWhiteSpace(RenderInlineToText(hb5.Inline)))
+                    {
+                        currentPreamble = RenderInlineToText(hb5.Inline).Trim();
+                        continue; // drop the H5 from blocks
+                    }
                 }
+
+                current.Add(block);
             }
 
             if (current.Count > 0 || parts.Count == 0)
             {
-                parts.Add((currentTitle, current.ToList(), null));
+                parts.Add(new PartSlice(currentTitle, current.ToList(), currentPreamble));
             }
 
             return parts;
         }
 
-        private static List<(string? Title, IEnumerable<Block> Blocks, string? DetectedType)> SplitBySection(IEnumerable<Block> partBlocks)
+        // Return strongly-typed SectionSlice list
+        private static List<SectionSlice> SplitBySection(IEnumerable<Block> partBlocks)
         {
             // We consider numbered lists as sections OR headings H5/H4 etc.
-            var sections = new List<(string? Title, IEnumerable<Block> Blocks, string? DetectedType)>();
+            var sections = new List<SectionSlice>();
 
             // Check for ordered lists at top-level
             var foundTopOrdered = partBlocks.OfType<ListBlock>().FirstOrDefault(lb => lb.IsOrdered);
@@ -300,24 +346,7 @@ namespace SovereignWorkshop.Librarian.Services
                     string? header = null;
                     string? detectedType = null;
 
-                    // Try to detect labels like "**Artifact:**" or "**Revelation:**" inside the first inline
-                    if (blocks.FirstOrDefault() is ParagraphBlock pb && pb.Inline != null)
-                    {
-                        var txt = RenderInlineToText(pb.Inline);
-                        // look for Artifact: or Revelation:
-                        if (txt.IndexOf("Artifact:", StringComparison.OrdinalIgnoreCase) >= 0)
-                        {
-                            detectedType = "Artifact";
-                        }
-                        else if (txt.IndexOf("Revelation:", StringComparison.OrdinalIgnoreCase) >= 0)
-                        {
-                            detectedType = "Revelation";
-                        }
-
-                        header = txt.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
-                    }
-
-                    sections.Add((header, blocks, detectedType ?? "Revelation"));
+                    sections.Add(new SectionSlice(header, blocks, detectedType ?? "Revelation"));
                 }
 
                 return sections;
@@ -332,9 +361,10 @@ namespace SovereignWorkshop.Librarian.Services
                 {
                     if (current.Count > 0)
                     {
-                        sections.Add((currTitle, current.ToList(), null));
+                        sections.Add(new SectionSlice(currTitle, current.ToList(), null));
                         current.Clear();
                     }
+
                     currTitle = RenderInlineToText(hb.Inline);
                 }
                 else
@@ -342,28 +372,32 @@ namespace SovereignWorkshop.Librarian.Services
                     current.Add(b);
                 }
             }
+
             if (current.Count > 0)
             {
-                sections.Add((currTitle, current.ToList(), null));
+                sections.Add(new SectionSlice(currTitle, current.ToList(), null));
             }
 
             // If still empty, create a single section for the whole part
             if (sections.Count == 0)
             {
-                sections.Add((null, partBlocks.ToList(), null));
+                sections.Add(new SectionSlice(null, partBlocks.ToList(), null));
             }
 
             return sections;
         }
 
-        private static List<(string Title, IEnumerable<Block> Blocks)> SplitByBook(MarkdownDocument doc)
+        // Return value includes optional Book preamble (H5) detected immediately after the H3 book heading.
+        private static List<BookSlice> SplitByBook(MarkdownDocument doc)
         {
             // Identify H3 headings that include "Book" or "Genesis Document" as book separators
-            var books = new List<(string Title, IEnumerable<Block> Blocks)>();
+            // We return BookSlice records (Title, Blocks, Preamble)
+            var books = new List<BookSlice>();
 
             var enumerated = doc.ToList();
             var current = new List<Block>();
             string currentTitle = "Default Book";
+            string? currentPreamble = null;
 
             foreach (var block in enumerated)
             {
@@ -372,11 +406,24 @@ namespace SovereignWorkshop.Librarian.Services
                     // heuristic: treat as book boundary
                     if (current.Count > 0)
                     {
-                        books.Add((currentTitle, current.ToList()));
+                        books.Add(new BookSlice(currentTitle, current.ToList(), currentPreamble));
                         current.Clear();
+                        currentPreamble = null;
                     }
+
                     currentTitle = RenderInlineToText(hb.Inline).Trim();
                     continue;
+                }
+
+                // If we see an H5 immediately after a book heading, treat it as the book preamble.
+                if (block is HeadingBlock hb2 && hb2.Level == 5)
+                {
+                    // If we have not yet added any content for the current book, treat this as its preamble.
+                    if (current.Count == 0 && !string.IsNullOrWhiteSpace(RenderInlineToText(hb2.Inline)))
+                    {
+                        currentPreamble = RenderInlineToText(hb2.Inline).Trim();
+                        continue; // do not include this H5 as a regular block
+                    }
                 }
 
                 current.Add(block);
@@ -384,11 +431,10 @@ namespace SovereignWorkshop.Librarian.Services
 
             if (current.Count > 0)
             {
-                books.Add((currentTitle, current.ToList()));
+                books.Add(new BookSlice(currentTitle, current.ToList(), currentPreamble));
             }
 
-            // Map to the simplified tuple type expected by upstream
-            return books.Select(b => (b.Title, b.Blocks)).ToList();
+            return books;
         }
 
         private static string ComputeSha256Hex(string text)

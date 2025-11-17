@@ -32,6 +32,7 @@ namespace SovereignWorkshop.Librarian.Data
             {
                 p.HasKey(x => x.Id);
                 p.Property(x => x.Title).HasMaxLength(1000);
+                p.Property(x => x.Preamble).HasColumnType("TEXT");
                 p.Property(x => x.Order).IsRequired();
                 p.HasMany(x => x.RevelationItems).WithOne(r => r.Part!).HasForeignKey(r => r.PartId)
                     .OnDelete(DeleteBehavior.Cascade);
@@ -62,7 +63,6 @@ namespace SovereignWorkshop.Librarian.Data
                     .HasForeignKey(c => c.ArchivalDecisionId)
                     .OnDelete(DeleteBehavior.SetNull);
             });
-
 
             modelBuilder.Entity<Chunk>(eb =>
             {

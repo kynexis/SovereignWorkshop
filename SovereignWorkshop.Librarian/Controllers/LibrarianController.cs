@@ -255,6 +255,16 @@ namespace SovereignWorkshop.Librarian.Controllers
                 var bookTitle = string.IsNullOrWhiteSpace(rawTitle) ? collectionName : rawTitle;
                 var book = await _repo.GetOrCreateBookByTitleAsync(bookTitle, cancellationToken).ConfigureAwait(false);
 
+                // If any candidate in the book group has a BookPreamble, persist it on the Book
+                var bookPreamble = bookGroup.Select(c => c.BookPreamble)
+                    .FirstOrDefault(p => !string.IsNullOrWhiteSpace(p));
+                if (!string.IsNullOrWhiteSpace(bookPreamble) && string.IsNullOrWhiteSpace(book.Preamble))
+                {
+                    book.Preamble = bookPreamble.Trim();
+                    _db.Books.Update(book);
+                    await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                }
+
                 // Partition by Part header inside each book
                 var partsGroups = bookGroup.GroupBy(c => NormalizeTitleForKey(ExtractHeaderValue(c.Text, "Part:")));
                 var originalPartTitle =
@@ -279,6 +289,17 @@ namespace SovereignWorkshop.Librarian.Controllers
                         };
                         _db.RevelationItems.Add(rev);
                         await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+                        // Persist part preamble (only first candidate in this part will carry PartPreamble)
+                        var partPreambleCandidate = partGroup.Select(c => c.PartPreamble)
+                            .FirstOrDefault(p => !string.IsNullOrWhiteSpace(p));
+                        if (!string.IsNullOrWhiteSpace(partPreambleCandidate) &&
+                            string.IsNullOrWhiteSpace(part.Preamble))
+                        {
+                            part.Preamble = partPreambleCandidate.Trim();
+                            _db.Parts.Update(part);
+                            await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                        }
 
                         // Convert candidate -> chunk entity
                         var chunk = new Data.Chunk
