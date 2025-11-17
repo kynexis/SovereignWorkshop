@@ -113,6 +113,15 @@ namespace SovereignWorkshop.Librarian.Services
 
                         var text = (header + (string.IsNullOrWhiteSpace(body) ? string.Empty : "\n\n" + body)).Trim();
 
+                        // If text only contains the header lines (no body) — skip, do not emit a candidate.
+                        // This prevents creating empty/meaningless chunks such as a chunk that is only "Book: X".
+                        var bodyOnly = (string.IsNullOrWhiteSpace(body) || body.Trim().Length == 0);
+                        if (bodyOnly)
+                        {
+                            // continue to next section (skip emitting any candidates for this section)
+                            continue;
+                        }
+
                         // If the chunk is too large, split on paragraphs
                         var chunkTexts = SplitIfTooLarge(text, _opts.MaxChunkChars, _opts.MinChunkChars);
 

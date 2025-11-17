@@ -29,6 +29,7 @@ namespace SovereignWorkshop.Librarian.Services
         private readonly int _retryCount;
         private readonly int _baseBackoffMs;
         private readonly int _embeddingBatchSize;
+        private readonly string _defaultCollectionName;
 
         public LibrarianService(ChromaClient chroma, IEmbeddingProvider embeddingProvider,
             ILogger<LibrarianService> logger, IConfiguration configuration,
@@ -48,6 +49,7 @@ namespace SovereignWorkshop.Librarian.Services
             _retryCount = _configuration.GetValue<int?>("Librarian:RetryCount") ?? 3;
             _baseBackoffMs = _configuration.GetValue<int?>("Librarian:BaseBackoffMs") ?? 200;
             _embeddingBatchSize = _configuration.GetValue<int?>("Librarian:EmbeddingBatchSize") ?? 100;
+            _defaultCollectionName = _configuration.GetValue<string?>("Librarian:DefaultCollectionName") ?? "DefaultCollection";
 
             // NOTE: Do NOT start background processing in constructor anymore.
             // Background processing will be started by LibrarianBackgroundWorker (IHostedService).
@@ -144,19 +146,32 @@ namespace SovereignWorkshop.Librarian.Services
                 try
                 {
                     // Ensure collection exists and upsert
-                    var collection = await _chroma.GetOrCreateCollectionAsync(batch.First().CollectionName ?? "Default", cancellationToken).ConfigureAwait(false);
+                    var targetCollectionName = batch.First().CollectionName;
+                    if (string.IsNullOrWhiteSpace(targetCollectionName))
+                    {
+                        targetCollectionName = _defaultCollectionName;
+                    }
+
+                    var collection = await _chroma.GetOrCreateCollectionAsync(targetCollectionName, cancellationToken)
+                        .ConfigureAwait(false);
                     if (collection == null || string.IsNullOrWhiteSpace(collection.Id))
                     {
-                        _logger.LogWarning("UpsertChunksToChromaAsync: could not resolve Chroma collection for {Collection}", batch.First().CollectionName);
+                        _logger.LogWarning(
+                            "UpsertChunksToChromaAsync: could not resolve Chroma collection for {Collection}",
+                            targetCollectionName);
                         continue;
                     }
 
-                    await _chroma.UpsertEmbeddingsAsync(collection.Id, ids, vecs, metadatas, cancellationToken).ConfigureAwait(false);
-                    _logger.LogInformation("UpsertChunksToChromaAsync: upserted {Count} chunks into collection {Collection}", batch.Count, collection.Name);
+                    await _chroma.UpsertEmbeddingsAsync(collection.Id, ids, vecs, metadatas, cancellationToken)
+                        .ConfigureAwait(false);
+                    _logger.LogInformation(
+                        "UpsertChunksToChromaAsync: upserted {Count} chunks into collection {Collection}", batch.Count,
+                        collection.Name);
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "UpsertChunksToChromaAsync: Chroma upsert failed for batch starting at index {Index}", i);
+                    _logger.LogError(ex,
+                        "UpsertChunksToChromaAsync: Chroma upsert failed for batch starting at index {Index}", i);
                 }
             }
         }

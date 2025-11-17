@@ -280,6 +280,10 @@ namespace SovereignWorkshop.Librarian.Controllers
                     // For each candidate in this part, create a RevelationItem and then insert/update its chunk
                     foreach (var cand in partGroup)
                     {
+                        // Skip any candidate that is clearly just the book header (defensive)
+                        if (string.IsNullOrWhiteSpace(cand.Text) || cand.Text.Trim().Length < 10)
+                            continue;
+
                         var rev = new Data.RevelationItem
                         {
                             PartId = part.Id,
@@ -308,7 +312,8 @@ namespace SovereignWorkshop.Librarian.Controllers
                             RevelationItemId = rev.Id,
                             PartId = part.Id,
                             BookId = book.Id,
-                            CollectionName = cand.CollectionName,
+                            // Use the top-level collectionName (the Chroma collection) rather than the book title.
+                            CollectionName = collectionName,
                             ChunkType = cand.ChunkType,
                             SequenceInParent = cand.SequenceInParent,
                             Text = cand.Text,
@@ -327,7 +332,7 @@ namespace SovereignWorkshop.Librarian.Controllers
                         var intake = new IntakeRequest
                         {
                             SummaryCandidate = string.Empty,
-                            CollectionName = bookTitle,
+                            CollectionName = collectionName,
                             SourceId = rev.Id.ToString(),
                             MetadataJson = "{}"
                         };
