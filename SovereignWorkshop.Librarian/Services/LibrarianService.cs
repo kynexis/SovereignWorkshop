@@ -30,10 +30,12 @@ namespace SovereignWorkshop.Librarian.Services
         private readonly int _baseBackoffMs;
         private readonly int _embeddingBatchSize;
         private readonly string _defaultCollectionName;
+        private readonly IDecisionQueue _decisionQueue;
+        private readonly double _decisionMargin;
 
         public LibrarianService(ChromaClient chroma, IEmbeddingProvider embeddingProvider,
             ILogger<LibrarianService> logger, IConfiguration configuration,
-            LibrarianRepository repo, IIntakeQueue intakeQueue, IChunker chunker)
+            LibrarianRepository repo, IIntakeQueue intakeQueue, IChunker chunker, IDecisionQueue decisionQueue)
         {
             _chroma = chroma ?? throw new ArgumentNullException(nameof(chroma));
             _embeddingProvider = embeddingProvider ?? throw new ArgumentNullException(nameof(embeddingProvider));
@@ -42,17 +44,16 @@ namespace SovereignWorkshop.Librarian.Services
             _repo = repo ?? throw new ArgumentNullException(nameof(repo));
             _intakeQueue = intakeQueue ?? throw new ArgumentNullException(nameof(intakeQueue));
             _chunker = chunker ?? throw new ArgumentNullException(nameof(chunker));
+            _decisionQueue = decisionQueue ?? throw new ArgumentNullException(nameof(decisionQueue));
 
             // Read tuning values from configuration with sensible fallbacks
             _queryTopK = _configuration.GetValue<int?>("Librarian:IntakeTopK") ?? 10;
             _minRelevance = _configuration.GetValue<double?>("Codex:MinRelevanceScore") ?? 0.75;
+            _decisionMargin = _configuration.GetValue<double?>("Librarian:DecisionMargin") ?? 0.05;
             _retryCount = _configuration.GetValue<int?>("Librarian:RetryCount") ?? 3;
             _baseBackoffMs = _configuration.GetValue<int?>("Librarian:BaseBackoffMs") ?? 200;
             _embeddingBatchSize = _configuration.GetValue<int?>("Librarian:EmbeddingBatchSize") ?? 100;
             _defaultCollectionName = _configuration.GetValue<string?>("Librarian:DefaultCollectionName") ?? "DefaultCollection";
-
-            // NOTE: Do NOT start background processing in constructor anymore.
-            // Background processing will be started by LibrarianBackgroundWorker (IHostedService).
         }
         
         // Public admin method to re-chunk & embed a specific RevelationItem immediately.
@@ -475,21 +476,47 @@ namespace SovereignWorkshop.Librarian.Services
                             }
                             else
                             {
-                                _logger.LogDebug("Chroma query returned no distances for collection {Collection}.", item.CollectionName);
+                                _logger.LogDebug("Chroma query returned no distances for collection {Collection}.",
+                                    item.CollectionName);
                             }
 
                             // Decide threshold from configuration
                             var threshold = _minRelevance;
+                            // Only call Layer2 when the maxRelevance is below the strict threshold but within the margin.
+                            // This implements: call LLM if (threshold - margin) <= maxRelevance < threshold
+                            var lowerBound = Math.Max(0.0, threshold - _decisionMargin);
                             if (maxRelevance >= threshold)
                             {
-                                var skipMsg = $"Intake processing: candidate (SourceId={item.SourceId}) is similar (maxRelevance={maxRelevance:F3}) to existing content in collection {item.CollectionName}; skipping upsert.";
+                                var skipMsg =
+                                    $"Intake processing: candidate (SourceId={item.SourceId}) is similar (maxRelevance={maxRelevance:F3}) to existing content in collection {item.CollectionName}; skipping upsert.";
                                 _logger.LogInformation(skipMsg);
                                 RecordIntakeDecision(skipMsg);
                                 break;
                             }
+                            else if (maxRelevance >= lowerBound && maxRelevance < threshold)
+                            {
+                                // Ambiguous / near-threshold — enqueue for Layer2 LLM decision (lenient policy).
+                                if (Guid.TryParse(item.SourceId, out var sId))
+                                {
+                                    var decisionReq = new DecisionRequest(sId, canonicalText ?? string.Empty,
+                                        item.CollectionName);
+                                    await _decisionQueue.Writer.WriteAsync(decisionReq, cancellationToken)
+                                        .ConfigureAwait(false);
+                                    _logger.LogInformation(
+                                        "Enqueued Layer2 decision for borderline RevelationItem {Id} (maxRelevance={Max:F3}, threshold={Thresh:F3}, margin={Margin:F3})",
+                                        sId, maxRelevance, threshold, _decisionMargin);
+                                    RecordIntakeDecision(
+                                        $"Enqueued Layer2 decision for {sId} maxRelevance={maxRelevance:F3}");
+                                }
+
+                                // Continue to next attempt/loop (we do not upsert since we're deferring to LLM)
+                                break;
+                            }
 
                             // Build metadata with canonical text (not request.SummaryCandidate), include sourceId for traceability
-                            var id = !string.IsNullOrWhiteSpace(item.SourceId) ? item.SourceId : Guid.NewGuid().ToString();
+                            var id = !string.IsNullOrWhiteSpace(item.SourceId)
+                                ? item.SourceId
+                                : Guid.NewGuid().ToString();
                             var metadatas = new[]
                             {
                                 new Dictionary<string, object>
@@ -500,11 +527,27 @@ namespace SovereignWorkshop.Librarian.Services
                                 }
                             };
 
-                            await _chroma.UpsertEmbeddingsAsync(collectionId, new[] { id }, new[] { vec }, metadatas, cancellationToken).ConfigureAwait(false);
+                            await _chroma.UpsertEmbeddingsAsync(collectionId, new[] { id }, new[] { vec }, metadatas,
+                                cancellationToken).ConfigureAwait(false);
 
-                            var upsertMsg = $"Intake processing: upserted embedding id={id} into collection {item.CollectionName}";
+                            var upsertMsg =
+                                $"Intake processing: upserted embedding id={id} into collection {item.CollectionName}";
                             _logger.LogInformation(upsertMsg);
                             RecordIntakeDecision(upsertMsg);
+
+                            // After a successful upsert, optionally also enqueue for Layer 2 reasoning if you'd like LLM review of accepted items.
+                            if (Guid.TryParse(item.SourceId, out var newSId))
+                            {
+                                // Enqueue for asynchronous LLM review (lenient: optional)
+                                var decisionReq2 = new DecisionRequest(newSId, canonicalText ?? string.Empty,
+                                    item.CollectionName);
+                                _ = _decisionQueue.Writer.WriteAsync(decisionReq2,
+                                    CancellationToken.None); // fire-and-forget enqueue (non-blocking)
+                                _logger.LogDebug(
+                                    "Optionally enqueued Layer2 decision for newly upserted RevelationItem {Id}",
+                                    newSId);
+                            }
+
                             break; // success
                         }
                         catch (OperationCanceledException)

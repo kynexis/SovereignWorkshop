@@ -65,11 +65,18 @@ builder.Services.AddSingleton<IChunker>(sp =>
 // Register the shared intake queue as a singleton so controller, service and background worker share it.
 builder.Services.AddSingleton<IIntakeQueue, IntakeQueue>();
 
+// Register decision queue (bounded) and hosted worker for Layer 2 calls
+builder.Services.AddSingleton<IDecisionQueue>(sp => new DecisionQueue(capacity: 1000));
+builder.Services.AddHostedService<DecisionBackgroundWorker>();
+
 // Register the Librarian repository used by the service
 builder.Services.AddScoped<LibrarianRepository>();
 
 // Register the Librarian service as scoped (controllers/requests get a scoped instance).
 builder.Services.AddScoped<ILibrarianService, LibrarianService>();
+
+// Register Librarian Decision service (Layer 2 LLM)
+builder.Services.AddScoped<ILibrarianDecisionService, LibrarianDecisionService>();
 
 // Register the background worker which will create a scope and run the LibrarianService queue loop.
 // The worker is a singleton hosted service that resolves a scoped ILibrarianService inside a scope.

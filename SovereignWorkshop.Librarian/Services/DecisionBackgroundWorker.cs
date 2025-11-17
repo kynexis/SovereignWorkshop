@@ -1,0 +1,66 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+
+namespace SovereignWorkshop.Librarian.Services
+{
+    // Hosted worker that drains the decision queue and calls the ILibrarianDecisionService.
+    // Keeps a simple concurrency and pacing policy to avoid overloading the local LLM.
+    public class DecisionBackgroundWorker : BackgroundService
+    {
+        private readonly IDecisionQueue _queue;
+        private readonly ILibrarianDecisionService _decisionService;
+        private readonly ILogger<DecisionBackgroundWorker> _logger;
+        private readonly int _delayBetweenCallsMs;
+
+        public DecisionBackgroundWorker(IDecisionQueue queue, ILibrarianDecisionService decisionService,
+            ILogger<DecisionBackgroundWorker> logger, IConfiguration configuration)
+        {
+            _queue = queue ?? throw new ArgumentNullException(nameof(queue));
+            _decisionService = decisionService ?? throw new ArgumentNullException(nameof(decisionService));
+            _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+            // Configurable throttle (ms) between model calls; default 500ms
+            _delayBetweenCallsMs = configuration.GetValue<int?>("Librarian:DecisionCallDelayMs") ?? 500;
+        }
+
+        protected override async Task ExecuteAsync(CancellationToken stoppingToken)
+        {
+            _logger.LogInformation("DecisionBackgroundWorker starting. DelayBetweenCallsMs={Delay}", _delayBetweenCallsMs);
+
+            await foreach (var req in _queue.Reader.ReadAllAsync(stoppingToken).ConfigureAwait(false))
+            {
+                try
+                {
+                    _logger.LogInformation("DecisionBackgroundWorker: processing decision for RevelationItem {Id}", req.RevelationItemId);
+                    // Call the DecisionService (this persists an ArchivalDecision row)
+                    var result = await _decisionService.EvaluateAsync(req.RevelationItemId, req.ContextText, stoppingToken).ConfigureAwait(false);
+                    _logger.LogInformation("DecisionBackgroundWorker: decision for {Id} => {Action}", req.RevelationItemId, result.Action);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    _logger.LogInformation("DecisionBackgroundWorker: cancellation requested while processing.");
+                    break;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "DecisionBackgroundWorker: failed processing decision for item.");
+                    // swallow and continue to next to avoid worker crash
+                }
+
+                // Simple pacing to avoid saturating the local model
+                try
+                {
+                    await Task.Delay(_delayBetweenCallsMs, stoppingToken).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+                {
+                    break;
+                }
+            }
+
+            _logger.LogInformation("DecisionBackgroundWorker stopping (queue drained or cancellation requested).");
+        }
+    }
+}
