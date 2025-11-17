@@ -153,6 +153,28 @@ namespace SovereignWorkshop.Librarian.Repositories
              await _db.SaveChangesAsync(ct).ConfigureAwait(false);
              return part;
          }
+         
+         // Retrieve chunks for a collection in pages (ordered by CreatedUtc then SequenceInParent).
+         // pageSize controls how many rows are returned per call.
+         public async Task<List<Chunk>> GetChunksForCollectionAsync(string collectionName, int page, int pageSize, CancellationToken ct = default)
+         {
+             if (string.IsNullOrWhiteSpace(collectionName)) return new List<Chunk>();
+             return await _db.Chunks
+                 .Where(c => c.CollectionName == collectionName)
+                 .OrderBy(c => c.CreatedUtc)
+                 .ThenBy(c => c.SequenceInParent)
+                 .Skip(page * pageSize)
+                 .Take(pageSize)
+                 .ToListAsync(ct)
+                 .ConfigureAwait(false);
+         }
+
+         // Count chunks in collection (helper used for paging)
+         public async Task<int> CountChunksForCollectionAsync(string collectionName, CancellationToken ct = default)
+         {
+             if (string.IsNullOrWhiteSpace(collectionName)) return 0;
+             return await _db.Chunks.Where(c => c.CollectionName == collectionName).CountAsync(ct).ConfigureAwait(false);
+         }
 
         // Retrieve all chunks for a given revelation item (ordered by SequenceInParent)
         public async Task<List<Chunk>> GetChunksForRevelationAsync(Guid revelationItemId,

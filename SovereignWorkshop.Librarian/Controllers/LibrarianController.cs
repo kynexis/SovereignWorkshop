@@ -365,7 +365,6 @@ namespace SovereignWorkshop.Librarian.Controllers
                             MetadataJson = "{}"
                         };
                         await _service.EnqueueIntakeAsync(intake, cancellationToken).ConfigureAwait(false);
-
                         createdRevs.Add(rev.Id);
                     }
                 }
@@ -403,6 +402,39 @@ namespace SovereignWorkshop.Librarian.Controllers
             {
                 _logger.LogError(ex, "RechunkRevelation: failed for {Id}", rev.Id);
                 return StatusCode(500, new { error = "Failed to re-chunk and embed item.", details = ex.Message });
+            }
+        }
+        
+        // Admin: embed all chunks in a collection in bulk (paged + batched).
+        [HttpPost("admin/embed-collection")]
+        public async Task<IActionResult> EmbedCollection([FromQuery] string collectionName,
+            CancellationToken cancellationToken)
+        {
+            var enabled = _db.GetService<IConfiguration>().GetValue<bool?>("Admin:EnableSeedingEndpoint") ?? false;
+            if (!enabled)
+            {
+                return StatusCode(403, new { error = "Admin endpoints disabled in configuration." });
+            }
+
+            if (string.IsNullOrWhiteSpace(collectionName))
+            {
+                return BadRequest(new { error = "collectionName query parameter is required." });
+            }
+
+            try
+            {
+                // Run the bulk embed (this will page through DB and upsert in _embeddingBatchSize)
+                await _service.BatchEmbedCollectionAsync(collectionName, cancellationToken).ConfigureAwait(false);
+                return Ok(new { message = "Bulk embed started/done", collection = collectionName });
+            }
+            catch (OperationCanceledException)
+            {
+                return StatusCode(499, new { error = "Bulk embed canceled" });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "EmbedCollection: failed for {CollectionName}", collectionName);
+                return StatusCode(500, new { error = "Bulk embed failed", details = ex.Message });
             }
         }
 

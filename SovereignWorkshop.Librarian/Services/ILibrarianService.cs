@@ -9,12 +9,14 @@ namespace SovereignWorkshop.Librarian.Services
         Task<RetrieveResponse> RetrieveAsync(RetrieveRequest request, CancellationToken cancellationToken = default);
         Task EnqueueIntakeAsync(IntakeRequest request, CancellationToken cancellationToken = default);
         Task ProcessQueueAsync(CancellationToken cancellationToken);
-        
-        // Administrative: rechunk a revelation item
+
+        // rechunk a revelation item
         Task RechunkRevelationAsync(Guid revelationItemId, CancellationToken cancellationToken = default);
-        
+
+        // Bulk-embed all chunks in a collection (paged, batched).
+        Task BatchEmbedCollectionAsync(string collectionName, CancellationToken cancellationToken = default);
+
         // Diagnostics: return a snapshot of recent intake decisions for health/tuning
         List<string> GetRecentIntakeDecisions();
-        
     }
 }

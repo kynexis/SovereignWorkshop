@@ -541,5 +541,64 @@ namespace SovereignWorkshop.Librarian.Services
                 }
             }
         }
+        
+        // Bulk embed all chunks for a collection using DB paging and embedding batches.
+        // This avoids many small requests when seeding; call this once after a big seed.
+        public async Task BatchEmbedCollectionAsync(string collectionName, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(collectionName))
+            {
+                _logger.LogWarning("BatchEmbedCollectionAsync called with empty collectionName.");
+                return;
+            }
+
+            // Page through DB to avoid loading everything into memory.
+            const int dbPageSize = 1000; // how many chunk rows to read per DB page (tunable)
+            var total = await _repo.CountChunksForCollectionAsync(collectionName, cancellationToken).ConfigureAwait(false);
+            if (total == 0)
+            {
+                _logger.LogInformation("BatchEmbedCollectionAsync: no chunks found for collection {CollectionName}", collectionName);
+                return;
+            }
+
+            _logger.LogInformation("BatchEmbedCollectionAsync: embedding {Total} chunks for collection {CollectionName} (dbPageSize={DbPageSize}, embedBatchSize={EmbedBatchSize})",
+                total, collectionName, dbPageSize, _embeddingBatchSize);
+
+            var page = 0;
+            while (page * dbPageSize < total)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var chunkPage = await _repo.GetChunksForCollectionAsync(collectionName, page, dbPageSize, cancellationToken).ConfigureAwait(false);
+                if (chunkPage == null || chunkPage.Count == 0)
+                {
+                    page++;
+                    continue;
+                }
+
+                // Now subdivide this chunkPage into embedding batches (size _embeddingBatchSize)
+                for (int i = 0; i < chunkPage.Count; i += _embeddingBatchSize)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    var batch = chunkPage.Skip(i).Take(_embeddingBatchSize).ToList();
+
+                    try
+                    {
+                        // Reuse the existing UpsertChunksToChromaAsync helper which already handles embedding and upsert.
+                        await UpsertChunksToChromaAsync(batch, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex, "BatchEmbedCollectionAsync: embedding/upsert failed for collection {CollectionName} at dbPage {Page}, batchIndex {BatchIndex}.",
+                            collectionName, page, i / _embeddingBatchSize);
+                        // continue with remaining batches/pages
+                    }
+                }
+
+                page++;
+            }
+
+            _logger.LogInformation("BatchEmbedCollectionAsync: completed embedding for collection {CollectionName}", collectionName);
+        }
     }
 }
