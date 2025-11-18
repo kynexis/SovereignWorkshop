@@ -59,6 +59,10 @@ namespace SovereignWorkshop.Librarian.Services
             if (string.IsNullOrWhiteSpace(canonicalText)) yield break;
 
             var doc = Markdown.Parse(canonicalText, _pipeline);
+            
+            // Ensure we never emit the same deterministic chunk id more than once
+            // during a single chunking invocation (defensive against upstream duplication).
+            var emittedIds = new HashSet<Guid>();
 
             // Partition by book headings and then parts/sections
             // Pass collectionName so SplitByBook can use it as the default book title when no H3 headings are present.
@@ -147,10 +151,36 @@ namespace SovereignWorkshop.Librarian.Services
                         foreach (var ct in chunkTexts)
                         {
                             seq++;
+
+                            // Determine the candidate title:
+                            // prefer explicit sectionTitle, then try to infer a header from the section body
+                            // (useful for numbered list items), else fall back to partTitle/bookTitle.
+                            string inferredTitle = sectionTitle ?? string.Empty;
+                            if (string.IsNullOrWhiteSpace(inferredTitle))
+                            {
+                                // try to get first non-empty line of the section body to act as a title
+                                var firstLine = ct.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries)
+                                    .Select(l => l.Trim()).FirstOrDefault(l => !string.IsNullOrWhiteSpace(l));
+                                if (!string.IsNullOrWhiteSpace(firstLine))
+                                {
+                                    // If the first line looks like "1. Title:" or "**Title:**", normalize out list markers
+                                    inferredTitle =
+                                        System.Text.RegularExpressions.Regex.Replace(firstLine, @"^\s*\d+[\.\)]\s*",
+                                            "");
+                                    // also remove strong/markdown markers like "**" or "`"
+                                    inferredTitle = inferredTitle.Trim('*', '`', ' ');
+                                }
+                            }
+
+                            var candidateTitle = !string.IsNullOrWhiteSpace(inferredTitle)
+                                ? (inferredTitle.Length > 256 ? inferredTitle.Substring(0, 256) : inferredTitle)
+                                : (sectionTitle ?? partTitle ?? bookTitle ?? "Untitled");
+
+                            // Create a ChunkCandidate record
                             var candidate = new ChunkCandidate
                             {
                                 Text = ct,
-                                Title = sectionTitle ?? partTitle ?? bookTitle ?? "Untitled",
+                                Title = candidateTitle,
                                 ChunkType = sectionDetectedType ?? "Revelation",
                                 SequenceInParent = sectionSeq * 1000 + seq, // coarse ordering
                                 CollectionName = collectionName
@@ -167,6 +197,14 @@ namespace SovereignWorkshop.Librarian.Services
 
                             candidate.SourceHash = ComputeSha256Hex(candidate.Text);
                             candidate.Id = GuidFromSha256(candidate.SourceHash);
+
+                            // Skip duplicates emitted during this run (defensive)
+                            if (emittedIds.Contains(candidate.Id))
+                            {
+                                continue;
+                            }
+
+                            emittedIds.Add(candidate.Id);
                             yield return candidate;
                         }
                     }
