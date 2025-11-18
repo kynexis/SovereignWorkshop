@@ -427,6 +427,22 @@ namespace SovereignWorkshop.Librarian.Services
                         continue;
                     }
 
+                    // --- DEBUG LOGGING: vector diagnostics (norm + first few values) ---
+                    try
+                    {
+                        double norm = 0;
+                        foreach (var v in vec) norm += (double)v * v;
+                        norm = Math.Sqrt(norm);
+                        var preview = string.Join(",", vec.Take(8).Select(f => f.ToString("F6")));
+                        _logger.LogDebug("Embedding debug: SourceId={SourceId}, vecLen={Len}, norm={Norm:F6}, preview=[{Preview}]",
+                            item.SourceId, vec.Length, norm, preview);
+                    }
+                    catch (Exception dbgEx)
+                    {
+                        _logger.LogDebug(dbgEx, "Embedding debug failed for SourceId={SourceId}", item.SourceId);
+                    }
+                    // --- END DEBUG LOGGING ---
+
                     if (string.IsNullOrWhiteSpace(item.CollectionName))
                     {
                         _logger.LogWarning("Intake processing: no collection name specified for SourceId={SourceId}; skipping upsert.", item.SourceId);
@@ -461,6 +477,23 @@ namespace SovereignWorkshop.Librarian.Services
                                 _logger.LogWarning(qex, "Intake processing: Chroma query failed for collection {CollectionId} on attempt {Attempt}.", collectionId, attempt);
                                 throw;
                             }
+                            
+                            // Debug: log raw distances and top result metadata text for inspection
+                            try
+                            {
+                                if (queryResult?.Metadatas != null && queryResult.Metadatas.Count > 0 && queryResult.Metadatas[0].Count > 0)
+                                {
+                                    // Attempt to stringify metadata for the top-1 result if available
+                                    var meta0 = queryResult.Metadatas[0][0];
+                                    string metaText = meta0 is IDictionary<string, object> md && md.TryGetValue("text", out var t) ? (t?.ToString() ?? "") : JsonSerializer.Serialize(meta0);
+                                    _logger.LogDebug("Chroma debug: Top metadata text (idx0) for collection {Collection}: {MetaPreview}", item.CollectionName, metaText.Length > 300 ? metaText.Substring(0, 300) + "..." : metaText);
+                                }
+                            }
+                            catch (Exception dbgEx)
+                            {
+                                _logger.LogDebug(dbgEx, "Chroma metadata debug failed for collection {Collection}", item.CollectionName);
+                            }
+                            // End debug logging
 
                             // Compute max relevance across returned distances
                             double maxRelevance = 0.0;

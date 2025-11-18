@@ -33,7 +33,8 @@ namespace SovereignWorkshop.Librarian.Services
             _db = db;
         }
 
-        public async Task<DecisionResult> EvaluateAsync(Guid revelationItemId, string contextText, CancellationToken cancellationToken = default)
+        public async Task<DecisionResult> EvaluateAsync(Guid revelationItemId, string contextText,
+            CancellationToken cancellationToken = default)
         {
             var result = new DecisionResult
             {
@@ -41,67 +42,79 @@ namespace SovereignWorkshop.Librarian.Services
                 Reasoning = "No decision (default)."
             };
 
-            try
+            // Load model name from config: prefer "Ollama:Archivist:LibrarianModel", fallback to "Ollama:Archivist:LibrarianModel"
+            var model = _cfg["Ollama:Archivist:LibrarianModel"] ??
+                        _cfg["Ollama:LibrarianModel"] ?? _cfg["Ollama:Archivist:LibrarianModel"];
+            if (string.IsNullOrWhiteSpace(model))
             {
-                // Load model name from config: prefer "Ollama:Archivist:LibrarianModel", fallback to "Ollama:Archivist:LibrarianModel"
-                var model = _cfg["Ollama:Archivist:LibrarianModel"] ?? _cfg["Ollama:LibrarianModel"] ?? _cfg["Ollama:Archivist:LibrarianModel"];
-                if (string.IsNullOrWhiteSpace(model))
-                {
-                    _logger.LogWarning("LibrarianDecisionService: No LibrarianModel configured; defaulting to NeedsHumanReview.");
-                    result.Reasoning = "No LibrarianModel configured.";
-                    return result;
-                }
-
-                var client = _httpFactory.CreateClient("Ollama.Archivist");
-
-                // Build a compact prompt — for production, load from a prompt template under Docs/
-                var prompt = BuildPrompt(contextText);
-
-                var requestPayload = new
-                {
-                    model = model,
-                    prompt = prompt,
-                    // Keep the call short: we only need reasoning + structured decision
-                    max_tokens = 512,
-                    temperature = 0.2
-                };
-
-                var json = JsonSerializer.Serialize(requestPayload);
-                using var content = new StringContent(json, Encoding.UTF8, "application/json");
-
-                // Call the Ollama HTTP endpoint path for generation (assumes /api/generate or similar for your Ollama setup).
-                // If your local Ollama endpoint expects a different route, adjust here.
-                var resp = await client.PostAsync("/api/generate", content, cancellationToken).ConfigureAwait(false);
-
-                if (!resp.IsSuccessStatusCode)
-                {
-                    var err = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                    _logger.LogWarning("LibrarianDecisionService: Ollama returned {Status}: {Body}", resp.StatusCode, err);
-                    result.Reasoning = "Model call failed: " + resp.StatusCode;
-                    result.RawModelResponse = err;
-                }
-                else
-                {
-                    var respBody = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                    result.RawModelResponse = respBody;
-
-                    // Very small heuristic parser: expect JSON block or lines with DECISION: <Accept|Reject|...> and REASON: ...
-                    // Production: use a stricter output spec (e.g. JSON-only from prompt).
-                    var parsed = ParseModelResponse(respBody);
-                    result.Action = parsed.action;
-                    result.Reasoning = parsed.reasoning;
-                }
+                _logger.LogWarning(
+                    "LibrarianDecisionService: No LibrarianModel configured; defaulting to NeedsHumanReview.");
+                result.Reasoning = "No LibrarianModel configured.";
+                return result;
             }
-            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+
+            var client = _httpFactory.CreateClient("Ollama.Archivist");
+
+            // Build a compact prompt — for production, load from a prompt template under Docs/
+            var prompt = BuildPrompt(contextText);
+
+            var requestPayload = new
             {
-                _logger.LogInformation("LibrarianDecisionService: evaluation canceled for {Id}", revelationItemId);
-                throw;
+                model = model,
+                prompt = prompt,
+                // Keep the call short: we only need reasoning + structured decision
+                max_tokens = 512,
+                temperature = 0.2
+            };
+
+            var json = JsonSerializer.Serialize(requestPayload);
+            using var content = new StringContent(json, Encoding.UTF8, "application/json");
+
+            // Call the Ollama HTTP endpoint path for generation (assumes /api/generate or similar for your Ollama setup).
+            // If your local Ollama endpoint expects a different route, adjust here.
+            var resp = await client.PostAsync("/api/generate", content, cancellationToken).ConfigureAwait(false);
+
+            if (!resp.IsSuccessStatusCode)
+            {
+                var err = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                _logger.LogWarning("LibrarianDecisionService: Ollama returned {Status}: {Body}", resp.StatusCode, err);
+                result.Reasoning = "Model call failed: " + resp.StatusCode;
+                result.RawModelResponse = err;
             }
-            catch (Exception ex)
+            else
             {
-                _logger.LogError(ex, "LibrarianDecisionService: EvaluateAsync failed for {Id}", revelationItemId);
-                result.Action = DecisionAction.NeedsHumanReview;
-                result.Reasoning = "Exception during decision: " + ex.Message;
+                var respBody = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                result.RawModelResponse = respBody;
+
+                try
+                {
+                    // Try to parse structured JSON from the final model output (the model may stream multiple JSON fragments).
+                    var parsed = TryParseFinalJsonObject(respBody);
+                    if (parsed.found)
+                    {
+                        // if model returned a structured object: map fields
+                        result.Action = MapToAction(parsed.decision ?? string.Empty);
+                        result.Reasoning = (parsed.reasoning ?? string.Empty).Trim();
+                    }
+                    else
+                    {
+                        // fallback: line-based heuristics
+                        var fallback = ParseModelResponseFallback(respBody);
+                        result.Action = fallback.action;
+                        result.Reasoning = fallback.reasoning;
+                    }
+                }
+                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                {
+                    _logger.LogInformation("LibrarianDecisionService: evaluation canceled for {Id}", revelationItemId);
+                    throw;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "LibrarianDecisionService: EvaluateAsync failed for {Id}", revelationItemId);
+                    result.Action = DecisionAction.NeedsHumanReview;
+                    result.Reasoning = "Exception during decision: " + ex.Message;
+                }
             }
 
             // Persist an ArchivalDecision row for traceability (create new row).
@@ -113,8 +126,8 @@ namespace SovereignWorkshop.Librarian.Services
                     ChunkId = null, // optionally set if you have a chunk in scope
                     RevelationItemId = revelationItemId,
                     Decision = result.Action.ToString(),        // map to ArchivalDecision.Decision
-                    Reason = result.Reasoning,                  // map to ArchivalDecision.Reason
-                    DetailsJson = result.RawModelResponse,      // store raw model output or structured details
+                    Reason = string.IsNullOrWhiteSpace(result.Reasoning) ? "No concise reasoning produced." : result.Reasoning,
+                    DetailsJson = result.RawModelResponse,      // store raw model output (full)
                     CreatedUtc = DateTime.UtcNow,
                     ReviewedBy = null
                 };
@@ -130,31 +143,50 @@ namespace SovereignWorkshop.Librarian.Services
             return result;
         }
 
-        private static (DecisionAction action, string reasoning) ParseModelResponse(string resp)
+        // Try to find and parse the last complete JSON object from model output.
+        // Returns (found, decision, reasoning, rawJson)
+        private static (bool found, string? decision, string? reasoning, string? raw) TryParseFinalJsonObject(
+            string raw)
         {
-            if (string.IsNullOrWhiteSpace(resp)) return (DecisionAction.NeedsHumanReview, "Empty model response");
+            if (string.IsNullOrWhiteSpace(raw)) return (false, null, null, null);
 
+            // Look for JSON objects in the raw string. We pick the last {...} as the most complete.
             try
             {
-                // Try to parse JSON first
-                using var doc = JsonDocument.Parse(resp);
-                if (doc.RootElement.TryGetProperty("decision", out var dec))
+                var matches = System.Text.RegularExpressions.Regex.Matches(raw, @"\{(?:[^{}]|(?<open>\{)|(?<-open>\}))*\}(?(open)(?!))",
+                    System.Text.RegularExpressions.RegexOptions.Singleline);
+                if (matches.Count > 0)
                 {
-                    var d = dec.GetString() ?? string.Empty;
-                    var reason = doc.RootElement.TryGetProperty("reasoning", out var r) ? r.GetString() ?? string.Empty : string.Empty;
-                    var action = MapToAction(d);
-                    return (action, reason);
+                    var last = matches[matches.Count - 1].Value;
+                    using var doc = JsonDocument.Parse(last);
+                    string? dec = null;
+                    string? reason = null;
+                    if (doc.RootElement.TryGetProperty("decision", out var d)) dec = d.GetString();
+                    if (doc.RootElement.TryGetProperty("reasoning", out var r)) reason = r.GetString();
+                    // Additional common keys we support
+                    if (dec == null && doc.RootElement.TryGetProperty("decision_type", out var d2)) dec = d2.GetString();
+                    if (reason == null && doc.RootElement.TryGetProperty("reason", out var r2)) reason = r2.GetString();
+
+                    return (true, dec, reason, last);
                 }
             }
             catch
             {
-                // not JSON — fallback to line-based parsing
+                // ignore parse errors here — fallback will handle
             }
 
-            // Fallback: search for "DECISION:" token
-            var lines = resp.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
+            return (false, null, null, null);
+        }
+
+        // Fallback parser: look for DECISION: and REASON: lines or try to extract a short summary.
+        private static (DecisionAction action, string reasoning) ParseModelResponseFallback(string resp)
+        {
+            if (string.IsNullOrWhiteSpace(resp)) return (DecisionAction.NeedsHumanReview, "Empty model response");
+
+            // Try to find DECISION: and REASON: tokens in lines
             string foundDecision = string.Empty;
             string foundReason = string.Empty;
+            var lines = resp.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries);
             foreach (var line in lines)
             {
                 var l = line.Trim();
@@ -168,8 +200,25 @@ namespace SovereignWorkshop.Librarian.Services
                 }
             }
 
-            var action2 = MapToAction(foundDecision);
-            return (action2, string.IsNullOrWhiteSpace(foundReason) ? resp : foundReason);
+            if (!string.IsNullOrWhiteSpace(foundDecision))
+            {
+                return (MapToAction(foundDecision), string.IsNullOrWhiteSpace(foundReason) ? TruncateForReason(resp) : foundReason);
+            }
+
+            // As a last resort, create a short one-line reason using the first non-empty line (trimmed).
+            var firstNonEmpty = lines.Length > 0 ? lines[0].Trim() : string.Empty;
+            return (DecisionAction.NeedsHumanReview, TruncateForReason(firstNonEmpty ?? resp));
+        }
+
+        private static string TruncateForReason(string s, int max = 400)
+        {
+            if (string.IsNullOrWhiteSpace(s)) return string.Empty;
+            var t = s.Trim();
+            if (t.Length <= max) return t;
+            var trimmed = t.Substring(0, max);
+            var lastSpace = trimmed.LastIndexOf(' ');
+            if (lastSpace > 0) trimmed = trimmed.Substring(0, lastSpace);
+            return trimmed + "...";
         }
 
         private static DecisionAction MapToAction(string s)

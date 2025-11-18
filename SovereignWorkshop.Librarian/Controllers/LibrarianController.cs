@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Logging;
+using SovereignWorkshop.Librarian.Data;
 using SovereignWorkshop.Librarian.Models;
 using SovereignWorkshop.Librarian.Repositories;
 using SovereignWorkshop.Librarian.Services;
@@ -80,53 +81,58 @@ namespace SovereignWorkshop.Librarian.Controllers
                 return BadRequest("SummaryCandidate is required.");
             }
 
-            // Persist a canonical record first (DB-first intake)
-            // Create or find a Book using CollectionName if provided, otherwise use a default book
-            var bookTitle = string.IsNullOrWhiteSpace(request.CollectionName)
-                ? "Uncategorized"
-                : request.CollectionName!;
-            var book = await _db.Books.FirstOrDefaultAsync(b => b.Title == bookTitle, cancellationToken);
-            if (book == null)
+            // Normalize collection/book title (fallback to "Uncategorized")
+            var bookTitle = string.IsNullOrWhiteSpace(request.CollectionName) ? "Uncategorized" : request.CollectionName!.Trim();
+
+            // Find or create Book and a default Part under it (idempotent)
+            var book = await _repo.GetOrCreateBookByTitleAsync(bookTitle, cancellationToken).ConfigureAwait(false);
+            var part = await _repo.GetOrCreatePartAsync(book.Id, "Imported", cancellationToken).ConfigureAwait(false);
+
+            // Create or reuse a RevelationItem. If request.SourceId points to an existing GUID, prefer that existing item.
+            RevelationItem? existing = null;
+            if (!string.IsNullOrWhiteSpace(request.SourceId) && Guid.TryParse(request.SourceId, out var srcGuid))
             {
-                book = new Data.Book
-                {
-                    Title = bookTitle,
-                    Preamble = null
-                };
-                _db.Books.Add(book);
-                await _db.SaveChangesAsync(cancellationToken);
+                existing = await _repo.GetRevelationItemAsync(srcGuid, cancellationToken).ConfigureAwait(false);
             }
 
-            // Create a simple Part under the book to hold the incoming item (could be improved later)
-            var part = new Data.Part
+            Data.RevelationItem rev;
+            if (existing != null)
             {
-                BookId = book.Id,
-                Title = "Imported",
-                Order = 1
-            };
-            _db.Parts.Add(part);
-            await _db.SaveChangesAsync(cancellationToken);
-
-            // Create the canonical RevelationItem record using the full summary candidate.
-            // Use MakeTitleFromText to produce a cleaner title from markdown/text.
-            var title = MakeTitleFromText(request.SummaryCandidate ?? string.Empty);
-            var item = new Data.RevelationItem
+                rev = existing;
+                // If canonical text is empty but we were given a SummaryCandidate, update it (non-destructive).
+                if (string.IsNullOrWhiteSpace(rev.CanonicalText) && !string.IsNullOrWhiteSpace(request.SummaryCandidate))
+                {
+                    rev.CanonicalText = request.SummaryCandidate;
+                    _db.RevelationItems.Update(rev);
+                    await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                }
+            }
+            else
             {
-                PartId = part.Id,
-                Title = title,
-                RoleHint = null,
-                CanonicalText = request.SummaryCandidate ?? string.Empty
-            };
+                // create new RevelationItem
+                var title = MakeTitleFromText(request.SummaryCandidate ?? string.Empty);
+                rev = new Data.RevelationItem
+                {
+                    PartId = part.Id,
+                    Title = title,
+                    RoleHint = null,
+                    CanonicalText = request.SummaryCandidate ?? string.Empty
+                };
+                _db.RevelationItems.Add(rev);
+                await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            }
 
-            _db.RevelationItems.Add(item);
-            await _db.SaveChangesAsync(cancellationToken);
+            // Ensure SourceId references the canonical row for background worker traceability
+            request.SourceId = rev.Id.ToString();
 
-            // Set the SourceId so the background worker / intake processor can reference the canonical DB id.
-            request.SourceId = item.Id.ToString();
+            // Optional: store provided metadata JSON on the RevelationItem if desired.
+            // (If you have a metadata column/property, persist it here. For now we keep MetadataJson in the IntakeRequest only.)
 
-            // Enqueue for background processing immediately, then return 202.
-            await _service.EnqueueIntakeAsync(request, cancellationToken);
-            return Accepted(new { id = item.Id });
+            // Enqueue for background processing (this returns immediately)
+            await _service.EnqueueIntakeAsync(request, cancellationToken).ConfigureAwait(false);
+
+            // Return 202 Accepted with canonical id
+            return Accepted(new { id = rev.Id });
         }
 
         [HttpGet("diagnostics/intake-history")]
