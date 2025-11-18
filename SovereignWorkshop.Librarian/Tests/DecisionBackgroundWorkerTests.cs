@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using SovereignWorkshop.Librarian.Models;
 using SovereignWorkshop.Librarian.Services;
@@ -29,11 +30,17 @@ namespace SovereignWorkshop.Librarian.Tests
         {
             var queue = new DecisionQueue(capacity: 10);
             var fake = new FakeDecisionService();
+
+            // Build a minimal IServiceProvider that will return the fake ILibrarianDecisionService from scopes.
+            var services = new ServiceCollection();
+            services.AddSingleton<ILibrarianDecisionService>(sp => fake);
+            var provider = services.BuildServiceProvider();
+
             var config = new ConfigurationBuilder().AddInMemoryCollection().Build();
             var logger = new NullLogger<DecisionBackgroundWorker>();
 
-            // create worker
-            var worker = new DecisionBackgroundWorker(queue, fake, logger, config);
+            // create worker with IServiceProvider (the worker will CreateScope() and resolve ILibrarianDecisionService)
+            var worker = new DecisionBackgroundWorker(queue, provider, logger, config);
 
             using var cts = new CancellationTokenSource();
             // run worker in background

@@ -3,6 +3,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.DependencyInjection;
 
 namespace SovereignWorkshop.Librarian.Services
 {
@@ -11,15 +12,15 @@ namespace SovereignWorkshop.Librarian.Services
     public class DecisionBackgroundWorker : BackgroundService
     {
         private readonly IDecisionQueue _queue;
-        private readonly ILibrarianDecisionService _decisionService;
+        private readonly IServiceProvider _serviceProvider;
         private readonly ILogger<DecisionBackgroundWorker> _logger;
         private readonly int _delayBetweenCallsMs;
 
-        public DecisionBackgroundWorker(IDecisionQueue queue, ILibrarianDecisionService decisionService,
+        public DecisionBackgroundWorker(IDecisionQueue queue, IServiceProvider serviceProvider,
             ILogger<DecisionBackgroundWorker> logger, IConfiguration configuration)
         {
             _queue = queue ?? throw new ArgumentNullException(nameof(queue));
-            _decisionService = decisionService ?? throw new ArgumentNullException(nameof(decisionService));
+            _serviceProvider = serviceProvider ?? throw new ArgumentNullException(nameof(serviceProvider));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             // Configurable throttle (ms) between model calls; default 500ms
             _delayBetweenCallsMs = configuration.GetValue<int?>("Librarian:DecisionCallDelayMs") ?? 500;
@@ -34,8 +35,13 @@ namespace SovereignWorkshop.Librarian.Services
                 try
                 {
                     _logger.LogInformation("DecisionBackgroundWorker: processing decision for RevelationItem {Id}", req.RevelationItemId);
+
+                    // Resolve a scoped ILibrarianDecisionService for this request so scoped dependencies (DbContext, repo) are correct.
+                    using var scope = _serviceProvider.CreateScope();
+                    var decisionService = scope.ServiceProvider.GetRequiredService<ILibrarianDecisionService>();
+
                     // Call the DecisionService (this persists an ArchivalDecision row)
-                    var result = await _decisionService.EvaluateAsync(req.RevelationItemId, req.ContextText, stoppingToken).ConfigureAwait(false);
+                    var result = await decisionService.EvaluateAsync(req.RevelationItemId, req.ContextText, stoppingToken).ConfigureAwait(false);
                     _logger.LogInformation("DecisionBackgroundWorker: decision for {Id} => {Action}", req.RevelationItemId, result.Action);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
