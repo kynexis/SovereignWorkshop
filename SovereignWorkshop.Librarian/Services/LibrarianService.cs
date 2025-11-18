@@ -18,7 +18,9 @@ namespace SovereignWorkshop.Librarian.Services
         private readonly LibrarianRepository _repo;
         private readonly IChunker _chunker;
         private readonly int _layer1ChunkCheckLimit;
-
+        // In-memory cache for collectionName -> collectionId (UUID). Avoids repeated GetOrCreate calls.
+        private readonly ConcurrentDictionary<string, string> _collectionIdCache = 
+            new(StringComparer.OrdinalIgnoreCase);
 
         // Recent intake decisions (kept in-memory for diagnostics)
         private readonly ConcurrentQueue<string> _recentIntakeDecisions = new();
@@ -57,6 +59,43 @@ namespace SovereignWorkshop.Librarian.Services
             _embeddingBatchSize = _configuration.GetValue<int?>("Librarian:EmbeddingBatchSize") ?? 100;
             _layer1ChunkCheckLimit = _configuration.GetValue<int?>("Librarian:Layer1ChunkCheckLimit") ?? 10;
             _defaultCollectionName = _configuration.GetValue<string?>("Librarian:DefaultCollectionName") ?? "DefaultCollection";
+        }
+        
+        /// <summary>
+        /// Warm the in-memory collection id cache by listing collections from Chroma and recording their ids.
+        /// Safe to call at startup; logs warnings on failure.
+        /// </summary>
+        public async Task WarmCollectionCacheAsync(CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                _logger.LogInformation("Warming Chroma collection cache from server...");
+                var collections = await _chroma.ListCollectionsAsync(cancellationToken).ConfigureAwait(false);
+                if (collections == null || collections.Count == 0)
+                {
+                    _logger.LogInformation("No Chroma collections found while warming cache.");
+                    return;
+                }
+
+                foreach (var c in collections)
+                {
+                    try
+                    {
+                        if (string.IsNullOrWhiteSpace(c.Name) || string.IsNullOrWhiteSpace(c.Id)) continue;
+                        _collectionIdCache[c.Name] = c.Id;
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogDebug(ex, "Failed to cache collection {CollectionName}", c?.Name);
+                    }
+                }
+
+                _logger.LogInformation("Warmed Chroma collection cache with {Count} entries.", _collectionIdCache.Count);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to warm Chroma collection cache at startup; continuing without pre-warmed cache.");
+            }
         }
         
         // Public admin method to re-chunk & embed a specific RevelationItem immediately.
@@ -163,16 +202,29 @@ namespace SovereignWorkshop.Librarian.Services
 
                 try
                 {
-                    // Determine collection identifier/name for this batch from the chunk metadata.
-                    // Use the first chunk's CollectionName as the collection for the whole batch.
-                    var collectionName = batch.FirstOrDefault()?.CollectionName ?? _configuration.GetValue<string>("Librarian:DefaultCollectionName") ?? "DefaultCollection";
+                    // Resolve the Chroma collection id (UUID) using in-memory cache to avoid repeated GetOrCreate calls.
+                    var collectionName = batch.FirstOrDefault()?.CollectionName ?? _defaultCollectionName;
+                    if (!_collectionIdCache.TryGetValue(collectionName, out var collectionId))
+                    {
+                        var chromaCollection = await _chroma
+                            .GetOrCreateCollectionAsync(collectionName, cancellationToken).ConfigureAwait(false);
+                        collectionId = chromaCollection?.Id;
+                        if (string.IsNullOrWhiteSpace(collectionId))
+                        {
+                            throw new InvalidOperationException(
+                                $"UpsertChunksToChromaAsync: failed to resolve Chroma collection id for '{collectionName}'.");
+                        }
 
-                    await _chroma.UpsertEmbeddingsAsync(collectionName, ids, vecs, metadatas, cancellationToken)
+                        // cache for future batches in this process lifetime
+                        _collectionIdCache[collectionName] = collectionId;
+                    }
+
+                    await _chroma.UpsertEmbeddingsAsync(collectionId, ids, vecs, metadatas, cancellationToken)
                         .ConfigureAwait(false);
 
                     _logger.LogInformation(
-                        "UpsertChunksToChromaAsync: upserted {Count} chunks into collection {Collection}", batch.Count,
-                        collectionName);
+                        "UpsertChunksToChromaAsync: upserted {Count} chunks into collection {CollectionName} (CollectionId={CollectionId})",
+                        batch.Count, collectionName, collectionId);
                 }
                 catch (Exception ex)
                 {

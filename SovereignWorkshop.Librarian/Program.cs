@@ -82,6 +82,9 @@ builder.Services.AddScoped<ILibrarianDecisionService, LibrarianDecisionService>(
 // The worker is a singleton hosted service that resolves a scoped ILibrarianService inside a scope.
 builder.Services.AddHostedService<LibrarianBackgroundWorker>();
 
+// NEW: add a hosted service that warms the in-memory Chroma collection id cache on startup
+builder.Services.AddHostedService<CollectionCacheWarmup>();
+
 var app = builder.Build();
 
 if (app.Environment.IsDevelopment() || enableSwaggerInNonDev)
