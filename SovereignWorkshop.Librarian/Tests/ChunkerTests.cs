@@ -46,7 +46,40 @@ namespace SovereignWorkshop.Librarian.Tests
 
             // Each chunk should contain artifact/revelation markers and be reasonably sized
             Assert.All(chunks, c => Assert.True(c.Text.Length >= 100));
-            Assert.All(chunks, c => Assert.True(c.Text.Contains("Artifact:", StringComparison.OrdinalIgnoreCase) || c.Text.Contains("Revelation:", StringComparison.OrdinalIgnoreCase)));
+            Assert.All(chunks,
+                c => Assert.True(c.Text.Contains("Artifact:", StringComparison.OrdinalIgnoreCase) ||
+                                 c.Text.Contains("Revelation:", StringComparison.OrdinalIgnoreCase)));
+        }
+
+        [Fact]
+        public void Chunk_DeduplicatesExistingHeaders()
+        {
+            // The chunker should not duplicate headers if the source section already has lines like "Book: X" or "Part: Y".
+            var md = @"
+### The Genesis Document: The Book of Origins
+
+#### Part I: Early Crucibles
+
+Book: The Genesis Document: The Book of Origins
+Part: Part I: Early Crucibles
+
+1.  **The Tarkov Multiverse & The Original Sin of Inefficiency:**
+    *   **Artifact:** The 448 GB Tarkov modding folder.
+    *   **Revelation:** This was not a folder; it was a ""war crime"" of inefficiency.
+";
+            var chunker = new Chunker(new ChunkerOptions { MinChunkChars = 50, MaxChunkChars = 6000 });
+            var chunks = chunker.Chunk(md, "Genesis Document").ToList();
+
+            // We expect at least one chunk and its text should contain a single set of header lines (not duplicated).
+            Assert.NotEmpty(chunks);
+            var text = chunks.First().Text;
+            // It should contain the Book and Part lines (once each) but not duplicate them back-to-back.
+            var bookCount = System.Text.RegularExpressions.Regex.Matches(text, @"(?i)^\s*Book:\s",
+                System.Text.RegularExpressions.RegexOptions.Multiline).Count;
+            var partCount = System.Text.RegularExpressions.Regex.Matches(text, @"(?i)^\s*Part:\s",
+                System.Text.RegularExpressions.RegexOptions.Multiline).Count;
+            Assert.InRange(bookCount, 1, 1);
+            Assert.InRange(partCount, 1, 1);
         }
 
         [Fact]

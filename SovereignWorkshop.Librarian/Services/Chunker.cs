@@ -89,6 +89,24 @@ namespace SovereignWorkshop.Librarian.Services
                         var header = MakeHeader(bookTitle, partTitle, sectionTitle);
                         var body = RenderBlocksToText(sectionBlocks);
 
+                        // If the body already begins with the same header lines (e.g. the source text
+                        // already contained "Book: ...", "Part: ..." or "Section: ..."), avoid
+                        // prefixing the header again to prevent duplicated header lines.
+                        // Check by looking at the trimmed start of the body for any of the header tokens.
+                        var bodyTrimmedStart = (body ?? string.Empty).TrimStart();
+                        var headerWouldDuplicate =
+                            (!string.IsNullOrWhiteSpace(bookTitle) && bodyTrimmedStart.StartsWith($"Book: {bookTitle}",
+                                StringComparison.OrdinalIgnoreCase))
+                            || (!string.IsNullOrWhiteSpace(partTitle) &&
+                                bodyTrimmedStart.StartsWith($"Part: {partTitle}", StringComparison.OrdinalIgnoreCase))
+                            || (!string.IsNullOrWhiteSpace(sectionTitle) &&
+                                bodyTrimmedStart.StartsWith($"Section: {sectionTitle}",
+                                    StringComparison.OrdinalIgnoreCase));
+                        if (headerWouldDuplicate)
+                        {
+                            header = string.Empty;
+                        }
+
                         // Defensive: if the body begins with the section title (duplicated), remove the leading line
                         if (!string.IsNullOrWhiteSpace(sectionTitle))
                         {

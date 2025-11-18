@@ -254,7 +254,8 @@ namespace SovereignWorkshop.Librarian.Controllers
             // We still need to know the original (display) title for creation; map normalized -> sample original
             var originalBookTitle = candidates.ToLookup(c => NormalizeTitleForKey(ExtractHeaderValue(c.Text, "Book:")),
                 c => ExtractHeaderValue(c.Text, "Book:"));
-            var createdRevs = new List<Guid>();
+            // Track created RevelationItem ids to ensure we enqueue each one only once during seeding.
+            var createdRevs = new HashSet<Guid>();
 
             foreach (var bookGroup in byBook)
             {
