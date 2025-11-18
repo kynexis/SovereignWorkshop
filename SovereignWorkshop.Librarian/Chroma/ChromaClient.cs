@@ -21,6 +21,33 @@ public class ChromaClient
         _httpClient = httpClient;
         _logger = logger;
     }
+    
+    /// <summary>
+    /// Retrieve records by id or metadata filter from a collection.
+    /// Calls POST /api/v2/tenants/{tenant}/databases/{database}/collections/{collection_id}/get
+    /// </summary>
+    public async Task<ChromaQueryResult> GetRecordsAsync(string collectionId, string[] ids, object? where = null, int? limit = null, CancellationToken cancellationToken = default)
+    {
+        var payload = new
+        {
+            ids,
+            where,
+            limit,
+            include = new[] { "documents", "metadatas", "distances" } // request these fields explicitly
+        };
+        var content = new StringContent(JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json");
+        var response = await _httpClient.PostAsync($"/api/v2/tenants/{Tenant}/databases/{Database}/collections/{collectionId}/get", content, cancellationToken);
+
+        if (!response.IsSuccessStatusCode)
+        {
+            var responseBody = await response.Content.ReadAsStringAsync(cancellationToken);
+            _logger.LogError("ChromaDB get failed: {ResponseBody}. CollectionId={CollectionId}", responseBody, collectionId);
+            throw new HttpRequestException($"ChromaDB get failed: {response.StatusCode}. Response: {responseBody}");
+        }
+
+        var responseBodySuccess = await response.Content.ReadAsStringAsync(cancellationToken);
+        return JsonSerializer.Deserialize<ChromaQueryResult>(responseBodySuccess, _jsonOptions) ?? new ChromaQueryResult();
+    }
 
     public async Task<ChromaCollection> CreateCollectionAsync(string collectionName, CancellationToken cancellationToken = default)
     {

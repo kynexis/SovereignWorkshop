@@ -76,9 +76,10 @@ namespace SovereignWorkshop.Librarian.Controllers
         [HttpPost("intake")]
         public async Task<IActionResult> Intake([FromBody] IntakeRequest request, CancellationToken cancellationToken)
         {
-            if (request == null || string.IsNullOrWhiteSpace(request.SummaryCandidate))
+            // Accept when EITHER a SummaryCandidate is provided OR a SourceId is provided (reprocess existing).
+            if (request == null || (string.IsNullOrWhiteSpace(request.SummaryCandidate) && string.IsNullOrWhiteSpace(request.SourceId)))
             {
-                return BadRequest("SummaryCandidate is required.");
+                return BadRequest("Either SummaryCandidate or SourceId is required.");
             }
 
             // Normalize collection/book title (fallback to "Uncategorized")

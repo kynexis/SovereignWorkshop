@@ -17,6 +17,7 @@ namespace SovereignWorkshop.Librarian.Services
         private readonly IConfiguration _configuration;
         private readonly LibrarianRepository _repo;
         private readonly IChunker _chunker;
+        private readonly int _layer1ChunkCheckLimit;
 
 
         // Recent intake decisions (kept in-memory for diagnostics)
@@ -48,11 +49,13 @@ namespace SovereignWorkshop.Librarian.Services
 
             // Read tuning values from configuration with sensible fallbacks
             _queryTopK = _configuration.GetValue<int?>("Librarian:IntakeTopK") ?? 10;
+            // TODO: Change naming convention MinRelevanceScore -> MinSimilarityScore
             _minRelevance = _configuration.GetValue<double?>("Codex:MinRelevanceScore") ?? 0.75;
             _decisionMargin = _configuration.GetValue<double?>("Librarian:DecisionMargin") ?? 0.05;
             _retryCount = _configuration.GetValue<int?>("Librarian:RetryCount") ?? 3;
             _baseBackoffMs = _configuration.GetValue<int?>("Librarian:BaseBackoffMs") ?? 200;
             _embeddingBatchSize = _configuration.GetValue<int?>("Librarian:EmbeddingBatchSize") ?? 100;
+            _layer1ChunkCheckLimit = _configuration.GetValue<int?>("Librarian:Layer1ChunkCheckLimit") ?? 10;
             _defaultCollectionName = _configuration.GetValue<string?>("Librarian:DefaultCollectionName") ?? "DefaultCollection";
         }
         
@@ -99,12 +102,14 @@ namespace SovereignWorkshop.Librarian.Services
             await UpsertChunksToChromaAsync(persisted, cancellationToken).ConfigureAwait(false);
         }
 
-        // Helper: embed and upsert a list of chunks in batches
-        private async Task UpsertChunksToChromaAsync(IEnumerable<Data.Chunk> chunks, CancellationToken cancellationToken)
+        // Returns the embeddings generated for the chunks (one float[] per chunk in same order).
+        private async Task<List<float[]>> UpsertChunksToChromaAsync(IEnumerable<Data.Chunk> chunks,
+            CancellationToken cancellationToken)
         {
             var list = chunks.ToList();
-            if (!list.Any()) return;
+            if (!list.Any()) return new List<float[]>();
 
+            var collectedEmbeddings = new List<float[]>();
             for (int i = 0; i < list.Count; i += _embeddingBatchSize)
             {
                 var batch = list.Skip(i).Take(_embeddingBatchSize).ToList();
@@ -113,18 +118,29 @@ namespace SovereignWorkshop.Librarian.Services
                 IReadOnlyList<ReadOnlyMemory<float>> embeddings;
                 try
                 {
-                    embeddings = await _embeddingProvider.GenerateEmbeddingsAsync(texts, EmbeddingType.Document, cancellationToken).ConfigureAwait(false);
+                    embeddings = await _embeddingProvider
+                        .GenerateEmbeddingsAsync(texts, EmbeddingType.Document, cancellationToken)
+                        .ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "UpsertChunksToChromaAsync: embedding generation failed for batch starting at index {Index}", i);
+                    _logger.LogError(ex,
+                        "UpsertChunksToChromaAsync: embedding generation failed for batch starting at index {Index}",
+                        i);
                     continue;
                 }
 
                 if (embeddings == null || embeddings.Count == 0)
                 {
-                    _logger.LogWarning("UpsertChunksToChromaAsync: no embeddings returned for batch starting at index {Index}", i);
+                    _logger.LogWarning(
+                        "UpsertChunksToChromaAsync: no embeddings returned for batch starting at index {Index}", i);
                     continue;
+                }
+
+                // collect embeddings (converted to float[]) in same order as batch
+                foreach (var e in embeddings)
+                {
+                    collectedEmbeddings.Add(e.ToArray());
                 }
 
                 // Prepare arrays for Chroma upsert
@@ -141,33 +157,22 @@ namespace SovereignWorkshop.Librarian.Services
                     { "title", b.Title ?? string.Empty },
                     { "sourceHash", b.SourceHash ?? string.Empty },
                     { "version", b.Version },
-                    { "timestampUtc", DateTime.UtcNow }
+                    { "timestampUtc", DateTime.UtcNow },
+                    { "text", b.Text ?? string.Empty }
                 }).ToArray();
 
                 try
                 {
-                    // Ensure collection exists and upsert
-                    var targetCollectionName = batch.First().CollectionName;
-                    if (string.IsNullOrWhiteSpace(targetCollectionName))
-                    {
-                        targetCollectionName = _defaultCollectionName;
-                    }
+                    // Determine collection identifier/name for this batch from the chunk metadata.
+                    // Use the first chunk's CollectionName as the collection for the whole batch.
+                    var collectionName = batch.FirstOrDefault()?.CollectionName ?? _configuration.GetValue<string>("Librarian:DefaultCollectionName") ?? "DefaultCollection";
 
-                    var collection = await _chroma.GetOrCreateCollectionAsync(targetCollectionName, cancellationToken)
+                    await _chroma.UpsertEmbeddingsAsync(collectionName, ids, vecs, metadatas, cancellationToken)
                         .ConfigureAwait(false);
-                    if (collection == null || string.IsNullOrWhiteSpace(collection.Id))
-                    {
-                        _logger.LogWarning(
-                            "UpsertChunksToChromaAsync: could not resolve Chroma collection for {Collection}",
-                            targetCollectionName);
-                        continue;
-                    }
 
-                    await _chroma.UpsertEmbeddingsAsync(collection.Id, ids, vecs, metadatas, cancellationToken)
-                        .ConfigureAwait(false);
                     _logger.LogInformation(
                         "UpsertChunksToChromaAsync: upserted {Count} chunks into collection {Collection}", batch.Count,
-                        collection.Name);
+                        collectionName);
                 }
                 catch (Exception ex)
                 {
@@ -175,6 +180,9 @@ namespace SovereignWorkshop.Librarian.Services
                         "UpsertChunksToChromaAsync: Chroma upsert failed for batch starting at index {Index}", i);
                 }
             }
+
+            // return the embeddings we generated for all chunks (order aligned with input "chunks" list)
+            return collectedEmbeddings;
         }
 
         public async Task<RetrieveResponse> RetrieveAsync(RetrieveRequest request,
@@ -375,12 +383,14 @@ namespace SovereignWorkshop.Librarian.Services
                     }
 
                     // If we have a RevelationItem and canonical text, chunk & persist chunks before embedding/upsert
+                    var chunksUpserted = false; // <-- track whether we've created/upserted chunks for this item
                     if (rev != null && !string.IsNullOrWhiteSpace(canonicalText))
                     {
                         try
                         {
                             var collectionName = item.CollectionName ?? rev.Part?.Book?.Title ?? "Imported";
-                            var candidates = _chunker.Chunk(canonicalText, collectionName, rev.Part?.Book?.Id, rev.PartId).ToList();
+                            var candidates = _chunker
+                                .Chunk(canonicalText, collectionName, rev.Part?.Book?.Id, rev.PartId).ToList();
                             if (candidates.Any())
                             {
                                 var chunks = candidates.Select(c => new Data.Chunk
@@ -400,20 +410,177 @@ namespace SovereignWorkshop.Librarian.Services
                                     UpdatedUtc = DateTime.UtcNow
                                 }).ToList();
 
-                                var persisted = await _repo.AddChunksAsync(chunks, cancellationToken).ConfigureAwait(false);
-                                RecordIntakeDecision($"Intake processing: created {persisted.Count} chunks for RevelationItem {rev.Id}");
+                                var persisted = await _repo.AddChunksAsync(chunks, cancellationToken)
+                                    .ConfigureAwait(false);
+                                RecordIntakeDecision(
+                                    $"Intake processing: created {persisted.Count} chunks for RevelationItem {rev.Id}");
 
-                                // Upsert chunks into Chroma in batches
-                                await UpsertChunksToChromaAsync(persisted, cancellationToken).ConfigureAwait(false);
+                                // Upsert chunks into Chroma in batches and capture the embeddings returned by the upsert helper.
+                                var persistedEmbeddings = await UpsertChunksToChromaAsync(persisted, cancellationToken)
+                                    .ConfigureAwait(false);
+
+                                // Mark that we upserted chunk-level vectors — later canonical upsert should be skipped.
+                                chunksUpserted = persisted.Count > 0;
+
+                                // --- NEW: Run Layer 1 relevance checks at chunk level for each persisted chunk ---
+                                try
+                                {
+                                    var targetCollectionName =
+                                        persisted.First().CollectionName ?? _defaultCollectionName;
+                                    var collection = await _chroma
+                                        .GetOrCreateCollectionAsync(targetCollectionName, cancellationToken)
+                                        .ConfigureAwait(false);
+                                    var collectionId = collection?.Id;
+
+                                    if (!string.IsNullOrWhiteSpace(collectionId))
+                                    {
+                                        // For each persisted chunk, use the embedding we just generated (persistedEmbeddings)
+                                        var chunksToCheck = Math.Min(persisted.Count, _layer1ChunkCheckLimit);
+                                        for (int idx = 0; idx < chunksToCheck; idx++)
+                                        {
+                                            cancellationToken.ThrowIfCancellationRequested();
+                                            var chunk = persisted[idx];
+                                            var chunkEmb = (idx < persistedEmbeddings.Count)
+                                                ? persistedEmbeddings[idx]
+                                                : null;
+                                            if (chunkEmb == null) continue;
+
+                                            // Query Chroma for top neighbors (same as before)
+                                            ChromaClient.ChromaQueryResult? qres = null;
+                                            try
+                                            {
+                                                qres = await _chroma.QueryEmbeddingsAsync(collectionId, chunkEmb,
+                                                    _queryTopK, null, cancellationToken).ConfigureAwait(false);
+                                            }
+                                            catch (Exception qex)
+                                            {
+                                                _logger.LogWarning(qex,
+                                                    "Layer1: Chroma query failed for chunk {ChunkId} in collection {Collection}",
+                                                    chunk.Id, targetCollectionName);
+                                                continue;
+                                            }
+
+                                            double maxRel = 0.0;
+                                            // If Chroma returned neighbor metadata with text, compute similarity by re-embedding those neighbor texts
+                                            if (qres?.Metadatas != null && qres.Metadatas.Count > 0 &&
+                                                qres.Metadatas[0].Count > 0)
+                                            {
+                                                var neighborTexts = new List<string>();
+                                                foreach (var md in qres.Metadatas[0])
+                                                {
+                                                    if (md is IDictionary<string, object> dict &&
+                                                        dict.TryGetValue("text", out var t) && t != null)
+                                                    {
+                                                        neighborTexts.Add(t.ToString() ?? string.Empty);
+                                                    }
+
+                                                    // stop at _queryTopK entries
+                                                    if (neighborTexts.Count >= _queryTopK) break;
+                                                }
+
+                                                if (neighborTexts.Count > 0)
+                                                {
+                                                    var neighborEmbeds = await _embeddingProvider
+                                                        .GenerateEmbeddingsAsync(neighborTexts.ToArray(),
+                                                            EmbeddingType.Query, cancellationToken)
+                                                        .ConfigureAwait(false);
+                                                    if (neighborEmbeds != null && neighborEmbeds.Count > 0)
+                                                    {
+                                                        // compute cosine similarity between chunkEmb and each neighbor embedding
+                                                        for (int n = 0; n < neighborEmbeds.Count; n++)
+                                                        {
+                                                            var nb = neighborEmbeds[n].ToArray();
+                                                            // cosine similarity
+                                                            double dot = 0, na = 0, nbNorm = 0;
+                                                            for (int k = 0; k < chunkEmb.Length && k < nb.Length; k++)
+                                                            {
+                                                                dot += (double)chunkEmb[k] * nb[k];
+                                                                na += (double)chunkEmb[k] * chunkEmb[k];
+                                                                nbNorm += (double)nb[k] * nb[k];
+                                                            }
+
+                                                            var denom = Math.Sqrt(na) * Math.Sqrt(nbNorm);
+                                                            var cosine = denom > 0 ? dot / denom : 0.0;
+                                                            if (cosine > maxRel) maxRel = cosine;
+                                                        }
+                                                    }
+                                                }
+                                            }
+
+                                            // If no neighbor text available (older upserts), fall back to distance heuristic as a last resort
+                                            if (maxRel <= 0.0 && qres?.Distances != null && qres.Distances.Count > 0 &&
+                                                qres.Distances[0].Count > 0)
+                                            {
+                                                var dists = qres.Distances[0].ToArray();
+                                                var maxDist = dists.Max();
+                                                double[] relevances;
+                                                if (maxDist > 0.5) relevances = dists.Select(d => (double)d).ToArray();
+                                                else relevances = dists.Select(d => 1.0 - (double)d).ToArray();
+                                                maxRel = relevances.Max();
+                                            }
+
+                                            // Decision: apply threshold/margin using maxRel (cosine)
+                                            var threshold = _minRelevance;
+                                            var lowerBound = Math.Max(0.0, threshold - _decisionMargin);
+                                            if (maxRel >= threshold)
+                                            {
+                                                var skipMsg =
+                                                    $"Layer1 chunk-skip: chunk {chunk.Id} (rev {rev.Id}) is similar (maxRel={maxRel:F3}) in collection {targetCollectionName}; skipping further action.";
+                                                _logger.LogInformation(skipMsg);
+                                                RecordIntakeDecision(skipMsg);
+                                                continue;
+                                            }
+                                            else if (maxRel >= lowerBound && maxRel < threshold)
+                                            {
+                                                if (rev != null && rev.Id != Guid.Empty)
+                                                {
+                                                    var dr = new DecisionRequest(rev.Id,
+                                                        rev.CanonicalText ?? string.Empty,
+                                                        targetCollectionName ?? _defaultCollectionName);
+                                                    await _decisionQueue.Writer.WriteAsync(dr, cancellationToken)
+                                                        .ConfigureAwait(false);
+                                                    _logger.LogInformation(
+                                                        "Layer1 chunk-borderline: enqueued Layer2 decision for RevelationItem {RevId} (chunk {ChunkId}, maxRel={Max:F3})",
+                                                        rev.Id, chunk.Id, maxRel);
+                                                    RecordIntakeDecision(
+                                                        $"Enqueued Layer2 decision for {rev.Id} from chunk {chunk.Id} (maxRel={maxRel:F3})");
+                                                }
+
+                                                continue;
+                                            }
+                                            else
+                                            {
+                                                _logger.LogDebug(
+                                                    "Layer1 chunk-accept: chunk {ChunkId} (rev {RevId}) accepted (maxRel={Max:F3}).",
+                                                    chunk.Id, rev?.Id, maxRel);
+                                            }
+                                        }
+                                    }
+                                }
+                                catch (Exception exLayer1)
+                                {
+                                    _logger.LogError(exLayer1,
+                                        "Layer1 chunk-level processing failed for RevelationItem {RevId}", rev.Id);
+                                }
+                                // --- END Layer1 chunk-level checks ---
                             }
                         }
                         catch (Exception ex)
                         {
-                            _logger.LogError(ex, "ProcessQueueAsync: chunking or upsert failed for RevelationItem {Id}", rev.Id);
+                            _logger.LogError(ex, "ProcessQueueAsync: chunking or upsert failed for RevelationItem {Id}",
+                                rev.Id);
                         }
                     }
 
                     // 1) Generate document embedding for the (possibly DB-sourced) canonicalText
+                    // If chunks were created & upserted above, SKIP the single canonical upsert to avoid duplicate records.
+                    if (chunksUpserted)
+                    {
+                        _logger.LogDebug("Skipping canonical single-item upsert because chunk-level upserts were performed for RevelationItem {Id}", rev?.Id);
+                        // continue processing next intake item — do not run the single-document upsert below.
+                        continue;
+                    }
+
                     var embeddings = await _embeddingProvider.GenerateEmbeddingsAsync(
                         new[] { canonicalText ?? string.Empty },
                         EmbeddingType.Document,
@@ -495,12 +662,33 @@ namespace SovereignWorkshop.Librarian.Services
                             }
                             // End debug logging
 
-                            // Compute max relevance across returned distances
+                            // Compute max relevance across returned distances (handle whether Chroma returned
+                            // distances or similarities).
                             double maxRelevance = 0.0;
                             if (queryResult?.Distances != null && queryResult.Distances.Count > 0 && queryResult.Distances[0].Count > 0)
                             {
-                                var dists = queryResult.Distances[0];
-                                var relevances = dists.Select(d => 1.0 - d).ToArray();
+                                var dists = queryResult.Distances[0].ToArray();
+                                // Log raw distances for debugging
+                                _logger.LogDebug("Chroma debug: raw distances for collection {Collection}: {DistancesRaw}", item.CollectionName, string.Join(",", dists.Select(d => d.ToString("F6"))));
+
+                                // Heuristic: if distances look like "similarities" (values high near 1.0),
+                                // use them directly as relevance. Otherwise treat as distances and compute 1 - d.
+                                // Choose "similarities" when max distance value is > 0.5 (typical similarity range).
+                                var maxDist = dists.Max();
+                                double[] relevances;
+                                if (maxDist > 0.5)
+                                {
+                                    // Chroma returned similarities (higher is more similar)
+                                    relevances = dists.Select(d => (double)d).ToArray();
+                                    _logger.LogDebug("Chroma debug: interpreting returned numbers as similarities (max={Max})", maxDist);
+                                }
+                                else
+                                {
+                                    // Chroma returned distances (lower = more similar), convert to relevance
+                                    relevances = dists.Select(d => 1.0 - (double)d).ToArray();
+                                    _logger.LogDebug("Chroma debug: interpreting returned numbers as distances (max={Max}); converting with 1.0 - distance", maxDist);
+                                }
+
                                 maxRelevance = relevances.Max();
                                 _logger.LogDebug("Chroma query distances for collection {Collection}: {Distances}. Computed relevances: {Relevances}. MaxRelevance={Max}",
                                     item.CollectionName, string.Join(",", dists.Select(d => d.ToString("F6"))),
@@ -509,8 +697,7 @@ namespace SovereignWorkshop.Librarian.Services
                             }
                             else
                             {
-                                _logger.LogDebug("Chroma query returned no distances for collection {Collection}.",
-                                    item.CollectionName);
+                                _logger.LogDebug("Chroma query returned no distances for collection {Collection}.", item.CollectionName);
                             }
 
                             // Decide threshold from configuration
