@@ -50,13 +50,23 @@ namespace SovereignWorkshop.Librarian.Tests
             var id = Guid.NewGuid();
             await queue.Writer.WriteAsync(new DecisionRequest(id, "ctx", "col"));
 
-            // wait a little for the worker to process
-            await Task.Delay(800);
+            // Wait up to a short timeout for the worker to call the fake decision service.
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var found = false;
+            while (sw.ElapsedMilliseconds < 3000)
+            {
+                if (fake.CalledIds.Contains(id))
+                {
+                    found = true;
+                    break;
+                }
+
+                await Task.Delay(50);
+            }
 
             // stop the worker
             await worker.StopAsync(CancellationToken.None);
-
-            Assert.Contains(id, fake.CalledIds);
+            Assert.True(found, "DecisionBackgroundWorker did not process the queued request within the timeout.");
         }
     }
 }
