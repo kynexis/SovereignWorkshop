@@ -363,16 +363,18 @@ namespace SovereignWorkshop.Librarian.Controllers
                         var persisted = await _repo.AddOrUpdateChunksAsync(new[] { chunk }, cancellationToken)
                             .ConfigureAwait(false);
 
-                        // Enqueue embedding/upsert for the created revelation item (re-use existing admin/process pattern)
-                        var intake = new IntakeRequest
+                        if (!createdRevs.Contains(rev.Id))
                         {
-                            SummaryCandidate = string.Empty,
-                            CollectionName = collectionName,
-                            SourceId = rev.Id.ToString(),
-                            MetadataJson = "{}"
-                        };
-                        await _service.EnqueueIntakeAsync(intake, cancellationToken).ConfigureAwait(false);
-                        createdRevs.Add(rev.Id);
+                            var intake = new IntakeRequest
+                            {
+                                SummaryCandidate = string.Empty,
+                                CollectionName = collectionName,
+                                SourceId = rev.Id.ToString(),
+                                MetadataJson = "{}"
+                            };
+                            await _service.EnqueueIntakeAsync(intake, cancellationToken).ConfigureAwait(false);
+                            createdRevs.Add(rev.Id);
+                        }
                     }
                 }
             }

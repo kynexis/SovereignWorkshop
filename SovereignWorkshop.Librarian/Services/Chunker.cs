@@ -61,8 +61,8 @@ namespace SovereignWorkshop.Librarian.Services
             var doc = Markdown.Parse(canonicalText, _pipeline);
 
             // Partition by book headings and then parts/sections
-            // SplitByBook now returns List<(string Title, IEnumerable<Block> Blocks, string? Preamble)>
-            var books = SplitByBook(doc);
+            // Pass collectionName so SplitByBook can use it as the default book title when no H3 headings are present.
+            var books = SplitByBook(doc, collectionName);
             foreach (var bookSlice in books)
             {
                 var bookTitle = bookSlice.Title ?? collectionName;
@@ -369,12 +369,13 @@ namespace SovereignWorkshop.Librarian.Services
                 return sections;
             }
 
-            // Fallback: split by headings (level 5/4)
+            // Fallback: split by headings — only treat H5 (and H6) as section boundaries.
+            // We intentionally do NOT split on H4 because H4 is used by SplitByPart as the Part boundary.
             var current = new List<Block>();
             string? currTitle = null;
             foreach (var b in partBlocks)
             {
-                if (b is HeadingBlock hb && (hb.Level >= 4 && hb.Level <= 5))
+                if (b is HeadingBlock hb && (hb.Level >= 5 && hb.Level <= 6))
                 {
                     if (current.Count > 0)
                     {
@@ -405,7 +406,7 @@ namespace SovereignWorkshop.Librarian.Services
         }
 
         // Return value includes optional Book preamble (H5) detected immediately after the H3 book heading.
-        private static List<BookSlice> SplitByBook(MarkdownDocument doc)
+        private static List<BookSlice> SplitByBook(MarkdownDocument doc, string defaultTitle)
         {
             // Identify H3 headings that include "Book" or "Genesis Document" as book separators
             // We return BookSlice records (Title, Blocks, Preamble)
@@ -413,7 +414,8 @@ namespace SovereignWorkshop.Librarian.Services
 
             var enumerated = doc.ToList();
             var current = new List<Block>();
-            string currentTitle = "Default Book";
+            // Start with the provided defaultTitle so chunk headers use the incoming collection name when no H3 exists.
+            string currentTitle = string.IsNullOrWhiteSpace(defaultTitle) ? "Default Book" : defaultTitle;
             string? currentPreamble = null;
 
             foreach (var block in enumerated)
