@@ -26,10 +26,16 @@ namespace SovereignWorkshop.Librarian.Services
         private readonly LibrarianDbContext _db;
         private readonly IEmbeddingProvider _embeddingProvider;
         private readonly ChromaClient _chroma;
+        private readonly IHostEnvironment _env;
+
+        // Diagnostic counter for how many times EvaluateAsync aborted due to missing collection/chunk context.
+        // Use Interlocked to update so it's safe across threads.
+        private static long _decisionAbortMissingCollectionCount = 0;
 
         public LibrarianDecisionService(IHttpClientFactory httpFactory, IConfiguration cfg,
             ILogger<LibrarianDecisionService> logger, LibrarianRepository repo, LibrarianDbContext db,
-            IEmbeddingProvider embeddingProvider, ChromaClient chroma)
+            IEmbeddingProvider embeddingProvider, ChromaClient chroma, IHostEnvironment env)
+
         {
             _httpFactory = httpFactory;
             _cfg = cfg;
@@ -38,6 +44,7 @@ namespace SovereignWorkshop.Librarian.Services
             _db = db;
             _embeddingProvider = embeddingProvider ?? throw new ArgumentNullException(nameof(embeddingProvider));
             _chroma = chroma ?? throw new ArgumentNullException(nameof(chroma));
+            _env = env ?? throw new ArgumentNullException(nameof(env));
         }
 
         public async Task<DecisionResult> EvaluateAsync(Guid revelationItemId, string contextText,
@@ -75,9 +82,21 @@ namespace SovereignWorkshop.Librarian.Services
                     {
                         canonical = rev.CanonicalText;
                     }
-
-                    // determine collection name to query for neighbors: prefer the one on the Revelation->Part->Book chain
-                    collectionName = rev.Part?.Book?.Title ?? collectionName;
+                    // Prefer collection name stored on chunks belonging to this revelation.
+                    // If caller provided a chunkId we'll prefer that chunk (handled below), otherwise read first chunk for the revelation.
+                    try
+                    {
+                        var chunksForRev = await _repo.GetChunksForRevelationAsync(rev.Id, cancellationToken).ConfigureAwait(false);
+                        var firstChunk = chunksForRev?.FirstOrDefault();
+                        if (firstChunk != null && !string.IsNullOrWhiteSpace(firstChunk.CollectionName))
+                        {
+                            collectionName = firstChunk.CollectionName;
+                        }
+                    }
+                    catch (Exception exInner)
+                    {
+                        _logger.LogDebug(exInner, "LibrarianDecisionService: failed to read chunks for RevelationItem {Id}", rev.Id);
+                    }
                 }
             }
             catch (Exception ex)
@@ -85,13 +104,49 @@ namespace SovereignWorkshop.Librarian.Services
                 _logger.LogDebug(ex, "LibrarianDecisionService: could not load RevelationItem {Id} for contextual neighbors.", revelationItemId);
             }
 
+            // CRITICAL: require a valid collectionName coming from chunk metadata.
+            // If we cannot determine the Chroma collection (from chunk metadata), abort — the Librarian cannot safely make decisions without real neighbor data.
+            if (string.IsNullOrWhiteSpace(collectionName))
+            {
+                var msg =
+                    $"LibrarianDecisionService: cannot determine Chroma collection for RevelationItem {revelationItemId}; aborting decision (needs human review).";
+                _logger.LogError(msg);
+                
+                // Increment diagnostic counter so we can observe how often this happens.
+                Interlocked.Increment(ref _decisionAbortMissingCollectionCount);
+                
+                // Return conservative result without calling the LLM or persisting an ArchivalDecision row.
+                return new DecisionResult
+                {
+                    Action = DecisionAction.NeedsHumanReview,
+                    Reasoning = "Missing chunk/collection context; cannot perform automated decision safely."
+                };
+            }
+
             // Build a richer context using canonical + top neighbors from Chroma (if available).
-            var contextBuilder = new StringBuilder();
-            contextBuilder.AppendLine("Candidate Revelation:");
-            contextBuilder.AppendLine(canonical ?? string.Empty);
-            contextBuilder.AppendLine();
-            contextBuilder.AppendLine("----");
-            contextBuilder.AppendLine("Nearby existing contexts (from vector DB):");
+            var neighborsBuilder = new StringBuilder();
+            neighborsBuilder.AppendLine("Nearby existing contexts (from vector DB):");
+            
+            // If a specific chunkId was provided, prefer its collectionName and text for neighbor lookup/context
+            if (chunkId.HasValue)
+            {
+                try
+                {
+                    var chunk = await _repo.GetChunkAsync(chunkId.Value, cancellationToken).ConfigureAwait(false);
+                    if (chunk != null)
+                    {
+                        if (!string.IsNullOrWhiteSpace(chunk.CollectionName))
+                            collectionName = chunk.CollectionName;
+                        // Use chunk text as the most-relevant canonical snippet for neighbor-query/prompt
+                        if (!string.IsNullOrWhiteSpace(chunk.Text))
+                            canonical = chunk.Text;
+                    }
+                }
+                catch (Exception exChunk)
+                {
+                    _logger.LogDebug(exChunk, "LibrarianDecisionService: failed to load chunk {ChunkId}", chunkId);
+                }
+            }
 
             try
             {
@@ -122,7 +177,7 @@ namespace SovereignWorkshop.Librarian.Services
                                 if (md is IDictionary<string, object> dict && dict.TryGetValue("text", out var t) &&
                                     t != null)
                                 {
-                                    contextBuilder.AppendLine($"- Neighbor[{n}]: {t.ToString()?.Trim()}");
+                                    neighborsBuilder.AppendLine($"- Neighbor[{n}]: {t.ToString()?.Trim()}");
                                 }
                             }
                         }
@@ -134,10 +189,10 @@ namespace SovereignWorkshop.Librarian.Services
                 _logger.LogDebug(ex, "LibrarianDecisionService: failed to fetch neighbor context from Chroma for {Collection}", collectionName);
             }
 
-            var fullContext = contextBuilder.ToString();
+            var neighborsText = neighborsBuilder.ToString();
 
-            // Build a compact prompt — for production, load from a prompt template under Docs/
-            var prompt = BuildPrompt(fullContext);
+            // Build a compact prompt using canonical + neighbors (separate slots).
+            var prompt = BuildPrompt(canonical ?? string.Empty, neighborsText);
 
             var requestPayload = new
             {
@@ -318,20 +373,71 @@ namespace SovereignWorkshop.Librarian.Services
                 _ => DecisionAction.NeedsHumanReview
             };
         }
+        
+        // Helper accessor used by diagnostics controller to read the in-memory abort counter.
+        public static long GetMissingCollectionAbortCount() => Interlocked.Read(ref _decisionAbortMissingCollectionCount);
 
-        private string BuildPrompt(string context)
+        private string BuildPrompt(string canonical, string neighbors)
         {
-            // Short built-in prompt. For production, load a prompt file from Docs/ and use a more structured output (JSON).
-            var sb = new StringBuilder();
-            sb.AppendLine("You are the Librarian assistant. Decide whether the provided revelation should be archived, merged into existing material, appended, rejected, or flagged for human review.");
-            sb.AppendLine();
-            sb.AppendLine("Output MUST be a JSON object with keys: decision (Accept|Reject|Merge|Append|NeedsHumanReview) and reasoning (short string).");
-            sb.AppendLine();
-            sb.AppendLine("Context:");
-            sb.AppendLine(context);
-            sb.AppendLine();
-            sb.AppendLine("Provide concise, factual reasoning. Default to lenient: only reject if clearly redundant or irrelevant. Favor 'Accept' or 'Merge' when in doubt.");
-            return sb.ToString();
+            // Prefer an external prompt file (Docs/LibrarianDecisionPrompt.md) with explicit tokens:
+            // {{CANONICAL}} and {{NEIGHBORS}}. If file is missing, fall back to the inline prompt.
+            try
+            {
+                var contentRoot = _env.ContentRootPath ?? AppContext.BaseDirectory;
+                var promptPath = Path.Combine(contentRoot, "Docs", "LibrarianDecisionPrompt.md");
+                if (File.Exists(promptPath))
+                {
+                    // If explicit tokens present, replace them.
+                    var md = File.ReadAllText(promptPath);
+                    if (md.Contains("{{CANONICAL}}") || md.Contains("{{NEIGHBORS}}"))
+                    {
+                        md = md.Replace("{{CANONICAL}}", canonical ?? string.Empty);
+                        md = md.Replace("{{NEIGHBORS}}", neighbors ?? string.Empty);
+                        return md;
+                    }
+
+                    // If no explicit tokens, try to insert at a "Context:" marker by combining canonical+neighbors.
+                    var marker = "Context:";
+                    var idx = md.IndexOf(marker, StringComparison.OrdinalIgnoreCase);
+                    if (idx >= 0)
+                    {
+                        var before = md.Substring(0, idx + marker.Length);
+                        var after = md.Substring(idx + marker.Length);
+                        var combined = new StringBuilder();
+                        combined.AppendLine("Canonical:");
+                        combined.AppendLine(canonical ?? string.Empty);
+                        combined.AppendLine();
+                        combined.AppendLine(neighbors ?? string.Empty);
+                        return before + "\n\n" + combined.ToString() + "\n\n" + after;
+                    }
+
+                    // Fallback: append combined block at the end
+                    return md + "\n\nCanonical:\n" + (canonical ?? string.Empty) + "\n\n" + (neighbors ?? string.Empty);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex,
+                    "BuildPrompt: failed to load external prompt file; falling back to inline prompt.");
+            }
+
+            // Inline fallback prompt (keeps previous behavior if Docs file not present)
+            var sbFallback = new StringBuilder();
+            sbFallback.AppendLine(
+                "You are the Librarian assistant. Decide whether the provided revelation should be archived, merged into existing material, appended, rejected, or flagged for human review.");
+            sbFallback.AppendLine();
+            sbFallback.AppendLine(
+                "Output MUST be a JSON object with keys: decision (Accept|Reject|Merge|Append|NeedsHumanReview) and reasoning (short string).");
+            sbFallback.AppendLine();
+            sbFallback.AppendLine("Canonical:");
+            sbFallback.AppendLine(canonical ?? string.Empty);
+            sbFallback.AppendLine();
+            sbFallback.AppendLine("Nearby contexts:");
+            sbFallback.AppendLine(neighbors ?? string.Empty);
+            sbFallback.AppendLine();
+            sbFallback.AppendLine(
+                "Provide concise, factual reasoning. Default to lenient: only reject if clearly redundant or irrelevant. Favor 'Accept' or 'Merge' when in doubt.");
+            return sbFallback.ToString();
         }
     }
 }

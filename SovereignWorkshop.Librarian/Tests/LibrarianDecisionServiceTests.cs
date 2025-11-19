@@ -132,8 +132,9 @@ namespace SovereignWorkshop.Librarian.Tests
             var repo = provider.GetRequiredService<LibrarianRepository>();
             var emb = provider.GetRequiredService<IEmbeddingProvider>();
             var chroma = provider.GetRequiredService<ChromaClient>();
+            var env = provider.GetRequiredService<IHostEnvironment>();
 
-            var svc = new LibrarianDecisionService(httpFactory, cfg, logger, repo, db, emb, chroma);
+            var svc = new LibrarianDecisionService(httpFactory, cfg, logger, repo, db, emb, chroma, env);
 
             // Call EvaluateAsync with chunkId
             var res = await svc.EvaluateAsync(revId, "candidate context", chunkId, CancellationToken.None);
@@ -187,8 +188,9 @@ namespace SovereignWorkshop.Librarian.Tests
             var repo = provider.GetRequiredService<LibrarianRepository>();
             var emb = provider.GetRequiredService<IEmbeddingProvider>();
             var chroma = provider.GetRequiredService<ChromaClient>();
+            var env = provider.GetRequiredService<IHostEnvironment>();
 
-            var svc = new LibrarianDecisionService(httpFactory, cfg, logger, repo, db, emb, chroma);
+            var svc = new LibrarianDecisionService(httpFactory, cfg, logger, repo, db, emb, chroma, env);
 
             // Call EvaluateAsync without chunkId (null)
             var res = await svc.EvaluateAsync(revId, "candidate context no chunk", null, CancellationToken.None);

@@ -38,6 +38,16 @@ namespace SovereignWorkshop.Librarian.Controllers
             var list = svc.GetRecentIntakeDecisions();
             return Ok(new { recentIntakeDecisions = list });
         }
+        
+        // NEW: expose a simple diagnostic endpoint that returns the number of LibrarianDecisionService aborts
+        // due to missing Chroma collection/chunk context.
+        [HttpGet("decision-failures")]
+        public IActionResult GetDecisionFailureCount()
+        {
+            // Read the static counter from the service class
+            long count = SovereignWorkshop.Librarian.Services.LibrarianDecisionService.GetMissingCollectionAbortCount();
+            return Ok(new { missingCollectionAbortCount = count });
+        }
 
         // POST /api/v1/debug/compare
         // Body: { "a": "text A", "b": "text B" }
