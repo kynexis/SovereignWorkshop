@@ -16,7 +16,8 @@ namespace SovereignWorkshop.Librarian.Tests
     {
         public ConcurrentBag<Guid> CalledIds { get; } = new();
 
-        public Task<DecisionResult> EvaluateAsync(Guid revelationItemId, string contextText, CancellationToken cancellationToken = default)
+        public Task<DecisionResult> EvaluateAsync(Guid revelationItemId, string contextText, Guid? chunkId = null,
+            CancellationToken cancellationToken = default)
         {
             CalledIds.Add(revelationItemId);
             return Task.FromResult(new DecisionResult { Action = DecisionAction.Accept, Reasoning = "fake", RawModelResponse = "{}" });
