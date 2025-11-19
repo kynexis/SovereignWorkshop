@@ -21,15 +21,17 @@ namespace SovereignWorkshop.Librarian.Controllers
         private readonly Data.LibrarianDbContext _db;
         private readonly IChunker _chunker;
         private readonly LibrarianRepository _repo;
+        private readonly IDecisionQueue _decisionQueue;
 
         public LibrarianController(ILibrarianService service, ILogger<LibrarianController> logger,
-            Data.LibrarianDbContext db, IChunker chunker, LibrarianRepository repo)
+            Data.LibrarianDbContext db, IChunker chunker, LibrarianRepository repo, IDecisionQueue decisionQueue)
         {
             _service = service;
             _logger = logger;
             _db = db;
             _chunker = chunker;
             _repo = repo;
+            _decisionQueue = decisionQueue;
         }
 
         [HttpGet("health")]
@@ -136,22 +138,11 @@ namespace SovereignWorkshop.Librarian.Controllers
             return Accepted(new { id = rev.Id });
         }
 
-        [HttpGet("diagnostics/intake-history")]
-        public IActionResult GetIntakeHistory()
-        {
-            var svc = HttpContext.RequestServices.GetService(typeof(ILibrarianService)) as ILibrarianService;
-            if (svc == null)
-            {
-                return StatusCode(500, new { error = "Diagnostics not available: ILibrarianService not resolvable." });
-            }
-
-            var list = svc.GetRecentIntakeDecisions();
-            return Ok(new { recentIntakeDecisions = list });
-        }
-
-        // Admin: force processing of a single RevelationItem by Id (handy for debugging)
+        // Admin: force processing of a single RevelationItem by Id
+        // allow forcing a Layer2 decision directly via ?forceDecision=true
         [HttpPost("admin/process/{id:guid}")]
-        public async Task<IActionResult> ProcessRevelationItem([FromRoute] Guid id, CancellationToken cancellationToken)
+        public async Task<IActionResult> ProcessRevelationItem([FromRoute] Guid id,
+            [FromQuery] bool forceDecision = false, CancellationToken cancellationToken = default)
         {
             // Guard: ensure admin seeding/ops enabled in config for dev
             var enabled = _db.GetService<IConfiguration>().GetValue<bool?>("Admin:EnableSeedingEndpoint") ?? false;
@@ -165,6 +156,15 @@ namespace SovereignWorkshop.Librarian.Controllers
             if (rev == null)
             {
                 return NotFound(new { error = $"RevelationItem {id} not found." });
+            }
+
+            if (forceDecision)
+            {
+                // Immediately enqueue a Layer2 decision request for this RevelationItem.
+                var collectionName = rev.Part?.Book?.Title ?? "Imported";
+                var decisionReq = new DecisionRequest(rev.Id, rev.CanonicalText ?? string.Empty, collectionName);
+                await _decisionQueue.Writer.WriteAsync(decisionReq, cancellationToken).ConfigureAwait(false);
+                return Accepted(new { message = "Layer2 decision enqueued (forced)", id = rev.Id });
             }
 
             // Create an intake request that references the canonical DB entry and enqueue it.
@@ -187,11 +187,79 @@ namespace SovereignWorkshop.Librarian.Controllers
                 MetadataJson = "{}"
             };
 
-
             await _service.EnqueueIntakeAsync(intake, cancellationToken).ConfigureAwait(false);
             return Accepted(new { message = "Processing enqueued", id = rev.Id });
         }
 
+        // Admin: force processing of multiple RevelationItems by Ids (body: array of GUIDs).
+        // Example: POST /api/v1/admin/process-bulk  with JSON body ["guid1","guid2"]
+        [HttpPost("admin/process-bulk")]
+        public async Task<IActionResult> ProcessMultipleRevelationItems([FromBody] Guid[] ids,
+            [FromQuery] bool forceDecision = true, CancellationToken cancellationToken = default)
+        {
+            var enabled = _db.GetService<IConfiguration>().GetValue<bool?>("Admin:EnableSeedingEndpoint") ?? false;
+            if (!enabled)
+            {
+                return StatusCode(403, new { error = "Admin endpoints disabled in configuration." });
+            }
+
+            if (ids == null || ids.Length == 0)
+            {
+                return BadRequest(new { error = "Request body must contain an array of RevelationItem GUIDs." });
+            }
+
+            var results = new List<object>();
+            foreach (var id in ids)
+            {
+                try
+                {
+                    var rev = await _db.RevelationItems.AsNoTracking()
+                        .FirstOrDefaultAsync(r => r.Id == id, cancellationToken);
+                    if (rev == null)
+                    {
+                        results.Add(new { id, status = "NotFound" });
+                        continue;
+                    }
+
+                    if (forceDecision)
+                    {
+                        var collectionName = rev.Part?.Book?.Title ?? "Imported";
+                        var decisionReq =
+                            new DecisionRequest(rev.Id, rev.CanonicalText ?? string.Empty, collectionName);
+                        await _decisionQueue.Writer.WriteAsync(decisionReq, cancellationToken).ConfigureAwait(false);
+                        results.Add(new { id, status = "DecisionEnqueued" });
+                    }
+                    else
+                    {
+                        var bookTitle = "Imported";
+                        if (rev.PartId != Guid.Empty)
+                        {
+                            var book = await _db.Books.FirstOrDefaultAsync(b => b.Id == rev.PartId, cancellationToken);
+                            if (book != null) bookTitle = book.Title ?? bookTitle;
+                        }
+
+                        var intake = new IntakeRequest
+                        {
+                            SummaryCandidate = string.Empty,
+                            CollectionName = bookTitle,
+                            SourceId = rev.Id.ToString(),
+                            MetadataJson = "{}"
+                        };
+                        await _service.EnqueueIntakeAsync(intake, cancellationToken).ConfigureAwait(false);
+                        results.Add(new { id, status = "IntakeEnqueued" });
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "ProcessMultipleRevelationItems: failed for {Id}", id);
+                    results.Add(new { id, status = "Error", error = ex.Message });
+                }
+            }
+
+            return Accepted(new { results });
+        }
+        
+        // Admin: force processing of all RevelationItems in the database.
         [HttpPost("admin/seed")]
         [Consumes("multipart/form-data")]
         public async Task<IActionResult> SeedFromFile([FromForm] SeedFileRequest request,

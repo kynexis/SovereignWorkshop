@@ -7,6 +7,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Librarian.Chroma;
 using SovereignWorkshop.Librarian.Interfaces;
+using SovereignWorkshop.Librarian.Services;
 
 namespace SovereignWorkshop.Librarian.Controllers
 {
@@ -23,6 +24,19 @@ namespace SovereignWorkshop.Librarian.Controllers
             _emb = emb;
             _chroma = chroma;
             _logger = logger;
+        }
+        
+        [HttpGet("intake-history")]
+        public IActionResult GetIntakeHistory()
+        {
+            var svc = HttpContext.RequestServices.GetService(typeof(ILibrarianService)) as ILibrarianService;
+            if (svc == null)
+            {
+                return StatusCode(500, new { error = "Diagnostics not available: ILibrarianService not resolvable." });
+            }
+
+            var list = svc.GetRecentIntakeDecisions();
+            return Ok(new { recentIntakeDecisions = list });
         }
 
         // POST /api/v1/debug/compare
