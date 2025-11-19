@@ -162,7 +162,7 @@ namespace SovereignWorkshop.Librarian.Controllers
             {
                 // Immediately enqueue a Layer2 decision request for this RevelationItem.
                 var collectionName = rev.Part?.Book?.Title ?? "Imported";
-                var decisionReq = new DecisionRequest(rev.Id, rev.CanonicalText ?? string.Empty, collectionName);
+                var decisionReq = new DecisionRequest(rev.Id, rev.CanonicalText ?? string.Empty, collectionName, null);
                 await _decisionQueue.Writer.WriteAsync(decisionReq, cancellationToken).ConfigureAwait(false);
                 return Accepted(new { message = "Layer2 decision enqueued (forced)", id = rev.Id });
             }

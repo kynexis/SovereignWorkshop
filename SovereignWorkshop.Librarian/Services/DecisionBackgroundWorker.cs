@@ -41,7 +41,7 @@ namespace SovereignWorkshop.Librarian.Services
                     var decisionService = scope.ServiceProvider.GetRequiredService<ILibrarianDecisionService>();
 
                     // Call the DecisionService (this persists an ArchivalDecision row)
-                    var result = await decisionService.EvaluateAsync(req.RevelationItemId, req.ContextText, stoppingToken).ConfigureAwait(false);
+                    var result = await decisionService.EvaluateAsync(req.RevelationItemId, req.ContextText, req.ChunkId, stoppingToken).ConfigureAwait(false);
                     _logger.LogInformation("DecisionBackgroundWorker: decision for {Id} => {Action}", req.RevelationItemId, result.Action);
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)

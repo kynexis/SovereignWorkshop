@@ -6,7 +6,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using SovereignWorkshop.Librarian.Chroma;
 using SovereignWorkshop.Librarian.Data;
+using SovereignWorkshop.Librarian.Interfaces;
 using SovereignWorkshop.Librarian.Repositories;
 
 namespace SovereignWorkshop.Librarian.Services
@@ -22,18 +24,24 @@ namespace SovereignWorkshop.Librarian.Services
         private readonly ILogger<LibrarianDecisionService> _logger;
         private readonly LibrarianRepository _repo;
         private readonly LibrarianDbContext _db;
+        private readonly IEmbeddingProvider _embeddingProvider;
+        private readonly ChromaClient _chroma;
 
         public LibrarianDecisionService(IHttpClientFactory httpFactory, IConfiguration cfg,
-            ILogger<LibrarianDecisionService> logger, LibrarianRepository repo, LibrarianDbContext db)
+            ILogger<LibrarianDecisionService> logger, LibrarianRepository repo, LibrarianDbContext db,
+            IEmbeddingProvider embeddingProvider, ChromaClient chroma)
         {
             _httpFactory = httpFactory;
             _cfg = cfg;
             _logger = logger;
             _repo = repo;
             _db = db;
+            _embeddingProvider = embeddingProvider ?? throw new ArgumentNullException(nameof(embeddingProvider));
+            _chroma = chroma ?? throw new ArgumentNullException(nameof(chroma));
         }
 
         public async Task<DecisionResult> EvaluateAsync(Guid revelationItemId, string contextText,
+            Guid? chunkId = null,
             CancellationToken cancellationToken = default)
         {
             var result = new DecisionResult
@@ -55,13 +63,88 @@ namespace SovereignWorkshop.Librarian.Services
 
             var client = _httpFactory.CreateClient("Ollama.Archivist");
 
+            // Resolve the canonical item and (optionally) gather nearby context from Chroma to inject into the prompt.
+            string canonical = contextText ?? string.Empty;
+            string collectionName = _cfg.GetValue<string>("Librarian:DefaultCollectionName") ?? "DefaultCollection";
+            try
+            {
+                var rev = await _repo.GetRevelationItemAsync(revelationItemId, cancellationToken).ConfigureAwait(false);
+                if (rev != null)
+                {
+                    if (string.IsNullOrWhiteSpace(canonical) && !string.IsNullOrWhiteSpace(rev.CanonicalText))
+                    {
+                        canonical = rev.CanonicalText;
+                    }
+
+                    // determine collection name to query for neighbors: prefer the one on the Revelation->Part->Book chain
+                    collectionName = rev.Part?.Book?.Title ?? collectionName;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "LibrarianDecisionService: could not load RevelationItem {Id} for contextual neighbors.", revelationItemId);
+            }
+
+            // Build a richer context using canonical + top neighbors from Chroma (if available).
+            var contextBuilder = new StringBuilder();
+            contextBuilder.AppendLine("Candidate Revelation:");
+            contextBuilder.AppendLine(canonical ?? string.Empty);
+            contextBuilder.AppendLine();
+            contextBuilder.AppendLine("----");
+            contextBuilder.AppendLine("Nearby existing contexts (from vector DB):");
+
+            try
+            {
+                // Create an embedding for the canonical text and query Chroma for neighbors.
+                var emb = await _embeddingProvider
+                    .GenerateEmbeddingsAsync(new[] { canonical ?? string.Empty }, EmbeddingType.Query,
+                        cancellationToken).ConfigureAwait(false);
+                var qvec = emb?.FirstOrDefault().ToArray() ?? Array.Empty<float>();
+                if (qvec.Length > 0)
+                {
+                    // Resolve collection via Chroma client (GetOrCreate returns ChromaCollection with Id)
+                    var chromaColl = await _chroma.GetOrCreateCollectionAsync(collectionName, cancellationToken)
+                        .ConfigureAwait(false);
+                    var chromaCollectionId = chromaColl?.Id;
+                    if (!string.IsNullOrWhiteSpace(chromaCollectionId))
+                    {
+                        // use same IntakeTopK as configured
+                        var topK = _cfg.GetValue<int?>("Librarian:IntakeTopK") ?? 10;
+                        var qres = await _chroma
+                            .QueryEmbeddingsAsync(chromaCollectionId, qvec, topK, null, cancellationToken)
+                            .ConfigureAwait(false);
+                        if (qres?.Metadatas != null && qres.Metadatas.Count > 0 && qres.Metadatas[0].Count > 0)
+                        {
+                            int n = 0;
+                            foreach (var md in qres.Metadatas[0])
+                            {
+                                if (n++ >= topK) break;
+                                if (md is IDictionary<string, object> dict && dict.TryGetValue("text", out var t) &&
+                                    t != null)
+                                {
+                                    contextBuilder.AppendLine($"- Neighbor[{n}]: {t.ToString()?.Trim()}");
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "LibrarianDecisionService: failed to fetch neighbor context from Chroma for {Collection}", collectionName);
+            }
+
+            var fullContext = contextBuilder.ToString();
+
             // Build a compact prompt — for production, load from a prompt template under Docs/
-            var prompt = BuildPrompt(contextText);
+            var prompt = BuildPrompt(fullContext);
 
             var requestPayload = new
             {
                 model = model,
                 prompt = prompt,
+                // Force synchronous single response (no streaming) for easier parsing and storage.
+                stream = false,
                 // Keep the call short: we only need reasoning + structured decision
                 max_tokens = 512,
                 temperature = 0.2
@@ -123,7 +206,7 @@ namespace SovereignWorkshop.Librarian.Services
                 var decision = new ArchivalDecision
                 {
                     Id = Guid.NewGuid(),
-                    ChunkId = null, // optionally set if you have a chunk in scope
+                    ChunkId = chunkId, // optionally set if caller provided a chunk id
                     RevelationItemId = revelationItemId,
                     Decision = result.Action.ToString(),        // map to ArchivalDecision.Decision
                     Reason = string.IsNullOrWhiteSpace(result.Reasoning) ? "No concise reasoning produced." : result.Reasoning,

@@ -586,9 +586,11 @@ namespace SovereignWorkshop.Librarian.Services
                                             {
                                                 if (rev != null && rev.Id != Guid.Empty)
                                                 {
+                                                    // Enqueue a DecisionRequest for this RevelationItem and include the chunk id that triggered the borderline decision.
                                                     var dr = new DecisionRequest(rev.Id,
                                                         rev.CanonicalText ?? string.Empty,
-                                                        targetCollectionName ?? _defaultCollectionName);
+                                                        targetCollectionName ?? _defaultCollectionName,
+                                                        chunk.Id);
                                                     await _decisionQueue.Writer.WriteAsync(dr, cancellationToken)
                                                         .ConfigureAwait(false);
                                                     _logger.LogInformation(
