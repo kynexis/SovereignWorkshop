@@ -1,4 +1,6 @@
-namespace SovereignWorkshopServer.Interfaces;
+using Mscc.GenerativeAI;
+
+namespace SovereignWorkshop.Chat.Interfaces;
 
 /// <summary>
 /// Abstraction for clients that can produce an accurate token count for a vendor-specific
@@ -11,5 +13,5 @@ public interface ITokenCountingClient
     /// This method intentionally uses the vendor request type so adapters can provide accurate counts;
     /// callers that want vendor-agnostic behavior should use ILLMClient.CountTokensForMessagesAsync instead.
     /// </summary>
-    Task<int> CountTokensAsync(Mscc.GenerativeAI.GenerateContentRequest request, CancellationToken cancellationToken = default);
+    Task<int> CountTokensAsync(GenerateContentRequest request, CancellationToken cancellationToken = default);
 }

@@ -1,7 +1,4 @@
-using System.Collections.Generic;
-using SovereignWorkshopServer.Data.Entities;
-
-namespace SovereignWorkshopServer.Storage;
+namespace SovereignWorkshop.Chat.Storage;
 
 public sealed record AttachmentMetadata(string Id, string FileName, string ContentType, string RelativePath, long Size, Guid? SessionId);
 

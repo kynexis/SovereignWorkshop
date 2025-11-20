@@ -1,11 +1,10 @@
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
 using System.Text.RegularExpressions;
-using MEA = Microsoft.Extensions.AI;
 using Mscc.GenerativeAI;
+using MEA = Microsoft.Extensions.AI;
 
-namespace SovereignWorkshopServer.Services.Adapters;
+namespace SovereignWorkshop.Chat.Adapters;
 
 public sealed class GeminiEmbeddingGenerator : MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>, IDisposable
 {

@@ -1,10 +1,9 @@
 using System.Collections.Concurrent;
 using System.Security.Cryptography;
 using System.Text;
-using System.Linq;
 using Mscc.GenerativeAI;
 
-namespace SovereignWorkshopServer.Utils.Converters;
+namespace SovereignWorkshop.Chat.Utils.Converters;
 
 public static class GoogleTokenCounter
 {

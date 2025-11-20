@@ -1,8 +1,7 @@
-using System;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 
-namespace SovereignWorkshopServer.Utils.Converters;
+namespace SovereignWorkshop.Chat.Utils.Converters;
 
 public class DateTimeUtcJsonConverter : JsonConverter<DateTime>
 {

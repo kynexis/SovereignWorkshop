@@ -1,6 +1,6 @@
 using System.Globalization;
 
-namespace SovereignWorkshopServer.Utils.Converters;
+namespace SovereignWorkshop.Chat.Utils.Converters;
 
 public class ParseClientCreatedUtcToUtc
 {

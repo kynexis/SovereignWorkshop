@@ -1,12 +1,7 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
-using MEA = Microsoft.Extensions.AI;
 using Microsoft.SemanticKernel;
+using MEA = Microsoft.Extensions.AI;
 
-namespace SovereignWorkshopServer.Services.Adapters;
+namespace SovereignWorkshop.Chat.Adapters;
 
 /// <summary>
 /// Provides a wrapper around the Kernel-registered MEA<IEmbeddingGenerator/>, ensuring that it is DI-resolvable.

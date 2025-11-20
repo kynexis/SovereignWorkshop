@@ -1,10 +1,9 @@
 using System.Text;
 using System.Text.Json;
-using System.Text.Json.Serialization;
-using System.Text.RegularExpressions;
+using Microsoft.Extensions.Logging;
 using MEA = Microsoft.Extensions.AI;
 
-namespace SovereignWorkshopServer.Services.Adapters;
+namespace SovereignWorkshop.Chat.Adapters;
 
 /// <summary>
 /// Vertex AI / Vertex Generative-compatible embedding generator adapter.

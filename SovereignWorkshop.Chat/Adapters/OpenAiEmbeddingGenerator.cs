@@ -1,12 +1,7 @@
 using Microsoft.Extensions.AI;
-using SovereignWorkshopServer.Interfaces;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 using SovereignWorkshop.Core.Interfaces;
 
-namespace SovereignWorkshopServer.Services.Adapters;
+namespace SovereignWorkshop.Chat.Adapters;
 
 public class OpenAiEmbeddingGenerator : IEmbeddingGenerator<string, Embedding<float>>
 {

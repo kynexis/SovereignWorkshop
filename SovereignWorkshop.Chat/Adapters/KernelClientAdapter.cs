@@ -1,23 +1,15 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading.Tasks;
-using System.Threading;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
-using Microsoft.SemanticKernel.Embeddings;
 using Microsoft.SemanticKernel;
 using Microsoft.SemanticKernel.ChatCompletion;
+using SovereignWorkshop.Chat.Utils;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.Requests;
 using SovereignWorkshop.Core.Models.Responses;
 using MEA = Microsoft.Extensions.AI;
-using SovereignWorkshopServer.Interfaces;
-using SovereignWorkshopServer.Models.Requests;
-using SovereignWorkshopServer.Models.Responses;
-using SovereignWorkshopServer.Utils;
 
-namespace SovereignWorkshopServer.Services.Adapters;
+namespace SovereignWorkshop.Chat.Adapters;
 
 public class KernelClientAdapter : ILLMClient, IEmbeddingProvider
 {

@@ -1,70 +1,61 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Mscc.GenerativeAI;
+using SovereignWorkshop.Chat.Configuration;
+using SovereignWorkshop.Chat.Interfaces;
+using SovereignWorkshop.Chat.Storage;
+using SovereignWorkshop.Chat.Utils.Converters;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.Requests;
 using SovereignWorkshop.Core.Models.Responses;
-using SovereignWorkshopServer.Configuration;
-using SovereignWorkshopServer.Data;
 using MEA = Microsoft.Extensions.AI;
-using SovereignWorkshopServer.Interfaces;
-using SovereignWorkshopServer.Models.Requests;
-using SovereignWorkshopServer.Models.Responses;
-using SovereignWorkshopServer.Storage;
-using SovereignWorkshopServer.Utils.BackgroundQueue;
-using SovereignWorkshopServer.Utils.Converters;
 
-namespace SovereignWorkshopServer.Services.Adapters;
 
-/// <summary>
-/// VertexClientAdapter - adapter for Vertex AI / Gemini via the same GenerativeModel surface.
-/// Mirrors the GeminiClientAdapter public API so it can be used interchangeably where ILLMClient/ITokenCountingClient are required.
-/// </summary>
-public sealed class VertexClientAdapter : ITokenCountingClient, ILLMClient, IEmbeddingProvider, IDisposable
+namespace SovereignWorkshop.Chat.Adapters;
+
+public sealed class GeminiClientAdapter : ITokenCountingClient, ILLMClient, IEmbeddingProvider ,IDisposable
 {
     private readonly GenerativeModel _client;
-    private readonly ILogger<VertexClientAdapter> _logger;
-    private readonly VertexEmbeddingGenerator? _embeddingGenerator;
+    private readonly ILogger<GeminiClientAdapter> _logger;
+    private readonly GeminiEmbeddingGenerator _embeddingGenerator;
     private readonly IAttachmentStore _attachmentStore;
     private readonly AttachmentsOptions _attachOpts;
 
     public IReadOnlyDictionary<string, string> Attributes => new Dictionary<string, string>
     {
         { "Type", "chat" },
-        { "Provider", "VertexAI" },
+        { "Provider", "Google" },
         { "ModelId", Model }
     };
 
     public string Model { get; }
-    public string? ProjectId { get; }
-    public string? Region { get; }
+    public string ApiKey { get; }
 
-    public VertexClientAdapter(string? projectId = null, string? region = null, string? model = null,
-        ILogger<VertexClientAdapter>? logger = null, IHttpClientFactory? httpClientFactory = null,
-        VertexEmbeddingGenerator? embeddingGenerator = null,
+    public GeminiClientAdapter(string? apiKey = null, string? model = null, ILogger<GeminiClientAdapter>? logger = null,
+        IHttpClientFactory? httpClientFactory = null, GeminiEmbeddingGenerator? embeddingGenerator = null,
         IAttachmentStore? attachmentStore = null, AttachmentsOptions? attachOpts = null)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        Model = model ?? "gemini-2.5-flash";
-        ProjectId = projectId;
-        Region = region;
-        
-        var vertexAi = new VertexAI(projectId: ProjectId, region: Region, httpClientFactory: httpClientFactory);
-        _client = vertexAi.GenerativeModel(model: Model);
+        Model = model ?? "gemini-pro";
+        ApiKey = apiKey ?? string.Empty;
 
-        _logger.LogDebug("VertexClientAdapter created for Project={Project}, Region={Region}, Model={Model}",
-            ProjectId, Region, Model);
+        if (string.IsNullOrWhiteSpace(ApiKey))
+        {
+            throw new InvalidOperationException(
+                "Gemini API key is not configured. Please set the GEMINICHAT__APIKEY environment variable.");
+        }
+
+        var genAi = new GoogleAI(ApiKey, httpClientFactory: httpClientFactory);
+        _client = genAi.GenerativeModel(Model);
+        
+        _logger.LogDebug("GeminiClientAdapter created using GoogleAI apiKey. Model={Model}", Model);
         _embeddingGenerator = embeddingGenerator ?? throw new ArgumentNullException(nameof(embeddingGenerator));
         _attachmentStore = attachmentStore ?? throw new ArgumentNullException(nameof(attachmentStore));
         _attachOpts = attachOpts ?? new AttachmentsOptions();
     }
 
-    public async Task<IReadOnlyList<ReadOnlyMemory<float>>> GenerateEmbeddingsAsync(IEnumerable<string> texts, EmbeddingType embeddingType, CancellationToken cancellationToken = default)
+    public async Task<IReadOnlyList<ReadOnlyMemory<float>>> GenerateEmbeddingsAsync(IEnumerable<string> texts,
+        EmbeddingType embeddingType, CancellationToken cancellationToken = default)
     {
         var options = new MEA.EmbeddingGenerationOptions();
         if (embeddingType == EmbeddingType.Document)
@@ -78,7 +69,9 @@ public sealed class VertexClientAdapter : ITokenCountingClient, ILLMClient, IEmb
                 { { "TaskType", TaskType.RetrievalQuery } };
         }
 
-        var embeddings = await _embeddingGenerator.GenerateBatchEmbeddingsAsync(texts.ToList(), options, cancellationToken);
+        // The concrete generator returns MEA.Embedding<float> whose Vector is already ReadOnlyMemory<float>.
+        var embeddings =
+            await _embeddingGenerator.GenerateBatchEmbeddingsAsync(texts.ToList(), options, cancellationToken);
         return embeddings.Select(e => e.Vector).ToList();
     }
 
@@ -310,8 +303,7 @@ public sealed class VertexClientAdapter : ITokenCountingClient, ILLMClient, IEmb
                 vendorRequest.SystemInstruction = new Content { Parts = filteredSystemParts };
             }
         }
-        
-        // Map prompt settings -> GenerationConfig for Vertex
+
         vendorRequest.GenerationConfig ??= new GenerationConfig();
         var prompt = request.ModelSettings?.Prompt;
         if (prompt != null)
@@ -322,30 +314,28 @@ public sealed class VertexClientAdapter : ITokenCountingClient, ILLMClient, IEmb
                 vendorRequest.GenerationConfig.TopP = prompt.TopP.Value;
             if (prompt.MaxTokens.HasValue)
                 vendorRequest.GenerationConfig.MaxOutputTokens = prompt.MaxTokens.Value;
-            
-            // Do not set stop sequences yet unless explicitly supported and mapped
         }
 
-        var response = await _client.GenerateContent(vendorRequest, null, cancellationToken).ConfigureAwait(false);
+        var response = await _client.GenerateContent(vendorRequest, null, cancellationToken);
 
+        // Log diagnostic finish reason if present
         try
         {
             var respId = response?.ResponseId ?? "n/a";
             var candidateFinish = response?.Candidates?.FirstOrDefault()?.FinishReason?.ToString() ?? "Unknown";
-            _logger.LogDebug("VertexAI: responseId={RespId}, finishReason={FinishReason}, modelVersion={ModelVersion}",
+            _logger.LogDebug("Gemini: responseId={RespId}, finishReason={FinishReason}, modelVersion={ModelVersion}",
                 respId, candidateFinish, response?.ModelVersion ?? "n/a");
         }
         catch
         {
-            // ignore
         }
-        
+
         return GoogleResponseConverter.ToLLMResponse(response);
     }
 
-
     /// <summary>
-    /// Convenience helper returning a ServerMessage assistant DTO directly (like Gemini adapter).
+    /// Convenience helper that returns a ServerMessage assistant DTO directly
+    /// (useful for controllers that want to persist/broadcast the assistant message).
     /// </summary>
     public async Task<ServerMessage> GetAssistantServerMessageAsync(
         LLMRequest request,
@@ -356,6 +346,8 @@ public sealed class VertexClientAdapter : ITokenCountingClient, ILLMClient, IEmb
     {
         var llmResponse = await GetResponseAsync(request, cancellationToken).ConfigureAwait(false);
 
+        // If we have a vendor response based flow we could avoid extra roundtrips by reusing the vendor response,
+        // but here we convert the LLMResponse -> ServerMessage. For richer metadata, consider returning vendor response as well.
         return new ServerMessage
         {
             Id = Guid.NewGuid(),
@@ -368,6 +360,7 @@ public sealed class VertexClientAdapter : ITokenCountingClient, ILLMClient, IEmb
         };
     }
 
+    // Implement new ITokenCountingClient.CountTokensAsync by delegating to GoogleTokenCounter
     public async Task<int> CountTokensAsync(GenerateContentRequest request,
         CancellationToken cancellationToken = default)
     {
