@@ -1,10 +1,7 @@
-using SovereignWorkshopServer.Models;
-using SovereignWorkshopServer.Storage;
-using System.ComponentModel.DataAnnotations.Schema;
-using SovereignWorkshop.Chat.Storage;
+using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 
-namespace SovereignWorkshopServer.Models.Internal;
+namespace SovereignWorkshopServer.Models;
 
 public sealed record SessionInternalDto
 {

@@ -1,11 +1,8 @@
-using System;
-using System.Net.Http;
 using System.Net.Http.Headers;
-using System.Threading;
-using System.Threading.Tasks;
 using Google.Apis.Auth.OAuth2;
+using Microsoft.Extensions.Logging;
 
-namespace SovereignWorkshopServer.Utils;
+namespace SovereignWorkshop.Chat.Utils;
 
 /// <summary>
 /// DelegatingHandler that ensures an up-to-date Google access token (ADC) is attached to outgoing requests.

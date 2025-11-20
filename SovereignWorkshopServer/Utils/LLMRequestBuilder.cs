@@ -1,8 +1,8 @@
 using System.Linq;
+using SovereignWorkshop.Core.Models.Chat;
 using SovereignWorkshop.Core.Models.Domain;
-using SovereignWorkshop.Core.Models.Mappers;
-using SovereignWorkshop.Core.Models.Requests;
-using SovereignWorkshopServer.Models.Requests;
+using SovereignWorkshop.Core.Models.LLM;
+using SovereignWorkshopServer.Mappers;
 
 namespace SovereignWorkshopServer.Utils;
 

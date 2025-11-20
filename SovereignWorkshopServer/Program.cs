@@ -12,23 +12,20 @@ using SovereignWorkshop.Chat.Adapters;
 using SovereignWorkshop.Chat.Configuration;
 using SovereignWorkshop.Chat.Interfaces;
 using SovereignWorkshop.Chat.Services;
-using SovereignWorkshop.Chat.Storage;
+using SovereignWorkshop.Chat.Services.Plugins;
+using SovereignWorkshop.Chat.Utils;
 using SovereignWorkshop.Chat.Utils.Converters;
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshopServer.Configuration;
 using SovereignWorkshopServer.Data;
-using SovereignWorkshopServer.DependencyInjection;
 using SovereignWorkshopServer.Hubs;
-using SovereignWorkshopServer.Interfaces;
 using SovereignWorkshopServer.Policies;
 using SovereignWorkshopServer.Repositories;
 using SovereignWorkshopServer.Services;
 using SovereignWorkshopServer.Services.BackgroundWorkers;
-using SovereignWorkshopServer.Services.Plugins;
 using SovereignWorkshopServer.Storage;
 using SovereignWorkshopServer.Utils;
-using SovereignWorkshopServer.Utils.BackgroundQueue;
 using MEA = Microsoft.Extensions.AI;
 
 #pragma warning disable SKEXP0010
@@ -337,7 +334,8 @@ builder.Services.AddScoped<ITokenCountingClient>(sp =>
     return settings.UseVertexAi ? sp.GetRequiredService<VertexClientAdapter>() : sp.GetRequiredService<GeminiClientAdapter>();
 });
 
-builder.Services.AddScoped<ICodexService, CodexService>();
+// TODO: Replace with Librarian
+// builder.Services.AddScoped<ICodexService, CodexService>();
 builder.Services.AddScoped<ISummarizer>(sp =>
 {
     var tokenCounter = sp.GetRequiredService<ITokenCountingClient>();
@@ -354,10 +352,10 @@ builder.Services.AddScoped<SovereignWorkshop.Weaver.IContextWeaver>(sp =>
     var logger = sp.GetRequiredService<ILogger<SovereignWorkshop.Weaver.ContextWeaver>>();
     var backgroundQueue = sp.GetRequiredService<IBackgroundTaskQueue>();
     var chatClient = sp.GetRequiredService<ILLMClient>();
-    var kernel = sp.GetRequiredService<Kernel>();
+    var synthesizer = sp.GetRequiredService<SovereignWorkshop.Weaver.IContextSynthesizer>();
     var configuration = sp.GetRequiredService<IConfiguration>();
     var librarianClient = sp.GetService<ILibrarianClient>();
-    return new SovereignWorkshop.Weaver.ContextWeaver(summarizer, logger, backgroundQueue, chatClient, kernel, configuration, librarianClient);
+    return new SovereignWorkshop.Weaver.ContextWeaver(summarizer, logger, backgroundQueue, chatClient, synthesizer, configuration, librarianClient);
 });
 
 builder.Services.AddScoped<ChatRequestHandler>();

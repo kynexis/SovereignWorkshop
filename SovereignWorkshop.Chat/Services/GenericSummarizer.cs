@@ -1,14 +1,13 @@
-using System.Text;
 using System.Security.Cryptography;
+using System.Text;
+using Microsoft.Extensions.Logging;
 using Mscc.GenerativeAI;
 using SovereignWorkshop.Chat.Interfaces;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
-using SovereignWorkshop.Core.Models.Requests;
-using SovereignWorkshopServer.Interfaces;
-using SovereignWorkshopServer.Models.Requests;
+using SovereignWorkshop.Core.Models.LLM;
 
-namespace SovereignWorkshopServer.Services;
+namespace SovereignWorkshop.Chat.Services;
 
 /// <summary>
 /// A vendor-agnostic summarizer that uses the generic ILLMClient to produce

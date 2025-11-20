@@ -2,7 +2,7 @@ using System.Collections.Concurrent;
 using System.Threading.Channels;
 using SovereignWorkshop.Core.Interfaces;
 
-namespace SovereignWorkshopServer.Utils.BackgroundQueue;
+namespace SovereignWorkshopServer.Utils;
 
 // Bounded, thread-safe background queue. If capacity is null, it's unbounded.
 public sealed class BackgroundTaskQueue : IBackgroundTaskQueue, IDisposable

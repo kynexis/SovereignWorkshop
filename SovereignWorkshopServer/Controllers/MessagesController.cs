@@ -1,11 +1,10 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
 using SovereignWorkshop.Chat.Utils.Converters;
+using SovereignWorkshop.Core.Models.Chat;
 using SovereignWorkshop.Core.Models.Domain;
-using SovereignWorkshop.Core.Models.Requests;
 using SovereignWorkshopServer.Hubs;
 using SovereignWorkshopServer.Models;
-using SovereignWorkshopServer.Models.Requests;
 using SovereignWorkshopServer.Repositories;
 
 namespace SovereignWorkshopServer.Controllers;

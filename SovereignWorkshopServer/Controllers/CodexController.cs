@@ -1,6 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using SovereignWorkshopServer.Interfaces;
-using SovereignWorkshopServer.Models.Requests;
+using SovereignWorkshopServer.Models;
 
 namespace SovereignWorkshopServer.Controllers;
 

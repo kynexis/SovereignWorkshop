@@ -4,14 +4,14 @@ using Microsoft.SemanticKernel.Memory;
 using Microsoft.EntityFrameworkCore;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models;
+using SovereignWorkshop.Core.Models.Chat;
 using SovereignWorkshop.Core.Models.Domain;
-using SovereignWorkshop.Core.Models.Requests;
+using SovereignWorkshop.Core.Models.LLM;
+using SovereignWorkshop.Core.Models.RAG;
 using SovereignWorkshop.Weaver;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Interfaces;
-using SovereignWorkshopServer.Utils.BackgroundQueue;
 using SovereignWorkshopServer.Configuration;
-using SovereignWorkshopServer.Models.Requests;
 using SovereignWorkshopServer.Services.Chroma_Obsolete;
 
 # pragma warning disable SKEXP0001

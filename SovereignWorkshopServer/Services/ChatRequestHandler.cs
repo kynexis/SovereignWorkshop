@@ -3,24 +3,22 @@ using System.Globalization;
 using Microsoft.AspNetCore.SignalR;
 using SovereignWorkshop.Chat.Adapters;
 using SovereignWorkshop.Chat.Configuration;
-using SovereignWorkshop.Chat.Storage;
 using SovereignWorkshop.Chat.Utils.Converters;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models;
+using SovereignWorkshop.Core.Models.Chat;
 using SovereignWorkshop.Core.Models.Domain;
-using SovereignWorkshop.Core.Models.Mappers;
-using SovereignWorkshop.Core.Models.Requests;
+using SovereignWorkshop.Core.Models.RAG;
 using SovereignWorkshop.Weaver;
-using SovereignWorkshopServer.Models.Requests;
 using SovereignWorkshopServer.Repositories;
 using SovereignWorkshopServer.Hubs;
 using SovereignWorkshopServer.Configuration;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Interfaces;
-using SovereignWorkshopServer.Models.Internal;
+using SovereignWorkshopServer.Mappers;
+using SovereignWorkshopServer.Models;
 using SovereignWorkshopServer.Storage;
 using SovereignWorkshopServer.Utils;
-using SovereignWorkshopServer.Utils.BackgroundQueue;
 
 namespace SovereignWorkshopServer.Services
 {

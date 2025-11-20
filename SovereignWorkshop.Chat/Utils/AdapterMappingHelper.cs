@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Logging;
-using SovereignWorkshop.Core.Models.Requests;
+using SovereignWorkshop.Core.Models.Chat;
+using SovereignWorkshop.Core.Models.LLM;
 
 namespace SovereignWorkshop.Chat.Utils;
 

@@ -1,8 +1,8 @@
 using Newtonsoft.Json;
 using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Core.Models.Chat;
 using SovereignWorkshop.Core.Models.Domain;
-using SovereignWorkshop.Core.Models.Requests;
-using SovereignWorkshopServer.Models.Internal;
+using SovereignWorkshopServer.Models;
 using SovereignWorkshopServer.Repositories;
 using SovereignWorkshopServer.Policies;
 using SovereignWorkshopServer.Services;

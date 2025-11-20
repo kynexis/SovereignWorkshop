@@ -1,4 +1,4 @@
-namespace SovereignWorkshopServer.Models.Requests;
+namespace SovereignWorkshopServer.Models;
 
 public class SessionRequest
 {

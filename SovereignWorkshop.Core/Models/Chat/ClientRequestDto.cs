@@ -2,7 +2,7 @@
 
 using SovereignWorkshop.Core.Models.Domain;
 
-namespace SovereignWorkshop.Core.Models.Requests;
+namespace SovereignWorkshop.Core.Models.Chat;
 
 /// <summary>
 /// Server-side mirror of the client ClientRequestDto (TypeScript).

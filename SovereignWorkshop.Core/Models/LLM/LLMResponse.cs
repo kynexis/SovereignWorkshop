@@ -1,4 +1,4 @@
-namespace SovereignWorkshop.Core.Models.Responses;
+namespace SovereignWorkshop.Core.Models.LLM;
 
 public class LLMResponse
 {

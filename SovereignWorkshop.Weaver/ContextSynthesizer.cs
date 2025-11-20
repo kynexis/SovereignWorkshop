@@ -8,9 +8,10 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Core.Models.Chat;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.Librarian;
-using SovereignWorkshop.Core.Models.Requests;
+using SovereignWorkshop.Core.Models.LLM;
 
 namespace SovereignWorkshop.Weaver
 {

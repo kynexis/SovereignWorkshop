@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Storage;
 

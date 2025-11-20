@@ -7,7 +7,6 @@ using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Librarian.Data;
-using SovereignWorkshop.Librarian.Models;
 using SovereignWorkshop.Librarian.Repositories;
 using SovereignWorkshop.Librarian.Services;
 

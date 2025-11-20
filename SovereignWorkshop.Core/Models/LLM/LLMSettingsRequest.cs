@@ -1,4 +1,4 @@
-namespace SovereignWorkshop.Core.Models.Requests;
+namespace SovereignWorkshop.Core.Models.LLM;
 
 public class LlmSettingsRequest
 {

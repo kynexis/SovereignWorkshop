@@ -1,4 +1,4 @@
-namespace SovereignWorkshopServer.Storage;
+namespace SovereignWorkshop.Core.Interfaces;
 
 /// <summary>
 /// Minimal archive store abstraction. Implement this with EF Core or any DB you like.

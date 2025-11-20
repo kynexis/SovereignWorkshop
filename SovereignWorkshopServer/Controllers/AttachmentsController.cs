@@ -1,9 +1,9 @@
 using SovereignWorkshop.Chat.Configuration;
-using SovereignWorkshop.Chat.Storage;
+using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshopServer.Configuration;
+using SovereignWorkshopServer.Models;
 using SovereignWorkshopServer.Repositories;
 using SovereignWorkshopServer.Storage;
-using SovereignWorkshopServer.Models.Internal;
 
 namespace SovereignWorkshopServer.Controllers;
 

@@ -1,10 +1,10 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
-using SovereignWorkshop.Chat.Storage;
+using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Data.Entities;
-using SovereignWorkshopServer.Models.Internal;
+using SovereignWorkshopServer.Models;
 using SovereignWorkshopServer.Storage;
 
 namespace SovereignWorkshopServer.Repositories;

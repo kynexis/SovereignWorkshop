@@ -1,4 +1,4 @@
-namespace SovereignWorkshop.Chat.Storage;
+namespace SovereignWorkshop.Core.Interfaces;
 
 public sealed record AttachmentMetadata(string Id, string FileName, string ContentType, string RelativePath, long Size, Guid? SessionId);
 

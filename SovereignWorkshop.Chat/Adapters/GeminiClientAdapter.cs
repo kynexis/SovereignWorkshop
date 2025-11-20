@@ -2,12 +2,10 @@ using Microsoft.Extensions.Logging;
 using Mscc.GenerativeAI;
 using SovereignWorkshop.Chat.Configuration;
 using SovereignWorkshop.Chat.Interfaces;
-using SovereignWorkshop.Chat.Storage;
 using SovereignWorkshop.Chat.Utils.Converters;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
-using SovereignWorkshop.Core.Models.Requests;
-using SovereignWorkshop.Core.Models.Responses;
+using SovereignWorkshop.Core.Models.LLM;
 using MEA = Microsoft.Extensions.AI;
 
 

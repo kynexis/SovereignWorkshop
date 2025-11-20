@@ -1,6 +1,7 @@
-using SovereignWorkshop.Core.Models.Requests;
+using SovereignWorkshop.Core.Models.Chat;
+using SovereignWorkshop.Core.Models.LLM;
 
-namespace SovereignWorkshop.Core.Models.Mappers;
+namespace SovereignWorkshopServer.Mappers;
 
 /// <summary>
 /// Maps client-facing model settings DTOs to server/internal ModelSettings instances.

@@ -1,7 +1,4 @@
-using Microsoft.AspNetCore.Http;
-using System.ComponentModel.DataAnnotations;
-
-namespace SovereignWorkshopServer.Models.Requests;
+namespace SovereignWorkshopServer.Models;
 
 public class CodexUploadRequest
 {

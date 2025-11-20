@@ -1,10 +1,11 @@
-using Microsoft.Extensions.Logging;
-using SovereignWorkshop.Chat.Storage;
 using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Core.Models.Chat;
 using SovereignWorkshop.Core.Models.Domain;
-using SovereignWorkshop.Core.Models.Requests;
+using SovereignWorkshopServer.Data;
+using SovereignWorkshopServer.Data.Entities;
+using SovereignWorkshopServer.Storage;
 
-namespace SovereignWorkshop.Chat.Services;
+namespace SovereignWorkshopServer.Services;
 
 public class AttachmentProcessor : IAttachmentProcessor
 {

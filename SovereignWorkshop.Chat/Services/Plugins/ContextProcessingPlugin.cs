@@ -1,7 +1,7 @@
 using System.ComponentModel;
 using Microsoft.SemanticKernel;
 
-namespace SovereignWorkshopServer.Services.Plugins;
+namespace SovereignWorkshop.Chat.Services.Plugins;
 
 public class ContextProcessingPlugin
 {

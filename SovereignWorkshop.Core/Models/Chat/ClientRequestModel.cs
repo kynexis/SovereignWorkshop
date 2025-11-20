@@ -1,6 +1,6 @@
 using SovereignWorkshop.Core.Models.Domain;
 
-namespace SovereignWorkshop.Core.Models.Requests;
+namespace SovereignWorkshop.Core.Models.Chat;
 
 public sealed record ClientRequestModel
 {

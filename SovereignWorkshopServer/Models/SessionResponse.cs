@@ -1,9 +1,8 @@
-using SovereignWorkshop.Chat.Storage;
+using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshopServer.Repositories;
-using SovereignWorkshopServer.Storage;
 
-namespace SovereignWorkshopServer.Models.Responses;
+namespace SovereignWorkshopServer.Models;
 
 public sealed record SessionResponse
 {
