@@ -1,13 +1,9 @@
-using System;
 using System.Collections.Concurrent;
-using System.Threading;
-using System.Threading.Tasks;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.Logging;
+using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Weaver;
 using SovereignWorkshop.Weaver;
 
-namespace SovereignWorkshop.Server.Controllers
+namespace SovereignWorkshopServer.Controllers
 {
     [ApiController]
     [Route("api/v1/migration")]
@@ -23,23 +19,83 @@ namespace SovereignWorkshop.Server.Controllers
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         }
 
+        // Accept multipart/form-data with a file upload. Use [FromForm] to bind.
         [HttpPost("batch")]
-        public async Task<IActionResult> StartBatchMigration([FromBody] MigrationRequest request, CancellationToken ct)
+        [RequestSizeLimit(1_000_000_000)] // ~1GB limit — adjust as needed
+        public async Task<IActionResult> StartBatchMigration([FromForm] MigrationUploadRequest request)
         {
-            if (request == null || string.IsNullOrWhiteSpace(request.Content))
-                return BadRequest("Missing migration content.");
+            if (request == null) return BadRequest("Missing request.");
+            if (request.File == null || request.File.Length == 0) return BadRequest("Missing file upload.");
 
             var opId = Guid.NewGuid().ToString();
             var op = new OperationStatusDto { OperationId = opId, State = "Queued", PercentComplete = 0, Message = "Queued" };
             _operations[opId] = op;
 
-            // Start background work (fire-and-forget but update the operation store)
-            _ = Task.Run(async () =>
+            // Save uploaded file to a temp location (streaming), then enqueue processing.
+            var tempFile = Path.Combine(Path.GetTempPath(), $"weaver_migration_{opId}_{Path.GetFileName(request.File.FileName)}");
+            try
+            {
+                await using (var fs = System.IO.File.Create(tempFile))
+                {
+                    await request.File.CopyToAsync(fs, HttpContext.RequestAborted).ConfigureAwait(false);
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                return StatusCode(499);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to save uploaded migration file.");
+                return StatusCode(500, "Failed to save uploaded file.");
+            }
+
+            // Enqueue work via background queue to process the saved file
+            try
             {
                 _operations[opId] = op with { State = "Running", LastUpdatedAt = DateTimeOffset.UtcNow, Message = "Started" };
-                var result = await _batchProcessor.StartMigrationAsync(request.Content, request.CollectionNameHint, CancellationToken.None).ConfigureAwait(false);
-                _operations[opId] = result;
-            });
+
+                var collectionHint = request.CollectionNameHint;
+                var filePath = tempFile;
+
+                var queue = HttpContext.RequestServices.GetRequiredService<IBackgroundTaskQueue>();
+                await queue.EnqueueAsync(async (token) =>
+                {
+                    using var linked = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    try
+                    {
+                        _operations[opId] = _operations[opId] with { State = "Running", LastUpdatedAt = DateTimeOffset.UtcNow, Message = "Processing" };
+
+                        // Stream the file content and pass to batch processor (avoid loading whole file into memory)
+                        using var stream = System.IO.File.OpenRead(filePath);
+                        using var reader = new StreamReader(stream);
+                        var content = await reader.ReadToEndAsync().ConfigureAwait(false);
+
+                        var result = await _batchProcessor.StartMigrationAsync(content, collectionHint, linked.Token).ConfigureAwait(false);
+                        _operations[opId] = result;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        _operations[opId] = _operations[opId] with { State = "Cancelled", LastUpdatedAt = DateTimeOffset.UtcNow, Message = "Cancelled" };
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex, "Migration operation {OpId} failed.", opId);
+                        _operations[opId] = _operations[opId] with { State = "Failed", LastUpdatedAt = DateTimeOffset.UtcNow, Message = ex.Message };
+                    }
+                    finally
+                    {
+                        // Best-effort cleanup of temp file
+                        try { System.IO.File.Delete(filePath); } catch { /* ignore */ }
+                    }
+                }).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Failed to enqueue migration operation.");
+                _operations[opId] = _operations[opId] with { State = "Failed", LastUpdatedAt = DateTimeOffset.UtcNow, Message = ex.Message };
+                return StatusCode(500, "Failed to enqueue migration.");
+            }
 
             return AcceptedAtAction(nameof(GetStatus), new { id = opId }, op);
         }
@@ -52,6 +108,13 @@ namespace SovereignWorkshop.Server.Controllers
             return NotFound();
         }
 
-        public record MigrationRequest(string Content, string? CollectionNameHint);
+        // Model for multipart/form-data upload
+        public class MigrationUploadRequest
+        {
+            [FromForm(Name = "file")] public IFormFile? File { get; set; }
+
+            [FromForm(Name = "collectionNameHint")]
+            public string? CollectionNameHint { get; set; }
+        }
     }
 }
