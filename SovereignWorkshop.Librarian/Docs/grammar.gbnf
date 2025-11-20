@@ -1,0 +1,9 @@
+root ::= "{" ws "\"thought_process\"" ":" ws string "," ws "\"decision_output\"" ":" ws decision_obj "}"
+
+decision_obj ::= "{" ws "\"decision\"" ":" ws decision_enum "," ws "\"reasoning\"" ":" ws string "}"
+
+decision_enum ::= "\"Accept\"" | "\"Reject\"" | "\"Merge\"" | "\"Append\"" | "\"NeedsHumanReview\""
+
+string ::= "\"" ([^"\\\x7F\x00-\x1F] | "\\" (["\\/bfnrt] | "u" [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F] [0-9a-fA-F]))* "\"" ws
+
+ws ::= [ \t\n]*
