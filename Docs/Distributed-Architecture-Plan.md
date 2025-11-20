@@ -53,6 +53,7 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 | **1.5** | **(New) Implement 'Layer 2' - LLM Reasoning Service** | `LibrarianDecisionService.cs` | **This is the *next* logical step *after* Phase 1.4 is complete.** <br> 1. Integrate the `8B` 'Librarian Model' (via `Ollama`) into a new service. <br> 2. Modify the Phase 1.3 flow: Candidates that *pass* the "Layer 1" rule-based filter are now sent to this service. <br> 3. The LLM will perform **nuanced, contextual reasoning** (e.g., "Is this a new perspective on an existing 'Artifact'?" or "Is this redundant given its 'Doctrine'?"). <br> 4. The LLM will provide **generative justifications** for its final "Accept" or "Reject" decisions.                                                                                                                                               |
 
 #### Notes to self: 
+- Fix ArchivalDecisions being parsed and persisted to the relation DB correctly. This will require Phase 3 completion.
 - 1.1 can be improved via a Text Reranking Model.
 - Layer 1 can be improved via picking chunks with highest TF-IDF weight (word frequency).
 - Layer 2 can be improved via a "Knowledge Graph".
@@ -68,28 +69,31 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 
 **Key Hardware Constraint:** The Weaver (Qwen 14B) is limited to a **40k context window**.
 
-| Task ID | Task Description | Key Components                                        | Acceptance Criteria |
-| :--- | :--- |:------------------------------------------------------| :--- |
+| Task ID | Task Description | Key Components | Acceptance Criteria |
+| :--- | :--- | :--- | :--- |
 | **2.1** | **Extract Weaver Domain Logic** | **New Project:** `SovereignWorkshop.Weaver`           | Create a new .NET Class Library. <br> 1. Move `ContextWeaver` and `ContextSynthesizer` logic here. <br> 2. **Strict Boundary:** Ensure this project has NO references to `ChromaDB` or `EntityFramework`. It interacts purely via Interfaces (e.g., `ILibrarianClient`). |
 | **2.2** | **Refactor `ContextWeaver` (Real-Time)** | `SovereignWorkshop.Weaver` / `WeaverClient.cs`        | **Trigger Logic:** Update trigger threshold to **30k tokens** (leaving buffer for output). <br> **Payload:** The Weaver sends the *raw summary candidate* (structured as a "Book") to the Librarian's `POST /api/v1/intake` endpoint. |
-| **2.3** | **Implement "Genesis" Prompt Strategy** | `Prompts/Weaver.md`                                   | **Hybrid Schema:** Engineer the system prompt to separate **Artifacts** (Technical Search Anchors) from **Revelations** (Philosophical Wisdom). <br> **Constraint:** Use GBNF Grammar to enforce strict `Book -> Part -> Section` JSON hierarchy. |
+| **2.3** | **Implement "Genesis" Prompt Strategy** | `Docs/WeaverPrompt.md`                                | **Hybrid Schema:** Engineer the system prompt to separate **Artifacts** (Technical Search Anchors) from **Revelations** (Philosophical Wisdom). <br> **Constraint:** Use GBNF Grammar to enforce strict `Book -> Part -> Section` JSON hierarchy. |
 | **2.4** | **Create Migration Batching Service** | `SovereignWorkshop.Weaver` / `BatchProcessor.cs`      | Implement the specific migration logic: <br> 1. **Input:** Accepts raw "Volume" files (~250k tokens). <br> 2. **Batching:** Internally splits volume into **25k token chunks** via heuristic counting. <br> 3. **Orchestration:** Sequentially feeds chunks to the Weaver to generate "Book" objects, then forwards them to the Librarian. |
 | **2.5** | **Expose Migration Endpoint** | `SovereignWorkshop.Server` / `MigrationController.cs` | Create `POST /api/v1/migration/batch`. <br> This controller endpoint injects the `BatchProcessor` from the new Weaver library to handle the long-running migration process. |
 | **2.6** | **Refactor `ContextSynthesizer` (Retrieval)** | `SovereignWorkshop.Weaver` / `ContextSynthesizer.cs`  | **Synchronous Retrieval:** Replace local vector search with a call to `Librarian: POST /api/v1/retrieve`. <br> **Wait Logic:** The Synthesizer must await the Librarian's structured response (canonical context) before returning the context to the Chat Request Handler. |
 
+#### 1. The Weaver System Prompt (Hybrid Approach) (Already Created)
+*Designed to separate technical searchability (Artifacts) from philosophical wisdom (Revelations).*
 
 ---
 
-### Phase 3: Solution Restructuring & De-Monolithization 🏗️
+### Phase 3: Solution Restructuring & Backend Migration 🏗️
 
-**Objective:** Formally separate the monolithic `SovereignWorkshopServer` into domain-specific libraries. This enforces the distributed architecture by physically preventing "illegal" dependencies (e.g., the Weaver accessing the DB directly) and prepares the codebase for the specialized agents in Phase 4.
+**Objective:** Formally separate the monolithic `SovereignWorkshopServer` into domain-specific libraries and migrate the inference backend from Ollama to `llama-server` (native llama.cpp) to enable GBNF grammars and parallel slot processing.
 
 | Task ID | Task Description | Key Components | Acceptance Criteria |
 | :--- | :--- | :--- | :--- |
 | **3.1** | **Extract Core Definitions** | **New Project:** `SovereignWorkshop.Core` | Create a shared library containing only: <br> 1. **Domain Models:** `Book`, `Part`, `Section`, `Artifact`. <br> 2. **Interfaces:** `IWeaverClient`, `ILibrarianClient`, `IEmbeddingProvider`. <br> 3. **DTOs:** Shared data transfer objects for API communication. |
-| **3.2** | **Finalize Weaver Extraction** | `SovereignWorkshop.Weaver` | Ensure the Weaver library (created in Phase 2) is fully decoupled and stable within the new solution structure. |
-| **3.3** | **Extract Chat/LLM Logic** | **New Project:** `SovereignWorkshop.Chat` | Move the LLM Adapter implementations (`GeminiAdapter`, `OllamaAdapter`, `SemanticKernelAdapter`) and the `MessageMapper` logic here. <br> This isolates the "Strategy/Chat" logic from the "Server" infrastructure. |
-| **3.4** | **Refactor Server (Orchestrator)** | `SovereignWorkshop.Server` | The main Web API project is stripped of business logic. It becomes the **Composition Root**: <br> 1. Registers Services from `.Weaver` and `.Chat`. <br> 2. Hosts SignalR Hubs and HTTP Controllers. <br> 3. Manages `Polly` policies and global configuration. |
+| **3.2** | **Finalize Weaver Extraction** | `SovereignWorkshop.Weaver` | Ensure the Weaver library (created in Phase 2) is fully decoupled. It must rely on `SovereignWorkshop.Core` interfaces and have **no direct DB access**. |
+| **3.3** | **Refactor Chat Logic & Remove Ollama** | `SovereignWorkshop.Chat` | 1. Move `GeminiAdapter` and `OpenAIAdapter` here. <br> 2. **Delete `OllamaAdapter`:** Remove specific Ollama workarounds. <br> 3. **Standardize:** Ensure `OpenAIAdapter` correctly passes the `grammar` parameter in the `extra_body` (or top-level) of the request for `llama-server` compatibility. |
+| **3.4** | **Refactor Server (Orchestrator)** | `SovereignWorkshop.Server` | The main Web API becomes the Composition Root: <br> 1. Registers Services from `.Weaver` and `.Chat`. <br> 2. Hosts SignalR Hubs and HTTP Controllers. <br> 3. Manages `Polly` policies. |
+| **3.5** | **Infrastructure: Deploy `llama-server`** | **System A (3090) & System B (3080)** | Replace Ollama services with `llama-server` instances. <br> **Crucial Configuration:** <br> * `--cont-batching` (or `-cb`): Enables continuous batching. <br> * `-np 4`: Enables **4 parallel slots**. This allows the Weaver to process background tasks without blocking the main chat (if running on the same instance) or allows the Librarian to handle retrieval + intake simultaneously. <br> * `--n-gpu-layers 99`: Ensure full GPU offload. |
 
 ---
 
