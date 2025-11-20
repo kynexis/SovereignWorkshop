@@ -1,6 +1,6 @@
-using SovereignWorkshopServer.Models.DTOs;
+using SovereignWorkshop.Core.Models;
 
-namespace SovereignWorkshopServer.Interfaces;
+namespace SovereignWorkshop.Core.Interfaces;
 
 public interface IDiagnosticsService
 {

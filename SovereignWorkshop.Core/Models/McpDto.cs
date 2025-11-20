@@ -1,6 +1,6 @@
 using Newtonsoft.Json;
 
-namespace SovereignWorkshopServer.Models.DTOs;
+namespace SovereignWorkshop.Core.Models;
 
 public record ToolInfo
 (

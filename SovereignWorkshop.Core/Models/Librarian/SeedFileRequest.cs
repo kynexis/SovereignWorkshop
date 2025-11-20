@@ -1,4 +1,6 @@
-namespace SovereignWorkshop.Librarian.Models
+using Microsoft.AspNetCore.Http;
+
+namespace SovereignWorkshop.Core.Models.Librarian
 {
     public class SeedFileRequest
     {

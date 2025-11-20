@@ -1,8 +1,7 @@
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.Requests;
-using SovereignWorkshopServer.Models.Requests;
 
-namespace SovereignWorkshopServer.Interfaces
+namespace SovereignWorkshop.Core.Interfaces
 {
     public interface IAttachmentProcessor
     {
