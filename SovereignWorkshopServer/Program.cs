@@ -341,18 +341,18 @@ builder.Services.AddScoped<ISummarizer>(sp =>
     return new GenericSummarizer(tokenCounter, llmClient, logger);
 });
 
-builder.Services.AddScoped<IContextSynthesizer, ContextSynthesizer>();
-builder.Services.AddScoped<IContextWeaver>(sp =>
+builder.Services.AddScoped<SovereignWorkshop.Weaver.IContextSynthesizer, SovereignWorkshop.Weaver.ContextSynthesizer>();
+builder.Services.AddScoped<SovereignWorkshop.Weaver.IContextWeaver>(sp =>
 {
-    var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
+    // var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
     var summarizer = sp.GetRequiredService<ISummarizer>();
-    var logger = sp.GetRequiredService<ILogger<ContextWeaver>>();
+    var logger = sp.GetRequiredService<ILogger<SovereignWorkshop.Weaver.ContextWeaver>>();
     var backgroundQueue = sp.GetRequiredService<IBackgroundTaskQueue>();
     var chatClient = sp.GetRequiredService<ILLMClient>();
     var kernel = sp.GetRequiredService<Kernel>();
     var configuration = sp.GetRequiredService<IConfiguration>();
     var librarianClient = sp.GetService<ILibrarianClient>();
-    return new ContextWeaver(scopeFactory, summarizer, logger, backgroundQueue, chatClient, kernel, configuration, librarianClient);
+    return new SovereignWorkshop.Weaver.ContextWeaver(summarizer, logger, backgroundQueue, chatClient, kernel, configuration, librarianClient);
 });
 
 builder.Services.AddScoped<ChatRequestHandler>();

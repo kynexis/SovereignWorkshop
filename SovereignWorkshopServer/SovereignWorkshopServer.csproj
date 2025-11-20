@@ -65,10 +65,15 @@
       <Compile Remove="Utils\ServerContentPartsBuilder.cs" />
       <Compile Remove="Models\Requests\CreateMessageRequest.cs" />
       <Compile Remove="Utils\ClientDtoMapper.cs" />
+      <Compile Remove="Interfaces\IContextWeaver.cs" />
+      <Compile Remove="Interfaces\IContextSynthesizer.cs" />
+      <Compile Remove="Services\ContextSynthesizer.cs" />
+      <Compile Remove="Services\ContextWeaver.cs" />
     </ItemGroup>
 
     <ItemGroup>
       <ProjectReference Include="..\SovereignWorkshop.Librarian\SovereignWorkshop.Librarian.csproj" />
+      <ProjectReference Include="..\SovereignWorkshop.Weaver\SovereignWorkshop.Weaver.csproj" />
     </ItemGroup>
 
 </Project>
