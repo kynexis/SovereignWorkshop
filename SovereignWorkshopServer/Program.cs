@@ -8,6 +8,12 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Polly;
 using Scalar.AspNetCore;
+using SovereignWorkshop.Chat.Adapters;
+using SovereignWorkshop.Chat.Configuration;
+using SovereignWorkshop.Chat.Interfaces;
+using SovereignWorkshop.Chat.Services;
+using SovereignWorkshop.Chat.Storage;
+using SovereignWorkshop.Chat.Utils.Converters;
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshopServer.Configuration;
@@ -18,13 +24,11 @@ using SovereignWorkshopServer.Interfaces;
 using SovereignWorkshopServer.Policies;
 using SovereignWorkshopServer.Repositories;
 using SovereignWorkshopServer.Services;
-using SovereignWorkshopServer.Services.Adapters;
 using SovereignWorkshopServer.Services.BackgroundWorkers;
 using SovereignWorkshopServer.Services.Plugins;
 using SovereignWorkshopServer.Storage;
 using SovereignWorkshopServer.Utils;
 using SovereignWorkshopServer.Utils.BackgroundQueue;
-using SovereignWorkshopServer.Utils.Converters;
 using MEA = Microsoft.Extensions.AI;
 
 #pragma warning disable SKEXP0010
@@ -374,7 +378,6 @@ builder.Services.AddToolExecutionPolicies(opts =>
 
 builder.Services.AddScoped<IMcpService, McpService>();
 builder.Services.AddHttpResiliencePolicies();
-builder.Services.AddWorkshopMemory(builder.Configuration);
 
 builder.Services.Configure<ScalarOptions>(options => { options.Title = builder.Configuration["Scalar:Title"] ?? "Sovereign Workshop API"; });
 

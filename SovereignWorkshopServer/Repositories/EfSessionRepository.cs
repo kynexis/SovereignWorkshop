@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
+using SovereignWorkshop.Chat.Storage;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Data.Entities;

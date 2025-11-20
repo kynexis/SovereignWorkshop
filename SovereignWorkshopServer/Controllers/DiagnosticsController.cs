@@ -3,13 +3,14 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.SemanticKernel.Memory;
 using Microsoft.EntityFrameworkCore;
 using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Core.Models;
 using SovereignWorkshop.Core.Models.Domain;
+using SovereignWorkshop.Core.Models.Requests;
 using SovereignWorkshop.Weaver;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Interfaces;
 using SovereignWorkshopServer.Utils.BackgroundQueue;
 using SovereignWorkshopServer.Configuration;
-using SovereignWorkshopServer.Models.DTOs;
 using SovereignWorkshopServer.Models.Requests;
 using SovereignWorkshopServer.Services.Chroma_Obsolete;
 
@@ -127,38 +128,6 @@ public class DiagnosticsController : ControllerBase
         return NoContent();
     }
 
-    [HttpGet("chroma-collections")]
-    public async Task<IActionResult> GetChromaCollections([FromQuery] bool refreshFromChroma = false,
-        CancellationToken ct = default)
-    {
-        if (!_env.IsDevelopment())
-        {
-            return Forbid();
-        }
-
-        object? cached = null;
-        object? live = null;
-
-        if (_memoryStore is CustomChromaMemoryStore chromaStore)
-        {
-            cached = chromaStore.GetCachedCollectionsForDebug();
-            if (refreshFromChroma)
-            {
-                live = await chromaStore.GetLiveCollectionsForDebugAsync(ct);
-            }
-        }
-        else if (_memoryStore == null)
-        {
-            cached = "Memory store is not registered (workshop memory disabled).";
-        }
-        else
-        {
-            cached = "Memory store is not CustomChromaMemoryStore";
-        }
-
-        return Ok(new { Cached = cached, Live = live });
-    }
-
     [HttpPost("trigger-weave")]
     public async Task<IActionResult> TriggerWeave([FromBody] List<ServerMessage>? messages,
         [FromQuery] string? conversationId = null)
@@ -218,28 +187,6 @@ public class DiagnosticsController : ControllerBase
         await _weaver.TriggerWeaveInBackgroundAsync(demo, conversationId, onArchived, HttpContext.RequestAborted);
 
         return Ok(new { Message = "Demo weave scheduled", ConversationId = conversationId, DemoCount = demo.Count });
-    }
-
-    [HttpGet("codex-collections")]
-    public async Task<IActionResult> GetCodexCollections(CancellationToken ct = default)
-    {
-        if (!_env.IsDevelopment())
-        {
-            return Forbid();
-        }
-
-        if (_memoryStore is not CustomChromaMemoryStore chromaStore)
-        {
-            return BadRequest("Memory store is not CustomChromaMemoryStore.");
-        }
-
-        var collections = new List<string>();
-        await foreach (var collection in chromaStore.GetCollectionsAsync(ct))
-        {
-            collections.Add(collection);
-        }
-
-        return Ok(collections);
     }
 
     [HttpPut("sessions/{sessionId:guid}/collection")]

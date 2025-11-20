@@ -2,7 +2,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Models.Weaver;
 using SovereignWorkshopServer.Data;
-using SovereignWorkshopServer.Models.DTOs;
 using SovereignWorkshopServer.Models.Requests;
 
 namespace SovereignWorkshopServer.Storage;

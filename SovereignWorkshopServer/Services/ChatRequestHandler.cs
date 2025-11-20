@@ -1,7 +1,12 @@
 using System.Text;
 using System.Globalization;
 using Microsoft.AspNetCore.SignalR;
+using SovereignWorkshop.Chat.Adapters;
+using SovereignWorkshop.Chat.Configuration;
+using SovereignWorkshop.Chat.Storage;
+using SovereignWorkshop.Chat.Utils.Converters;
 using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Core.Models;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.Mappers;
 using SovereignWorkshop.Core.Models.Requests;
@@ -12,13 +17,10 @@ using SovereignWorkshopServer.Hubs;
 using SovereignWorkshopServer.Configuration;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Interfaces;
-using SovereignWorkshopServer.Models.DTOs;
 using SovereignWorkshopServer.Models.Internal;
-using SovereignWorkshopServer.Services.Adapters;
 using SovereignWorkshopServer.Storage;
 using SovereignWorkshopServer.Utils;
 using SovereignWorkshopServer.Utils.BackgroundQueue;
-using SovereignWorkshopServer.Utils.Converters;
 
 namespace SovereignWorkshopServer.Services
 {
@@ -48,6 +50,7 @@ namespace SovereignWorkshopServer.Services
         private readonly AttachmentsOptions _attachOpts;
         private readonly IBackgroundTaskQueue _bgQueue;
         private readonly ApplicationDbContext _db;
+        // TODO: Replace ICodexService with Librarian
         private readonly ICodexService? _codexService;
         private readonly IContextWeaver _contextWeaver;
         private readonly IContextSynthesizer _contextSynthesizer;

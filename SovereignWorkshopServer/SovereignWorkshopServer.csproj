@@ -45,8 +45,6 @@
         <PackageReference Include="Microsoft.SemanticKernel.Plugins.Core" Version="1.66.0-preview" />
         <PackageReference Include="Microsoft.SemanticKernel.Plugins.Document" Version="1.66.0-alpha" />
         <PackageReference Include="Microsoft.SemanticKernel.Plugins.Memory" Version="1.66.0-alpha" />
-        <PackageReference Include="Mscc.GenerativeAI" Version="2.8.18" />
-        <PackageReference Include="Mscc.GenerativeAI.Microsoft" Version="2.8.18" />
         <PackageReference Include="MimeTypeCore" Version="2.0.4" />
         <PackageReference Include="Scalar.AspNetCore.Swashbuckle" Version="2.9.0" />
         <PackageReference Include="Swashbuckle.AspNetCore" Version="9.0.6" />
@@ -54,6 +52,7 @@
 
     <ItemGroup>
       <Folder Include="Attachments\" />
+      <Folder Include="Models\DTOs\" />
     </ItemGroup>
 
     <ItemGroup>
@@ -69,6 +68,7 @@
     </ItemGroup>
 
     <ItemGroup>
+      <ProjectReference Include="..\SovereignWorkshop.Chat\SovereignWorkshop.Chat.csproj" />
       <ProjectReference Include="..\SovereignWorkshop.Core\SovereignWorkshop.Core.csproj" />
       <ProjectReference Include="..\SovereignWorkshop.Librarian\SovereignWorkshop.Librarian.csproj" />
       <ProjectReference Include="..\SovereignWorkshop.Weaver\SovereignWorkshop.Weaver.csproj" />

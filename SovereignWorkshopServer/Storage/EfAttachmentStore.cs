@@ -7,7 +7,8 @@ using Microsoft.AspNetCore.Hosting; // Add this
 using Microsoft.EntityFrameworkCore;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Data.Entities;
-using System.Text.RegularExpressions; // Add this for DataUri parsing
+using System.Text.RegularExpressions;
+using SovereignWorkshop.Chat.Storage; // Add this for DataUri parsing
 
 namespace SovereignWorkshopServer.Storage;
 

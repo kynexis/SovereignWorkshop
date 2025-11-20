@@ -1,3 +1,5 @@
+using SovereignWorkshop.Chat.Configuration;
+using SovereignWorkshop.Chat.Storage;
 using SovereignWorkshopServer.Configuration;
 using SovereignWorkshopServer.Repositories;
 using SovereignWorkshopServer.Storage;

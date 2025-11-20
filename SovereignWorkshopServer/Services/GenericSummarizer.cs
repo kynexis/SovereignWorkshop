@@ -1,6 +1,7 @@
 using System.Text;
 using System.Security.Cryptography;
 using Mscc.GenerativeAI;
+using SovereignWorkshop.Chat.Interfaces;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.Requests;

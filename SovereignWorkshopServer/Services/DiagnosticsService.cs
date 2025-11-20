@@ -1,5 +1,6 @@
+using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Core.Models;
 using SovereignWorkshopServer.Interfaces;
-using SovereignWorkshopServer.Models.DTOs;
 
 namespace SovereignWorkshopServer.Services;
 

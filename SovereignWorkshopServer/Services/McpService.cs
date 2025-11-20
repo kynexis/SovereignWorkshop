@@ -1,8 +1,9 @@
 using System.Text;
 using Polly.CircuitBreaker;
 using Newtonsoft.Json;
+using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Core.Models;
 using SovereignWorkshopServer.Interfaces;
-using SovereignWorkshopServer.Models.DTOs;
 using SovereignWorkshopServer.Policies;
 
 namespace SovereignWorkshopServer.Services;
