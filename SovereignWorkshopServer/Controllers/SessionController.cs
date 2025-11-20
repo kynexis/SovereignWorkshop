@@ -1,7 +1,7 @@
 using System.Text.Json;
+using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshopServer.Repositories;
 using SovereignWorkshopServer.Models;
-using SovereignWorkshopServer.Models.Domain;
 using SovereignWorkshopServer.Models.Internal;
 using SovereignWorkshopServer.Models.Requests;
 using SovereignWorkshopServer.Models.Responses;

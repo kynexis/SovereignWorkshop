@@ -1,6 +1,7 @@
 using Microsoft.EntityFrameworkCore;
+using SovereignWorkshop.Core.Models.Domain;
+using SovereignWorkshop.Core.Models.Weaver;
 using SovereignWorkshopServer.Data.Entities;
-using SovereignWorkshopServer.Models.Domain;
 using SovereignWorkshopServer.Models.DTOs;
 using SovereignWorkshopServer.Models.Internal;
 using SovereignWorkshopServer.Models.Requests;

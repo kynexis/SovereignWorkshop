@@ -1,6 +1,8 @@
 using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
+using SovereignWorkshop.Core.Models.Domain;
+using SovereignWorkshop.Core.Models.Requests;
 
 namespace SovereignWorkshop.Weaver
 {

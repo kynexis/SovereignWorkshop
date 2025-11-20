@@ -1,6 +1,3 @@
-using Microsoft.AspNetCore.Http;
-using System.ComponentModel.DataAnnotations;
-
 namespace SovereignWorkshop.Librarian.Models
 {
     public class SeedFileRequest

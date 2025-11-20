@@ -1,9 +1,10 @@
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.AI;
 using Microsoft.SemanticKernel.Memory;
+using SovereignWorkshop.Core.Clients;
 using SovereignWorkshopServer.Services.Adapters;
-using SovereignWorkshopServer.Services.Chroma;
 using SovereignWorkshopServer.Interfaces;
+using SovereignWorkshopServer.Services.Chroma_Obsolete;
 
 #pragma warning disable SKEXP0020, SKEXP0001
 
@@ -46,7 +47,7 @@ public static class ServiceCollectionExtensions
     {
         var baseUrl = configuration?["Librarian:BaseUrl"] ?? "http://archivist:5000";
 
-        services.AddHttpClient<SovereignWorkshopServer.Clients.ILibrarianClient, SovereignWorkshopServer.Clients.LibrarianClient>(client =>
+        services.AddHttpClient<ILibrarianClient, LibrarianClient>(client =>
         {
             client.BaseAddress = new Uri(baseUrl);
             client.Timeout = TimeSpan.FromSeconds(10); // default short timeout for synchronous retrieval calls

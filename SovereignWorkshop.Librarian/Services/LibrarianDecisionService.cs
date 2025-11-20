@@ -6,9 +6,9 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Librarian.Chroma;
 using SovereignWorkshop.Librarian.Data;
-using SovereignWorkshop.Librarian.Interfaces;
 using SovereignWorkshop.Librarian.Repositories;
 
 namespace SovereignWorkshop.Librarian.Services

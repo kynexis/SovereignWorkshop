@@ -5,7 +5,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
-using SovereignWorkshop.Librarian.Models;
+using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Librarian.Services;
 using Xunit;
 

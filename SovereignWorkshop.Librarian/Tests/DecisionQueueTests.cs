@@ -1,5 +1,5 @@
 using System.Threading.Tasks;
-using SovereignWorkshop.Librarian.Models;
+using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Librarian.Services;
 using Xunit;
 

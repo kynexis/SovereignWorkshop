@@ -10,6 +10,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SovereignWorkshop.Librarian
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SovereignWorkshop.Weaver", "SovereignWorkshop.Weaver\SovereignWorkshop.Weaver.csproj", "{E45B90A5-48AC-4CEE-AEFC-A9C08AF09255}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SovereignWorkshop.Core", "SovereignWorkshop.Core\SovereignWorkshop.Core.csproj", "{A98CF184-C550-4A96-B4D1-5C1FCDC83E64}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -36,5 +38,9 @@ Global
 		{E45B90A5-48AC-4CEE-AEFC-A9C08AF09255}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{E45B90A5-48AC-4CEE-AEFC-A9C08AF09255}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{E45B90A5-48AC-4CEE-AEFC-A9C08AF09255}.Release|Any CPU.Build.0 = Release|Any CPU
+		{A98CF184-C550-4A96-B4D1-5C1FCDC83E64}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{A98CF184-C550-4A96-B4D1-5C1FCDC83E64}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{A98CF184-C550-4A96-B4D1-5C1FCDC83E64}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{A98CF184-C550-4A96-B4D1-5C1FCDC83E64}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal

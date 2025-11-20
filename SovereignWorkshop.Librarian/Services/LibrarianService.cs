@@ -1,9 +1,9 @@
 using System.Collections.Concurrent;
 using System.Text.Json;
+using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Librarian.Chroma;
 using SovereignWorkshop.Librarian.Data;
-using SovereignWorkshop.Librarian.Interfaces;
-using SovereignWorkshop.Librarian.Models;
 using SovereignWorkshop.Librarian.Repositories;
 
 namespace SovereignWorkshop.Librarian.Services

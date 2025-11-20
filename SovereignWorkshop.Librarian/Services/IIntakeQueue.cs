@@ -1,5 +1,5 @@
 using System.Threading.Channels;
-using SovereignWorkshop.Librarian.Models;
+using SovereignWorkshop.Core.Models.Librarian;
 
 namespace SovereignWorkshop.Librarian.Services
 {

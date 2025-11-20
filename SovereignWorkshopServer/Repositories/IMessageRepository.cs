@@ -1,5 +1,5 @@
+using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshopServer.Models;
-using SovereignWorkshopServer.Models.Domain;
 
 namespace SovereignWorkshopServer.Repositories;
 

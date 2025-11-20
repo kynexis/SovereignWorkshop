@@ -1,7 +1,7 @@
 using SovereignWorkshopServer.Models;
 using SovereignWorkshopServer.Storage;
 using System.ComponentModel.DataAnnotations.Schema;
-using SovereignWorkshopServer.Models.Domain;
+using SovereignWorkshop.Core.Models.Domain;
 
 namespace SovereignWorkshopServer.Models.Internal;
 

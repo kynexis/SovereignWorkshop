@@ -1,7 +1,8 @@
 using System.Linq;
-using SovereignWorkshopServer.Models.Domain;
+using SovereignWorkshop.Core.Models.Domain;
+using SovereignWorkshop.Core.Models.Mappers;
+using SovereignWorkshop.Core.Models.Requests;
 using SovereignWorkshopServer.Models.Requests;
-using SovereignWorkshopServer.Models.Mappers;
 
 namespace SovereignWorkshopServer.Utils;
 

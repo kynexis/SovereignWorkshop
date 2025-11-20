@@ -1,4 +1,5 @@
 using Mscc.GenerativeAI;
+using SovereignWorkshop.Core.Models.Responses;
 using SovereignWorkshopServer.Models.Responses;
 
 namespace SovereignWorkshopServer.Utils.Converters;

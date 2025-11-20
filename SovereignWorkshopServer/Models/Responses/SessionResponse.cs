@@ -1,4 +1,4 @@
-using SovereignWorkshopServer.Models.Domain;
+using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshopServer.Repositories;
 using SovereignWorkshopServer.Storage;
 

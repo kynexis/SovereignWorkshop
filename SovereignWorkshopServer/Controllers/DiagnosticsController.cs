@@ -2,14 +2,16 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Hosting;
 using Microsoft.SemanticKernel.Memory;
 using Microsoft.EntityFrameworkCore;
+using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Core.Models.Domain;
+using SovereignWorkshop.Weaver;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Interfaces;
 using SovereignWorkshopServer.Utils.BackgroundQueue;
 using SovereignWorkshopServer.Configuration;
-using SovereignWorkshopServer.Models.Domain;
 using SovereignWorkshopServer.Models.DTOs;
 using SovereignWorkshopServer.Models.Requests;
-using SovereignWorkshopServer.Services.Chroma;
+using SovereignWorkshopServer.Services.Chroma_Obsolete;
 
 # pragma warning disable SKEXP0001
 

@@ -1,8 +1,6 @@
 using System.Diagnostics.CodeAnalysis;
-using System.Text;
-using Microsoft.SemanticKernel.Plugins.Document;
 
-namespace SovereignWorkshopServer.Utils.SharedUtils;
+namespace SovereignWorkshopServer.Utils;
 
 // Minimal plain-text document connector for DocumentPlugin (reads/writes UTF-8 text).
 // Keeps DocumentPlugin usable for JSONL/plain text archives without pulling in Word/Office connectors.

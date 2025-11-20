@@ -2,7 +2,7 @@ using System;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
-using SovereignWorkshop.Librarian.Models;
+using SovereignWorkshop.Core.Models.Librarian;
 
 namespace SovereignWorkshop.Librarian.Services
 {

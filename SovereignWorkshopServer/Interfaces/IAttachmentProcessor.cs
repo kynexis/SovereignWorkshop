@@ -1,5 +1,6 @@
+using SovereignWorkshop.Core.Models.Domain;
+using SovereignWorkshop.Core.Models.Requests;
 using SovereignWorkshopServer.Models.Requests;
-using SovereignWorkshopServer.Models.Domain;
 
 namespace SovereignWorkshopServer.Interfaces
 {

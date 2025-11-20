@@ -1,6 +1,7 @@
+using SovereignWorkshop.Core.Models.Domain;
+using SovereignWorkshop.Core.Models.Requests;
 using SovereignWorkshopServer.Interfaces;
 using SovereignWorkshopServer.Models.Requests;
-using SovereignWorkshopServer.Models.Domain;
 using SovereignWorkshopServer.Storage;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Data.Entities;

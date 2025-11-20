@@ -6,6 +6,11 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using SovereignWorkshop.Core.Clients;
+using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Core.Models.Domain;
+using SovereignWorkshop.Core.Models.Librarian;
+using SovereignWorkshop.Core.Models.Requests;
 
 namespace SovereignWorkshop.Weaver
 {
@@ -42,7 +47,7 @@ namespace SovereignWorkshop.Weaver
 
                         double? minRelevance = modelSettings?.ContextSynthesis?.MinRelevanceScore;
 
-                        var rr = new SovereignWorkshop.Librarian.Models.RetrieveRequest
+                        var rr = new RetrieveRequest
                         {
                             Query = userQuery ?? string.Empty,
                             TopK = modelSettings?.ContextSynthesis is null ? 5 : (modelSettings.ContextSynthesis?.MaxOutputTokens is int mt ? Math.Min(10, Math.Max(1, mt / 100)) : 5),

@@ -5,6 +5,10 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using SovereignWorkshop.Core.Clients;
+using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Core.Models.Domain;
+using SovereignWorkshop.Core.Models.Librarian;
 
 namespace SovereignWorkshop.Weaver
 {
@@ -105,7 +109,7 @@ namespace SovereignWorkshop.Weaver
                         {
                             try
                             {
-                                var intakeReq = new SovereignWorkshop.Librarian.Models.IntakeRequest
+                                var intakeReq = new IntakeRequest
                                 {
                                     SummaryCandidate = batchSummary,
                                     CollectionName = !string.IsNullOrWhiteSpace(conversationId) ? $"weave-summary-{conversationId}" : $"weave-summary-{DateTime.UtcNow:yyyyMMddHHmmss}",

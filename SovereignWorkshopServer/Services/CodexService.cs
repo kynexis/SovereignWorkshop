@@ -1,10 +1,11 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.SemanticKernel.Memory;
+using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Data.Entities;
 using SovereignWorkshopServer.Interfaces;
+using SovereignWorkshopServer.Services.Chroma_Obsolete;
 using MEA = Microsoft.Extensions.AI;
-using SovereignWorkshopServer.Services.Chroma;
 
 #pragma warning disable SKEXP0001
 

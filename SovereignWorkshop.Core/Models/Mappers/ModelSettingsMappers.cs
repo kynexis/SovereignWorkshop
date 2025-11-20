@@ -1,0 +1,67 @@
+using SovereignWorkshop.Core.Models.Requests;
+
+namespace SovereignWorkshop.Core.Models.Mappers;
+
+/// <summary>
+/// Maps client-facing model settings DTOs to server/internal ModelSettings instances.
+/// Keep this focused and defensive so the controller stays small.
+/// </summary>
+public static class ModelSettingsMapper
+{
+    public static ModelSettings? Map(ClientModelSettings? client)
+    {
+        if (client is null) return null;
+
+        var mapped = new ModelSettings
+        {
+            Prompt = client.prompt is not null
+                ? new PromptSettings
+                {
+                    Temperature = client.prompt.temperature,
+                    TopP = client.prompt.topP,
+                    TopK = client.prompt.topK,
+                    PresencePenalty = client.prompt.presencePenalty,
+                    FrequencyPenalty = client.prompt.frequencyPenalty,
+                    MaxTokens = client.prompt.maxTokens,
+                    Stream = client.prompt.stream,
+                    Stop = client.prompt.stop,
+                    Verbosity = client.prompt.verbosity,
+                    ReasoningEffort = client.prompt.reasoningEffort,
+                    Metadata = client.prompt.metadata
+                }
+                : null,
+            Tools = client.tools is not null
+                ? new ToolSettings
+                {
+                    UseGoogleSearch = client.tools.useGoogleSearch,
+                    UseCodeExecution = client.tools.useCodeExecution,
+                    UseGrounding = client.tools.useGrounding,
+                    UseUrlContext = client.tools.useUrlContext,
+                    UseComputerUse = client.tools.useComputerUse,
+                    UseFileSearch = client.tools.useFileSearch
+                }
+                : null,
+            // Provider overrides intentionally left null here; map when needed.
+            Provider = null,
+            
+        };
+
+        if (client.contextSynthesis is not null)
+        {
+            mapped = mapped with
+            {
+                ContextSynthesis = new ContextSynthesisSettings
+                {
+                    MinRelevanceScore = client.minRelevanceScore,
+                    Temperature = client.contextSynthesis.temperature,
+                    MaxOutputTokens = client.contextSynthesis.maxOutputTokens,
+                    InjectedContextTokenBudget = client.contextSynthesis.injectedContextTokenBudget,
+                    PreferKernel = client.contextSynthesis.preferKernel,
+                    Style = client.contextSynthesis.style
+                }
+            };
+        }
+
+        return mapped;
+    }
+}

@@ -1,8 +1,8 @@
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
+using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Data.Entities;
-using SovereignWorkshopServer.Models.Domain;
 using SovereignWorkshopServer.Models.Internal;
 using SovereignWorkshopServer.Storage;
 

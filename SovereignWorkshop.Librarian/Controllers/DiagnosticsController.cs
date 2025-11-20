@@ -5,8 +5,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
+using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Librarian.Chroma;
-using SovereignWorkshop.Librarian.Interfaces;
 using SovereignWorkshop.Librarian.Services;
 
 namespace SovereignWorkshop.Librarian.Controllers

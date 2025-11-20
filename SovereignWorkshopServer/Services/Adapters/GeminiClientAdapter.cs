@@ -1,13 +1,16 @@
 using System.Collections.Concurrent;
 using Mscc.GenerativeAI;
+using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshopServer.Configuration;
 using MEA = Microsoft.Extensions.AI;
 using SovereignWorkshopServer.Interfaces;
-using SovereignWorkshopServer.Models.Domain;
 using SovereignWorkshopServer.Models.Requests;
 using SovereignWorkshopServer.Models.Responses;
 using SovereignWorkshopServer.Storage;
 using SovereignWorkshopServer.Utils.Converters;
+using SovereignWorkshop.Core.Models.Domain;
+using SovereignWorkshop.Core.Models.Requests;
+using SovereignWorkshop.Core.Models.Responses;
 
 
 namespace SovereignWorkshopServer.Services.Adapters;

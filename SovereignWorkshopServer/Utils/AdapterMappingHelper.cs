@@ -1,5 +1,6 @@
 using System;
 using Microsoft.Extensions.Logging;
+using SovereignWorkshop.Core.Models.Requests;
 using SovereignWorkshopServer.Models.Requests;
 
 namespace SovereignWorkshopServer.Utils;

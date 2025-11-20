@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 using System.Threading.Tasks;
-using SovereignWorkshop.Librarian.Models;
+using SovereignWorkshop.Core.Models.Librarian;
 
 namespace SovereignWorkshop.Librarian.Services
 {

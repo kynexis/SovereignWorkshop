@@ -1,6 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
-using SovereignWorkshop.Librarian.Interfaces;
+using SovereignWorkshop.Core.Interfaces;
 
 namespace SovereignWorkshop.Librarian.Services;
 

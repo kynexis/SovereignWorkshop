@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshopServer.Repositories;
 using SovereignWorkshopServer.Utils.BackgroundQueue;
 
