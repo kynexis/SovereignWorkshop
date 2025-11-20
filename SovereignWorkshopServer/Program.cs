@@ -374,6 +374,8 @@ builder.Services.AddToolExecutionPolicies(opts =>
     opts.CircuitDuration = TimeSpan.FromSeconds(30);
 });
 
+// Register BatchProcessor in DI so MigrationController can use it
+builder.Services.AddScoped<SovereignWorkshop.Weaver.IBatchProcessor, SovereignWorkshop.Weaver.BatchProcessor>();
 builder.Services.AddScoped<IMcpService, McpService>();
 builder.Services.AddHttpResiliencePolicies();
 
