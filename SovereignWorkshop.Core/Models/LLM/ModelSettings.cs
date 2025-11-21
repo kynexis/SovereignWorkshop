@@ -7,7 +7,9 @@ public sealed record PromptSettings
     public int? TopK { get; init; }
     public float? PresencePenalty { get; init; }
     public float? FrequencyPenalty { get; init; }
+    public int? NumPredict { get; init; }
     public int? MaxTokens { get; init; }
+    public int? Seed { get; init; }
     public bool? Stream { get; init; }
     public string[]? Stop { get; init; }
     public string? Verbosity { get; init; }

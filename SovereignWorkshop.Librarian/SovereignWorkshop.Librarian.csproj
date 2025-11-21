@@ -39,8 +39,4 @@
       <ProjectReference Include="..\SovereignWorkshop.Core\SovereignWorkshop.Core.csproj" />
     </ItemGroup>
 
-    <ItemGroup>
-      <Folder Include="Models\" />
-    </ItemGroup>
-
 </Project>

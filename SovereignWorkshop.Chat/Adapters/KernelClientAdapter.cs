@@ -70,7 +70,7 @@ public class KernelClientAdapter : ILLMClient, IEmbeddingProvider
 
         // Map and log model settings (use AdapterMappingHelper)
         var defaults = new AdapterMappingHelper.AdapterDefaults(); // tune defaults per adapter if needed
-        var (temperature, topP, maxTokens, topK, stream) = AdapterMappingHelper.MapCorePromptSettings(
+        var (temperature, topP, maxTokens, topK, stream, seed, numPredict) = AdapterMappingHelper.MapCorePromptSettings(
             request.ModelSettings, _logger, defaults, prov => prov?.OpenAI);
 
         AdapterMappingHelper.ApplyToolFlags(request.ModelSettings, _logger);

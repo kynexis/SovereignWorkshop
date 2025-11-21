@@ -9,6 +9,7 @@ using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.LLM;
 using SovereignWorkshop.Core.Models.RAG;
 using SovereignWorkshop.Weaver;
+using SovereignWorkshop.Weaver.Interfaces;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Interfaces;
 using SovereignWorkshopServer.Configuration;

@@ -17,6 +17,8 @@ using SovereignWorkshop.Chat.Utils;
 using SovereignWorkshop.Chat.Utils.Converters;
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Weaver.Interfaces;
+using SovereignWorkshop.Weaver.Services;
 using SovereignWorkshopServer.Configuration;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Hubs;
@@ -214,6 +216,16 @@ builder.Services.AddScoped<VertexClientAdapter>(sp =>
 // SK adapter (kernel/local)
 builder.Services.AddScoped<KernelClientAdapter>();
 
+// Add OllamaChatAdapter (direct HTTP adapter) so we can target Ollama endpoints with explicit request-body mapping.
+builder.Services.AddScoped<OllamaChatAdapter>(sp =>
+{
+    var httpFactory = sp.GetRequiredService<IHttpClientFactory>();
+    var logger = sp.GetRequiredService<ILogger<OllamaChatAdapter>>();
+    var cfg = sp.GetRequiredService<IConfiguration>();
+    // Use named client "Ollama.Local" by default
+    return new OllamaChatAdapter(httpFactory, logger, cfg, "Ollama.Local");
+});
+
 // LLM client wiring: register concrete adapters earlier, return the configured one here
 var llmSettings = builder.Configuration.GetSection("LLMSettings").Get<LlmSettings>() ?? new LlmSettings();
 builder.Services.AddSingleton(llmSettings);
@@ -222,7 +234,7 @@ builder.Services.AddScoped<ILLMClient>(sp =>
 {
     var cfg = sp.GetRequiredService<IConfiguration>();
     var settings = cfg.GetSection("LLMSettings").Get<LlmSettings>() ?? new LlmSettings();
-    if (settings.UseLocalLlm) return sp.GetRequiredService<KernelClientAdapter>();
+    if (settings.UseLocalLlm) return sp.GetRequiredService<OllamaChatAdapter>();
     if (settings.UseVertexAi) return sp.GetRequiredService<VertexClientAdapter>();
     if (settings.UseGemini) return sp.GetRequiredService<GeminiClientAdapter>();
     throw new InvalidOperationException("No LLM provider configured.");
@@ -340,22 +352,23 @@ builder.Services.AddScoped<ISummarizer>(sp =>
 {
     var tokenCounter = sp.GetRequiredService<ITokenCountingClient>();
     var llmClient = sp.GetRequiredService<ILLMClient>();
-    var logger = sp.GetRequiredService<ILogger<GenericSummarizer>>();
-    return new GenericSummarizer(tokenCounter, llmClient, logger);
+    var logger = sp.GetRequiredService<ILogger<WeaverSummarizer>>();
+    var configuration = sp.GetRequiredService<IConfiguration>();
+    return new WeaverSummarizer(tokenCounter, llmClient, logger, configuration);
 });
 
-builder.Services.AddScoped<SovereignWorkshop.Weaver.IContextSynthesizer, SovereignWorkshop.Weaver.ContextSynthesizer>();
-builder.Services.AddScoped<SovereignWorkshop.Weaver.IContextWeaver>(sp =>
+builder.Services.AddScoped<IContextSynthesizer, ContextSynthesizer>();
+builder.Services.AddScoped<IContextWeaver>(sp =>
 {
     // var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
     var summarizer = sp.GetRequiredService<ISummarizer>();
-    var logger = sp.GetRequiredService<ILogger<SovereignWorkshop.Weaver.ContextWeaver>>();
+    var logger = sp.GetRequiredService<ILogger<ContextWeaver>>();
     var backgroundQueue = sp.GetRequiredService<IBackgroundTaskQueue>();
     var chatClient = sp.GetRequiredService<ILLMClient>();
-    var synthesizer = sp.GetRequiredService<SovereignWorkshop.Weaver.IContextSynthesizer>();
+    var synthesizer = sp.GetRequiredService<IContextSynthesizer>();
     var configuration = sp.GetRequiredService<IConfiguration>();
     var librarianClient = sp.GetService<ILibrarianClient>();
-    return new SovereignWorkshop.Weaver.ContextWeaver(summarizer, logger, backgroundQueue, chatClient, synthesizer, configuration, librarianClient);
+    return new ContextWeaver(summarizer, logger, backgroundQueue, chatClient, synthesizer, configuration, librarianClient);
 });
 
 builder.Services.AddScoped<ChatRequestHandler>();
@@ -375,7 +388,7 @@ builder.Services.AddToolExecutionPolicies(opts =>
 });
 
 // Register BatchProcessor in DI so MigrationController can use it
-builder.Services.AddScoped<SovereignWorkshop.Weaver.IBatchProcessor, SovereignWorkshop.Weaver.BatchProcessor>();
+builder.Services.AddScoped<IBatchProcessor, BatchProcessor>();
 builder.Services.AddScoped<IMcpService, McpService>();
 builder.Services.AddHttpResiliencePolicies();
 

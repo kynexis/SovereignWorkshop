@@ -1,16 +1,11 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
-using SovereignWorkshop.Core.Models.Weaver;
 using SovereignWorkshop.Core.Models.Librarian;
+using SovereignWorkshop.Core.Models.Weaver;
 
-namespace SovereignWorkshop.Weaver
+namespace SovereignWorkshop.Weaver.Services
 {
     /// <summary>
     /// Simple sequential BatchProcessor for migration volumes.

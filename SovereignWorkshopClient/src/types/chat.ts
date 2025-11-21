@@ -26,6 +26,8 @@ export interface ClientPromptSettings {
     presencePenalty?: number;
     frequencyPenalty?: number;
     maxTokens?: number;
+    num_predict?: number;
+    seed?: number;
     stream?: boolean;
     stop?: string[];
     verbosity?: string;

@@ -11,7 +11,7 @@ public static class AdapterMappingHelper
 
     // Extract core values for adapters with simple precedence:
     // Provider override (if present) -> generic prompt settings -> adapter defaults
-    public static (float temperature, float topP, int maxTokens, int topK, bool stream) MapCorePromptSettings(
+    public static (float temperature, float topP, int maxTokens, int topK, bool stream, int? seed, int? numPredict) MapCorePromptSettings(
         ModelSettings? modelSettings,
         ILogger logger,
         AdapterDefaults defaults,
@@ -28,15 +28,19 @@ public static class AdapterMappingHelper
         int topK = prompt?.TopK ?? defaults.TopK;
         bool stream = prompt?.Stream ?? false;
 
+        // new: optional provider-level deterministic seed and num_predict (provider naming may differ)
+        int? seed = prompt?.Seed;
+        int? numPredict = prompt?.NumPredict;
+
         // Validate/clamp sensible ranges
         temperature = Math.Clamp(temperature, 0f, 2f);
         topP = Math.Clamp(topP, 0f, 1f);
         if (maxTokens <= 0) maxTokens = defaults.MaxTokens;
 
-        logger.LogDebug("AdapterMappingHelper: resolved temperature={Temp}, topP={TopP}, maxTokens={MaxTokens}, topK={TopK}, stream={Stream}",
-            temperature, topP, maxTokens, topK, stream);
+        logger.LogDebug("AdapterMappingHelper: resolved temperature={Temp}, topP={TopP}, maxTokens={MaxTokens}, topK={TopK}, stream={Stream}, seed={Seed}, num_predict={NumPredict}",
+            temperature, topP, maxTokens, topK, stream, seed, numPredict);
 
-        return (temperature, topP, maxTokens, topK, stream);
+        return (temperature, topP, maxTokens, topK, stream, seed, numPredict);
     }
 
     // Apply tooling flags to provider request intent. Provider-specific enabling happens in adapters.

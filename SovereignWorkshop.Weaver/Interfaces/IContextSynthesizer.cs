@@ -1,11 +1,7 @@
-using System.Collections.Generic;
-using System.Threading;
-using System.Threading.Tasks;
-using SovereignWorkshop.Core.Models.Chat;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.LLM;
 
-namespace SovereignWorkshop.Weaver
+namespace SovereignWorkshop.Weaver.Interfaces
 {
     public interface IContextSynthesizer
     {

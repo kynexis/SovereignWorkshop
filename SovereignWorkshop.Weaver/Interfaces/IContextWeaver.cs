@@ -1,10 +1,6 @@
-using System;
-using System.Collections.Generic;
-using System.Threading;
-using System.Threading.Tasks;
 using SovereignWorkshop.Core.Models.Domain;
 
-namespace SovereignWorkshop.Weaver
+namespace SovereignWorkshop.Weaver.Interfaces
 {
     public interface IContextWeaver
     {

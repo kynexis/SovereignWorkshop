@@ -12,6 +12,7 @@ using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Weaver;
+using SovereignWorkshop.Weaver.Services;
 
 namespace SovereignWorkshop.Tests
 {

@@ -33,7 +33,9 @@ public sealed record ClientPromptSettings
     public int? topK { get; init; }
     public float? presencePenalty { get; init; }
     public float? frequencyPenalty { get; init; }
+    public int? numPredict { get; init; }
     public int? maxTokens { get; init; }
+    public int? seed { get; init; }
     public bool? stream { get; init; }
     public string[]? stop { get; init; }
     public string? verbosity { get; init; }
