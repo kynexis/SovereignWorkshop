@@ -132,7 +132,7 @@ if (!string.IsNullOrWhiteSpace(ollamaLocalEndpoint))
     builder.Services.AddHttpClient("Ollama.Local", client =>
     {
         client.BaseAddress = new Uri(ollamaLocalEndpoint);
-        client.Timeout = TimeSpan.FromSeconds(builder.Configuration.GetValue<int?>("Ollama:Local:TimeoutSeconds") ?? 30);
+        client.Timeout = TimeSpan.FromSeconds(builder.Configuration.GetValue<int?>("Ollama:Local:TimeoutSeconds") ?? 300);
     });
 }
 
@@ -141,7 +141,7 @@ if (!string.IsNullOrWhiteSpace(ollamaArchivistEndpoint))
     builder.Services.AddHttpClient("Ollama.Archivist", client =>
     {
         client.BaseAddress = new Uri(ollamaArchivistEndpoint);
-        client.Timeout = TimeSpan.FromSeconds(builder.Configuration.GetValue<int?>("Ollama:Archivist:TimeoutSeconds") ?? 30);
+        client.Timeout = TimeSpan.FromSeconds(builder.Configuration.GetValue<int?>("Ollama:Archivist:TimeoutSeconds") ?? 300);
     });
 }
 

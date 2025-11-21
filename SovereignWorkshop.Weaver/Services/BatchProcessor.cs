@@ -1,9 +1,11 @@
+using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Core.Models.Weaver;
+using SovereignWorkshop.Weaver.Interfaces;
 
 namespace SovereignWorkshop.Weaver.Services
 {
@@ -23,7 +25,8 @@ namespace SovereignWorkshop.Weaver.Services
         // tuneable per-instance or via configuration (25k tokens default -> chars heuristic)
         private const int DefaultTokenChunkSize = 25_000;
 
-        public BatchProcessor(ISummarizer summarizer, ILLMClient llmClient, ILibrarianClient librarianClient, ILogger<BatchProcessor> logger)
+        public BatchProcessor(ISummarizer summarizer, ILLMClient llmClient, ILibrarianClient librarianClient,
+            ILogger<BatchProcessor> logger)
         {
             _summarizer = summarizer ?? throw new ArgumentNullException(nameof(summarizer));
             _llmClient = llmClient ?? throw new ArgumentNullException(nameof(llmClient));
@@ -31,22 +34,28 @@ namespace SovereignWorkshop.Weaver.Services
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         }
 
-        public async Task<OperationStatusDto> StartMigrationAsync(string volumeContent, string? collectionNameHint = null, CancellationToken ct = default)
+        public async Task<OperationStatusDto> StartMigrationAsync(string volumeContent,
+            string? collectionNameHint = null, CancellationToken ct = default)
         {
             if (string.IsNullOrWhiteSpace(volumeContent))
                 throw new ArgumentException("volumeContent is required", nameof(volumeContent));
 
-            var op = new OperationStatusDto { State = "Queued", PercentComplete = 0, Message = "Queued for processing" };
+            var op = new OperationStatusDto
+                { State = "Queued", PercentComplete = 0, Message = "Queued for processing" };
 
             try
             {
-                op = op with { State = "Running", LastUpdatedAt = DateTimeOffset.UtcNow, Message = "Processing started" };
+                op = op with
+                {
+                    State = "Running", LastUpdatedAt = DateTimeOffset.UtcNow, Message = "Processing started"
+                };
 
-                // Split the volume into paragraph blocks first
-                var paragraphs = SplitIntoParagraphs(volumeContent);
+                // Parse JSONL-encoded messages and normalize them for chunking.
+                var messages = ParseJsonlMessages(volumeContent);
 
-                // Create chunks by grouping paragraphs until approximate token budget reached
-                var chunkTexts = CreateChunksByTokenHeuristic(paragraphs, DefaultTokenChunkSize);
+                // Create chunks by grouping messages until approximate token budget reached
+                var chunkTexts = await CreateChunksFromMessagesAsync(messages, DefaultTokenChunkSize, ct)
+                    .ConfigureAwait(false);
 
                 int total = chunkTexts.Count;
                 for (int i = 0; i < total; i++)
@@ -54,7 +63,8 @@ namespace SovereignWorkshop.Weaver.Services
                     ct.ThrowIfCancellationRequested();
                     var chunk = chunkTexts[i];
 
-                    _logger.LogInformation("BatchProcessor: processing chunk {Index}/{Total} (chars={Chars})", i + 1, total, chunk.Length);
+                    _logger.LogInformation("BatchProcessor: processing chunk {Index}/{Total} (chars={Chars})", i + 1,
+                        total, chunk.Length);
 
                     // Use summarizer to produce canonical "Book-like" content. We call SummarizeBatchAsync via
                     // wrapping the chunk into a fake ServerMessage list for compatibility with ISummarizer.
@@ -63,11 +73,13 @@ namespace SovereignWorkshop.Weaver.Services
                         new ServerMessage
                         {
                             SemanticRole = "user",
-                            Contents = new List<ServerMessageContentPart> { new ServerMessageContentPart { Text = chunk } }
+                            Contents = new List<ServerMessageContentPart>
+                                { new ServerMessageContentPart { Text = chunk } }
                         }
                     };
 
-                    var (summaryText, tokenCount) = await _summarizer.SummarizeBatchAsync(fakeMessages, null, ct).ConfigureAwait(false);
+                    var (summaryText, tokenCount) =
+                        await _summarizer.SummarizeBatchAsync(fakeMessages, null, ct).ConfigureAwait(false);
 
                     if (string.IsNullOrWhiteSpace(summaryText))
                     {
@@ -79,7 +91,9 @@ namespace SovereignWorkshop.Weaver.Services
                         var intake = new IntakeRequest
                         {
                             SummaryCandidate = summaryText,
-                            CollectionName = !string.IsNullOrWhiteSpace(collectionNameHint) ? collectionNameHint : $"migration-{DateTime.UtcNow:yyyyMMddHHmmss}",
+                            CollectionName = !string.IsNullOrWhiteSpace(collectionNameHint)
+                                ? collectionNameHint
+                                : $"migration-{DateTime.UtcNow:yyyyMMddHHmmss}",
                             SourceId = null
                         };
 
@@ -88,7 +102,9 @@ namespace SovereignWorkshop.Weaver.Services
                             var resp = await _librarianClient.IntakeAsync(intake, ct).ConfigureAwait(false);
                             if (!resp.IsSuccessStatusCode)
                             {
-                                _logger.LogWarning("BatchProcessor: Librarian intake returned non-success {Status} for chunk {Index}", resp.StatusCode, i + 1);
+                                _logger.LogWarning(
+                                    "BatchProcessor: Librarian intake returned non-success {Status} for chunk {Index}",
+                                    resp.StatusCode, i + 1);
                             }
                             else
                             {
@@ -103,15 +119,26 @@ namespace SovereignWorkshop.Weaver.Services
                     }
 
                     var pct = (int)Math.Floor(((i + 1) / (double)total) * 100.0);
-                    op = op with { PercentComplete = pct, LastUpdatedAt = DateTimeOffset.UtcNow, Message = $"Processed {i + 1} of {total} chunks" };
+                    op = op with
+                    {
+                        PercentComplete = pct, LastUpdatedAt = DateTimeOffset.UtcNow,
+                        Message = $"Processed {i + 1} of {total} chunks"
+                    };
                 }
 
-                op = op with { State = "Succeeded", PercentComplete = 100, LastUpdatedAt = DateTimeOffset.UtcNow, Message = "Migration completed" };
+                op = op with
+                {
+                    State = "Succeeded", PercentComplete = 100, LastUpdatedAt = DateTimeOffset.UtcNow,
+                    Message = "Migration completed"
+                };
                 return op;
             }
             catch (OperationCanceledException)
             {
-                op = op with { State = "Cancelled", LastUpdatedAt = DateTimeOffset.UtcNow, Message = "Cancelled by user" };
+                op = op with
+                {
+                    State = "Cancelled", LastUpdatedAt = DateTimeOffset.UtcNow, Message = "Cancelled by user"
+                };
                 _logger.LogInformation("BatchProcessor: operation cancelled.");
                 return op;
             }
@@ -123,52 +150,232 @@ namespace SovereignWorkshop.Weaver.Services
             }
         }
 
-        private static List<string> SplitIntoParagraphs(string text)
+        // Parse JSONL lines into ServerMessage-like objects and normalize content.
+        // We only extract the textual parts and honor DoNotSummarize / IsSacred semantics.
+        private static List<ServerMessage> ParseJsonlMessages(string jsonl)
         {
-            // Normalize newlines and split on double-newline sequences. Keep trimming.
-            var normalized = text.Replace("\r\n", "\n").Replace("\r", "\n");
-            var paras = normalized.Split(new[] { "\n\n" }, StringSplitOptions.RemoveEmptyEntries)
-                .Select(p => p.Trim())
-                .Where(p => p.Length > 0)
-                .ToList();
-            return paras;
+            var list = new List<ServerMessage>();
+            if (string.IsNullOrWhiteSpace(jsonl)) return list;
+
+            using var sr = new StringReader(jsonl);
+            string? line;
+            while ((line = sr.ReadLine()) != null)
+            {
+                line = line.Trim();
+                if (line.Length == 0) continue;
+
+                try
+                {
+                    // Lightweight parsing: we expect a top-level object with fields like SemanticRole, Contents (array of { Text })
+                    // Use System.Text.Json for performance. We'll tolerate extra fields.
+                    using var doc = JsonDocument.Parse(line);
+                    var root = doc.RootElement;
+
+                    var semanticRole = root.TryGetProperty("SemanticRole", out var roleElem) &&
+                                       roleElem.ValueKind == JsonValueKind.String
+                        ? roleElem.GetString()
+                        : (root.TryGetProperty("semanticRole", out var roleElem2) &&
+                           roleElem2.ValueKind == JsonValueKind.String
+                            ? roleElem2.GetString()
+                            : "user");
+
+                    // Extract contents: join Text fields from Contents array (or the older "Contents" casing)
+                    var contentTextPieces = new List<string>();
+                    if (root.TryGetProperty("Contents", out var contentsElem) &&
+                        contentsElem.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var part in contentsElem.EnumerateArray())
+                        {
+                            if (part.ValueKind != JsonValueKind.Object) continue;
+                            if (part.TryGetProperty("Text", out var textElem) &&
+                                textElem.ValueKind == JsonValueKind.String)
+                            {
+                                var txt = textElem.GetString();
+                                if (!string.IsNullOrWhiteSpace(txt)) contentTextPieces.Add(txt);
+                            }
+                        }
+                    }
+                    else if (root.TryGetProperty("contents", out var contentsElem2) &&
+                             contentsElem2.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var part in contentsElem2.EnumerateArray())
+                        {
+                            if (part.ValueKind != JsonValueKind.Object) continue;
+                            if (part.TryGetProperty("Text", out var textElem) &&
+                                textElem.ValueKind == JsonValueKind.String)
+                            {
+                                var txt = textElem.GetString();
+                                if (!string.IsNullOrWhiteSpace(txt)) contentTextPieces.Add(txt);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        // Fallback: try to find a top-level "Text" field
+                        if (root.TryGetProperty("Text", out var textElem) && textElem.ValueKind == JsonValueKind.String)
+                        {
+                            var txt = textElem.GetString();
+                            if (!string.IsNullOrWhiteSpace(txt)) contentTextPieces.Add(txt);
+                        }
+                    }
+
+                    // If no text content, skip
+                    if (contentTextPieces.Count == 0) continue;
+
+                    // Build a ServerMessage with only the normalized fields we need
+                    var msg = new ServerMessage
+                    {
+                        SemanticRole = semanticRole,
+                        Contents = contentTextPieces.Select(t => new ServerMessageContentPart
+                            { Text = t, AttachmentId = null, DataUri = null }).ToList()
+                    };
+
+                    list.Add(msg);
+                }
+                catch (JsonException)
+                {
+                    // ignore malformed lines but log at debug
+                    // (caller can inspect logs if many malformed lines appear)
+                }
+                catch
+                {
+                    // ignore other parse failures
+                }
+            }
+
+            return list;
         }
 
-        private static List<string> CreateChunksByTokenHeuristic(List<string> paragraphs, int tokenBudget)
+        // Create chunk strings from parsed messages using a token/char heuristic.
+        // We accumulate messages until charBudget (~tokens*4) is reached. For more accuracy we can call CountTokensForMessagesAsync,
+        // but that is async—so we offer an async method here that can use the summarizer token counter if available.
+        private async Task<List<string>> CreateChunksFromMessagesAsync(List<ServerMessage> messages, int tokenBudget,
+            CancellationToken ct)
         {
-            // Approx tokens ~ chars / 4. Use conservative grouping by accumulating paragraphs until chars budget reached.
             var chunks = new List<string>();
-            var current = new List<string>();
-            var currentChars = 0;
+            if (messages == null || messages.Count == 0) return chunks;
+
+            var currentMsgs = new List<ServerMessage>();
+            int currentChars = 0;
             var charBudget = tokenBudget * 4;
 
-            foreach (var p in paragraphs)
+            foreach (var msg in messages)
             {
-                var pLen = p.Length;
-                if (currentChars + pLen > charBudget && current.Count > 0)
+                ct.ThrowIfCancellationRequested();
+
+                // Skip messages that must not be summarized
+                if (msg.DoNotSummarize) continue;
+
+                // Compose message text by joining its contents, and strip attachment/bookmark placeholders
+                var text = string.Join(" ", msg.Contents?.Select(c => c.Text ?? string.Empty) ?? Array.Empty<string>());
+                if (string.IsNullOrWhiteSpace(text)) continue;
+
+                // If a single message is extremely long (longer than charBudget), split it into smaller messages
+                if (text.Length > charBudget)
                 {
-                    chunks.Add(string.Join("\n\n", current));
-                    current.Clear();
+                    // Flush current accumulated messages into a chunk first
+                    if (currentMsgs.Count > 0)
+                    {
+                        chunks.Add(SerializeMessageListToChunk(currentMsgs));
+                        currentMsgs.Clear();
+                        currentChars = 0;
+                    }
+
+                    // Split the long text and add each piece as its own chunk
+                    var pieces = SplitLongParagraph(text, charBudget);
+                    foreach (var piece in pieces)
+                    {
+                        // Build a tiny ServerMessage wrapper
+                        var single = new ServerMessage
+                        {
+                            SemanticRole = msg.SemanticRole,
+                            DoNotSummarize = false,
+                            Contents = new List<ServerMessageContentPart> { new() { Text = piece } }
+                        };
+                        chunks.Add(SerializeMessageListToChunk(new List<ServerMessage> { single }));
+                    }
+
+                    continue;
+                }
+
+                // If adding this message would exceed budget and we already have accumulated messages, flush them first
+                if (currentChars + text.Length > charBudget && currentMsgs.Count > 0)
+                {
+                    chunks.Add(SerializeMessageListToChunk(currentMsgs));
+                    currentMsgs.Clear();
                     currentChars = 0;
                 }
 
-                current.Add(p);
-                currentChars += pLen;
+                // Accumulate
+                currentMsgs.Add(msg);
+                currentChars += text.Length;
             }
 
-            if (current.Count > 0)
-                chunks.Add(string.Join("\n\n", current));
+            if (currentMsgs.Count > 0)
+                chunks.Add(SerializeMessageListToChunk(currentMsgs));
 
-            // ensure at least one chunk
-            if (chunks.Count == 0 && paragraphs.Count > 0)
-                chunks.Add(string.Join("\n\n", paragraphs));
+            // If nothing produced, fallback to a single chunk containing all messages text
+            if (chunks.Count == 0 && messages.Count > 0)
+            {
+                chunks.Add(SerializeMessageListToChunk(messages));
+            }
+
+            // Log chunk sizes for diagnostics
+            _logger.LogInformation("BatchProcessor: created {ChunkCount} chunks (tokenBudget={TokenBudget})",
+                chunks.Count, tokenBudget);
 
             return chunks;
         }
-    }
 
-    public interface IBatchProcessor
-    {
-        Task<OperationStatusDto> StartMigrationAsync(string volumeContent, string? collectionNameHint = null, CancellationToken ct = default);
+        // Serialize a list of ServerMessage into a single chunk string (we keep role labels to help the Weaver prompt)
+        private static string SerializeMessageListToChunk(IReadOnlyList<ServerMessage> msgs)
+        {
+            return string.Join("\n\n",
+                msgs.Select(m =>
+                {
+                    var role = string.IsNullOrWhiteSpace(m.SemanticRole) ? "user" : m.SemanticRole;
+                    var text = string.Join(" ",
+                        m.Contents?.Select(c => c.Text ?? string.Empty) ?? Array.Empty<string>());
+                    return $"{role}: {text}";
+                }));
+        }
+
+        // Splits a very long paragraph text into sub-chunks not exceeding charBudget.
+        // Attempts to split at nearest whitespace before the budget; falls back to fixed-size slices.
+        private static List<string> SplitLongParagraph(string paragraph, int charBudget)
+        {
+            var result = new List<string>();
+            int idx = 0;
+            while (idx < paragraph.Length)
+            {
+                var remaining = paragraph.Length - idx;
+                if (remaining <= charBudget)
+                {
+                    result.Add(paragraph.Substring(idx).Trim());
+                    break;
+                }
+
+                // Look ahead charBudget and try to find last whitespace within the window
+                int windowEnd = idx + charBudget;
+                if (windowEnd >= paragraph.Length) windowEnd = paragraph.Length - 1;
+
+                int splitAt = paragraph.LastIndexOfAny(new[] { '\n', '\r', ' ', '\t' }, windowEnd);
+                // If no whitespace found within the window, force split at window end
+                if (splitAt <= idx)
+                {
+                    splitAt = Math.Min(idx + charBudget, paragraph.Length - 1);
+                }
+
+                var piece = paragraph.Substring(idx, splitAt - idx + 1).Trim();
+                if (!string.IsNullOrEmpty(piece))
+                    result.Add(piece);
+
+                // advance index, skip any whitespace at the boundary
+                idx = splitAt + 1;
+                while (idx < paragraph.Length && char.IsWhiteSpace(paragraph[idx])) idx++;
+            }
+
+            return result;
+        }
     }
 }

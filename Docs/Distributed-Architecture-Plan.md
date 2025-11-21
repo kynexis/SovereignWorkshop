@@ -27,7 +27,7 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 
 ---
 
-### Phase 0: Distributed Architecture & API Contract 🚀
+### Phase 0: Distributed Architecture & API Contract 🚀 - COMPLETED
 
 **Objective:** Establish the two-service architecture and the asynchronous communication pattern.
 
@@ -40,7 +40,7 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 
 ---
 
-### Phase 1: The Librarian Service (System B - 3080) 🏛️
+### Phase 1: The Librarian Service (System B - 3080) 🏛️ - ~90% COMPLETE - Needs llama-server + minor fixes
 
 **Objective:** Build the intelligent archival service, starting with the foundational data flow and the "Layer 1" rule-based filter.
 
@@ -63,7 +63,7 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 
 ---
 
-### Phase 2: Refactoring The Weaver & Migration Architecture (System A - 3090) 🕸️
+### Phase 2: Refactoring The Weaver & Migration Architecture (System A - 3090) 🕸️ - ~80% COMPLETE - Needs llama-server and completion of chain between Weaver and Librarian
 
 **Objective:** Modify the existing architecture to offload memory functions to The Librarian. This phase also handles the critical migration of 2M+ tokens of history using a dedicated batching mechanism.
 
@@ -78,12 +78,12 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 | **2.5** | **Expose Migration Endpoint** | `SovereignWorkshop.Server` / `MigrationController.cs` | Create `POST /api/v1/migration/batch`. <br> This controller endpoint injects the `BatchProcessor` from the new Weaver library to handle the long-running migration process. |
 | **2.6** | **Refactor `ContextSynthesizer` (Retrieval)** | `SovereignWorkshop.Weaver` / `ContextSynthesizer.cs`  | **Synchronous Retrieval:** Replace local vector search with a call to `Librarian: POST /api/v1/retrieve`. <br> **Wait Logic:** The Synthesizer must await the Librarian's structured response (canonical context) before returning the context to the Chat Request Handler. |
 
-#### 1. The Weaver System Prompt (Hybrid Approach) (Already Created)
-*Designed to separate technical searchability (Artifacts) from philosophical wisdom (Revelations).*
+#### Notes to self: 
+- 2.2 + 2.6 remaining.
 
 ---
 
-### Phase 3: Solution Restructuring & Backend Migration 🏗️
+### Phase 3: Solution Restructuring & Backend Migration 🏗️ - ~80% COMPLETE - Needs llama-server (Remove Ollama)
 
 **Objective:** Formally separate the monolithic `SovereignWorkshopServer` into domain-specific libraries and migrate the inference backend from Ollama to `llama-server` (native llama.cpp) to enable GBNF grammars and parallel slot processing.
 
