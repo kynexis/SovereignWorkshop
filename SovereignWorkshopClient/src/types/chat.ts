@@ -32,6 +32,7 @@ export interface ClientPromptSettings {
     stop?: string[];
     verbosity?: string;
     reasoningEffort?: string;
+    grammar?: string;
     metadata?: Record<string,string>;
 }
 

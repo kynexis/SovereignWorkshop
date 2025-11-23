@@ -123,25 +123,25 @@ builder.Services.AddHttpClient("Librarian.Intake", client =>
     // Use the general HTTP resilience policy for now (you can specialize later)
     .AddPolicyHandler((sp, request) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
 
-// --- Add named Ollama HttpClients (Local + Archivist) ---
-var ollamaLocalEndpoint = builder.Configuration["Ollama:Local:Endpoint"];
-var ollamaArchivistEndpoint = builder.Configuration["Ollama:Archivist:Endpoint"];
+// --- Add named LlamaServer HttpClients (Local + Archivist) ---
+var ollamaLocalEndpoint = builder.Configuration["LlamaServer:Local:Endpoint"];
+var ollamaArchivistEndpoint = builder.Configuration["LlamaServer:Archivist:Endpoint"];
 
 if (!string.IsNullOrWhiteSpace(ollamaLocalEndpoint))
 {
-    builder.Services.AddHttpClient("Ollama.Local", client =>
+    builder.Services.AddHttpClient("LlamaServer.Local", client =>
     {
         client.BaseAddress = new Uri(ollamaLocalEndpoint);
-        client.Timeout = TimeSpan.FromSeconds(builder.Configuration.GetValue<int?>("Ollama:Local:TimeoutSeconds") ?? 300);
+        client.Timeout = TimeSpan.FromSeconds(builder.Configuration.GetValue<int?>("LlamaServer:Local:TimeoutSeconds") ?? 300);
     });
 }
 
 if (!string.IsNullOrWhiteSpace(ollamaArchivistEndpoint))
 {
-    builder.Services.AddHttpClient("Ollama.Archivist", client =>
+    builder.Services.AddHttpClient("LlamaServer.Archivist", client =>
     {
         client.BaseAddress = new Uri(ollamaArchivistEndpoint);
-        client.Timeout = TimeSpan.FromSeconds(builder.Configuration.GetValue<int?>("Ollama:Archivist:TimeoutSeconds") ?? 300);
+        client.Timeout = TimeSpan.FromSeconds(builder.Configuration.GetValue<int?>("LlamaServer:Archivist:TimeoutSeconds") ?? 300);
     });
 }
 
@@ -216,14 +216,14 @@ builder.Services.AddScoped<VertexClientAdapter>(sp =>
 // SK adapter (kernel/local)
 builder.Services.AddScoped<KernelClientAdapter>();
 
-// Add OllamaChatAdapter (direct HTTP adapter) so we can target Ollama endpoints with explicit request-body mapping.
-builder.Services.AddScoped<OllamaChatAdapter>(sp =>
+// Add LlamaServerChatAdapter (direct HTTP adapter) so we can target LlamaServer endpoints with explicit request-body mapping.
+builder.Services.AddScoped<LlamaServerAdapter>(sp =>
 {
     var httpFactory = sp.GetRequiredService<IHttpClientFactory>();
-    var logger = sp.GetRequiredService<ILogger<OllamaChatAdapter>>();
+    var logger = sp.GetRequiredService<ILogger<LlamaServerAdapter>>();
     var cfg = sp.GetRequiredService<IConfiguration>();
-    // Use named client "Ollama.Local" by default
-    return new OllamaChatAdapter(httpFactory, logger, cfg, "Ollama.Local");
+    // Use named client "LlamaServer.Local" by default
+    return new LlamaServerAdapter(httpFactory, logger, cfg, "LlamaServer.Local");
 });
 
 // LLM client wiring: register concrete adapters earlier, return the configured one here
@@ -234,7 +234,7 @@ builder.Services.AddScoped<ILLMClient>(sp =>
 {
     var cfg = sp.GetRequiredService<IConfiguration>();
     var settings = cfg.GetSection("LLMSettings").Get<LlmSettings>() ?? new LlmSettings();
-    if (settings.UseLocalLlm) return sp.GetRequiredService<OllamaChatAdapter>();
+    if (settings.UseLocalLlm) return sp.GetRequiredService<LlamaServerAdapter>();
     if (settings.UseVertexAi) return sp.GetRequiredService<VertexClientAdapter>();
     if (settings.UseGemini) return sp.GetRequiredService<GeminiClientAdapter>();
     throw new InvalidOperationException("No LLM provider configured.");
@@ -281,12 +281,12 @@ builder.Services.AddSingleton<Kernel>(sp =>
 
     if (currentLlmSettings.UseLocalLlm)
     {
-        // Prefer explicit Ollama.Local config if present, otherwise fall back to legacy LocalLLMEndpoint.
-        var ollamaLocal = cfg["Ollama:Local:Endpoint"] ?? "http://localhost:11434";
-        var ollamaArchivist = cfg["Ollama:Archivist:Endpoint"] ?? "http://archivist:11434";
+        // Prefer explicit LlamaServer.Local config if present, otherwise fall back to legacy LocalLLMEndpoint.
+        var ollamaLocal = cfg["LlamaServer:Local:Endpoint"] ?? "http://localhost:11434";
+        var ollamaArchivist = cfg["LlamaServer:Archivist:Endpoint"] ?? "http://archivist:11434";
         if (string.IsNullOrWhiteSpace(ollamaLocal))
         {
-            throw new InvalidOperationException("Local LLM endpoint not configured. Set Ollama:Local:Endpoint or LLMSettings:LocalLLMEndpoint.");
+            throw new InvalidOperationException("Local LLM endpoint not configured. Set LlamaServer:Local:Endpoint or LLMSettings:LocalLLMEndpoint.");
         }
 
         // Register chat completion against Ollama (use SK Ollama connector)

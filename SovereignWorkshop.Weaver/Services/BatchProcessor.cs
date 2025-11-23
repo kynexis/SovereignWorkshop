@@ -327,17 +327,21 @@ namespace SovereignWorkshop.Weaver.Services
             return chunks;
         }
 
-        // Serialize a list of ServerMessage into a single chunk string (we keep role labels to help the Weaver prompt)
+        // Serialize a list of ServerMessage into a single chunk string.
+        // // Previously this emitted "role: text" lines. Now we emit a JSON string containing
+        // // an array of { role, content } objects so the chat-style adapter can send a messages array.
         private static string SerializeMessageListToChunk(IReadOnlyList<ServerMessage> msgs)
         {
-            return string.Join("\n\n",
-                msgs.Select(m =>
-                {
-                    var role = string.IsNullOrWhiteSpace(m.SemanticRole) ? "user" : m.SemanticRole;
-                    var text = string.Join(" ",
-                        m.Contents?.Select(c => c.Text ?? string.Empty) ?? Array.Empty<string>());
-                    return $"{role}: {text}";
-                }));
+            // Map to simple DTO for serialization
+            var messages = msgs.Select(m =>
+            {
+                var role = string.IsNullOrWhiteSpace(m.SemanticRole) ? "user" : m.SemanticRole.ToLowerInvariant();
+                var text = string.Join(" ", m.Contents?.Select(c => c.Text ?? string.Empty) ?? Array.Empty<string>());
+                return new { role = role, content = text };
+            }).ToList();
+
+            // Serialize to compact JSON (one string) so adapter can detect it's JSON messages
+            return JsonSerializer.Serialize(messages);
         }
 
         // Splits a very long paragraph text into sub-chunks not exceeding charBudget.

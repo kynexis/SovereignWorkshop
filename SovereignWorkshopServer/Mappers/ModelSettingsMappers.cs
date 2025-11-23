@@ -30,6 +30,7 @@ public static class ModelSettingsMapper
                     Stop = client.prompt.stop,
                     Verbosity = client.prompt.verbosity,
                     ReasoningEffort = client.prompt.reasoningEffort,
+                    Grammar = client.prompt.grammar,
                     Metadata = client.prompt.metadata
                 }
                 : null,

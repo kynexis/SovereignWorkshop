@@ -40,6 +40,7 @@ public sealed record ClientPromptSettings
     public string[]? stop { get; init; }
     public string? verbosity { get; init; }
     public string? reasoningEffort { get; init; }
+    public string? grammar { get; init; }
     public Dictionary<string,string>? metadata { get; init; }
 }
 

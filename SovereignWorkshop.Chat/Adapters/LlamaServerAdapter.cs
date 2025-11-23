@@ -1,0 +1,249 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net.Http;
+using System.Net.Http.Json;
+using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Core.Models.Domain;
+using SovereignWorkshop.Core.Models.LLM;
+
+namespace SovereignWorkshop.Chat.Adapters
+{
+    /// <summary>
+    /// Adapter for llama-server HTTP API (non-streaming /v1/chat/completions usage).
+    /// Maps ModelSettings.Prompt into the server request body (snake_case) and requests format: "json"
+    /// Optionally includes a "grammar" field for GBNF-style structured output when provided in PromptSettings.Grammar.
+    /// Returns the server response content (attempts JSON extraction and fence-stripping).
+    /// </summary>
+    public class LlamaServerAdapter : ILLMClient
+    {
+        private readonly IHttpClientFactory _httpFactory;
+        private readonly ILogger<LlamaServerAdapter> _logger;
+        private readonly IConfiguration _config;
+        private readonly string _clientName;
+
+        public LlamaServerAdapter(IHttpClientFactory httpFactory, ILogger<LlamaServerAdapter> logger, IConfiguration config, string clientName = "LlamaServer.Local")
+        {
+            _httpFactory = httpFactory ?? throw new ArgumentNullException(nameof(httpFactory));
+            _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+            _config = config ?? throw new ArgumentNullException(nameof(config));
+            _clientName = clientName;
+        }
+
+        private HttpClient Client => _httpFactory.CreateClient(_clientName);
+
+        public IReadOnlyDictionary<string, string> Attributes => new Dictionary<string, string> { { "Provider", "llama-server" } };
+
+        public async Task<LLMResponse> GetResponseAsync(LLMRequest request, CancellationToken cancellationToken = default)
+        {
+            if (request == null) throw new ArgumentNullException(nameof(request));
+
+            // Build a single prompt string: system + user/assistant lines
+            var system = request.History.FirstOrDefault(m => string.Equals(m.Role, "system", StringComparison.OrdinalIgnoreCase))?.Content ?? string.Empty;
+            var others = request.History.Where(m => !string.Equals(m.Role, "system", StringComparison.OrdinalIgnoreCase))
+                                        .Select(m => $"{(m.Role ?? "user").ToUpperInvariant()}: {m.Content}");
+            var prompt = (system + "\n\n" + string.Join("\n\n", others)).Trim();
+
+            var p = request.ModelSettings?.Prompt;
+
+            // Build request body with snake_case fields expected by llama-server
+            var body = new Dictionary<string, object?>();
+
+            // model selection (keep as before)
+            body["model"] = p?.Metadata != null && p.Metadata.TryGetValue("model", out var md)
+                ? md
+                : _config["LlamaServer:Local:ChatModel"] ?? _config["LlamaServer:Archivist:ChatModel"];
+
+            // Detect if prompt is actually a JSON-serialized messages array produced by BatchProcessor.
+            // If so, set "messages" in the body; otherwise, set a single "prompt" string.
+            // We treat 'prompt' variable as either plain text or JSON array string.
+            string trimmedPrompt = (prompt ?? string.Empty).Trim();
+            bool promptIsMessagesJson = false;
+            if (!string.IsNullOrEmpty(trimmedPrompt))
+            {
+                // Simple detection: starts with '[' -> JSON array of messages OR starts with '{"messages"' -> object wrapper
+                if (trimmedPrompt.StartsWith("[") || trimmedPrompt.StartsWith("{\"messages", StringComparison.Ordinal))
+                {
+                    promptIsMessagesJson = true;
+                    try
+                    {
+                        // Parse into a JsonElement and attach into the body as "messages"
+                        using var doc = JsonDocument.Parse(trimmedPrompt);
+                        body["messages"] = doc.RootElement.Clone();
+                    }
+                    catch (JsonException)
+                    {
+                        // Not valid JSON -> fall back to plain prompt
+                        promptIsMessagesJson = false;
+                        body["prompt"] = prompt;
+                    }
+                }
+                else
+                {
+                    body["prompt"] = prompt;
+                }
+            }
+            else
+            {
+                body["prompt"] = prompt;
+            }
+
+            // Standard generation params
+            body["temperature"] = p?.Temperature;
+            body["top_p"] = p?.TopP;
+            body["top_k"] = p?.TopK;
+            body["max_tokens"] = p?.NumPredict ?? p?.MaxTokens;
+            body["seed"] = p?.Seed;
+            body["stop"] = p?.Stop;
+            body["format"] = "json";
+            
+            // Include grammar if provided
+            if (!string.IsNullOrWhiteSpace(p?.Grammar))
+            {
+                body["grammar"] = p!.Grammar;
+            }
+            else if (p?.Metadata != null && p.Metadata.TryGetValue("grammarPath", out var gp) && !string.IsNullOrWhiteSpace(gp))
+            {
+                try
+                {
+                    // Try to read grammar file if metadata points to a path
+                    var text = await System.IO.File.ReadAllTextAsync(gp, cancellationToken).ConfigureAwait(false);
+                    if (!string.IsNullOrWhiteSpace(text)) body["grammar"] = text;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "Failed to read grammar from path {Path}", gp);
+                }
+            }
+
+            // Remove nulls to keep payload clean
+            var pruned = body.Where(kv => kv.Value != null)
+                             .ToDictionary(kv => kv.Key, kv => kv.Value);
+
+            try
+            {
+                _logger.LogDebug("LlamaServerAdapter: POST /v1/completions keys={Keys}", string.Join(",", pruned.Keys));
+                var start = DateTime.UtcNow;
+                // Prefer the chat-completions path if we sent messages; otherwise use /api/generate.
+                string endpoint = pruned.ContainsKey("messages") ? "/v1/chat/completions" : "/v1/completions";
+                // Use HttpRequestMessage to allow content from JsonElement when messages present
+                using var req = new HttpRequestMessage(HttpMethod.Post, endpoint)
+                {
+                    Content = JsonContent.Create(pruned,
+                        options: new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase })
+                };
+                var resp = await Client.SendAsync(req, cancellationToken).ConfigureAwait(false);
+                var duration = DateTime.UtcNow - start;
+                _logger.LogDebug("LlamaServerAdapter: request took {Ms} ms", (int)duration.TotalMilliseconds);
+
+                if (!resp.IsSuccessStatusCode)
+                {
+                    _logger.LogWarning("LlamaServerAdapter: non-success {Status} from server", resp.StatusCode);
+                    var rawErr = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                    return new LLMResponse { Content = string.Empty };
+                }
+
+                var raw = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+
+                // Best-effort: strip common fences and try to extract generated string from JSON shapes
+                var cleaned = StripMarkdownFences(raw);
+                try
+                {
+                    using var doc = JsonDocument.Parse(cleaned);
+                    // Attempt common extraction patterns:
+                    // - results[0].content
+                    if (doc.RootElement.TryGetProperty("results", out var results) && results.ValueKind == JsonValueKind.Array && results.GetArrayLength() > 0)
+                    {
+                        var first = results[0];
+                        if (first.TryGetProperty("content", out var contentElem))
+                        {
+                            var contentStr = contentElem.ValueKind == JsonValueKind.String ? contentElem.GetString() : contentElem.ToString();
+                            return new LLMResponse { Content = contentStr ?? cleaned };
+                        }
+                        if (first.TryGetProperty("generated", out var gen)) return new LLMResponse { Content = gen.GetString() ?? cleaned };
+                        if (first.TryGetProperty("text", out var textElem)) return new LLMResponse { Content = textElem.GetString() ?? cleaned };
+                    }
+
+                    // - top-level "results" as string or array handled above
+                    if (doc.RootElement.TryGetProperty("result", out var resultElem))
+                    {
+                        if (resultElem.ValueKind == JsonValueKind.String) return new LLMResponse { Content = resultElem.GetString() ?? cleaned };
+                        if (resultElem.ValueKind == JsonValueKind.Array && resultElem.GetArrayLength() > 0)
+                        {
+                            var it = resultElem[0];
+                            if (it.ValueKind == JsonValueKind.String) return new LLMResponse { Content = it.GetString() ?? cleaned };
+                            if (it.TryGetProperty("generated", out var g)) return new LLMResponse { Content = g.GetString() ?? cleaned };
+                        }
+                    }
+
+                    // - top-level generated/generated_text
+                    if (doc.RootElement.TryGetProperty("generated", out var generatedElem))
+                        return new LLMResponse { Content = generatedElem.GetString() ?? cleaned };
+                    if (doc.RootElement.TryGetProperty("generated_text", out var genTextElem))
+                        return new LLMResponse { Content = genTextElem.GetString() ?? cleaned };
+
+                    // - outputs[0].text
+                    if (doc.RootElement.TryGetProperty("outputs", out var outputs) && outputs.ValueKind == JsonValueKind.Array && outputs.GetArrayLength() > 0)
+                    {
+                        var out0 = outputs[0];
+                        if (out0.TryGetProperty("text", out var text0)) return new LLMResponse { Content = text0.GetString() ?? cleaned };
+                    }
+
+                    // If none matched, return the cleaned raw body
+                    return new LLMResponse { Content = cleaned };
+                }
+                catch (JsonException)
+                {
+                    // Not JSON => return cleaned text
+                    return new LLMResponse { Content = cleaned };
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "LlamaServerAdapter: request failed");
+                throw;
+            }
+        }
+
+        private static string StripMarkdownFences(string s)
+        {
+            if (string.IsNullOrWhiteSpace(s)) return s ?? string.Empty;
+            // remove ```json ... ``` or ``` ... ``` fences
+            var trimmed = s.Trim();
+            if ((trimmed.StartsWith("```json") || trimmed.StartsWith("```")) && trimmed.Contains("```"))
+            {
+                // find first newline after opening fence
+                var firstNewline = trimmed.IndexOf('\n');
+                if (firstNewline >= 0)
+                {
+                    // remove the opening fence line
+                    var withoutOpen = trimmed.Substring(firstNewline + 1);
+                    // remove trailing fence if present
+                    var closingFence = withoutOpen.LastIndexOf("```");
+                    if (closingFence >= 0)
+                    {
+                        return withoutOpen.Substring(0, closingFence).Trim();
+                    }
+
+                    return withoutOpen.Trim();
+                }
+            }
+
+            return trimmed;
+        }
+
+        // Simple heuristic token counter fallback
+        public Task<int> CountTokensForMessagesAsync(IEnumerable<ServerMessage> messages, string? conversationId, CancellationToken cancellationToken = default)
+        {
+            if (messages == null) return Task.FromResult(0);
+            var totalChars = messages.SelectMany(m => m.Contents).Sum(p => p.Text?.Length ?? 0);
+            var estimated = (int)Math.Ceiling(totalChars / 4.0);
+            return Task.FromResult(estimated);
+        }
+    }
+}

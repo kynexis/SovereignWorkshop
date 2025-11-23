@@ -14,6 +14,7 @@ public sealed record PromptSettings
     public string[]? Stop { get; init; }
     public string? Verbosity { get; init; }
     public string? ReasoningEffort { get; init; }
+    public string? Grammar { get; init; }
     public Dictionary<string,string>? Metadata { get; init; }
 }
 

@@ -24,6 +24,10 @@ public class WeaverSummarizer : ISummarizer
     private readonly ILogger<WeaverSummarizer> _logger;
     private readonly IConfiguration _configuration;
     private readonly AdapterMappingHelper.AdapterDefaults _adapterDefaults;
+    private readonly string? _weaverPromptPath;
+    private readonly string? _weaverGrammarPath;
+    private string? _cachedPromptText;
+    private string? _cachedGrammarText;
 
     public WeaverSummarizer(ITokenCountingClient? tokenCountingClient, ILLMClient llmClient, ILogger<WeaverSummarizer> logger, IConfiguration configuration)
     {
@@ -31,9 +35,12 @@ public class WeaverSummarizer : ISummarizer
         _llmClient = llmClient ?? throw new ArgumentNullException(nameof(llmClient));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
+        
+        _weaverPromptPath = _configuration.GetValue<string?>("Weaver:PromptPath");
+        _weaverGrammarPath = _configuration.GetValue<string?>("Weaver:GrammarPath");
 
         // Read adapter defaults from config or use reasonable defaults
-        var defaultTemp = _configuration.GetValue<float?>("Weaver:DefaultTemperature") ?? 0.0f;
+        var defaultTemp = _configuration.GetValue<float?>("Weaver:DefaultTemperature") ?? 0.6f;
         var defaultTopP = _configuration.GetValue<float?>("Weaver:DefaultTopP") ?? 0.9f;
         var defaultMaxTokens = _configuration.GetValue<int?>("Weaver:DefaultMaxTokens") ?? 32000;
         var defaultTopK = _configuration.GetValue<int?>("Weaver:DefaultTopK") ?? 20;
@@ -117,36 +124,75 @@ public class WeaverSummarizer : ISummarizer
         // Compute deterministic seed from content + conversationId (if provided) to allow repeatable summarization given same inputs.
         int seed = ComputeDeterministicSeed((conversationId ?? string.Empty) + "|" + historyText);
 
-        // Prefer an editable prompt file in the app's Docs folder, fallback to embedded inline prompt.
+        // Prefer explicit configured prompt path, then fallback to distribution Docs, then inline fallback.
         string systemPrompt;
         try
         {
-            var baseDir = AppContext.BaseDirectory ?? Directory.GetCurrentDirectory();
-            var promptPath = Path.Combine(baseDir, "Docs", "WeaverPrompt.md");
-            if (!File.Exists(promptPath))
+            if (!string.IsNullOrWhiteSpace(_weaverPromptPath))
             {
-                // Fallback: look relative to content root as well
-                promptPath = Path.Combine(Directory.GetCurrentDirectory(), "Docs", "WeaverPrompt.md");
+                // Use configured absolute/relative path (preferred)
+                if (_cachedPromptText == null)
+                {
+                    if (File.Exists(_weaverPromptPath))
+                    {
+                        _cachedPromptText = await File.ReadAllTextAsync(_weaverPromptPath, cancellationToken).ConfigureAwait(false);
+                        _logger.LogDebug("WeaverSummarizer: loaded prompt from configured Weaver:PromptPath = {Path}", _weaverPromptPath);
+                    }
+                    else
+                    {
+                        _logger.LogWarning("WeaverSummarizer: configured Weaver:PromptPath does not exist: {Path}", _weaverPromptPath);
+                    }
+                }
             }
 
-            if (File.Exists(promptPath))
+            // If not loaded yet, try app base Docs location (useful when running from build/output)
+            if (string.IsNullOrWhiteSpace(_cachedPromptText))
             {
-                systemPrompt = await File.ReadAllTextAsync(promptPath, cancellationToken).ConfigureAwait(false);
+                var baseDir = AppContext.BaseDirectory ?? Directory.GetCurrentDirectory();
+                var promptPathCandidate = Path.Combine(baseDir, "Docs", "WeaverPrompt.md");
+                if (!File.Exists(promptPathCandidate))
+                {
+                    // also try solution/workdir Docs folder as fallback
+                    promptPathCandidate = Path.Combine(Directory.GetCurrentDirectory(), "Docs", "WeaverPrompt.md");
+                }
+
+                if (File.Exists(promptPathCandidate))
+                {
+                    try
+                    {
+                        _cachedPromptText = await File.ReadAllTextAsync(promptPathCandidate, cancellationToken).ConfigureAwait(false);
+                        _logger.LogDebug("WeaverSummarizer: loaded prompt from {Path}", promptPathCandidate);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "WeaverSummarizer: failed to read prompt from {Path}", promptPathCandidate);
+                    }
+                }
+                else
+                {
+                    _logger.LogDebug("WeaverSummarizer: no prompt file found at AppBase or working Docs locations.");
+                }
+            }
+
+            // Use cached prompt if available, otherwise inline fallback
+            if (!string.IsNullOrWhiteSpace(_cachedPromptText))
+            {
+                systemPrompt = _cachedPromptText;
             }
             else
             {
-                // Inline fallback (keeps previous summarizer behaviour)
                 systemPrompt = """
                     You are The Weaver, the Royal Historian of the Sovereign Workshop.
                     Your directive is to ingest raw conversation logs and transmute them into the "Genesis Memory Structure."
                     Produce strictly structured Book/Part/Section JSON following the documented hierarchy. Output only valid JSON.
                     """;
+                _logger.LogInformation("WeaverSummarizer: using inline fallback prompt.");
             }
         }
         catch (OperationCanceledException) { throw; }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "Failed to read WeaverPrompt.md; using inline fallback prompt.");
+            _logger.LogWarning(ex, "WeaverSummarizer: unexpected error while loading prompt; using inline fallback.");
             systemPrompt = "You are The Weaver, the Royal Historian. Produce a concise factual summary in JSON.";
         }
 
@@ -165,26 +211,52 @@ public class WeaverSummarizer : ISummarizer
         // Force stream = false for deterministic summarization (we want single-body responses)
         stream = false;
 
+
         // Build LLMRequest using the system prompt + the history text as user content
         var llmRequest = new LLMRequest();
         llmRequest.History.Add(new LLMMessage { Role = "system", Content = systemPrompt });
         llmRequest.History.Add(new LLMMessage { Role = "user", Content = historyText });
 
-        // Plug resolved prompt settings into the request ModelSettings so adapters may honor them
+        // Resolve model settings using AdapterMappingHelper (already computed earlier)
+        var promptSettings = new PromptSettings
+        {
+            Temperature = temperature,
+            TopP = topP,
+            MaxTokens = maxTokens,
+            TopK = topK,
+            Stream = stream,
+            Seed = configuredSeed ??
+                   Math.Abs(ComputeDeterministicSeed((conversationId ?? string.Empty) + "|" + historyText)),
+            NumPredict = numPredict ?? maxTokens
+        };
+        
+        // TODO: Fix Grammar support (llama.cpp can't parse file)
+        // // Merge grammar from configuration (lazy-read & cache)
+        // if (!string.IsNullOrWhiteSpace(_weaverGrammarPath))
+        // {
+        //     try
+        //     {
+        //         if (_cachedGrammarText == null)
+        //         {
+        //             _cachedGrammarText = await File.ReadAllTextAsync(_weaverGrammarPath, cancellationToken)
+        //                 .ConfigureAwait(false);
+        //         }
+        //
+        //         if (!string.IsNullOrWhiteSpace(_cachedGrammarText))
+        //         {
+        //             promptSettings = promptSettings with { Grammar = _cachedGrammarText };
+        //         }
+        //     }
+        //     catch (Exception ex)
+        //     {
+        //         _logger.LogWarning(ex, "WeaverSummarizer: failed to read grammar at {Path}", _weaverGrammarPath);
+        //     }
+        // }
+
+        // Assign ModelSettings once, using the promptSettings we built/merged above
         llmRequest.ModelSettings = new ModelSettings
         {
-            Prompt = new PromptSettings
-            {
-                Temperature = temperature,
-                TopP = topP,
-                MaxTokens = maxTokens,
-                TopK = topK,
-                Stream = stream,
-                // Prefer provider-level configured seed if present; otherwise use deterministic seed derived from content
-                Seed = configuredSeed ??
-                       Math.Abs(ComputeDeterministicSeed((conversationId ?? string.Empty) + "|" + historyText)),
-                NumPredict = numPredict ?? maxTokens
-            }
+            Prompt = promptSettings
         };
 
         try
