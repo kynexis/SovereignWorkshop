@@ -100,7 +100,9 @@ namespace SovereignWorkshop.Chat.Adapters
             body["max_tokens"] = p?.NumPredict ?? p?.MaxTokens;
             body["seed"] = p?.Seed;
             body["stop"] = p?.Stop;
-            body["format"] = "json";
+            body["cache_prompt"] = false;
+            body["slot_id"] = 0;
+            
             
             // Include grammar if provided
             if (!string.IsNullOrWhiteSpace(p?.Grammar))

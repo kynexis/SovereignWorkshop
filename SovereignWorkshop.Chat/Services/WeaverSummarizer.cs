@@ -42,7 +42,7 @@ public class WeaverSummarizer : ISummarizer
         // Read adapter defaults from config or use reasonable defaults
         var defaultTemp = _configuration.GetValue<float?>("Weaver:DefaultTemperature") ?? 0.6f;
         var defaultTopP = _configuration.GetValue<float?>("Weaver:DefaultTopP") ?? 0.9f;
-        var defaultMaxTokens = _configuration.GetValue<int?>("Weaver:DefaultMaxTokens") ?? 32000;
+        var defaultMaxTokens = _configuration.GetValue<int?>("Weaver:DefaultMaxTokens") ?? 40000;
         var defaultTopK = _configuration.GetValue<int?>("Weaver:DefaultTopK") ?? 20;
         _adapterDefaults = new AdapterMappingHelper.AdapterDefaults(defaultTemp, defaultTopP, defaultMaxTokens, defaultTopK);
     }
@@ -227,7 +227,7 @@ public class WeaverSummarizer : ISummarizer
             Stream = stream,
             Seed = configuredSeed ??
                    Math.Abs(ComputeDeterministicSeed((conversationId ?? string.Empty) + "|" + historyText)),
-            NumPredict = numPredict ?? maxTokens
+            NumPredict = numPredict ?? maxTokens,
         };
         
         // TODO: Fix Grammar support (llama.cpp can't parse file)

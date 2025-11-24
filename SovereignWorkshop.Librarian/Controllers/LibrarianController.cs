@@ -78,64 +78,31 @@ namespace SovereignWorkshop.Librarian.Controllers
         [HttpPost("intake")]
         public async Task<IActionResult> Intake([FromBody] IntakeRequest request, CancellationToken cancellationToken)
         {
-            // Accept when EITHER a SummaryCandidate is provided OR a SourceId is provided (reprocess existing).
-            if (request == null || (string.IsNullOrWhiteSpace(request.SummaryCandidate) && string.IsNullOrWhiteSpace(request.SourceId)))
+            if (string.IsNullOrWhiteSpace(request.SummaryCandidate))
+                return BadRequest("SummaryCandidate is required.");
+
+            // 1. Detect JSON (The Weaver Fix)
+            var trimmed = request.SummaryCandidate.Trim();
+            if (trimmed.StartsWith("{") && trimmed.EndsWith("}"))
             {
-                return BadRequest("Either SummaryCandidate or SourceId is required.");
-            }
-
-            // Normalize collection/book title (fallback to "Uncategorized")
-            var bookTitle = string.IsNullOrWhiteSpace(request.CollectionName) ? "Uncategorized" : request.CollectionName!.Trim();
-
-            // Find or create Book and a default Part under it (idempotent)
-            var book = await _repo.GetOrCreateBookByTitleAsync(bookTitle, cancellationToken).ConfigureAwait(false);
-            var part = await _repo.GetOrCreatePartAsync(book.Id, "Imported", cancellationToken).ConfigureAwait(false);
-
-            // Create or reuse a RevelationItem. If request.SourceId points to an existing GUID, prefer that existing item.
-            RevelationItem? existing = null;
-            if (!string.IsNullOrWhiteSpace(request.SourceId) && Guid.TryParse(request.SourceId, out var srcGuid))
-            {
-                existing = await _repo.GetRevelationItemAsync(srcGuid, cancellationToken).ConfigureAwait(false);
-            }
-
-            Data.RevelationItem rev;
-            if (existing != null)
-            {
-                rev = existing;
-                // If canonical text is empty but we were given a SummaryCandidate, update it (non-destructive).
-                if (string.IsNullOrWhiteSpace(rev.CanonicalText) && !string.IsNullOrWhiteSpace(request.SummaryCandidate))
+                try 
                 {
-                    rev.CanonicalText = request.SummaryCandidate;
-                    _db.RevelationItems.Update(rev);
-                    await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                    var genesisData = System.Text.Json.JsonSerializer.Deserialize<GenesisBookDto>(trimmed, 
+                        new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+            
+                    if (genesisData != null)
+                    {
+                        // Delegate to a new method that handles the hierarchy (Logic stolen from Seed endpoint)
+                        return await ProcessStructuredIntakeAsync(genesisData, request.SourceId, cancellationToken);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning("Failed to parse JSON intake, falling back to text: {Message}", ex.Message);
                 }
             }
-            else
-            {
-                // create new RevelationItem
-                var title = MakeTitleFromText(request.SummaryCandidate ?? string.Empty);
-                rev = new Data.RevelationItem
-                {
-                    PartId = part.Id,
-                    Title = title,
-                    RoleHint = null,
-                    CanonicalText = request.SummaryCandidate ?? string.Empty
-                };
-                _db.RevelationItems.Add(rev);
-                await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-            }
-
-            // Ensure SourceId references the canonical row for background worker traceability
-            request.SourceId = rev.Id.ToString();
-
-            // Optional: store provided metadata JSON on the RevelationItem if desired.
-            // (If you have a metadata column/property, persist it here. For now we keep MetadataJson in the IntakeRequest only.)
-
-            // Enqueue for background processing (this returns immediately)
-            await _service.EnqueueIntakeAsync(request, cancellationToken).ConfigureAwait(false);
-
-            // Return 202 Accepted with canonical id
-            return Accepted(new { id = rev.Id });
+            // 2. Fallback: Old "Flat" Logic (Text/Markdown)
+            return await ProcessFlatIntakeAsync(request, cancellationToken);
         }
 
         // Admin: force processing of a single RevelationItem by Id
@@ -514,6 +481,135 @@ namespace SovereignWorkshop.Librarian.Controllers
                 _logger.LogError(ex, "EmbedCollection: failed for {CollectionName}", collectionName);
                 return StatusCode(500, new { error = "Bulk embed failed", details = ex.Message });
             }
+        }
+        
+        private async Task<IActionResult> ProcessStructuredIntakeAsync(GenesisBookDto data, string? sourceId, CancellationToken ct)
+        {
+            // A. Find/Create Book
+            var book = await _repo.GetOrCreateBookByTitleAsync(data.BookTitle, ct);
+            if (!string.IsNullOrWhiteSpace(data.BookPreamble))
+            {
+                book.Preamble = data.BookPreamble;
+                _db.Books.Update(book);
+            }
+
+            var createdIds = new List<Guid>();
+
+            // B. Iterate Parts
+            foreach (var partDto in data.Parts)
+            {
+                var part = await _repo.GetOrCreatePartAsync(book.Id, partDto.PartTitle, ct);
+                if (!string.IsNullOrWhiteSpace(partDto.PartPreamble))
+                {
+                    part.Preamble = partDto.PartPreamble;
+                    _db.Parts.Update(part);
+                }
+
+                // C. Iterate Sections (Revelations)
+                foreach (var sect in partDto.Sections)
+                {
+                    // Create the canonical text blob for this specific revelation
+                    // We reconstruct a mini-markdown block here so the "Chunker" logic downstream (Embedding) 
+                    // still sees text, but the Metadata is structured in SQL.
+                    var canonicalText = $"## {sect.Title}\n* **Artifact:** {sect.Artifact}\n* **Revelation:** {sect.Revelation}";
+
+                    // Create RevelationItem
+                    var rev = new Data.RevelationItem
+                    {
+                        PartId = part.Id,
+                        Title = sect.Title,
+                        RoleHint = "Weaver-JSON",
+                        CanonicalText = canonicalText 
+                    };
+                    
+                    _db.RevelationItems.Add(rev);
+                    await _db.SaveChangesAsync(ct); // Save to get ID
+
+                    // D. Create the Search Chunk (Vital for RAG)
+                    var chunk = new Data.Chunk
+                    {
+                        Id = Guid.NewGuid(), // Or generate deterministic GUID from content
+                        RevelationItemId = rev.Id,
+                        PartId = part.Id,
+                        BookId = book.Id,
+                        CollectionName = book.Title,
+                        ChunkType = "Revelation",
+                        Text = canonicalText,
+                        Title = sect.Title,
+                        CreatedUtc = DateTime.UtcNow,
+                        UpdatedUtc = DateTime.UtcNow
+                    };
+                    
+                    // Insert chunk to Chroma/DB
+                    await _repo.AddOrUpdateChunksAsync(new[] { chunk }, ct);
+                    
+                    createdIds.Add(rev.Id);
+                }
+            }
+
+            return Accepted(new { message = "Structured intake processed", createdCount = createdIds.Count, book = book.Title });
+        }
+        
+        private async Task<IActionResult> ProcessFlatIntakeAsync(IntakeRequest request, CancellationToken cancellationToken)
+        {
+            // Accept when EITHER a SummaryCandidate is provided OR a SourceId is provided (reprocess existing).
+            if (request == null || (string.IsNullOrWhiteSpace(request.SummaryCandidate) && string.IsNullOrWhiteSpace(request.SourceId)))
+            {
+                return BadRequest("Either SummaryCandidate or SourceId is required.");
+            }
+
+            // Normalize collection/book title (fallback to "Uncategorized")
+            var bookTitle = string.IsNullOrWhiteSpace(request.CollectionName) ? "Uncategorized" : request.CollectionName!.Trim();
+
+            // Find or create Book and a default Part under it (idempotent)
+            var book = await _repo.GetOrCreateBookByTitleAsync(bookTitle, cancellationToken).ConfigureAwait(false);
+            var part = await _repo.GetOrCreatePartAsync(book.Id, "Imported", cancellationToken).ConfigureAwait(false);
+
+            // Create or reuse a RevelationItem. If request.SourceId points to an existing GUID, prefer that existing item.
+            RevelationItem? existing = null;
+            if (!string.IsNullOrWhiteSpace(request.SourceId) && Guid.TryParse(request.SourceId, out var srcGuid))
+            {
+                existing = await _repo.GetRevelationItemAsync(srcGuid, cancellationToken).ConfigureAwait(false);
+            }
+
+            Data.RevelationItem rev;
+            if (existing != null)
+            {
+                rev = existing;
+                // If canonical text is empty but we were given a SummaryCandidate, update it (non-destructive).
+                if (string.IsNullOrWhiteSpace(rev.CanonicalText) && !string.IsNullOrWhiteSpace(request.SummaryCandidate))
+                {
+                    rev.CanonicalText = request.SummaryCandidate;
+                    _db.RevelationItems.Update(rev);
+                    await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                }
+            }
+            else
+            {
+                // create new RevelationItem
+                var title = MakeTitleFromText(request.SummaryCandidate ?? string.Empty);
+                rev = new Data.RevelationItem
+                {
+                    PartId = part.Id,
+                    Title = title,
+                    RoleHint = null,
+                    CanonicalText = request.SummaryCandidate ?? string.Empty
+                };
+                _db.RevelationItems.Add(rev);
+                await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            }
+
+            // Ensure SourceId references the canonical row for background worker traceability
+            request.SourceId = rev.Id.ToString();
+
+            // Optional: store provided metadata JSON on the RevelationItem if desired.
+            // (If you have a metadata column/property, persist it here. For now we keep MetadataJson in the IntakeRequest only.)
+
+            // Enqueue for background processing (this returns immediately)
+            await _service.EnqueueIntakeAsync(request, cancellationToken).ConfigureAwait(false);
+
+            // Return 202 Accepted with canonical id
+            return Accepted(new { id = rev.Id });
         }
 
         // Helper: build a concise title from a block of text/markdown.
