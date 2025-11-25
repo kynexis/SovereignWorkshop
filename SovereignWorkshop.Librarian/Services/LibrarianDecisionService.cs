@@ -14,7 +14,7 @@ using SovereignWorkshop.Librarian.Repositories;
 namespace SovereignWorkshop.Librarian.Services
 {
     /// <summary>
-    /// Simple Librarian Decision Service that calls the configured Ollama librarian model
+    /// Simple Librarian Decision Service that calls the configured LLamaServer librarian model
     /// and persists an ArchivalDecision row. Designed for asynchronous invocation from the background pipeline.
     /// </summary>
     public class LibrarianDecisionService : ILibrarianDecisionService
@@ -27,6 +27,8 @@ namespace SovereignWorkshop.Librarian.Services
         private readonly IEmbeddingProvider _embeddingProvider;
         private readonly ChromaClient _chroma;
         private readonly IHostEnvironment _env;
+        private readonly string? _librarianGrammarPath;
+        private string? _cachedGrammarText;
 
         // Diagnostic counter for how many times EvaluateAsync aborted due to missing collection/chunk context.
         // Use Interlocked to update so it's safe across threads.
@@ -45,6 +47,7 @@ namespace SovereignWorkshop.Librarian.Services
             _embeddingProvider = embeddingProvider ?? throw new ArgumentNullException(nameof(embeddingProvider));
             _chroma = chroma ?? throw new ArgumentNullException(nameof(chroma));
             _env = env ?? throw new ArgumentNullException(nameof(env));
+            _librarianGrammarPath = _cfg.GetValue<string?>("Librarian:GrammarPath");
         }
 
         public async Task<DecisionResult> EvaluateAsync(Guid revelationItemId, string contextText,
@@ -57,9 +60,9 @@ namespace SovereignWorkshop.Librarian.Services
                 Reasoning = "No decision (default)."
             };
 
-            // Load model name from config: prefer "Ollama:Archivist:LibrarianModel", fallback to "Ollama:Archivist:LibrarianModel"
-            var model = _cfg["Ollama:Archivist:LibrarianModel"] ??
-                        _cfg["Ollama:LibrarianModel"] ?? _cfg["Ollama:Archivist:LibrarianModel"];
+            // Load model name from config: prefer "LLamaServer:Archivist:LibrarianModel", fallback to "LLamaServer:Archivist:LibrarianModel"
+            var model = _cfg["LLamaServer:Archivist:LibrarianModel"] ??
+                        _cfg["LLamaServer:LibrarianModel"] ?? _cfg["LLamaServer:Archivist:LibrarianModel"];
             if (string.IsNullOrWhiteSpace(model))
             {
                 _logger.LogWarning(
@@ -68,7 +71,7 @@ namespace SovereignWorkshop.Librarian.Services
                 return result;
             }
 
-            var client = _httpFactory.CreateClient("Ollama.Archivist");
+            var client = _httpFactory.CreateClient("LLamaServer.Archivist");
 
             // Resolve the canonical item and (optionally) gather nearby context from Chroma to inject into the prompt.
             string canonical = contextText ?? string.Empty;
@@ -202,20 +205,23 @@ namespace SovereignWorkshop.Librarian.Services
                 stream = false,
                 // Keep the call short: we only need reasoning + structured decision
                 max_tokens = 512,
-                temperature = 0.2
+                temperature = 0.2,
+                grammar = _cachedGrammarText,
+                slot_id = 0,
+                cache_prompt = false
             };
 
             var json = JsonSerializer.Serialize(requestPayload);
             using var content = new StringContent(json, Encoding.UTF8, "application/json");
 
-            // Call the Ollama HTTP endpoint path for generation (assumes /api/generate or similar for your Ollama setup).
-            // If your local Ollama endpoint expects a different route, adjust here.
+            // Call the LLamaServer HTTP endpoint path for generation (assumes /api/generate or similar for your LLamaServer setup).
+            // If your local LLamaServer endpoint expects a different route, adjust here.
             var resp = await client.PostAsync("/api/generate", content, cancellationToken).ConfigureAwait(false);
 
             if (!resp.IsSuccessStatusCode)
             {
                 var err = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                _logger.LogWarning("LibrarianDecisionService: Ollama returned {Status}: {Body}", resp.StatusCode, err);
+                _logger.LogWarning("LibrarianDecisionService: LLamaServer returned {Status}: {Body}", resp.StatusCode, err);
                 result.Reasoning = "Model call failed: " + resp.StatusCode;
                 result.RawModelResponse = err;
             }

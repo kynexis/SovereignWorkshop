@@ -20,9 +20,9 @@ Nearby contexts (top matches from vector DB):
 Instructions:
 1. **Analyze First:** Use the "thought_process" field to think step-by-step. Compare the Candidate's facts against the Neighbors.
 2. **Decide:**
-    - **Accept:** Novel information not present in neighbors.
-    - **Reject:** Exact duplicate or semantically identical to neighbors.
-    - **Merge:** Same topic but offers a new perspective or corrected detail.
-    - **Append:** A distinct continuation of an existing topic.
-    - **NeedsHumanReview:** Content is ambiguous, malicious, or confusing.
+   - **Accept:** Novel information not present in neighbors.
+   - **Reject:** Exact duplicate or semantically identical to neighbors.
+   - **Merge:** Same topic but offers a new perspective or corrected detail.
+   - **Append:** A distinct continuation of an existing topic.
+   - **NeedsHumanReview:** Content is ambiguous, malicious, or confusing.
 3. **Output:** Generate ONLY the valid JSON object.

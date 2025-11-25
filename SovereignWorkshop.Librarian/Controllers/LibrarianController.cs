@@ -528,7 +528,8 @@ namespace SovereignWorkshop.Librarian.Controllers
                     // D. Create the Search Chunk (Vital for RAG)
                     var chunk = new Data.Chunk
                     {
-                        Id = Guid.NewGuid(), // Or generate deterministic GUID from content
+                        // Use deterministic GUID derived from canonical text so re-sends are idempotent
+                        Id = CreateDeterministicGuid(canonicalText),
                         RevelationItemId = rev.Id,
                         PartId = part.Id,
                         BookId = book.Id,
@@ -540,15 +541,46 @@ namespace SovereignWorkshop.Librarian.Controllers
                         UpdatedUtc = DateTime.UtcNow
                     };
                     
-                    // Insert chunk to Chroma/DB
+                    // E. Insert chunk to Chroma/DB
                     await _repo.AddOrUpdateChunksAsync(new[] { chunk }, ct);
                     
-                    createdIds.Add(rev.Id);
+                    // Enqueue intake for background processing so the Librarian pipeline will process this RevelationItem.
+                    // This mirrors the behavior used in other intake paths (flat/seed) and ensures Chunk embedding
+                    // and subsequent ArchivalDecision logic runs asynchronously.
+                    if (!createdIds.Contains(rev.Id))
+                    {
+                        var intakeForBackground = new IntakeRequest
+                        {
+                            SummaryCandidate = string.Empty,
+                            CollectionName = book.Title,
+                            SourceId = rev.Id.ToString(),
+                            MetadataJson = "{}"
+                        };
+                        // Await the enqueue (it's fast) to ensure the request is queued before returning Accepted.
+                        await _service.EnqueueIntakeAsync(intakeForBackground, ct).ConfigureAwait(false);
+                        // Ensure we don't enqueue the same rev again within this structured intake run
+                        createdIds.Add(rev.Id);
+                    }
                 }
             }
 
             return Accepted(new { message = "Structured intake processed", createdCount = createdIds.Count, book = book.Title });
         }
+
+        // Helper: create a deterministic GUID from a string input (use SHA256 and first 16 bytes).
+        // This makes Chunk.Id stable for the same canonical text, improving idempotency across re-sends.
+        private static Guid CreateDeterministicGuid(string input)
+        {
+            if (string.IsNullOrEmpty(input)) return Guid.NewGuid();
+            var bytes = System.Text.Encoding.UTF8.GetBytes(input);
+            using var sha = System.Security.Cryptography.SHA256.Create();
+            var hash = sha.ComputeHash(bytes);
+            // take first 16 bytes of hash to construct a GUID
+            var guidBytes = new byte[16];
+            Array.Copy(hash, 0, guidBytes, 0, 16);
+            return new Guid(guidBytes);
+        }
+
         
         private async Task<IActionResult> ProcessFlatIntakeAsync(IntakeRequest request, CancellationToken cancellationToken)
         {
