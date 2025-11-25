@@ -228,30 +228,31 @@ public class WeaverSummarizer : ISummarizer
             Seed = configuredSeed ??
                    Math.Abs(ComputeDeterministicSeed((conversationId ?? string.Empty) + "|" + historyText)),
             NumPredict = numPredict ?? maxTokens,
+            FrequencyPenalty = 1.08f,
         };
         
         // TODO: Fix Grammar support (llama.cpp can't parse file)
-        // // Merge grammar from configuration (lazy-read & cache)
-        // if (!string.IsNullOrWhiteSpace(_weaverGrammarPath))
-        // {
-        //     try
-        //     {
-        //         if (_cachedGrammarText == null)
-        //         {
-        //             _cachedGrammarText = await File.ReadAllTextAsync(_weaverGrammarPath, cancellationToken)
-        //                 .ConfigureAwait(false);
-        //         }
-        //
-        //         if (!string.IsNullOrWhiteSpace(_cachedGrammarText))
-        //         {
-        //             promptSettings = promptSettings with { Grammar = _cachedGrammarText };
-        //         }
-        //     }
-        //     catch (Exception ex)
-        //     {
-        //         _logger.LogWarning(ex, "WeaverSummarizer: failed to read grammar at {Path}", _weaverGrammarPath);
-        //     }
-        // }
+        // Merge grammar from configuration (lazy-read & cache)
+        if (!string.IsNullOrWhiteSpace(_weaverGrammarPath))
+        {
+            try
+            {
+                if (_cachedGrammarText == null)
+                {
+                    _cachedGrammarText = await File.ReadAllTextAsync(_weaverGrammarPath, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+        
+                if (!string.IsNullOrWhiteSpace(_cachedGrammarText))
+                {
+                    promptSettings = promptSettings with { Grammar = _cachedGrammarText };
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "WeaverSummarizer: failed to read grammar at {Path}", _weaverGrammarPath);
+            }
+        }
 
         // Assign ModelSettings once, using the promptSettings we built/merged above
         llmRequest.ModelSettings = new ModelSettings

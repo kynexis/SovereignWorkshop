@@ -131,7 +131,7 @@ namespace SovereignWorkshop.Chat.Adapters
             {
                 _logger.LogDebug("LlamaServerAdapter: POST /v1/completions keys={Keys}", string.Join(",", pruned.Keys));
                 var start = DateTime.UtcNow;
-                // Prefer the chat-completions path if we sent messages; otherwise use /api/generate.
+                // Prefer the chat-completions path if we sent messages; otherwise use /v1/completions.
                 string endpoint = pruned.ContainsKey("messages") ? "/v1/chat/completions" : "/v1/completions";
                 // Use HttpRequestMessage to allow content from JsonElement when messages present
                 using var req = new HttpRequestMessage(HttpMethod.Post, endpoint)
