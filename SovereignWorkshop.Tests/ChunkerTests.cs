@@ -1,9 +1,7 @@
-using System;
-using System.Linq;
 using SovereignWorkshop.Librarian.Services;
 using Xunit;
 
-namespace SovereignWorkshop.Librarian.Tests
+namespace SovereignWorkshop.Tests
 {
     public class ChunkerTests
     {

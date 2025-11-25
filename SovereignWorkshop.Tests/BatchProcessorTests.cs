@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Net;
 using System.Net.Http;
+using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
@@ -18,20 +19,40 @@ namespace SovereignWorkshop.Tests
 {
     public class BatchProcessorTests
     {
-        // Simple multi-paragraph sample volume that should produce multiple chunks under default 25k-token heuristic.
-        private const string SmallVolume = @"
-First paragraph of a small test volume.
-It has a couple of sentences to make it realistic.
+        // Simple JSONL-encoded sample volume. Each line is a JSON object that mimics the ServerMessage shape
+        // ParseJsonlMessages expects either "Contents":[ { "Text": "..." } ] or "contents" casing; we'll use "Contents".
+        private static readonly string SmallVolume = string.Join("\n", new[]
+        {
+            JsonSerializer.Serialize(new
+            {
+                SemanticRole = "user",
+                Contents = new[]
+                {
+                    new
+                    {
+                        Text =
+                            "First paragraph of a small test volume. It has a couple of sentences to make it realistic."
+                    }
+                }
+            }),
+            JsonSerializer.Serialize(new
+            {
+                SemanticRole = "user",
+                Contents = new[] { new { Text = "Second paragraph introduces another idea and a bit more text." } }
+            }),
+            JsonSerializer.Serialize(new
+                { SemanticRole = "user", Contents = new[] { new { Text = "Third paragraph is short." } } }),
+            JsonSerializer.Serialize(new
+            {
+                SemanticRole = "user", Contents = new[] { new { Text = "{ \"event\": \"test\", \"value\": 123 }" } }
+            }),
+            JsonSerializer.Serialize(new
+            {
+                SemanticRole = "user",
+                Contents = new[] { new { Text = "Fifth paragraph closes the volume with a final remark." } }
+            })
+        });
 
-Second paragraph introduces another idea and a bit more text.
-
-Third paragraph is short.
-
-Fourth paragraph includes some JSON-like line:
-{ ""event"": ""test"", ""value"": 123 }
-
-Fifth paragraph closes the volume with a final remark.
-";
 
         [Fact]
         public async Task ProcessSmallVolume_ProducesExpectedChunksAndCallsLibrarian()

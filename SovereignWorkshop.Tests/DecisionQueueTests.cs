@@ -1,9 +1,8 @@
-using System.Threading.Tasks;
 using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Librarian.Services;
 using Xunit;
 
-namespace SovereignWorkshop.Librarian.Tests
+namespace SovereignWorkshop.Tests
 {
     public class DecisionQueueTests
     {

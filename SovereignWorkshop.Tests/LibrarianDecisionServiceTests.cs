@@ -1,15 +1,14 @@
-using System;
 using System.Net;
-using System.Net.Http;
 using System.Text;
 using System.Text.Json;
-using System.Threading;
-using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
+using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Librarian.Chroma;
 using SovereignWorkshop.Librarian.Data;
@@ -18,7 +17,7 @@ using SovereignWorkshop.Librarian.Services;
 using Xunit;
 
 // TODO: Fix FOREIGN KEY constraint violation when saving entity changes. Deferred.
-namespace SovereignWorkshop.Librarian.Tests
+namespace SovereignWorkshop.Tests
 {
     public class LibrarianDecisionServiceTests
     {
@@ -62,10 +61,30 @@ namespace SovereignWorkshop.Librarian.Tests
         private static async Task<(Guid revelationId, Guid? chunkId)> CreateRevelationWithOptionalChunkAsync(
             LibrarianDbContext db, bool includeChunk = false)
         {
+            // Ensure there is a Book and Part to satisfy FK constraints
+            var book = new Book
+            {
+                Id = Guid.NewGuid(),
+                Title = "TestBook",
+                Preamble = "preamble"
+            };
+            db.Books.Add(book);
+            await db.SaveChangesAsync();
+
+            var part = new Part
+            {
+                Id = Guid.NewGuid(),
+                BookId = book.Id,
+                Title = "TestPart",
+                Order = 0
+            };
+            db.Parts.Add(part);
+            await db.SaveChangesAsync();
+
             var rev = new RevelationItem
             {
                 Id = Guid.NewGuid(),
-                PartId = Guid.Empty,
+                PartId = part.Id, // use a valid PartId to avoid FK constraint failures
                 Title = "TestRev",
                 CanonicalText = "test canonical",
                 CreatedUtc = DateTime.UtcNow
@@ -81,8 +100,8 @@ namespace SovereignWorkshop.Librarian.Tests
                 Id = chunkId,
                 RevelationItemId = rev.Id,
                 RevelationItem = rev,
-                PartId = null,
-                BookId = null,
+                PartId = part.Id,
+                BookId = book.Id,
                 Text = "chunk text",
                 Title = "chunk title",
                 CreatedUtc = DateTime.UtcNow,
@@ -94,7 +113,6 @@ namespace SovereignWorkshop.Librarian.Tests
             await db.SaveChangesAsync();
             return (rev.Id, chunkId);
         }
-
 
         [Fact]
         public async Task EvaluateAsync_PersistsArchivalDecision_WithChunkId()
@@ -115,8 +133,15 @@ namespace SovereignWorkshop.Librarian.Tests
             var handler = new FakeHandler(body);
             var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost") };
 
+            // Provide a minimal IConfiguration that contains the expected LibrarianModel key so the service does not
+            // early-abort with NeedsHumanReview. The value can be any non-empty string for testing.
             var services = new ServiceCollection();
-            services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection().Build());
+            var inMemory = new Dictionary<string, string?>
+            {
+                // LibrarianDecisionService looks for Ollama:Archivist:LibrarianModel (and fallbacks).
+                { "Ollama:Archivist:LibrarianModel", "test-librarian-model" }
+            };
+            services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build());
             services.AddSingleton<IHttpClientFactory>(new FuncHttpClientFactory(client));
             services.AddSingleton<ILogger<LibrarianDecisionService>>(new NullLogger<LibrarianDecisionService>());
             services.AddSingleton<ILogger<LibrarianRepository>>(new NullLogger<LibrarianRepository>());
@@ -124,6 +149,8 @@ namespace SovereignWorkshop.Librarian.Tests
             services.AddSingleton<LibrarianRepository>(sp => new LibrarianRepository(db));
             services.AddSingleton<IEmbeddingProvider, FakeEmbeddingProvider>();
             services.AddSingleton<ChromaClient>(sp => new FakeChroma());
+            services.AddSingleton<IHostEnvironment>(new HostEnvironment { ContentRootPath = Directory.GetCurrentDirectory() });
+
 
             var provider = services.BuildServiceProvider();
             var httpFactory = provider.GetRequiredService<IHttpClientFactory>();
@@ -171,15 +198,22 @@ namespace SovereignWorkshop.Librarian.Tests
             var handler = new FakeHandler(body);
             var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost") };
 
+            // Provide a minimal IConfiguration that contains the expected LibrarianModel key so the service does not
+            // early-abort with NeedsHumanReview. The value can be any non-empty string for testing.
             var services = new ServiceCollection();
-            services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection().Build());
+            var inMemory = new Dictionary<string, string?>
+            {
+                // LibrarianDecisionService looks for Ollama:Archivist:LibrarianModel (and fallbacks).
+                { "Ollama:Archivist:LibrarianModel", "test-librarian-model" }
+            };
+            services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build());
             services.AddSingleton<IHttpClientFactory>(new FuncHttpClientFactory(client));
             services.AddSingleton<ILogger<LibrarianDecisionService>>(new NullLogger<LibrarianDecisionService>());
             services.AddSingleton<ILogger<LibrarianRepository>>(new NullLogger<LibrarianRepository>());
-            // Register other concrete dependencies
             services.AddSingleton<LibrarianRepository>(sp => new LibrarianRepository(db));
             services.AddSingleton<IEmbeddingProvider, FakeEmbeddingProvider>();
             services.AddSingleton<ChromaClient>(sp => new FakeChroma());
+            services.AddSingleton<IHostEnvironment>(new HostEnvironment { ContentRootPath = Directory.GetCurrentDirectory() });
 
             var provider = services.BuildServiceProvider();
             var httpFactory = provider.GetRequiredService<IHttpClientFactory>();
@@ -212,8 +246,22 @@ namespace SovereignWorkshop.Librarian.Tests
         class FuncHttpClientFactory : IHttpClientFactory
         {
             private readonly HttpClient _client;
-            public FuncHttpClientFactory(HttpClient client) { _client = client; }
+
+            public FuncHttpClientFactory(HttpClient client)
+            {
+                _client = client;
+            }
+
             public HttpClient CreateClient(string name) => _client;
+        }
+
+        // Minimal IHostEnvironment implementation used by tests
+        private class HostEnvironment : IHostEnvironment
+        {
+            public string EnvironmentName { get; set; } = Environments.Development;
+            public string ApplicationName { get; set; } = "TestApp";
+            public IFileProvider ContentRootFileProvider { get; set; } = null!;
+            public string ContentRootPath { get; set; } = string.Empty;
         }
     }
 }

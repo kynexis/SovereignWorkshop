@@ -1,7 +1,4 @@
-using System;
 using System.Collections.Concurrent;
-using System.Threading;
-using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -9,7 +6,7 @@ using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Librarian.Services;
 using Xunit;
 
-namespace SovereignWorkshop.Librarian.Tests
+namespace SovereignWorkshop.Tests
 {
     // Fake decision service to capture calls
     class FakeDecisionService : ILibrarianDecisionService

@@ -1,18 +1,13 @@
-using System;
-using System.IO;
 using System.Net;
-using System.Net.Http;
 using System.Reflection;
 using System.Text;
-using System.Text.Json;
-using System.Threading;
-using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
+using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Librarian.Chroma;
@@ -21,7 +16,7 @@ using SovereignWorkshop.Librarian.Repositories;
 using SovereignWorkshop.Librarian.Services;
 using Xunit;
 
-namespace SovereignWorkshop.Librarian.Tests
+namespace SovereignWorkshop.Tests
 {
     public class LibrarianDecisionServicePromptTests
     {
