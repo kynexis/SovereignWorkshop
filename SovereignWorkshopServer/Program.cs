@@ -123,25 +123,35 @@ builder.Services.AddHttpClient("Librarian.Intake", client =>
     // Use the general HTTP resilience policy for now (you can specialize later)
     .AddPolicyHandler((sp, request) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
 
-// --- Add named LlamaServer HttpClients (Local + Archivist) ---
-var ollamaLocalEndpoint = builder.Configuration["LlamaServer:Local:Endpoint"];
-var ollamaArchivistEndpoint = builder.Configuration["LlamaServer:Archivist:Endpoint"];
+// --- Add named LlamaServer HttpClients (Local + Archivist + Embedding) ---
+var llamaServerLocalEndpoint = builder.Configuration["LlamaServer:Local:Endpoint"];
+var llamaServerLibrarianEndpoint = builder.Configuration["LlamaServer:Archivist:LibrarianEndpoint"];
+var llamaServerEmbeddingEndpoint = builder.Configuration["LlamaServer:Archivist:EmbeddingEndpoint"];
 
-if (!string.IsNullOrWhiteSpace(ollamaLocalEndpoint))
+if (!string.IsNullOrWhiteSpace(llamaServerLocalEndpoint))
 {
     builder.Services.AddHttpClient("LlamaServer.Local", client =>
     {
-        client.BaseAddress = new Uri(ollamaLocalEndpoint);
+        client.BaseAddress = new Uri(llamaServerLocalEndpoint);
         client.Timeout = TimeSpan.FromSeconds(builder.Configuration.GetValue<int?>("LlamaServer:Local:TimeoutSeconds") ?? 300);
     });
 }
 
-if (!string.IsNullOrWhiteSpace(ollamaArchivistEndpoint))
+if (!string.IsNullOrWhiteSpace(llamaServerLibrarianEndpoint))
 {
     builder.Services.AddHttpClient("LlamaServer.Archivist", client =>
     {
-        client.BaseAddress = new Uri(ollamaArchivistEndpoint);
+        client.BaseAddress = new Uri(llamaServerLibrarianEndpoint);
         client.Timeout = TimeSpan.FromSeconds(builder.Configuration.GetValue<int?>("LlamaServer:Archivist:TimeoutSeconds") ?? 300);
+    });
+}
+
+if (!string.IsNullOrWhiteSpace(llamaServerEmbeddingEndpoint))
+{
+    builder.Services.AddHttpClient("LlamaServer.Embedding", client =>
+    {
+        client.BaseAddress = new Uri(llamaServerEmbeddingEndpoint);
+        client.Timeout = TimeSpan.FromSeconds(builder.Configuration.GetValue<int?>("LlamaServer:Embedding:TimeoutSeconds") ?? 300);
     });
 }
 
@@ -181,6 +191,9 @@ builder.Services.AddScoped<VertexEmbeddingGenerator>(sp =>
 
 // OpenAiEmbeddingGenerator
 builder.Services.AddScoped<OpenAiEmbeddingGenerator>();
+
+// LlamaServer embedding provider (used when running local LlamaServer as primary)
+builder.Services.AddScoped<LlamaServerEmbeddingProvider>();
 
 // Gemini adapter
 builder.Services.AddScoped<GeminiClientAdapter>(sp =>
@@ -249,7 +262,8 @@ builder.Services.AddScoped<IEmbeddingProvider>(sp =>
 
     if (settings.UseLocalLlm)
     {
-        return sp.GetRequiredService<KernelClientAdapter>();
+        // When using a local LlamaServer, prefer the direct LlamaServerEmbeddingProvider (no Semantic Kernel).
+        return sp.GetRequiredService<LlamaServerEmbeddingProvider>();
     }
 
     if (settings.UseVertexAi)
@@ -267,42 +281,23 @@ builder.Services.AddScoped<IEmbeddingProvider>(sp =>
     throw new InvalidOperationException("No embedding provider configured for IEmbeddingProvider. Set UseVertexAI/UseGemini/UseLocalLLM in LLMSettings.");
 });
 
-// Kernel singleton (configured for available providers)
+// When using local LLMs we do not configure Semantic Kernel connectors (OpenAI) to avoid
+// mixing transport layers. If you still need SK for orchestration/plugins, configure Kernel
+// explicitly elsewhere and ensure it does not register transport connectors for the local LLM.
+// For now we only register Kernel when non-local providers require it (e.g., Gemini).
 builder.Services.AddSingleton<Kernel>(sp =>
 {
-    var kernelBuilder = Kernel.CreateBuilder();
     var currentLlmSettings = sp.GetRequiredService<LlmSettings>();
     var cfg = sp.GetRequiredService<IConfiguration>();
+    var kernelBuilder = Kernel.CreateBuilder();
 
     if (currentLlmSettings.UseGemini)
     {
-        kernelBuilder.AddGoogleAIGeminiChatCompletion(currentLlmSettings.GeminiModelName ?? "gemini-2.5-flash", currentLlmSettings.GeminiApiKey ?? string.Empty);
+        kernelBuilder.AddGoogleAIGeminiChatCompletion(currentLlmSettings.GeminiModelName ?? "gemini-2.5-flash",
+            currentLlmSettings.GeminiApiKey ?? string.Empty);
     }
 
-    if (currentLlmSettings.UseLocalLlm)
-    {
-        // Prefer explicit LlamaServer.Local config if present, otherwise fall back to legacy LocalLLMEndpoint.
-        var ollamaLocal = cfg["LlamaServer:Local:Endpoint"] ?? "http://localhost:11434";
-        var ollamaArchivist = cfg["LlamaServer:Archivist:Endpoint"] ?? "http://archivist:11434";
-        if (string.IsNullOrWhiteSpace(ollamaLocal))
-        {
-            throw new InvalidOperationException("Local LLM endpoint not configured. Set LlamaServer:Local:Endpoint or LLMSettings:LocalLLMEndpoint.");
-        }
-
-        // Register chat completion against Ollama (use SK Ollama connector)
-        kernelBuilder.AddOllamaChatClient(
-            endpoint: new Uri(ollamaLocal),
-            modelId: cfg["Ollama:Local:ChatModel"] ?? "ollama-chat"
-        );
-
-        // IMPORTANT: Always register a kernel-backed embedding generator when using a local LLM.
-        // Use the Semantic Kernel Ollama embedding connector (clean, avoids OpenAI SDK HTTP mismatch).
-        var embeddingModel = cfg["Ollama:Archivist:EmbeddingModel"] ?? "mxbai-embed-large";
-        kernelBuilder.AddOllamaEmbeddingGenerator(
-            endpoint: new Uri(ollamaArchivist),
-            modelId: embeddingModel
-        );
-    }
+    // Only build/import plugins; avoid registering OpenAI/embedding connectors for local LLM.
     var kernel = kernelBuilder.Build();
     kernel.ImportPluginFromObject(new ContextProcessingPlugin(), "ContextProcessing");
     return kernel;
@@ -320,6 +315,8 @@ builder.Services.AddScoped<MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>
     // If using kernel-backed LLM locally, prefer the KernelEmbeddingGenerator adapter (it delegates into Kernel's registered MEA generator).
     if (llmSettings.UseLocalLlm)
     {
+        // We intentionally avoid using SK connectors for local LLMs; if callers require MEA compatibility,
+        // they can still use OpenAiEmbeddingGenerator which delegates to IEmbeddingProvider (now backed by LlamaServerEmbeddingProvider).
         return sp.GetRequiredService<KernelEmbeddingGenerator>();
     }
 
