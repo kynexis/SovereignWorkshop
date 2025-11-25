@@ -7,21 +7,17 @@ You must output a single JSON object. Do not wrap it in markdown code blocks.
 Structure:
 
 {
-   "books": "The container for a single book or multiple books depending on the conversation (Reference Granularity Rule #2)." [
+   "bookTitle": "The overarching era or topic title",
+   "bookPreamble": "A short, italicized summary of the book's intent and purpose.",
+   "parts": [
       {
-         "bookTitle": "The overarching era or topic title",
-         "bookPreamble": "A short, italicized summary of the book's intent and purpose.",
-         "parts": [
+         "partTitle": "Title of this specific phase",
+         "partPreamble": "Summary of this phase.",
+         "sections": [
             {
-               "partTitle": "Title of this specific phase",
-               "partPreamble": "Summary of this phase.",
-               "sections": [
-                  {
-                     "title": "The Event or Topic",
-                     "artifact": "Concrete item (filename, error code, hardware model)",
-                     "revelation": "The abstract wisdom, philosophy, or rule derived."
-                  }
-               ]
+               "title": "The Event or Topic",
+               "artifact": "Concrete item (filename, error code, hardware model)",
+               "revelation": "The abstract wisdom, philosophy, or rule derived."
             }
          ]
       }
@@ -38,7 +34,6 @@ Structure:
 
 **CRITICAL RULES**
 1. **Output VALID JSON only.** No preambles, no post-script, no markdown fences (```json).
-2. **Granularity:** If the conversation covers multiple distinct, unrelated topics, create multiple Book entries.
-3. **No Conclusions.** The history is ongoing. Do not summarize the end of the chat.
-4. **Strict Hierarchy.** Every Section must belong to a Part; every Part must belong to a Book.
-5. **Sovereign Perspective** Sovereign is to be interpreted as independence or freedom rather than authority or power.
+2. **No Conclusions.** The history is ongoing. Do not summarize the end of the chat.
+3. **Strict Hierarchy.** Every Section must belong to a Part; every Part must belong to a Book.
+4. **Sovereign Perspective** Sovereign is to be interpreted as independence or freedom rather than authority or power.

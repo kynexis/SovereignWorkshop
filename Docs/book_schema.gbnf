@@ -1,0 +1,8 @@
+root ::= book
+book ::= "{" ws "\"" "bookTitle" "\"" ":" ws string "," ws "\"" "bookPreamble" "\"" ":" ws string "," ws "\"" "parts" "\"" ":" ws parts-array "}" ws
+parts-array ::= "[" ws (part ("," ws part)*)? "]" ws
+part ::= "{" ws "\"" "partTitle" "\"" ":" ws string "," ws "\"" "partPreamble" "\"" ":" ws string "," ws "\"" "sections" "\"" ":" ws sections-array "}" ws
+sections-array ::= "[" ws (section ("," ws section)*)? "]" ws
+section ::= "{" ws "\"" "title" "\"" ":" ws string "," ws "\"" "artifact" "\"" ":" ws string "," ws "\"" "revelation" "\"" ":" ws string "}" ws
+string ::= "\"" ([^"\\\x7F\x00-\x1F] | "\\" (["\\bfnrt] | "u" [0-9a-fA-F]{4}))* "\"" ws
+ws ::= | " " | "\n" [ \t]{0,20}
