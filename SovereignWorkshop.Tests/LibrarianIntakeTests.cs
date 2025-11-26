@@ -41,7 +41,8 @@ namespace SovereignWorkshop.Tests
         // Build a test controller instance using a real repository backed by an in-memory SQLite DB.
         // We still mock ILibrarianService so EnqueueIntakeAsync is controllable in tests.
         private static LibrarianController CreateControllerWithMocks(out Mock<ILibrarianService> svcMock,
-            out SovereignWorkshop.Librarian.Repositories.LibrarianRepository repo)
+            out SovereignWorkshop.Librarian.Repositories.LibrarianRepository repo,
+            out SovereignWorkshop.Librarian.Data.LibrarianDbContext db)
         {
             svcMock = new Mock<ILibrarianService>(MockBehavior.Strict);
             // EnqueueIntakeAsync will be called from ProcessFlatIntakeAsync / ProcessStructuredIntakeAsync; allow it.
@@ -58,7 +59,7 @@ namespace SovereignWorkshop.Tests
                         SovereignWorkshop.Librarian.Data.LibrarianDbContext>()
                     .UseSqlite(conn)
                     .Options;
-            var db = new SovereignWorkshop.Librarian.Data.LibrarianDbContext(options);
+            db = new SovereignWorkshop.Librarian.Data.LibrarianDbContext(options);
             db.Database.EnsureCreated();
 
             // Use the real repository implementation (operates on the in-memory DB)
@@ -83,13 +84,26 @@ namespace SovereignWorkshop.Tests
             var envelope = BuildEnvelopeWithRawText(BookJson);
             var intakeReq = new Core.Models.Librarian.IntakeRequest { SummaryCandidate = envelope };
 
-            var controller = CreateControllerWithMocks(out var svcMock, out var repoMock);
+            var controller = CreateControllerWithMocks(out var svcMock, out var repoMock, out var db);
 
             // Act
             var result = await controller.Intake(intakeReq, CancellationToken.None);
 
             // Assert - Expect 202 Accepted (IActionResult -> AcceptedObjectResult or AcceptedResult)
             Assert.IsAssignableFrom<AcceptedResult>(result);
+
+            // Verify DB state: one RevelationItem and one Chunk; canonical text contains Book + Part and equals chunk.Text
+            var rev = await db.RevelationItems.FirstOrDefaultAsync();
+            Assert.NotNull(rev);
+            Assert.Contains("Book: Test Book", rev.CanonicalText);
+            Assert.Contains("Part: Part 1", rev.CanonicalText);
+            Assert.Contains("## S1", rev.CanonicalText);
+
+            var chunk = await db.Chunks.FirstOrDefaultAsync();
+            Assert.NotNull(chunk);
+            Assert.Equal("Genesis-Memory-Core", chunk.CollectionName); // fallback collection
+            Assert.Equal("S1", chunk.Title); // section title preserved
+            Assert.Equal(rev.CanonicalText, chunk.Text); // canonical text == chunk text
         }
 
         [Fact]
@@ -99,13 +113,26 @@ namespace SovereignWorkshop.Tests
             var envelope = BuildEnvelopeWithEscapedText(BookJson);
             var intakeReq = new Core.Models.Librarian.IntakeRequest { SummaryCandidate = envelope };
 
-            var controller = CreateControllerWithMocks(out var svcMock, out var repoMock);
+            var controller = CreateControllerWithMocks(out var svcMock, out var repoMock, out var db);
 
             // Act
             var result = await controller.Intake(intakeReq, CancellationToken.None);
 
             // Assert - Expect 202 Accepted
             Assert.IsAssignableFrom<AcceptedResult>(result);
+
+            // Verify DB state: one RevelationItem and one Chunk; canonical text contains Book + Part and equals chunk.Text
+            var rev = await db.RevelationItems.FirstOrDefaultAsync();
+            Assert.NotNull(rev);
+            Assert.Contains("Book: Test Book", rev.CanonicalText);
+            Assert.Contains("Part: Part 1", rev.CanonicalText);
+            Assert.Contains("## S1", rev.CanonicalText);
+
+            var chunk = await db.Chunks.FirstOrDefaultAsync();
+            Assert.NotNull(chunk);
+            Assert.Equal("Genesis-Memory-Core", chunk.CollectionName); // fallback collection
+            Assert.Equal("S1", chunk.Title); // section title preserved
+            Assert.Equal(rev.CanonicalText, chunk.Text); // canonical text == chunk text
         }
     }
 }

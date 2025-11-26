@@ -142,11 +142,15 @@ namespace SovereignWorkshop.Librarian.Controllers
                 {
                     var genesisData = System.Text.Json.JsonSerializer.Deserialize<GenesisBookDto>(trimmed, 
                         new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-            
+
                     if (genesisData != null)
                     {
-                        // Delegate to a new method that handles the hierarchy (Logic stolen from Seed endpoint)
-                        return await ProcessStructuredIntakeAsync(genesisData, request.SourceId, cancellationToken);
+                        // Pass through the intake's collection hint (if present). This ensures chunks are written to the intended collection.
+                        var collectionHint = string.IsNullOrWhiteSpace(request.CollectionName)
+                            ? null
+                            : request.CollectionName;
+                        return await ProcessStructuredIntakeAsync(genesisData, request.SourceId, collectionHint,
+                            cancellationToken);
                     }
                 }
                 catch (Exception ex)
@@ -391,9 +395,12 @@ namespace SovereignWorkshop.Librarian.Controllers
                             continue;
 
                         // Avoid duplicates: if a RevelationItem with the same canonical text and PartId already exists, reuse it instead of inserting.
+                        // Normalize candidate canonical text to include Book+Part header for consistent identity
+                        var candidateCanonical = $"Book: {book.Title}\nPart: {part.Title}\n\n{cand.Text?.Trim()}";
                         var existingRev = await _db.RevelationItems.FirstOrDefaultAsync(r =>
-                                r.PartId == part.Id && r.CanonicalText == cand.Text, cancellationToken)
+                                r.PartId == part.Id && r.CanonicalText == candidateCanonical, cancellationToken)
                             .ConfigureAwait(false);
+
                         if (existingRev != null)
                         {
                             // Already present — no need to insert a duplicate RevelationItem. We still ensure chunk exists later.
@@ -412,7 +419,8 @@ namespace SovereignWorkshop.Librarian.Controllers
                                 PartId = part.Id,
                                 Title = cand.Title?.Length > 120 ? cand.Title.Substring(0, 120) : cand.Title,
                                 RoleHint = null,
-                                CanonicalText = cand.Text
+                                // Persist canonical text with Book + Part header so RevelationItem.CanonicalText == Chunk.Text
+                                CanonicalText = candidateCanonical
                             };
                             _db.RevelationItems.Add(rev);
                             await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -430,17 +438,23 @@ namespace SovereignWorkshop.Librarian.Controllers
                         }
 
                         // Convert candidate -> chunk entity
+                        var canonicalForChunk = candidateCanonical;
                         var chunk = new Data.Chunk
                         {
-                            Id = cand.Id,
+                            // Keep candidate-provided Id when present, otherwise derive deterministic id from canonical text+scope.
+                            Id = cand.Id == Guid.Empty
+                                ? CreateDeterministicGuid(collectionName + canonicalForChunk + $"|book:{book.Id}|part:{part.Id}")
+                                : cand.Id,
                             RevelationItemId = rev.Id,
                             PartId = part.Id,
                             BookId = book.Id,
-                            // Use the top-level collectionName (the Chroma collection) rather than the book title.
-                            CollectionName = collectionName,
+                            // Use the top-level collectionName hint (do NOT use the book title for collection)
+                            CollectionName = string.IsNullOrWhiteSpace(collectionName)
+                                ? "Genesis-Memory-Core"
+                                : collectionName,
                             ChunkType = cand.ChunkType,
                             SequenceInParent = cand.SequenceInParent,
-                            Text = cand.Text,
+                            Text = canonicalForChunk,
                             Title = cand.Title,
                             SourceHash = cand.SourceHash,
                             Version = 1,
@@ -457,7 +471,7 @@ namespace SovereignWorkshop.Librarian.Controllers
                             var intake = new IntakeRequest
                             {
                                 SummaryCandidate = string.Empty,
-                                CollectionName = collectionName,
+                                CollectionName = string.IsNullOrWhiteSpace(collectionName) ? "Genesis-Memory-Core" : collectionName,
                                 SourceId = rev.Id.ToString(),
                                 MetadataJson = "{}"
                             };
@@ -467,7 +481,6 @@ namespace SovereignWorkshop.Librarian.Controllers
                     }
                 }
             }
-
             return Accepted(new
                 { created = createdRevs.Count, message = "Seed accepted and queued for chunking/processing." });
         }
@@ -535,9 +548,15 @@ namespace SovereignWorkshop.Librarian.Controllers
                 return StatusCode(500, new { error = "Bulk embed failed", details = ex.Message });
             }
         }
-        
-        private async Task<IActionResult> ProcessStructuredIntakeAsync(GenesisBookDto data, string? sourceId, CancellationToken ct)
+
+        private async Task<IActionResult> ProcessStructuredIntakeAsync(GenesisBookDto data, string? sourceId,
+            string? collectionName, CancellationToken ct)
         {
+            // Normalize collection name fallback (use provided hint or sensible default).
+            var collectionNameFinal = string.IsNullOrWhiteSpace(collectionName)
+                ? "Genesis-Memory-Core"
+                : collectionName.Trim();
+
             // A. Find/Create Book
             var book = await _repo.GetOrCreateBookByTitleAsync(data.BookTitle, ct);
             if (!string.IsNullOrWhiteSpace(data.BookPreamble))
@@ -561,11 +580,12 @@ namespace SovereignWorkshop.Librarian.Controllers
                 // C. Iterate Sections (Revelations)
                 foreach (var sect in partDto.Sections)
                 {
-                    // Create the canonical text blob for this specific revelation
-                    // We reconstruct a mini-markdown block here so the "Chunker" logic downstream (Embedding) 
-                    // still sees text, but the Metadata is structured in SQL.
-                    var canonicalText = $"## {sect.Title}\n* **Artifact:** {sect.Artifact}\n* **Revelation:** {sect.Revelation}";
-
+                    // Create the canonical text blob for this specific revelation.
+                    // Include Book and Part headers so the stored canonical text matches the chunk text and is unambiguous.
+                    // This ensures RevelationItem.CanonicalText == Chunk.Text (as required).
+                    var canonicalText =
+                        $"Book: {book.Title}\nPart: {part.Title}\n\n## {sect.Title}\n* **Artifact:** {sect.Artifact}\n* **Revelation:** {sect.Revelation}";
+                    
                     // Create RevelationItem
                     var rev = new Data.RevelationItem
                     {
@@ -582,17 +602,19 @@ namespace SovereignWorkshop.Librarian.Controllers
                     var chunk = new Data.Chunk
                     {
                         // Use deterministic GUID derived from canonical text so re-sends are idempotent
-                        Id = CreateDeterministicGuid(canonicalText),
+                        Id = CreateDeterministicGuid(collectionNameFinal + canonicalText + $"|book:{book.Id}|part:{part.Id}"),
                         RevelationItemId = rev.Id,
                         PartId = part.Id,
                         BookId = book.Id,
-                        CollectionName = book.Title,
+                        // Use the provided collection hint or fallback (do NOT use the book title here).
+                        CollectionName = collectionNameFinal,
                         ChunkType = "Revelation",
                         Text = canonicalText,
                         Title = sect.Title,
                         CreatedUtc = DateTime.UtcNow,
                         UpdatedUtc = DateTime.UtcNow
                     };
+
                     
                     // E. Insert chunk to Chroma/DB
                     await _repo.AddOrUpdateChunksAsync(new[] { chunk }, ct);
@@ -605,7 +627,7 @@ namespace SovereignWorkshop.Librarian.Controllers
                         var intakeForBackground = new IntakeRequest
                         {
                             SummaryCandidate = string.Empty,
-                            CollectionName = book.Title,
+                            CollectionName = collectionNameFinal,
                             SourceId = rev.Id.ToString(),
                             MetadataJson = "{}"
                         };
@@ -643,8 +665,13 @@ namespace SovereignWorkshop.Librarian.Controllers
                 return BadRequest("Either SummaryCandidate or SourceId is required.");
             }
 
-            // Normalize collection/book title (fallback to "Uncategorized")
-            var bookTitle = string.IsNullOrWhiteSpace(request.CollectionName) ? "Uncategorized" : request.CollectionName!.Trim();
+            // Normalize collection/book title (fallback to "Uncategorized") and collection hint fallback
+            var bookTitle = string.IsNullOrWhiteSpace(request.CollectionName)
+                ? "Uncategorized"
+                : request.CollectionName!.Trim();
+            var collectionNameFinal = string.IsNullOrWhiteSpace(request.CollectionName)
+                ? "Genesis-Memory-Core"
+                : request.CollectionName!.Trim();
 
             // Find or create Book and a default Part under it (idempotent)
             var book = await _repo.GetOrCreateBookByTitleAsync(bookTitle, cancellationToken).ConfigureAwait(false);
@@ -664,7 +691,8 @@ namespace SovereignWorkshop.Librarian.Controllers
                 // If canonical text is empty but we were given a SummaryCandidate, update it (non-destructive).
                 if (string.IsNullOrWhiteSpace(rev.CanonicalText) && !string.IsNullOrWhiteSpace(request.SummaryCandidate))
                 {
-                    rev.CanonicalText = request.SummaryCandidate;
+                    // Prepend Book/Part headers to canonical text to ensure consistency with chunk text.
+                    rev.CanonicalText = $"Book: {book.Title}\nPart: {part.Title}\n\n{request.SummaryCandidate}";
                     _db.RevelationItems.Update(rev);
                     await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
                 }
@@ -673,12 +701,14 @@ namespace SovereignWorkshop.Librarian.Controllers
             {
                 // create new RevelationItem
                 var title = MakeTitleFromText(request.SummaryCandidate ?? string.Empty);
+                // Build canonical text that includes Book + Part to keep RevelationItem.CanonicalText == Chunk.Text
+                var canonical = $"Book: {book.Title}\nPart: {part.Title}\n\n{request.SummaryCandidate ?? string.Empty}";
                 rev = new Data.RevelationItem
                 {
                     PartId = part.Id,
                     Title = title,
                     RoleHint = null,
-                    CanonicalText = request.SummaryCandidate ?? string.Empty
+                    CanonicalText = canonical
                 };
                 _db.RevelationItems.Add(rev);
                 await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
@@ -689,7 +719,9 @@ namespace SovereignWorkshop.Librarian.Controllers
 
             // Optional: store provided metadata JSON on the RevelationItem if desired.
             // (If you have a metadata column/property, persist it here. For now we keep MetadataJson in the IntakeRequest only.)
-
+            
+            // Ensure the queue receives the collection hint so downstream embedding uses the correct Chroma collection.
+            request.CollectionName = collectionNameFinal;
             // Enqueue for background processing (this returns immediately)
             await _service.EnqueueIntakeAsync(request, cancellationToken).ConfigureAwait(false);
 
