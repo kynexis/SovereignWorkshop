@@ -17,6 +17,7 @@ using SovereignWorkshop.Chat.Utils;
 using SovereignWorkshop.Chat.Utils.Converters;
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Librarian.Services;
 using SovereignWorkshop.Weaver.Interfaces;
 using SovereignWorkshop.Weaver.Services;
 using SovereignWorkshopServer.Configuration;

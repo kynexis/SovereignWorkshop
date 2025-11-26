@@ -11,7 +11,8 @@ builder.Logging.AddDebug();
 
 // Configuration keys
 var chromaEndpoint = builder.Configuration["Chroma:Endpoint"] ?? "http://localhost:8000";
-var ollamaEndpoint = builder.Configuration["Ollama:Archivist:Endpoint"] ?? builder.Configuration["Ollama:Endpoint"] ?? "http://localhost:11434";
+var llamaServerLibrarianEndpoint = builder.Configuration["LlamaServer:Archivist:LibrarianEndpoint"] ?? "http://localhost:8081";
+var llamaServerEmbeddingEndpoint = builder.Configuration["LlamaServer:Archivist:EmbeddingEndpoint"] ?? "http://localhost:8082";
 var enableSwaggerInNonDev = builder.Configuration.GetValue<bool?>("Swagger:EnableOnNonDev") ?? false;
 
 // Add services
@@ -37,20 +38,29 @@ builder.Services.AddHttpClient<ChromaClient>(client =>
     client.BaseAddress = new Uri(chromaEndpoint);
 });
 
-builder.Services.AddHttpClient("Ollama.Archivist", client =>
+// Register named clients for LlamaServer Archivist endpoints
+builder.Services.AddHttpClient("LlamaServer.Archivist.Librarian", client =>
 {
-    client.BaseAddress = new Uri(ollamaEndpoint);
-    client.Timeout = TimeSpan.FromSeconds(builder.Configuration.GetValue<int?>("Ollama:Archivist:TimeoutSeconds") ?? 30);
+    client.BaseAddress = new Uri(llamaServerLibrarianEndpoint);
+    client.Timeout = TimeSpan.FromSeconds(builder.Configuration.GetValue<int?>("LlamaServer:Archivist:TimeoutSeconds") ?? 300);
 });
 
-// register embedding provider using the named client
+// Register a named embedding client that matches the name used by LlamaServerEmbeddingProvider ("LlamaServer.Embedding")
+builder.Services.AddHttpClient("LlamaServer.Embedding", client =>
+{
+    client.BaseAddress = new Uri(llamaServerEmbeddingEndpoint);
+    client.Timeout =
+        TimeSpan.FromSeconds(builder.Configuration.GetValue<int?>("LlamaServer:Archivist:TimeoutSeconds") ?? 300);
+});
+
+// Register embedding provider
 builder.Services.AddScoped<IEmbeddingProvider>(sp =>
 {
+    // LlamaServerEmbeddingProvider expects an IHttpClientFactory in its constructor.
     var factory = sp.GetRequiredService<IHttpClientFactory>();
-    var http = factory.CreateClient("Ollama.Archivist");
     var cfg = sp.GetRequiredService<IConfiguration>();
-    var logger = sp.GetRequiredService<ILogger<OllamaEmbeddingProvider>>();
-    return new OllamaEmbeddingProvider(http, cfg, logger);
+    var logger = sp.GetRequiredService<ILogger<LlamaServerEmbeddingProvider>>();
+    return new LlamaServerEmbeddingProvider(factory, cfg, logger);
 });
 
 // Register chunker for intake/chunking work
