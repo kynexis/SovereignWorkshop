@@ -104,7 +104,7 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 **Hardware Strategy (NVIDIA 3090 - 24GB VRAM):**
 * **Plan Mode:** Qwen 14B (Strategist) + Qwen 4B/8B VL model (Vision Layer).
 * **Act Mode:** Qwen 14B (Observer/Reasoning) + Qwen 7B Coder (Artificer).
-* *Note:* Both Act Mode models fit in VRAM simultaneously using 8-bit KV Cache and Q4 quantization (~20GB utilization).
+* *Note:* Both Act Mode models fit in VRAM simultaneously using 8-bit KV Cache and Q5 quantization.
 
 | Task ID | Task Description | Key Components | Acceptance Criteria |
 | :--- | :--- | :--- | :--- |

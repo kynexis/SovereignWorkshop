@@ -57,7 +57,7 @@ namespace SovereignWorkshop.Chat.Adapters
             // model selection (keep as before)
             body["model"] = p?.Metadata != null && p.Metadata.TryGetValue("model", out var md)
                 ? md
-                : _config["LlamaServer:Local:ChatModel"] ?? _config["LlamaServer:Archivist:ChatModel"];
+                : _config["LlamaServer:Local:ChatModel"];
 
             // Detect if prompt is actually a JSON-serialized messages array produced by BatchProcessor.
             // If so, set "messages" in the body; otherwise, set a single "prompt" string.

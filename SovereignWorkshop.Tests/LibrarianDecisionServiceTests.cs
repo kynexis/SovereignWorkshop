@@ -139,7 +139,7 @@ namespace SovereignWorkshop.Tests
             var inMemory = new Dictionary<string, string?>
             {
                 // LibrarianDecisionService looks for Ollama:Archivist:LibrarianModel (and fallbacks).
-                { "Ollama:Archivist:LibrarianModel", "test-librarian-model" }
+                { "LlamaServer:Archivist:LibrarianModel", "test-librarian-model" }
             };
             services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build());
             services.AddSingleton<IHttpClientFactory>(new FuncHttpClientFactory(client));
@@ -204,7 +204,7 @@ namespace SovereignWorkshop.Tests
             var inMemory = new Dictionary<string, string?>
             {
                 // LibrarianDecisionService looks for Ollama:Archivist:LibrarianModel (and fallbacks).
-                { "Ollama:Archivist:LibrarianModel", "test-librarian-model" }
+                { "LlamaServer:Archivist:LibrarianModel", "test-librarian-model" }
             };
             services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build());
             services.AddSingleton<IHttpClientFactory>(new FuncHttpClientFactory(client));

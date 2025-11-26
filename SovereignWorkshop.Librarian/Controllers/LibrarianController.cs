@@ -83,6 +83,59 @@ namespace SovereignWorkshop.Librarian.Controllers
 
             // 1. Detect JSON (The Weaver Fix)
             var trimmed = request.SummaryCandidate.Trim();
+            
+            // If the LLM returns a wrapper object (e.g. { "choices": [ { "text": "..." } ], ... })
+            // attempt to extract the inner text payload. Many LlamaServer/OpenAI-compatible adapters
+            // return a top-level envelope where the usable content is in choices[0].text.
+            if (trimmed.StartsWith("{") && trimmed.Contains("\"choices\""))
+            {
+                try
+                {
+                    using var doc = System.Text.Json.JsonDocument.Parse(trimmed);
+                    if (doc.RootElement.TryGetProperty("choices", out var choices) && choices.ValueKind == System.Text.Json.JsonValueKind.Array && choices.GetArrayLength() > 0)
+                    {
+                        var first = choices[0];
+                        if (first.ValueKind == System.Text.Json.JsonValueKind.Object &&
+                            first.TryGetProperty("text", out var textElem))
+                        {
+                            string inner;
+                            // text may be a JSON string (escaped) or already a JSON object/array.
+                            // If it's a string value, extract it; otherwise take the raw JSON text.
+                            if (textElem.ValueKind == System.Text.Json.JsonValueKind.String)
+                            {
+                                inner = textElem.GetString() ?? string.Empty;
+                            }
+                            else
+                            {
+                                // For object/array values, get the raw JSON representation and use that as the inner payload.
+                                inner = textElem.GetRawText();
+                            }
+
+                            inner = inner.Trim();
+                            // If the inner text is a quoted JSON string (escaped), try to unescape it once.
+                            if (inner.StartsWith("\"") && inner.EndsWith("\""))
+                            {
+                                try
+                                {
+                                    inner = System.Text.Json.JsonSerializer.Deserialize<string>(inner) ?? inner;
+                                }
+                                catch
+                                {
+                                    // ignore; leave as-is
+                                }
+                            }
+
+                            // Replace trimmed with the extracted inner JSON so downstream logic can parse GenesisBookDto
+                            trimmed = inner;
+                        }
+                    }
+                }
+                catch (System.Text.Json.JsonException)
+                {
+                    // If envelope parse fails, fall through and let existing logic attempt to parse trimmed.
+                }
+            }
+
             if (trimmed.StartsWith("{") && trimmed.EndsWith("}"))
             {
                 try 
