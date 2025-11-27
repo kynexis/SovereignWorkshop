@@ -14,7 +14,7 @@ using SovereignWorkshop.Librarian.Repositories;
 namespace SovereignWorkshop.Librarian.Services
 {
     /// <summary>
-    /// Simple Librarian Decision Service that calls the configured LLamaServer librarian model
+    /// Simple Librarian Decision Service that calls the configured LlamaServer librarian model
     /// and persists an ArchivalDecision row. Designed for asynchronous invocation from the background pipeline.
     /// </summary>
     public class LibrarianDecisionService : ILibrarianDecisionService
@@ -61,8 +61,8 @@ namespace SovereignWorkshop.Librarian.Services
                 Reasoning = "No decision (default)."
             };
 
-            // Load model name from config: prefer "LLamaServer:Archivist:LibrarianModel", fallback to "LLamaServer:Archivist:LibrarianModel"
-            var model = _cfg["LLamaServer:Archivist:LibrarianModel"] ?? _cfg["LLamaServer:LibrarianModel"];
+            // Load model name from config: prefer "LlamaServer:Archivist:LibrarianModel", fallback to "LlamaServer:Archivist:LibrarianModel"
+            var model = _cfg["LlamaServer:Archivist:LibrarianModel"] ?? _cfg["LlamaServer:LibrarianModel"];
             if (string.IsNullOrWhiteSpace(model))
             {
                 _logger.LogWarning(
@@ -71,7 +71,7 @@ namespace SovereignWorkshop.Librarian.Services
                 return result;
             }
 
-            var client = _httpFactory.CreateClient("LLamaServer.Archivist.Librarian");
+            var client = _httpFactory.CreateClient("LlamaServer.Archivist.Librarian");
 
             // Resolve the canonical item and (optionally) gather nearby context from Chroma to inject into the prompt.
             string canonical = contextText ?? string.Empty;
@@ -214,14 +214,14 @@ namespace SovereignWorkshop.Librarian.Services
             var json = JsonSerializer.Serialize(requestPayload);
             using var content = new StringContent(json, Encoding.UTF8, "application/json");
 
-            // Call the LLamaServer HTTP endpoint path for generation.
-            // If your local LLamaServer endpoint expects a different route, adjust here.
+            // Call the LlamaServer HTTP endpoint path for generation.
+            // If your local LlamaServer endpoint expects a different route, adjust here.
             var resp = await client.PostAsync("/v1/chat/completions", content, cancellationToken).ConfigureAwait(false);
 
             if (!resp.IsSuccessStatusCode)
             {
                 var err = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                _logger.LogWarning("LibrarianDecisionService: LLamaServer returned {Status}: {Body}", resp.StatusCode, err);
+                _logger.LogWarning("LibrarianDecisionService: LlamaServer returned {Status}: {Body}", resp.StatusCode, err);
                 result.Reasoning = "Model call failed: " + resp.StatusCode;
                 result.RawModelResponse = err;
             }
