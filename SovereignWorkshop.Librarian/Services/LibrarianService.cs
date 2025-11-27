@@ -467,161 +467,103 @@ namespace SovereignWorkshop.Librarian.Services
                                 RecordIntakeDecision(
                                     $"Intake processing: created {persisted.Count} chunks for RevelationItem {rev.Id}");
 
-                                // Upsert chunks into Chroma in batches and capture the embeddings returned by the upsert helper.
-                                var persistedEmbeddings = await UpsertChunksToChromaAsync(persisted, cancellationToken)
-                                    .ConfigureAwait(false);
-
-                                // Mark that we upserted chunk-level vectors — later canonical upsert should be skipped.
-                                chunksUpserted = persisted.Count > 0;
-
-                                // --- NEW: Run Layer 1 relevance checks at chunk level for each persisted chunk ---
+                                // Run Layer1: quick embedding+Chroma query to decide whether to skip, enqueue L2, or accept (defer final upsert).
                                 try
                                 {
-                                    var targetCollectionName =
-                                        persisted.First().CollectionName ?? _defaultCollectionName;
-                                    var collection = await _chroma
-                                        .GetOrCreateCollectionAsync(targetCollectionName, cancellationToken)
-                                        .ConfigureAwait(false);
-                                    var collectionId = collection?.Id;
+                                    var targetCollectionName = persisted.FirstOrDefault()?.CollectionName ??
+                                                               _defaultCollectionName;
 
-                                    if (!string.IsNullOrWhiteSpace(collectionId))
+                                    // Build embedding for canonical text (or use first chunk text if preferred)
+                                    var embedInput = (rev.CanonicalText ??
+                                                      persisted.FirstOrDefault()?.Text ?? string.Empty);
+                                    var emb = await _embeddingProvider
+                                        .GenerateEmbeddingsAsync(new[] { embedInput }, EmbeddingType.Query,
+                                            cancellationToken).ConfigureAwait(false);
+                                    var qvec = emb?.FirstOrDefault().ToArray() ?? Array.Empty<float>();
+                                    double maxRel = 0.0;
+
+                                    if (qvec.Length > 0)
                                     {
-                                        // For each persisted chunk, use the embedding we just generated (persistedEmbeddings)
-                                        var chunksToCheck = Math.Min(persisted.Count, _layer1ChunkCheckLimit);
-                                        for (int idx = 0; idx < chunksToCheck; idx++)
+                                        // Query existing vectors in Chroma for nearest neighbors
+                                        try
                                         {
-                                            cancellationToken.ThrowIfCancellationRequested();
-                                            var chunk = persisted[idx];
-                                            var chunkEmb = (idx < persistedEmbeddings.Count)
-                                                ? persistedEmbeddings[idx]
-                                                : null;
-                                            if (chunkEmb == null) continue;
-
-                                            // Query Chroma for top neighbors (same as before)
-                                            ChromaClient.ChromaQueryResult? qres = null;
-                                            try
+                                            var chromaColl = await _chroma
+                                                .GetOrCreateCollectionAsync(targetCollectionName, cancellationToken)
+                                                .ConfigureAwait(false);
+                                            var collectionId = chromaColl?.Id;
+                                            if (!string.IsNullOrWhiteSpace(collectionId))
                                             {
-                                                qres = await _chroma.QueryEmbeddingsAsync(collectionId, chunkEmb,
+                                                var qres = await _chroma.QueryEmbeddingsAsync(collectionId, qvec,
                                                     _queryTopK, null, cancellationToken).ConfigureAwait(false);
-                                            }
-                                            catch (Exception qex)
-                                            {
-                                                _logger.LogWarning(qex,
-                                                    "Layer1: Chroma query failed for chunk {ChunkId} in collection {Collection}",
-                                                    chunk.Id, targetCollectionName);
-                                                continue;
-                                            }
-
-                                            double maxRel = 0.0;
-                                            // If Chroma returned neighbor metadata with text, compute similarity by re-embedding those neighbor texts
-                                            if (qres?.Metadatas != null && qres.Metadatas.Count > 0 &&
-                                                qres.Metadatas[0].Count > 0)
-                                            {
-                                                var neighborTexts = new List<string>();
-                                                foreach (var md in qres.Metadatas[0])
+                                                if (qres?.Distances != null && qres.Distances.Count > 0 &&
+                                                    qres.Distances[0].Count > 0)
                                                 {
-                                                    if (md is IDictionary<string, object> dict &&
-                                                        dict.TryGetValue("text", out var t) && t != null)
+                                                    var dists = qres.Distances[0].ToArray();
+                                                    var maxDist = dists.Max();
+                                                    double[] relevances;
+                                                    if (maxDist > 0.5)
                                                     {
-                                                        neighborTexts.Add(t.ToString() ?? string.Empty);
+                                                        relevances = dists.Select(d => (double)d).ToArray();
+                                                    }
+                                                    else
+                                                    {
+                                                        relevances = dists.Select(d => 1.0 - (double)d).ToArray();
                                                     }
 
-                                                    // stop at _queryTopK entries
-                                                    if (neighborTexts.Count >= _queryTopK) break;
+                                                    maxRel = relevances.Length > 0 ? relevances.Max() : 0.0;
                                                 }
-
-                                                if (neighborTexts.Count > 0)
-                                                {
-                                                    var neighborEmbeds = await _embeddingProvider
-                                                        .GenerateEmbeddingsAsync(neighborTexts.ToArray(),
-                                                            EmbeddingType.Query, cancellationToken)
-                                                        .ConfigureAwait(false);
-                                                    if (neighborEmbeds != null && neighborEmbeds.Count > 0)
-                                                    {
-                                                        // compute cosine similarity between chunkEmb and each neighbor embedding
-                                                        for (int n = 0; n < neighborEmbeds.Count; n++)
-                                                        {
-                                                            var nb = neighborEmbeds[n].ToArray();
-                                                            // cosine similarity
-                                                            double dot = 0, na = 0, nbNorm = 0;
-                                                            for (int k = 0; k < chunkEmb.Length && k < nb.Length; k++)
-                                                            {
-                                                                dot += (double)chunkEmb[k] * nb[k];
-                                                                na += (double)chunkEmb[k] * chunkEmb[k];
-                                                                nbNorm += (double)nb[k] * nb[k];
-                                                            }
-
-                                                            var denom = Math.Sqrt(na) * Math.Sqrt(nbNorm);
-                                                            var cosine = denom > 0 ? dot / denom : 0.0;
-                                                            if (cosine > maxRel) maxRel = cosine;
-                                                        }
-                                                    }
-                                                }
-                                            }
-
-                                            // If no neighbor text available (older upserts), fall back to distance heuristic as a last resort
-                                            if (maxRel <= 0.0 && qres?.Distances != null && qres.Distances.Count > 0 &&
-                                                qres.Distances[0].Count > 0)
-                                            {
-                                                var dists = qres.Distances[0].ToArray();
-                                                var maxDist = dists.Max();
-                                                double[] relevances;
-                                                if (maxDist > 0.5) relevances = dists.Select(d => (double)d).ToArray();
-                                                else relevances = dists.Select(d => 1.0 - (double)d).ToArray();
-                                                maxRel = relevances.Max();
-                                            }
-
-                                            // Decision: apply threshold/margin using maxRel (cosine)
-                                            var threshold = _minRelevance;
-                                            var lowerBound = Math.Max(0.0, threshold - _decisionMargin);
-                                            if (maxRel >= threshold)
-                                            {
-                                                var skipMsg =
-                                                    $"Layer1 chunk-skip: chunk {chunk.Id} (rev {rev.Id}) is similar (maxRel={maxRel:F3}) in collection {targetCollectionName}; skipping further action.";
-                                                _logger.LogInformation(skipMsg);
-                                                RecordIntakeDecision(skipMsg);
-                                                continue;
-                                            }
-                                            else if (maxRel >= lowerBound && maxRel < threshold)
-                                            {
-                                                if (rev != null && rev.Id != Guid.Empty)
-                                                {
-                                                    // Enqueue a DecisionRequest for this RevelationItem and include the chunk id that triggered the borderline decision.
-                                                    var dr = new DecisionRequest(rev.Id,
-                                                        rev.CanonicalText ?? string.Empty,
-                                                        targetCollectionName ?? _defaultCollectionName,
-                                                        chunk.Id);
-                                                    await _decisionQueue.Writer.WriteAsync(dr, cancellationToken)
-                                                        .ConfigureAwait(false);
-                                                    _logger.LogInformation(
-                                                        "Layer1 chunk-borderline: enqueued Layer2 decision for RevelationItem {RevId} (chunk {ChunkId}, maxRel={Max:F3})",
-                                                        rev.Id, chunk.Id, maxRel);
-                                                    RecordIntakeDecision(
-                                                        $"Enqueued Layer2 decision for {rev.Id} from chunk {chunk.Id} (maxRel={maxRel:F3})");
-                                                }
-
-                                                continue;
-                                            }
-                                            else
-                                            {
-                                                _logger.LogDebug(
-                                                    "Layer1 chunk-accept: chunk {ChunkId} (rev {RevId}) accepted (maxRel={Max:F3}).",
-                                                    chunk.Id, rev?.Id, maxRel);
                                             }
                                         }
+                                        catch (Exception qex)
+                                        {
+                                            _logger.LogDebug(qex, "Layer1: Chroma query failed for RevelationItem {Id}",
+                                                rev.Id);
+                                            // If query failed, treat as unclear and enqueue L2 to be safe.
+                                            maxRel = -1.0;
+                                        }
+                                    }
+
+                                    var threshold = _minRelevance;
+                                    var lowerBound = Math.Max(0.0, threshold - _decisionMargin);
+
+                                    if (maxRel >= threshold)
+                                    {
+                                        // Clearly duplicate — skip further action
+                                        var skipMsg =
+                                            $"Layer1 skip: RevelationItem {rev.Id} appears duplicate in collection {targetCollectionName} (maxRel={maxRel:F3})";
+                                        _logger.LogInformation(skipMsg);
+                                        RecordIntakeDecision(skipMsg);
+                                    }
+                                    else
+                                    {
+                                        // Either borderline or clearly novel — enqueue Layer2 decision (DecisionService will decide and, if Accept, call vector-store)
+                                        var dr = new DecisionRequest(rev.Id, rev.CanonicalText ?? string.Empty,
+                                            targetCollectionName);
+                                        await _decisionQueue.Writer.WriteAsync(dr, cancellationToken)
+                                            .ConfigureAwait(false);
+                                        RecordIntakeDecision(
+                                            $"Layer1 enqueued Layer2 decision for RevelationItem {rev.Id} (maxRel={maxRel:F3})");
                                     }
                                 }
                                 catch (Exception exLayer1)
                                 {
                                     _logger.LogError(exLayer1,
-                                        "Layer1 chunk-level processing failed for RevelationItem {RevId}", rev.Id);
+                                        "Layer1 processing failed for RevelationItem {Id}; enqueuing Layer2 as fallback",
+                                        rev.Id);
+                                    // Fallback: enqueue Layer2 so human/LLM can decide
+                                    var drFallback = new DecisionRequest(rev.Id, rev.CanonicalText ?? string.Empty,
+                                        persisted.FirstOrDefault()?.CollectionName ?? _defaultCollectionName);
+                                    await _decisionQueue.Writer.WriteAsync(drFallback, cancellationToken)
+                                        .ConfigureAwait(false);
+                                    RecordIntakeDecision(
+                                        $"Layer1 fallback: enqueued Layer2 decision for RevelationItem {rev.Id}");
                                 }
-                                // --- END Layer1 chunk-level checks ---
                             }
                         }
                         catch (Exception ex)
                         {
-                            _logger.LogError(ex, "ProcessQueueAsync: chunking or upsert failed for RevelationItem {Id}",
+                            _logger.LogError(ex,
+                                "ProcessQueueAsync: chunking or persistence failed for RevelationItem {Id}",
                                 rev.Id);
                         }
                     }

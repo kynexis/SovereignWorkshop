@@ -284,24 +284,10 @@ namespace SovereignWorkshop.Librarian.Services
                 _logger.LogError(ex, "LibrarianDecisionService: Failed to persist ArchivalDecision for {Id}", revelationItemId);
             }
 
-            // If decision indicates we should make the revelation searchable, delegate embedding/upsert to repository
-            if (result.Action == DecisionAction.Accept ||
-                result.Action == DecisionAction.Merge ||
-                result.Action == DecisionAction.Append)
-            {
-                try
-                {
-                    await _vectorStore
-                        .UpsertEmbeddingsForRevelationAsync(revelationItemId, collectionName, cancellationToken)
-                        .ConfigureAwait(false);
-                }
-                catch (Exception exUp)
-                {
-                    _logger.LogError(exUp,
-                        "LibrarianDecisionService: failed to upsert embeddings for RevelationItem {Id} after decision {Action}",
-                        revelationItemId, result.Action);
-                }
-            }
+            // Upsert is now performed by the DecisionBackgroundWorker after EvaluateAsync returns.
+            // DecisionService is responsible only for making the decision and persisting ArchivalDecision.
+            _logger.LogDebug("LibrarianDecisionService: decision persisted for {Id} => {Action}. Vector upsert deferred to background worker.", revelationItemId, result.Action);
+            
             return result;
         }
 

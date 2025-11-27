@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
+using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Librarian.Repositories;
 
 namespace SovereignWorkshop.Librarian.Services
@@ -57,27 +58,32 @@ namespace SovereignWorkshop.Librarian.Services
                     {
                         try
                         {
-                            // Use the same scope to resolve the repository so the DbContext is the same scoped instance.
+                            // Resolve vector store and repository to determine collectionName
                             var repo = scope.ServiceProvider.GetRequiredService<LibrarianRepository>();
-                            // Load all chunks for the RevelationItem (these were persisted earlier to the relational DB).
+                            var vectorStore = scope.ServiceProvider.GetRequiredService<IVectorStore>();
+
                             var chunks = await repo.GetChunksForRevelationAsync(req.RevelationItemId, stoppingToken)
                                 .ConfigureAwait(false);
-                            if (chunks != null && chunks.Count > 0)
+                            var collectionName = chunks?.FirstOrDefault()?.CollectionName ?? string.Empty;
+                            if (string.IsNullOrWhiteSpace(collectionName))
                             {
-                                _logger.LogInformation(
-                                    "DecisionBackgroundWorker: upserting {Count} chunk(s) to vector DB for RevelationItem {Id}",
-                                    chunks.Count, req.RevelationItemId);
-                                await repo.AddOrUpdateChunksAsync(chunks, stoppingToken).ConfigureAwait(false);
-                                _logger.LogInformation(
-                                    "DecisionBackgroundWorker: upsert complete for RevelationItem {Id}",
+                                _logger.LogWarning(
+                                    "DecisionBackgroundWorker: could not determine collectionName for RevelationItem {Id}; attempting to use default.",
                                     req.RevelationItemId);
+                                collectionName =
+                                    scope.ServiceProvider.GetRequiredService<IConfiguration>()
+                                        .GetValue<string>("Librarian:DefaultCollectionName") ?? "Genesis-Memory-Core";
                             }
-                            else
-                            {
-                                _logger.LogDebug(
-                                    "DecisionBackgroundWorker: no chunks found to upsert for RevelationItem {Id}",
-                                    req.RevelationItemId);
-                            }
+
+                            _logger.LogInformation(
+                                "DecisionBackgroundWorker: invoking vector-store upsert for RevelationItem {Id} into collection {Collection}",
+                                req.RevelationItemId, collectionName);
+                            await vectorStore
+                                .UpsertEmbeddingsForRevelationAsync(req.RevelationItemId, collectionName, stoppingToken)
+                                .ConfigureAwait(false);
+                            _logger.LogInformation(
+                                "DecisionBackgroundWorker: vector upsert requested for RevelationItem {Id}",
+                                req.RevelationItemId);
                         }
                         catch (Exception exUpsert)
                         {
