@@ -55,6 +55,16 @@ namespace SovereignWorkshop.Tests
         {
             public FakeChroma() : base(new HttpClient(new FakeHandler("{}")), new NullLogger<ChromaClient>()) { }
         }
+        
+        // Minimal fake vector store used by tests (no-op)
+        class FakeVectorStore : IVectorStore
+        {
+            public Task UpsertEmbeddingsForRevelationAsync(Guid revelationItemId, string collectionName, CancellationToken ct = default)
+            {
+                // Record or no-op for unit tests
+                return Task.CompletedTask;
+            }
+        }
 
         // Test helper: create a RevelationItem (and optional Chunk) in the provided DbContext.
         // Returns (revelationId, chunkId) where chunkId is null if no chunk was requested.
@@ -145,13 +155,13 @@ namespace SovereignWorkshop.Tests
             services.AddSingleton<IHttpClientFactory>(new FuncHttpClientFactory(client));
             services.AddSingleton<ILogger<LibrarianDecisionService>>(new NullLogger<LibrarianDecisionService>());
             services.AddSingleton<ILogger<LibrarianRepository>>(new NullLogger<LibrarianRepository>());
-            // Register other concrete dependencies
             services.AddSingleton<LibrarianRepository>(sp => new LibrarianRepository(db));
             services.AddSingleton<IEmbeddingProvider, FakeEmbeddingProvider>();
             services.AddSingleton<ChromaClient>(sp => new FakeChroma());
-            services.AddSingleton<IHostEnvironment>(new HostEnvironment { ContentRootPath = Directory.GetCurrentDirectory() });
-
-
+            services.AddSingleton<IVectorStore, FakeVectorStore>();
+            services.AddSingleton<IHostEnvironment>(new HostEnvironment
+                { ContentRootPath = Directory.GetCurrentDirectory() });
+            
             var provider = services.BuildServiceProvider();
             var httpFactory = provider.GetRequiredService<IHttpClientFactory>();
             var cfg = provider.GetRequiredService<IConfiguration>();
@@ -159,9 +169,10 @@ namespace SovereignWorkshop.Tests
             var repo = provider.GetRequiredService<LibrarianRepository>();
             var emb = provider.GetRequiredService<IEmbeddingProvider>();
             var chroma = provider.GetRequiredService<ChromaClient>();
+            var vectorStore = provider.GetRequiredService<IVectorStore>();
             var env = provider.GetRequiredService<IHostEnvironment>();
-
-            var svc = new LibrarianDecisionService(httpFactory, cfg, logger, repo, db, emb, chroma, env);
+            
+            var svc = new LibrarianDecisionService(httpFactory, cfg, logger, repo, db, emb, chroma, vectorStore, env);
 
             // Call EvaluateAsync with chunkId
             var res = await svc.EvaluateAsync(revId, "candidate context", chunkId, CancellationToken.None);
@@ -213,8 +224,9 @@ namespace SovereignWorkshop.Tests
             services.AddSingleton<LibrarianRepository>(sp => new LibrarianRepository(db));
             services.AddSingleton<IEmbeddingProvider, FakeEmbeddingProvider>();
             services.AddSingleton<ChromaClient>(sp => new FakeChroma());
+            services.AddSingleton<IVectorStore, FakeVectorStore>();
             services.AddSingleton<IHostEnvironment>(new HostEnvironment { ContentRootPath = Directory.GetCurrentDirectory() });
-
+            
             var provider = services.BuildServiceProvider();
             var httpFactory = provider.GetRequiredService<IHttpClientFactory>();
             var cfg = provider.GetRequiredService<IConfiguration>();
@@ -222,9 +234,10 @@ namespace SovereignWorkshop.Tests
             var repo = provider.GetRequiredService<LibrarianRepository>();
             var emb = provider.GetRequiredService<IEmbeddingProvider>();
             var chroma = provider.GetRequiredService<ChromaClient>();
+            var vectorStore = provider.GetRequiredService<IVectorStore>();
             var env = provider.GetRequiredService<IHostEnvironment>();
-
-            var svc = new LibrarianDecisionService(httpFactory, cfg, logger, repo, db, emb, chroma, env);
+            
+            var svc = new LibrarianDecisionService(httpFactory, cfg, logger, repo, db, emb, chroma, vectorStore, env);
 
             // Call EvaluateAsync without chunkId (null)
             var res = await svc.EvaluateAsync(revId, "candidate context no chunk", null, CancellationToken.None);

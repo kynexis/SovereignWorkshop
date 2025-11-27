@@ -46,6 +46,16 @@ namespace SovereignWorkshop.Tests
         {
             public FakeChroma() : base(new HttpClient(new FakeHandler()), new NullLogger<ChromaClient>()) { }
         }
+        
+        // Minimal fake vector store used by tests (no-op)
+        class FakeVectorStore : IVectorStore
+        {
+            public Task UpsertEmbeddingsForRevelationAsync(Guid revelationItemId, string collectionName, CancellationToken ct = default)
+            {
+                // Record or no-op for unit tests
+                return Task.CompletedTask;
+            }
+        }
 
         // Minimal IHostEnvironment implementation to point to a temp content root
         class TempHostEnvironment : IHostEnvironment
@@ -97,19 +107,21 @@ End.
             services.AddSingleton<LibrarianRepository>(sp => new LibrarianRepository(db));
             services.AddSingleton<IEmbeddingProvider, FakeEmbeddingProvider>();
             services.AddSingleton<ChromaClient>(sp => new FakeChroma());
+            services.AddSingleton<IVectorStore, FakeVectorStore>();
+            
             var provider = services.BuildServiceProvider();
-
             var httpFactory = provider.GetRequiredService<IHttpClientFactory>();
             var cfg = provider.GetRequiredService<IConfiguration>();
             var logger = provider.GetRequiredService<ILogger<LibrarianDecisionService>>();
             var repo = provider.GetRequiredService<LibrarianRepository>();
             var emb = provider.GetRequiredService<IEmbeddingProvider>();
             var chroma = provider.GetRequiredService<ChromaClient>();
+            var vectorStore = provider.GetRequiredService<IVectorStore>();
 
             var env = new TempHostEnvironment { ContentRootPath = tempRoot };
 
             // Construct the service
-            var svc = new LibrarianDecisionService(httpFactory, cfg, logger, repo, db, emb, chroma, env);
+            var svc = new LibrarianDecisionService(httpFactory, cfg, logger, repo, db, emb, chroma, vectorStore, env);
 
             // Use reflection to call the private BuildPrompt(string canonical, string neighbors)
             var method = typeof(LibrarianDecisionService).GetMethod("BuildPrompt", BindingFlags.Instance | BindingFlags.NonPublic, null, new[] { typeof(string), typeof(string) }, null);
