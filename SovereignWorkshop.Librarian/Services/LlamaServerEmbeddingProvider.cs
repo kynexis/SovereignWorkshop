@@ -11,13 +11,10 @@ namespace SovereignWorkshop.Librarian.Services
 
         public LlamaServerEmbeddingProvider(IHttpClientFactory httpFactory, IConfiguration cfg, ILogger<LlamaServerEmbeddingProvider> logger)
         {
-            _http = httpFactory.CreateClient("LlamaServer.Embedding");
+            _http = httpFactory.CreateClient("LlamaServer.Archivist.Embedding");
             _logger = logger;
             // prefer explicit config path for archivist embed model fallback to Local if needed
-            _model = cfg["LlamaServer:Archivist:EmbeddingModel"] ??
-                     cfg["LlamaServer:Local:EmbeddingModel"] ??
-                     cfg["LlamaServer:Archivist:EmbeddingModel"] ??
-                     "default-embedding-model";
+            _model = cfg["LlamaServer:Archivist:EmbeddingModel"] ?? "Qwen3-Embedding-0.6B-f16.gguf";
         }
 
         public async Task<IReadOnlyList<ReadOnlyMemory<float>>> GenerateEmbeddingsAsync(IEnumerable<string> texts, EmbeddingType embeddingType, CancellationToken cancellationToken = default)

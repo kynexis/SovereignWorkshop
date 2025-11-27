@@ -46,7 +46,7 @@ builder.Services.AddHttpClient("LlamaServer.Archivist.Librarian", client =>
 });
 
 // Register a named embedding client that matches the name used by LlamaServerEmbeddingProvider ("LlamaServer.Embedding")
-builder.Services.AddHttpClient("LlamaServer.Embedding", client =>
+builder.Services.AddHttpClient("LlamaServer.Archivist.Embedding", client =>
 {
     client.BaseAddress = new Uri(llamaServerEmbeddingEndpoint);
     client.Timeout =

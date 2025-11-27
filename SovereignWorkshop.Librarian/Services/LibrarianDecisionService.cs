@@ -71,7 +71,7 @@ namespace SovereignWorkshop.Librarian.Services
                 return result;
             }
 
-            var client = _httpFactory.CreateClient("LLamaServer.Archivist");
+            var client = _httpFactory.CreateClient("LLamaServer.Archivist.Librarian");
 
             // Resolve the canonical item and (optionally) gather nearby context from Chroma to inject into the prompt.
             string canonical = contextText ?? string.Empty;
@@ -214,9 +214,9 @@ namespace SovereignWorkshop.Librarian.Services
             var json = JsonSerializer.Serialize(requestPayload);
             using var content = new StringContent(json, Encoding.UTF8, "application/json");
 
-            // Call the LLamaServer HTTP endpoint path for generation (assumes /api/generate or similar for your LLamaServer setup).
+            // Call the LLamaServer HTTP endpoint path for generation.
             // If your local LLamaServer endpoint expects a different route, adjust here.
-            var resp = await client.PostAsync("/api/generate", content, cancellationToken).ConfigureAwait(false);
+            var resp = await client.PostAsync("/v1/chat/completions", content, cancellationToken).ConfigureAwait(false);
 
             if (!resp.IsSuccessStatusCode)
             {
