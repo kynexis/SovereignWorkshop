@@ -80,7 +80,14 @@ builder.Services.AddSingleton<IDecisionQueue>(sp => new DecisionQueue(capacity: 
 builder.Services.AddHostedService<DecisionBackgroundWorker>();
 
 // Register the Librarian repository used by the service
-builder.Services.AddScoped<LibrarianRepository>();
+builder.Services.AddScoped<LibrarianRepository>(sp =>
+{
+    var db = sp.GetRequiredService<LibrarianDbContext>();
+    return new LibrarianRepository(db);
+});
+
+// Register vector-store implementation that encapsulates embedding + Chroma upsert logic
+builder.Services.AddScoped<IVectorStore, ChromaVectorStore>();
 
 // Register the Librarian service as scoped (controllers/requests get a scoped instance).
 builder.Services.AddScoped<ILibrarianService, LibrarianService>();

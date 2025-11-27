@@ -4,6 +4,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
+using SovereignWorkshop.Librarian.Repositories;
 
 namespace SovereignWorkshop.Librarian.Services
 {
@@ -41,8 +42,50 @@ namespace SovereignWorkshop.Librarian.Services
                     var decisionService = scope.ServiceProvider.GetRequiredService<ILibrarianDecisionService>();
 
                     // Call the DecisionService (this persists an ArchivalDecision row)
-                    var result = await decisionService.EvaluateAsync(req.RevelationItemId, req.ContextText, req.ChunkId, stoppingToken).ConfigureAwait(false);
-                    _logger.LogInformation("DecisionBackgroundWorker: decision for {Id} => {Action}", req.RevelationItemId, result.Action);
+                    var result = await decisionService
+                        .EvaluateAsync(req.RevelationItemId, req.ContextText, req.ChunkId, stoppingToken)
+                        .ConfigureAwait(false);
+                    _logger.LogInformation("DecisionBackgroundWorker: decision for {Id} => {Action}",
+                        req.RevelationItemId, result.Action);
+
+                    // If the decision is one that indicates we should make the chunk searchable, perform the vector upsert now.
+                    // Accept/Merge/Append will all trigger the same upsert behavior for now.
+                    // TODO: Refine Merge/Append logic to not be identical to Accept.
+                    if (result.Action == DecisionAction.Accept ||
+                        result.Action == DecisionAction.Merge ||
+                        result.Action == DecisionAction.Append)
+                    {
+                        try
+                        {
+                            // Use the same scope to resolve the repository so the DbContext is the same scoped instance.
+                            var repo = scope.ServiceProvider.GetRequiredService<LibrarianRepository>();
+                            // Load all chunks for the RevelationItem (these were persisted earlier to the relational DB).
+                            var chunks = await repo.GetChunksForRevelationAsync(req.RevelationItemId, stoppingToken)
+                                .ConfigureAwait(false);
+                            if (chunks != null && chunks.Count > 0)
+                            {
+                                _logger.LogInformation(
+                                    "DecisionBackgroundWorker: upserting {Count} chunk(s) to vector DB for RevelationItem {Id}",
+                                    chunks.Count, req.RevelationItemId);
+                                await repo.AddOrUpdateChunksAsync(chunks, stoppingToken).ConfigureAwait(false);
+                                _logger.LogInformation(
+                                    "DecisionBackgroundWorker: upsert complete for RevelationItem {Id}",
+                                    req.RevelationItemId);
+                            }
+                            else
+                            {
+                                _logger.LogDebug(
+                                    "DecisionBackgroundWorker: no chunks found to upsert for RevelationItem {Id}",
+                                    req.RevelationItemId);
+                            }
+                        }
+                        catch (Exception exUpsert)
+                        {
+                            _logger.LogError(exUpsert,
+                                "DecisionBackgroundWorker: failed to upsert chunks for RevelationItem {Id} after decision {Action}",
+                                req.RevelationItemId, result.Action);
+                        }
+                    }
                 }
                 catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
                 {

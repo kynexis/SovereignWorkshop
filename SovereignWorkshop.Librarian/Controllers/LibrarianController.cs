@@ -463,8 +463,30 @@ namespace SovereignWorkshop.Librarian.Controllers
                         };
 
                         // Add or update chunk idempotently
-                        var persisted = await _repo.AddOrUpdateChunksAsync(new[] { chunk }, cancellationToken)
+                        // Persist chunk metadata to relational DB only; defer embedding/upsert into Chroma until after decision.
+                        var existing = await _db.Chunks.FindAsync(new object[] { chunk.Id }, cancellationToken)
                             .ConfigureAwait(false);
+                        if (existing == null)
+                        {
+                            _db.Chunks.Add(chunk);
+                        }
+                        else
+                        {
+                            existing.RevelationItemId = chunk.RevelationItemId;
+                            existing.PartId = chunk.PartId;
+                            existing.BookId = chunk.BookId;
+                            existing.CollectionName = chunk.CollectionName;
+                            existing.ChunkType = chunk.ChunkType;
+                            existing.SequenceInParent = chunk.SequenceInParent;
+                            existing.Text = chunk.Text;
+                            existing.Title = chunk.Title;
+                            existing.SourceHash = chunk.SourceHash;
+                            existing.Version = chunk.Version;
+                            existing.UpdatedUtc = DateTime.UtcNow;
+                        }
+
+                        await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
 
                         if (!createdRevs.Contains(rev.Id))
                         {
@@ -615,9 +637,33 @@ namespace SovereignWorkshop.Librarian.Controllers
                         UpdatedUtc = DateTime.UtcNow
                     };
 
-                    
+
                     // E. Insert chunk to Chroma/DB
-                    await _repo.AddOrUpdateChunksAsync(new[] { chunk }, ct);
+                    // Persist the chunk metadata to the relational DB only (do NOT upsert vectors to Chroma here).
+                    // This lets decision logic run first (querying Chroma *without* the candidate being present).
+                    var existingChunk = await _db.Chunks.FindAsync(new object[] { chunk.Id }, ct).ConfigureAwait(false);
+                    if (existingChunk == null)
+                    {
+                        _db.Chunks.Add(chunk);
+                    }
+                    else
+                    {
+                        // Update the existing relational row fields (keep CreatedUtc if already set)
+                        existingChunk.RevelationItemId = chunk.RevelationItemId;
+                        existingChunk.PartId = chunk.PartId;
+                        existingChunk.BookId = chunk.BookId;
+                        existingChunk.CollectionName = chunk.CollectionName;
+                        existingChunk.ChunkType = chunk.ChunkType;
+                        existingChunk.SequenceInParent = chunk.SequenceInParent;
+                        existingChunk.Text = chunk.Text;
+                        existingChunk.Title = chunk.Title;
+                        existingChunk.SourceHash = chunk.SourceHash;
+                        existingChunk.Version = chunk.Version;
+                        existingChunk.UpdatedUtc = DateTime.UtcNow;
+                    }
+
+                    await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+
                     
                     // Enqueue intake for background processing so the Librarian pipeline will process this RevelationItem.
                     // This mirrors the behavior used in other intake paths (flat/seed) and ensures Chunk embedding

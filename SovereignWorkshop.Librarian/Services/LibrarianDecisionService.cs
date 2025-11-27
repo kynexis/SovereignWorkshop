@@ -26,6 +26,7 @@ namespace SovereignWorkshop.Librarian.Services
         private readonly LibrarianDbContext _db;
         private readonly IEmbeddingProvider _embeddingProvider;
         private readonly ChromaClient _chroma;
+        private readonly IVectorStore _vectorStore;
         private readonly IHostEnvironment _env;
         private readonly string? _librarianGrammarPath;
         private string? _cachedGrammarText;
@@ -36,8 +37,7 @@ namespace SovereignWorkshop.Librarian.Services
 
         public LibrarianDecisionService(IHttpClientFactory httpFactory, IConfiguration cfg,
             ILogger<LibrarianDecisionService> logger, LibrarianRepository repo, LibrarianDbContext db,
-            IEmbeddingProvider embeddingProvider, ChromaClient chroma, IHostEnvironment env)
-
+            IEmbeddingProvider embeddingProvider, ChromaClient chroma, IVectorStore vectorStore, IHostEnvironment env)
         {
             _httpFactory = httpFactory;
             _cfg = cfg;
@@ -46,6 +46,7 @@ namespace SovereignWorkshop.Librarian.Services
             _db = db;
             _embeddingProvider = embeddingProvider ?? throw new ArgumentNullException(nameof(embeddingProvider));
             _chroma = chroma ?? throw new ArgumentNullException(nameof(chroma));
+            _vectorStore = vectorStore ?? throw new ArgumentNullException(nameof(vectorStore));
             _env = env ?? throw new ArgumentNullException(nameof(env));
             _librarianGrammarPath = _cfg.GetValue<string?>("Librarian:GrammarPath");
         }
@@ -61,8 +62,7 @@ namespace SovereignWorkshop.Librarian.Services
             };
 
             // Load model name from config: prefer "LLamaServer:Archivist:LibrarianModel", fallback to "LLamaServer:Archivist:LibrarianModel"
-            var model = _cfg["LLamaServer:Archivist:LibrarianModel"] ??
-                        _cfg["LLamaServer:LibrarianModel"] ?? _cfg["LLamaServer:Archivist:LibrarianModel"];
+            var model = _cfg["LLamaServer:Archivist:LibrarianModel"] ?? _cfg["LLamaServer:LibrarianModel"];
             if (string.IsNullOrWhiteSpace(model))
             {
                 _logger.LogWarning(
@@ -284,6 +284,24 @@ namespace SovereignWorkshop.Librarian.Services
                 _logger.LogError(ex, "LibrarianDecisionService: Failed to persist ArchivalDecision for {Id}", revelationItemId);
             }
 
+            // If decision indicates we should make the revelation searchable, delegate embedding/upsert to repository
+            if (result.Action == DecisionAction.Accept ||
+                result.Action == DecisionAction.Merge ||
+                result.Action == DecisionAction.Append)
+            {
+                try
+                {
+                    await _vectorStore
+                        .UpsertEmbeddingsForRevelationAsync(revelationItemId, collectionName, cancellationToken)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception exUp)
+                {
+                    _logger.LogError(exUp,
+                        "LibrarianDecisionService: failed to upsert embeddings for RevelationItem {Id} after decision {Action}",
+                        revelationItemId, result.Action);
+                }
+            }
             return result;
         }
 
