@@ -242,7 +242,10 @@ namespace SovereignWorkshopServer.Services
                 // If the request explicitly requested streaming, use the adapter streaming API and relay deltas via SignalR.
                 if (llmRequest.ModelSettings?.Prompt?.Stream == true)
                 {
-                    // Create a transient assistant placeholder and broadcast it so clients render a streaming bubble.
+                    // Create a distinct clientMessageId for the assistant placeholder to avoid colliding
+                    // with the user's optimistic message id. We will persist the final assistant message
+                    // with the original clientMessageId (if provided) so the client can reconcile.
+                    var assistantClientMessageId = clientMessageId != null ? $"assistant-{clientMessageId}" : $"assistant-{Guid.NewGuid():N}";
                     var tempAssistant = new ServerMessage
                     {
                         Id = Guid.NewGuid(),
@@ -250,17 +253,21 @@ namespace SovereignWorkshopServer.Services
                         SemanticRole = "Assistant",
                         Contents = new List<ServerMessageContentPart> { new(string.Empty) },
                         GhostIdentity = sessionDataDto.CurrentGhostIdentity,
-                        IsTransient = true,
+                        // Make placeholder visible in primary chat UI while streaming.
+                        // Assistant messages should not be transient per client display rules.
+                        IsTransient = false,
+                        // Assistant messages are part of model history and should be considered for RAG/summarization.
                         DoNotSummarize = false,
-                        IsForModel = false,
-                        ClientMessageId = clientMessageId,
+                        IsForModel = true,
+                        // Use the assistant-scoped client message id to receive partials without clobbering the user's optimistic id
+                        ClientMessageId = assistantClientMessageId,
                         CreatedUtc = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Utc)
                     };
 
                     // Add to in-memory history so we can update or persist later
                     sessionDataDto.Messages.Add(tempAssistant);
                     // Broadcast placeholder so clients can render now
-                    await _hub.Clients.All.SendAsync("MessageAdded", tempAssistant, sessionDataDto.Id.ToString(), clientMessageId, ct).ConfigureAwait(false);
+                    await _hub.Clients.All.SendAsync("MessageAdded", tempAssistant, sessionDataDto.Id.ToString(), assistantClientMessageId, ct).ConfigureAwait(false);
 
                     var buffer = new System.Text.StringBuilder();
 
@@ -274,7 +281,7 @@ namespace SovereignWorkshopServer.Services
                             {
                                 buffer.Append(delta);
                                 // Broadcast a lightweight partial event. UI should update message display by clientMessageId.
-                                await _hub.Clients.All.SendAsync("MessagePartial", sessionDataDto.Id.ToString(), clientMessageId, delta).ConfigureAwait(false);
+                                await _hub.Clients.All.SendAsync("MessagePartial", sessionDataDto.Id.ToString(), assistantClientMessageId, delta).ConfigureAwait(false);
                             }
                             catch (Exception ex)
                             {
@@ -286,13 +293,16 @@ namespace SovereignWorkshopServer.Services
                         {
                             try
                             {
-                                // Build final assistant DTO and persist
-                                assistantDto = CreateAssistantDto(sessionDataDto.Id, finalText, sessionDataDto.CurrentGhostIdentity);
-                                // preserve clientMessageId if present
+                                // Create the persisted assistant message using the ORIGINAL clientMessageId (if any)
+                                // so the client can reconcile optimistic user messages with server responses.
+                                assistantDto = CreateAssistantDto(sessionDataDto.Id, finalText,
+                                    sessionDataDto.CurrentGhostIdentity);
                                 assistantDto = assistantDto with { ClientMessageId = clientMessageId };
 
-                                // Replace or append: remove the transient placeholder we added earlier
-                                sessionDataDto.Messages.Remove(tempAssistant);
+                                // Remove placeholder by matching the assistant-scoped clientMessageId
+                                var placeholder = sessionDataDto.Messages.FirstOrDefault(m =>
+                                    m.ClientMessageId == assistantClientMessageId);
+                                if (placeholder != null) sessionDataDto.Messages.Remove(placeholder);
                                 sessionDataDto.Messages.Add(assistantDto);
 
                                 await EnqueuePersistMessageAsync(sessionDataDto.Id, assistantDto).ConfigureAwait(false);
@@ -337,7 +347,7 @@ namespace SovereignWorkshopServer.Services
                             sessionDataDto.CurrentGhostIdentity);
                     }
                 }
-             }
+            }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Chat client call failed.");

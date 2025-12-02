@@ -163,18 +163,47 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     
     // Append partial streaming text to the message identified by clientMessageId.
     // If the message does not exist yet, this is a no-op (the placeholder should be created by server broadcast).
+    // Append partial streaming text to the message identified by clientMessageId.
+    // If the message does not exist yet, this is a no-op (the placeholder should be created by server broadcast).
     updateMessagePartial: (clientMessageId: string | null, delta: string) =>
         set((state) => {
             if (!clientMessageId) return { messages: state.messages }
-            const updated = state.messages.map((m) =>
-                (m.raw?.clientMessageId === clientMessageId)
-                    ? { ...m, text: (m.text ?? '') + (delta ?? '') }
-                    : m
-            )
+
+            // Find the best target message to update:
+            // 1) assistant placeholder with matching clientMessageId
+            // 2) message whose id equals clientMessageId (fallback)
+            // 3) any message with raw.clientMessageId matching (last resort)
+            const idx = state.messages.findIndex(m =>
+                m.role === 'assistant' && m.raw?.clientMessageId === clientMessageId
+            );
+
+            let updated: UiMessage[];
+            if (idx !== -1) {
+                // update that assistant message
+                updated = state.messages.map((m, i) =>
+                    i === idx ? { ...m, text: (m.text ?? '') + (delta ?? '') } : m
+                );
+            } else {
+                // fallback: find by id === clientMessageId
+                const idxById = state.messages.findIndex(m => m.id === clientMessageId);
+                if (idxById !== -1) {
+                    updated = state.messages.map((m, i) =>
+                        i === idxById ? { ...m, text: (m.text ?? '') + (delta ?? '') } : m
+                    );
+                } else {
+                    // last resort: any message with raw.clientMessageId
+                    updated = state.messages.map((m) =>
+                        (m.raw?.clientMessageId === clientMessageId)
+                            ? { ...m, text: (m.text ?? '') + (delta ?? '') }
+                            : m
+                    );
+                }
+            }
+
             updated.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
             return { messages: updated }
         }),
-    
+
     updateMessageByClientMessageId: (clientMessageId, newId, newText, rawDto) =>
         set((state) => {
             const updated = state.messages.map((m) =>
