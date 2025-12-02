@@ -30,6 +30,8 @@ namespace SovereignWorkshop.Librarian.Services
         private readonly IVectorStore _vectorStore;
         private readonly IHostEnvironment _env;
         private readonly string? _librarianGrammarPath;
+        private readonly string? _librarianPromptPath;
+        private string? _cachedPromptText;
         private string? _cachedGrammarText;
 
         // Diagnostic counter for how many times EvaluateAsync aborted due to missing collection/chunk context.
@@ -49,7 +51,72 @@ namespace SovereignWorkshop.Librarian.Services
             _chroma = chroma ?? throw new ArgumentNullException(nameof(chroma));
             _vectorStore = vectorStore ?? throw new ArgumentNullException(nameof(vectorStore));
             _env = env ?? throw new ArgumentNullException(nameof(env));
+            _librarianPromptPath = _cfg.GetValue<string?>("Librarian:PromptPath");
             _librarianGrammarPath = _cfg.GetValue<string?>("Librarian:GrammarPath");
+        }
+
+        private void EnsurePromptLoaded()
+        {
+            try
+            {
+                if (_cachedPromptText != null) return;
+                var promptPathCfg =
+                    _cfg.GetValue<string?>("Librarian:PromptPath") ?? _librarianGrammarPath; // prefer PromptPath
+                if (string.IsNullOrWhiteSpace(promptPathCfg))
+                {
+                    _logger.LogDebug("LibrarianDecisionService: no PromptPath configured.");
+                    return;
+                }
+
+                var contentRoot = _env.ContentRootPath ?? AppContext.BaseDirectory;
+                var full = Path.IsPathRooted(promptPathCfg) ? promptPathCfg : Path.Combine(contentRoot, promptPathCfg);
+                if (File.Exists(full))
+                {
+                    _cachedPromptText = File.ReadAllText(full);
+                    _logger.LogInformation("LibrarianDecisionService: loaded external prompt from {Path} (len={Len})",
+                        full, _cachedPromptText.Length);
+                }
+                else
+                {
+                    _logger.LogWarning("LibrarianDecisionService: prompt file not found at {Path}", full);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "LibrarianDecisionService: failed to load prompt file.");
+            }
+        }
+
+        private void EnsureGrammarLoaded()
+        {
+            try
+            {
+                if (_cachedGrammarText != null) return;
+                if (string.IsNullOrWhiteSpace(_librarianGrammarPath))
+                {
+                    _logger.LogDebug("LibrarianDecisionService: no GrammarPath configured.");
+                    return;
+                }
+
+                var contentRoot = _env.ContentRootPath ?? AppContext.BaseDirectory;
+                var full = Path.IsPathRooted(_librarianGrammarPath)
+                    ? _librarianGrammarPath
+                    : Path.Combine(contentRoot, _librarianGrammarPath);
+                if (File.Exists(full))
+                {
+                    _cachedGrammarText = File.ReadAllText(full);
+                    _logger.LogInformation("LibrarianDecisionService: loaded grammar from {Path} (len={Len})", full,
+                        _cachedGrammarText.Length);
+                }
+                else
+                {
+                    _logger.LogWarning("LibrarianDecisionService: grammar file not found at {Path}", full);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "LibrarianDecisionService: failed to load grammar file.");
+            }
         }
 
         public async Task<DecisionResult> EvaluateAsync(Guid revelationItemId, string contextText,
@@ -194,14 +261,19 @@ namespace SovereignWorkshop.Librarian.Services
             }
 
             var neighborsText = neighborsBuilder.ToString();
-
-            // Build a compact prompt using canonical + neighbors (separate slots).
-            var prompt = BuildPrompt(canonical ?? string.Empty, neighborsText);
+            
+            EnsurePromptLoaded();
+            EnsureGrammarLoaded();
+            
+            // If external prompt file present, prefer it and interpolate tokens
+            var finalPrompt = _cachedPromptText != null
+                ? _cachedPromptText.Replace("{{CANONICAL}}", canonical ?? string.Empty).Replace("{{NEIGHBORS}}", neighborsText ?? string.Empty)
+                : BuildPrompt(canonical ?? string.Empty, neighborsText ?? string.Empty);
 
             var requestPayload = new
             {
                 model = model,
-                prompt = prompt,
+                prompt = finalPrompt,
                 // Force synchronous single response (no streaming) for easier parsing and storage.
                 stream = false,
                 // Keep the call short: we only need reasoning + structured decision
@@ -211,6 +283,8 @@ namespace SovereignWorkshop.Librarian.Services
                 slot_id = 0,
                 cache_prompt = false
             };
+            _logger.LogDebug("LibrarianDecisionService: sending EvaluateAsync request (model={Model}, promptLen={Len}, grammarLoaded={HasGrammar})",
+                model, finalPrompt?.Length ?? 0, !string.IsNullOrWhiteSpace(_cachedGrammarText));
 
             var json = JsonSerializer.Serialize(requestPayload);
             using var content = new StringContent(json, Encoding.UTF8, "application/json");
