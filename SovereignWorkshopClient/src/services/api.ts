@@ -60,6 +60,7 @@ export async function buildCreateMessageRequest(
             presencePenalty: s.presencePenalty,
             frequencyPenalty: s.frequencyPenalty,
             maxTokens: s.chatMaxTokens ?? 2048,
+            thinking: s.thinkingMode ?? false,
         },
         tools: {
             useGoogleSearch: g.useGoogleSearch,

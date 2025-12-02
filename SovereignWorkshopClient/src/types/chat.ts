@@ -34,6 +34,7 @@ export interface ClientPromptSettings {
     reasoningEffort?: string;
     grammar?: string;
     metadata?: Record<string,string>;
+    thinking?: boolean;
 }
 
 export interface ClientToolSettings {
