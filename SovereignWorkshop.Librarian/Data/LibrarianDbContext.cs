@@ -64,6 +64,11 @@ namespace SovereignWorkshop.Librarian.Data
                     .OnDelete(DeleteBehavior.SetNull);
             });
 
+            // Add a uniqueness constraint to avoid duplicate decisions for the same revelation+chunk.
+            // This acts as a DB-level guard (useful when concurrent workers race).
+            // Note: SQLite allows multiple NULLs in unique indexes, so decisions without a chunkId are not prevented by this index.
+            modelBuilder.Entity<ArchivalDecision>().HasIndex(ad => new { ad.RevelationItemId, ad.ChunkId }).IsUnique();
+
             modelBuilder.Entity<Chunk>(eb =>
             {
                 eb.HasKey(c => c.Id);
