@@ -31,7 +31,8 @@ public static class ModelSettingsMapper
                     Verbosity = client.prompt.verbosity,
                     ReasoningEffort = client.prompt.reasoningEffort,
                     Grammar = client.prompt.grammar,
-                    Metadata = client.prompt.metadata
+                    Metadata = client.prompt.metadata,
+                    Thinking = client.prompt.thinking
                 }
                 : null,
             Tools = client.tools is not null

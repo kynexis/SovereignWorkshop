@@ -14,6 +14,7 @@ type SettingsState = {
     systemInstructions: string
     developerMode: boolean
     settingsLoaded: boolean;
+    thinkingMode: boolean
 
     // typed fields for context synthesis settings (client -> server)
     minRelevanceScore: number;
@@ -69,6 +70,7 @@ export const useSettingsStore = create<SettingsState>()(
             systemInstructions: '',
             developerMode: false,
             settingsLoaded: false,
+            thinkingMode: false,
             isGeminiEnabled: false,
             isVertexAiEnabled: false,
 

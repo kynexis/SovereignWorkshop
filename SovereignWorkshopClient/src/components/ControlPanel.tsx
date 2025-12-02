@@ -168,6 +168,13 @@ export const ControlPanel: React.FC = () => {
                 </div>
 
                 <div>
+                    <label style={{ marginLeft: 12 }}>
+                        <input type="checkbox" checked={useSettingsStore.getState().thinkingMode ?? false} onChange={(e) => set('thinkingMode' as any, e.target.checked as any)} />
+                        Thinking Mode
+                    </label>
+                </div>
+
+                <div>
                     <label>Temperature: {temperature.toFixed(2)}</label>
                     <input type="range" min="0" max="2" step="0.01" value={temperature}
                            onChange={(e) => set('temperature', Number(e.target.value))}/>

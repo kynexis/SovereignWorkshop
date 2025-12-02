@@ -16,6 +16,9 @@ public sealed record PromptSettings
     public string? ReasoningEffort { get; init; }
     public string? Grammar { get; init; }
     public Dictionary<string,string>? Metadata { get; init; }
+    // Optional, provider-agnostic flag to request a "thinking" mode. Adapters may map this
+    // to provider-specific flags (for example, toggling "no_think" on qwen models).
+    public bool? Thinking { get; init; }
 }
 
 public sealed record ToolSettings

@@ -42,6 +42,9 @@ public sealed record ClientPromptSettings
     public string? reasoningEffort { get; init; }
     public string? grammar { get; init; }
     public Dictionary<string,string>? metadata { get; init; }
+    // Optional, provider-agnostic flag to request a "thinking" mode. Adapters may map this
+    // to provider-specific flags (for example, toggling "no_think" on qwen models).
+    public bool? thinking { get; init; }
 }
 
 public sealed record ClientToolSettings
