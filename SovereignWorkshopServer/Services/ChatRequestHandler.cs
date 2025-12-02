@@ -237,6 +237,7 @@ namespace SovereignWorkshopServer.Services
 
             // Call the LLM client and build assistant DTO
             ServerMessage assistantDto;
+            bool streamingHandled = false;
             try
             {
                 // If the request explicitly requested streaming, use the adapter streaming API and relay deltas via SignalR.
@@ -297,7 +298,9 @@ namespace SovereignWorkshopServer.Services
                                 // so the client can reconcile optimistic user messages with server responses.
                                 assistantDto = CreateAssistantDto(sessionDataDto.Id, finalText,
                                     sessionDataDto.CurrentGhostIdentity);
-                                assistantDto = assistantDto with { ClientMessageId = clientMessageId };
+                                // IMPORTANT: give the final assistant message the same assistant-scoped clientMessageId
+                                // (not the user's clientMessageId). This prevents replacing the user's optimistic bubble.
+                                assistantDto = assistantDto with { ClientMessageId = assistantClientMessageId };
 
                                 // Remove placeholder by matching the assistant-scoped clientMessageId
                                 var placeholder = sessionDataDto.Messages.FirstOrDefault(m =>
@@ -308,6 +311,8 @@ namespace SovereignWorkshopServer.Services
                                 await EnqueuePersistMessageAsync(sessionDataDto.Id, assistantDto).ConfigureAwait(false);
                                 // Broadcast final message
                                 await _hub.Clients.All.SendAsync("MessageAdded", assistantDto, sessionDataDto.Id.ToString(), assistantDto.ClientMessageId, ct).ConfigureAwait(false);
+                                // Mark streaming handled so the outer "post-process/broadcast" does not run again below.
+                                streamingHandled = true;
                             }
                             catch (Exception ex)
                             {
