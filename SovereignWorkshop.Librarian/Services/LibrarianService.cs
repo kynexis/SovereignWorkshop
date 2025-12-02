@@ -520,16 +520,38 @@ namespace SovereignWorkshop.Librarian.Services
                                     }
                                     else
                                     {
-                                        // Prefer attaching a chunkId when available so the DecisionService can link the decision to a chunk.
+                                        // Before enqueuing, check whether an ArchivalDecision already exists for this revelation & chunk.
+                                        // Use repository to read existing decisions (GetRevelationItemAsync includes Decisions navigation).
+                                        var revWithDecisions = await _repo
+                                            .GetRevelationItemAsync(rev.Id, cancellationToken).ConfigureAwait(false);
                                         var preferredChunkId = existingChunksForRev.FirstOrDefault()?.Id;
-                                        var dr = new DecisionRequest(rev.Id, rev.CanonicalText ?? string.Empty,
-                                            targetCollectionName, preferredChunkId);
-                                        await _decisionQueue.Writer.WriteAsync(dr, cancellationToken)
-                                            .ConfigureAwait(false);
+                                        var alreadyHasDecision = false;
+                                        if (revWithDecisions?.Decisions != null && revWithDecisions.Decisions.Any())
+                                        {
+                                            // If any decision exists for the same chunk (when we have preferredChunkId) or any decision for the revelation, skip enqueue.
+                                            if (preferredChunkId.HasValue &&
+                                                revWithDecisions.Decisions.Any(d =>
+                                                    d.ChunkId == preferredChunkId.Value))
+                                            {
+                                                alreadyHasDecision = true;
+                                            }
+                                            else if (!preferredChunkId.HasValue && revWithDecisions.Decisions.Any())
+                                            {
+                                                alreadyHasDecision = true;
+                                            }
+                                        }
+
+                                        if (!alreadyHasDecision)
+                                        {
+                                            var dr = new DecisionRequest(rev.Id, rev.CanonicalText ?? string.Empty,
+                                                targetCollectionName, preferredChunkId);
+                                            await _decisionQueue.Writer.WriteAsync(dr, cancellationToken)
+                                                .ConfigureAwait(false);
+                                        }
+
                                         RecordIntakeDecision(
                                             $"Layer1 (existing chunks) enqueued Layer2 decision for RevelationItem {rev.Id} (maxRel={maxRel:F3})");
                                     }
-
                                 }
                                 catch (Exception exExistingLayer1)
                                 {
@@ -627,12 +649,30 @@ namespace SovereignWorkshop.Librarian.Services
                                         }
                                         else
                                         {
-                                            // Attach the first persisted chunk id so the DecisionService can persist ChunkId on the ArchivalDecision
                                             var preferredChunkId = persisted.FirstOrDefault()?.Id;
-                                            var dr = new DecisionRequest(rev.Id, rev.CanonicalText ?? string.Empty,
-                                                targetCollectionName, preferredChunkId);
-                                            await _decisionQueue.Writer.WriteAsync(dr, cancellationToken)
+                                            // Check for existing decisions on this revelation/chunk before enqueueing
+                                            var revWithDecisions = await _repo
+                                                .GetRevelationItemAsync(rev.Id, cancellationToken)
                                                 .ConfigureAwait(false);
+                                            var alreadyHasDecision = false;
+                                            if (revWithDecisions?.Decisions != null && revWithDecisions.Decisions.Any())
+                                            {
+                                                if (preferredChunkId.HasValue &&
+                                                    revWithDecisions.Decisions.Any(d =>
+                                                        d.ChunkId == preferredChunkId.Value))
+                                                    alreadyHasDecision = true;
+                                                else if (!preferredChunkId.HasValue && revWithDecisions.Decisions.Any())
+                                                    alreadyHasDecision = true;
+                                            }
+
+                                            if (!alreadyHasDecision)
+                                            {
+                                                var dr = new DecisionRequest(rev.Id, rev.CanonicalText ?? string.Empty,
+                                                    targetCollectionName, preferredChunkId);
+                                                await _decisionQueue.Writer.WriteAsync(dr, cancellationToken)
+                                                    .ConfigureAwait(false);
+                                            }
+
                                             RecordIntakeDecision(
                                                 $"Layer1 enqueued Layer2 decision for RevelationItem {rev.Id} (maxRel={maxRel:F3})");
                                         }

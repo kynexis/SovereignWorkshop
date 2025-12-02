@@ -42,6 +42,44 @@ namespace SovereignWorkshop.Librarian.Services
                     using var scope = _serviceProvider.CreateScope();
                     var decisionService = scope.ServiceProvider.GetRequiredService<ILibrarianDecisionService>();
 
+                    // --- DUPLICATE GUARD: check whether a decision already exists for this revelation/chunk ---
+                    try
+                    {
+                        var repo = scope.ServiceProvider.GetRequiredService<LibrarianRepository>();
+                        var rev = await repo.GetRevelationItemAsync(req.RevelationItemId, stoppingToken)
+                            .ConfigureAwait(false);
+                        if (rev != null && rev.Decisions != null && rev.Decisions.Count > 0)
+                        {
+                            // If chunkId was provided, prefer checking decision exists for that chunk.
+                            if (req.ChunkId.HasValue)
+                            {
+                                if (rev.Decisions.Any(d => d.ChunkId.HasValue && d.ChunkId.Value == req.ChunkId.Value))
+                                {
+                                    _logger.LogInformation(
+                                        "DecisionBackgroundWorker: skipping EvaluateAsync for {Id} because decision already exists for chunk {ChunkId}",
+                                        req.RevelationItemId, req.ChunkId);
+                                    continue; // skip this request
+                                }
+                            }
+                            else
+                            {
+                                // If any decision exists for the revelation, skip to avoid duplicate LLM work
+                                _logger.LogInformation(
+                                    "DecisionBackgroundWorker: skipping EvaluateAsync for {Id} because an ArchivalDecision already exists",
+                                    req.RevelationItemId);
+                                continue;
+                            }
+                        }
+                    }
+                    catch (Exception checkEx)
+                    {
+                        // If the check fails, log and proceed — fail-open so we don't lose processing.
+                        _logger.LogDebug(checkEx,
+                            "DecisionBackgroundWorker: failed to check existing decisions for {Id}; proceeding to EvaluateAsync",
+                            req.RevelationItemId);
+                    }
+                    // --- end duplicate guard ---
+
                     // Call the DecisionService (this persists an ArchivalDecision row)
                     var result = await decisionService
                         .EvaluateAsync(req.RevelationItemId, req.ContextText, req.ChunkId, stoppingToken)

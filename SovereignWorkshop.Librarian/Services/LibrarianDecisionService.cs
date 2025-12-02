@@ -379,63 +379,85 @@ namespace SovereignWorkshop.Librarian.Services
                 // ignore — fall back to generic extraction below
             }
 
-            // Look for JSON objects in the raw string. We pick the last {...} as the most complete.
+            // Look for JSON objects in the raw string. Try candidate matches from last->first and pick the first
+            // one that parses successfully and contains expected keys (decision or decision_output).
             try
             {
                 var matches = System.Text.RegularExpressions.Regex.Matches(raw, @"\{(?:[^{}]|(?<open>\{)|(?<-open>\}))*\}(?(open)(?!))",
                     System.Text.RegularExpressions.RegexOptions.Singleline);
                 if (matches.Count > 0)
                 {
-                    // examine last match (most likely the structured response)
-                    var last = matches[matches.Count - 1].Value;
-
-                    try
+                    // Try each candidate from last to first (prefer the most-complete object usually at the end,
+                    // but fall back to earlier ones that parse correctly).
+                    for (int i = matches.Count - 1; i >= 0; i--)
                     {
-                        using var doc = JsonDocument.Parse(last);
-                        string? dec = null;
-                        string? reason = null;
-                        string? thought = null;
-
-                        // 1) Top-level direct keys
-                        if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                        var candidate = matches[i].Value;
+                        try
                         {
+                            using var doc = JsonDocument.Parse(candidate);
+                            if (doc.RootElement.ValueKind != JsonValueKind.Object) continue;
+
+                            // Quick existence check: does this object contain either
+                            // - top-level "decision" OR "reasoning" OR "thought_process", OR
+                            // - nested "decision_output" with "decision" key?
+                            bool looksLikeDecision = false;
+                            if (doc.RootElement.TryGetProperty("decision", out _) ||
+                                doc.RootElement.TryGetProperty("reasoning", out _) ||
+                                doc.RootElement.TryGetProperty("thought_process", out _))
+                            {
+                                looksLikeDecision = true;
+                            }
+                            else if (doc.RootElement.TryGetProperty("decision_output", out var outElem) && outElem.ValueKind == JsonValueKind.Object &&
+                                     outElem.TryGetProperty("decision", out _))
+                            {
+                                looksLikeDecision = true;
+                            }
+
+                            if (!looksLikeDecision)
+                            {
+                                // Not the object we want — try earlier candidate
+                                continue;
+                            }
+
+                            // Extract fields as before
+                            string? dec = null;
+                            string? reason = null;
+                            string? thought = null;
+
                             if (doc.RootElement.TryGetProperty("decision", out var dTop))
                                 dec = dTop.GetString();
-
                             if (doc.RootElement.TryGetProperty("reasoning", out var rTop))
                                 reason = rTop.GetString();
-
                             if (doc.RootElement.TryGetProperty("thought_process", out var tTop))
                                 thought = tTop.GetString();
 
-                            // 2) Nested pattern used by prompt: decision_output.{decision,reasoning}
-                            if ((dec == null || reason == null) && doc.RootElement.TryGetProperty("decision_output", out var outElem) && outElem.ValueKind == JsonValueKind.Object)
+                            // nested decision_output
+                            if ((dec == null || reason == null) && doc.RootElement.TryGetProperty("decision_output", out var outElem2) && outElem2.ValueKind == JsonValueKind.Object)
                             {
-                                if (dec == null && outElem.TryGetProperty("decision", out var dNested))
+                                if (dec == null && outElem2.TryGetProperty("decision", out var dNested))
                                     dec = dNested.GetString();
-                                if (reason == null && outElem.TryGetProperty("reasoning", out var rNested))
+                                if (reason == null && outElem2.TryGetProperty("reasoning", out var rNested))
                                     reason = rNested.GetString();
                             }
 
-                            // 3) Also handle alternative keys we already supported
+                            // fallback alt keys
                             if (dec == null && doc.RootElement.TryGetProperty("decision_type", out var d2))
                                 dec = d2.GetString();
                             if (reason == null && doc.RootElement.TryGetProperty("reason", out var r2))
                                 reason = r2.GetString();
 
-                            // 4) If thought_process still null, attempt to extract any long "thought" or "analysis" field
-                            if (thought == null)
-                            {
-                                if (doc.RootElement.TryGetProperty("analysis", out var a) && a.ValueKind == JsonValueKind.String)
-                                    thought = a.GetString();
-                            }
-                        }
+                            // additional long analysis
+                            if (thought == null && doc.RootElement.TryGetProperty("analysis", out var a) && a.ValueKind == JsonValueKind.String)
+                                thought = a.GetString();
 
-                        return (true, dec, reason, thought, last);
-                    }
-                    catch
-                    {
-                        // If parsing the last {...} failed, ignore and fall through to fallback
+                            // success — return this parsed candidate
+                            return (true, dec, reason, thought, candidate);
+                        }
+                        catch
+                        {
+                            // candidate parsing failed — try earlier candidate
+                            continue;
+                        }
                     }
                 }
             }
