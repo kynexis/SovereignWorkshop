@@ -195,6 +195,19 @@ namespace SovereignWorkshop.Librarian.Repositories
                 .ToListAsync(ct);
         }
 
+        // Lightweight helper: return the CollectionName of the first chunk for a revelation (or null).
+        // This avoids loading all chunk rows when only the collection name is required.
+        public async Task<string?> GetFirstChunkCollectionNameAsync(Guid revelationItemId,
+            CancellationToken ct = default)
+        {
+            return await _db.Chunks
+                .Where(c => c.RevelationItemId == revelationItemId && !string.IsNullOrEmpty(c.CollectionName))
+                .OrderBy(c => c.SequenceInParent)
+                .Select(c => c.CollectionName)
+                .FirstOrDefaultAsync(ct)
+                .ConfigureAwait(false);
+        }
+
         // Retrieve chunks for a book (optionally filtered by chunkType)
         public async Task<List<Chunk>> GetChunksForBookAsync(Guid bookId, string? chunkType = null,
             CancellationToken ct = default)

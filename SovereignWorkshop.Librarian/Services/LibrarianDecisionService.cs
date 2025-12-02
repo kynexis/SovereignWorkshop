@@ -1,4 +1,6 @@
 using System;
+using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
@@ -29,6 +31,10 @@ namespace SovereignWorkshop.Librarian.Services
         private readonly ChromaClient _chroma;
         private readonly IVectorStore _vectorStore;
         private readonly IHostEnvironment _env;
+        
+        // Locks to make prompt/grammar lazy-loading thread-safe
+        private readonly object _promptLoadLock = new();
+        private readonly object _grammarLoadLock = new();
         private readonly string? _librarianGrammarPath;
         private readonly string? _librarianPromptPath;
         private string? _cachedPromptText;
@@ -42,11 +48,11 @@ namespace SovereignWorkshop.Librarian.Services
             ILogger<LibrarianDecisionService> logger, LibrarianRepository repo, LibrarianDbContext db,
             IEmbeddingProvider embeddingProvider, ChromaClient chroma, IVectorStore vectorStore, IHostEnvironment env)
         {
-            _httpFactory = httpFactory;
-            _cfg = cfg;
-            _logger = logger;
-            _repo = repo;
-            _db = db;
+            _httpFactory = httpFactory ?? throw new ArgumentNullException(nameof(httpFactory));
+            _cfg = cfg ?? throw new ArgumentNullException(nameof(cfg));
+            _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+            _repo = repo ?? throw new ArgumentNullException(nameof(repo));
+            _db = db ?? throw new ArgumentNullException(nameof(db));
             _embeddingProvider = embeddingProvider ?? throw new ArgumentNullException(nameof(embeddingProvider));
             _chroma = chroma ?? throw new ArgumentNullException(nameof(chroma));
             _vectorStore = vectorStore ?? throw new ArgumentNullException(nameof(vectorStore));
@@ -57,65 +63,79 @@ namespace SovereignWorkshop.Librarian.Services
 
         private void EnsurePromptLoaded()
         {
-            try
+            // Make prompt load idempotent and thread-safe
+            if (_cachedPromptText != null) return;
+            lock (_promptLoadLock)
             {
                 if (_cachedPromptText != null) return;
-                var promptPathCfg =
-                    _cfg.GetValue<string?>("Librarian:PromptPath") ?? _librarianGrammarPath; // prefer PromptPath
-                if (string.IsNullOrWhiteSpace(promptPathCfg))
+                try
                 {
-                    _logger.LogDebug("LibrarianDecisionService: no PromptPath configured.");
-                    return;
-                }
+                    // Prefer explicit PromptPath; fallback to previously-captured _librarianPromptPath is redundant because
+                    // both should represent the same config; ensure we do NOT use the grammar path as fallback.
+                    var promptPathCfg = _cfg.GetValue<string?>("Librarian:PromptPath") ?? _librarianPromptPath;
+                    if (string.IsNullOrWhiteSpace(promptPathCfg))
+                    {
+                        _logger.LogDebug("LibrarianDecisionService: no PromptPath configured.");
+                        return;
+                    }
 
-                var contentRoot = _env.ContentRootPath ?? AppContext.BaseDirectory;
-                var full = Path.IsPathRooted(promptPathCfg) ? promptPathCfg : Path.Combine(contentRoot, promptPathCfg);
-                if (File.Exists(full))
-                {
-                    _cachedPromptText = File.ReadAllText(full);
-                    _logger.LogInformation("LibrarianDecisionService: loaded external prompt from {Path} (len={Len})",
-                        full, _cachedPromptText.Length);
+                    var contentRoot = _env.ContentRootPath ?? AppContext.BaseDirectory;
+                    var full = Path.IsPathRooted(promptPathCfg)
+                        ? promptPathCfg
+                        : Path.Combine(contentRoot, promptPathCfg);
+                    if (File.Exists(full))
+                    {
+                        _cachedPromptText = File.ReadAllText(full);
+                        _logger.LogInformation(
+                            "LibrarianDecisionService: loaded external prompt from {Path} (len={Len})",
+                            full, _cachedPromptText.Length);
+                    }
+                    else
+                    {
+                        _logger.LogWarning("LibrarianDecisionService: prompt file not found at {Path}", full);
+                    }
                 }
-                else
+                catch (Exception ex)
                 {
-                    _logger.LogWarning("LibrarianDecisionService: prompt file not found at {Path}", full);
+                    _logger.LogWarning(ex, "LibrarianDecisionService: failed to load prompt file.");
                 }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "LibrarianDecisionService: failed to load prompt file.");
             }
         }
 
         private void EnsureGrammarLoaded()
         {
-            try
+            // Thread-safe lazy load for grammar file
+            if (_cachedGrammarText != null) return;
+            lock (_grammarLoadLock)
             {
                 if (_cachedGrammarText != null) return;
-                if (string.IsNullOrWhiteSpace(_librarianGrammarPath))
+                try
                 {
-                    _logger.LogDebug("LibrarianDecisionService: no GrammarPath configured.");
-                    return;
-                }
+                    if (string.IsNullOrWhiteSpace(_librarianGrammarPath))
+                    {
+                        _logger.LogDebug("LibrarianDecisionService: no GrammarPath configured.");
+                        return;
+                    }
 
-                var contentRoot = _env.ContentRootPath ?? AppContext.BaseDirectory;
-                var full = Path.IsPathRooted(_librarianGrammarPath)
-                    ? _librarianGrammarPath
-                    : Path.Combine(contentRoot, _librarianGrammarPath);
-                if (File.Exists(full))
-                {
-                    _cachedGrammarText = File.ReadAllText(full);
-                    _logger.LogInformation("LibrarianDecisionService: loaded grammar from {Path} (len={Len})", full,
-                        _cachedGrammarText.Length);
+                    var contentRoot = _env.ContentRootPath ?? AppContext.BaseDirectory;
+                    var full = Path.IsPathRooted(_librarianGrammarPath)
+                        ? _librarianGrammarPath
+                        : Path.Combine(contentRoot, _librarianGrammarPath);
+                    if (File.Exists(full))
+                    {
+                        _cachedGrammarText = File.ReadAllText(full);
+                        _logger.LogInformation("LibrarianDecisionService: loaded grammar from {Path} (len={Len})", full,
+                            _cachedGrammarText.Length);
+                    }
+                    else
+                    {
+                        _logger.LogWarning("LibrarianDecisionService: grammar file not found at {Path}", full);
+                    }
                 }
-                else
+                catch (Exception ex)
                 {
-                    _logger.LogWarning("LibrarianDecisionService: grammar file not found at {Path}", full);
+                    _logger.LogWarning(ex, "LibrarianDecisionService: failed to load grammar file.");
                 }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "LibrarianDecisionService: failed to load grammar file.");
             }
         }
 
@@ -129,14 +149,33 @@ namespace SovereignWorkshop.Librarian.Services
                 Reasoning = "No decision (default)."
             };
 
-            // Load model name from config: prefer "LlamaServer:Archivist:LibrarianModel", fallback to "LlamaServer:Archivist:LibrarianModel"
-            var model = _cfg["LlamaServer:Archivist:LibrarianModel"] ?? _cfg["LlamaServer:LibrarianModel"];
+            // Resolve model config with explicit fallbacks and clear logging so misconfiguration is visible.
+            var model = _cfg.GetValue<string?>("LlamaServer:Archivist:LibrarianModel");
+            var modelKeyUsed = "LlamaServer:Archivist:LibrarianModel";
+            if (string.IsNullOrWhiteSpace(model))
+            {
+                model = _cfg.GetValue<string?>("LlamaServer:LibrarianModel");
+                modelKeyUsed = "LlamaServer:LibrarianModel";
+            }
+
+            if (string.IsNullOrWhiteSpace(model))
+            {
+                // Try older/alternate config location used in Ollama section (if present)
+                model = _cfg.GetValue<string?>("Ollama:Archivist:LibrarianModel");
+                modelKeyUsed = "Ollama:Archivist:LibrarianModel";
+            }
+
             if (string.IsNullOrWhiteSpace(model))
             {
                 _logger.LogWarning(
-                    "LibrarianDecisionService: No LibrarianModel configured; defaulting to NeedsHumanReview.");
+                    "LibrarianDecisionService: No LibrarianModel configured (checked keys). Defaulting to NeedsHumanReview.");
                 result.Reasoning = "No LibrarianModel configured.";
                 return result;
+            }
+            else
+            {
+                _logger.LogDebug("LibrarianDecisionService: using LibrarianModel from config key {Key} => {Model}",
+                    modelKeyUsed, model);
             }
 
             var client = _httpFactory.CreateClient("LlamaServer.Archivist.Librarian");
@@ -153,26 +192,31 @@ namespace SovereignWorkshop.Librarian.Services
                     {
                         canonical = rev.CanonicalText;
                     }
+
                     // Prefer collection name stored on chunks belonging to this revelation.
                     // If caller provided a chunkId we'll prefer that chunk (handled below), otherwise read first chunk for the revelation.
                     try
                     {
-                        var chunksForRev = await _repo.GetChunksForRevelationAsync(rev.Id, cancellationToken).ConfigureAwait(false);
-                        var firstChunk = chunksForRev?.FirstOrDefault();
-                        if (firstChunk != null && !string.IsNullOrWhiteSpace(firstChunk.CollectionName))
+                        // Use lightweight repository method to fetch only the first chunk's collection name
+                        var firstCollectionName = await _repo
+                            .GetFirstChunkCollectionNameAsync(rev.Id, cancellationToken).ConfigureAwait(false);
+                        if (!string.IsNullOrWhiteSpace(firstCollectionName))
                         {
-                            collectionName = firstChunk.CollectionName;
+                            collectionName = firstCollectionName;
                         }
                     }
                     catch (Exception exInner)
                     {
-                        _logger.LogDebug(exInner, "LibrarianDecisionService: failed to read chunks for RevelationItem {Id}", rev.Id);
+                        _logger.LogDebug(exInner,
+                            "LibrarianDecisionService: failed to read chunks for RevelationItem {Id}", rev.Id);
                     }
                 }
             }
             catch (Exception ex)
             {
-                _logger.LogDebug(ex, "LibrarianDecisionService: could not load RevelationItem {Id} for contextual neighbors.", revelationItemId);
+                _logger.LogDebug(ex,
+                    "LibrarianDecisionService: could not load RevelationItem {Id} for contextual neighbors.",
+                    revelationItemId);
             }
 
             // CRITICAL: require a valid collectionName coming from chunk metadata.
@@ -182,10 +226,10 @@ namespace SovereignWorkshop.Librarian.Services
                 var msg =
                     $"LibrarianDecisionService: cannot determine Chroma collection for RevelationItem {revelationItemId}; aborting decision (needs human review).";
                 _logger.LogError(msg);
-                
+
                 // Increment diagnostic counter so we can observe how often this happens.
                 Interlocked.Increment(ref _decisionAbortMissingCollectionCount);
-                
+
                 // Return conservative result without calling the LLM or persisting an ArchivalDecision row.
                 return new DecisionResult
                 {
@@ -197,7 +241,7 @@ namespace SovereignWorkshop.Librarian.Services
             // Build a richer context using canonical + top neighbors from Chroma (if available).
             var neighborsBuilder = new StringBuilder();
             neighborsBuilder.AppendLine("Nearby existing contexts (from vector DB):");
-            
+
             // If a specific chunkId was provided, prefer its collectionName and text for neighbor lookup/context
             if (chunkId.HasValue)
             {
@@ -257,17 +301,20 @@ namespace SovereignWorkshop.Librarian.Services
             }
             catch (Exception ex)
             {
-                _logger.LogDebug(ex, "LibrarianDecisionService: failed to fetch neighbor context from Chroma for {Collection}", collectionName);
+                _logger.LogDebug(ex,
+                    "LibrarianDecisionService: failed to fetch neighbor context from Chroma for {Collection}",
+                    collectionName);
             }
 
             var neighborsText = neighborsBuilder.ToString();
-            
+
             EnsurePromptLoaded();
             EnsureGrammarLoaded();
-            
+
             // If external prompt file present, prefer it and interpolate tokens
             var finalPrompt = _cachedPromptText != null
-                ? _cachedPromptText.Replace("{{CANONICAL}}", canonical ?? string.Empty).Replace("{{NEIGHBORS}}", neighborsText ?? string.Empty)
+                ? _cachedPromptText.Replace("{{CANONICAL}}", canonical ?? string.Empty)
+                    .Replace("{{NEIGHBORS}}", neighborsText ?? string.Empty)
                 : BuildPrompt(canonical ?? string.Empty, neighborsText ?? string.Empty);
 
             var requestPayload = new
@@ -283,7 +330,8 @@ namespace SovereignWorkshop.Librarian.Services
                 slot_id = 0,
                 cache_prompt = false
             };
-            _logger.LogDebug("LibrarianDecisionService: sending EvaluateAsync request (model={Model}, promptLen={Len}, grammarLoaded={HasGrammar})",
+            _logger.LogDebug(
+                "LibrarianDecisionService: sending EvaluateAsync request (model={Model}, promptLen={Len}, grammarLoaded={HasGrammar})",
                 model, finalPrompt?.Length ?? 0, !string.IsNullOrWhiteSpace(_cachedGrammarText));
 
             var json = JsonSerializer.Serialize(requestPayload);
@@ -296,7 +344,8 @@ namespace SovereignWorkshop.Librarian.Services
             if (!resp.IsSuccessStatusCode)
             {
                 var err = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                _logger.LogWarning("LibrarianDecisionService: LlamaServer returned {Status}: {Body}", resp.StatusCode, err);
+                _logger.LogWarning("LibrarianDecisionService: LlamaServer returned {Status}: {Body}", resp.StatusCode,
+                    err);
                 result.Reasoning = "Model call failed: " + resp.StatusCode;
                 result.RawModelResponse = err;
             }
@@ -350,7 +399,7 @@ namespace SovereignWorkshop.Librarian.Services
                 }
             }
 
-             // Persist an ArchivalDecision row for traceability (create new row).
+            // Persist an ArchivalDecision row for traceability (create new row).
             try
             {
                 var decision = new ArchivalDecision
@@ -358,9 +407,11 @@ namespace SovereignWorkshop.Librarian.Services
                     Id = Guid.NewGuid(),
                     ChunkId = chunkId, // optionally set if caller provided a chunk id
                     RevelationItemId = revelationItemId,
-                    Decision = result.Action.ToString(),        // map to ArchivalDecision.Decision
-                    Reason = string.IsNullOrWhiteSpace(result.Reasoning) ? "No concise reasoning produced." : result.Reasoning,
-                    DetailsJson = result.RawModelResponse,      // store raw model output (full)
+                    Decision = result.Action.ToString(), // map to ArchivalDecision.Decision
+                    Reason = string.IsNullOrWhiteSpace(result.Reasoning)
+                        ? "No concise reasoning produced."
+                        : result.Reasoning,
+                    DetailsJson = result.RawModelResponse, // store raw model output (full)
                     CreatedUtc = DateTime.UtcNow,
                     ReviewedBy = null
                 };
@@ -374,7 +425,8 @@ namespace SovereignWorkshop.Librarian.Services
                 {
                     if (chunkId.HasValue)
                     {
-                        var chunk = await _db.Chunks.FindAsync(new object[] { chunkId.Value }, cancellationToken).ConfigureAwait(false);
+                        var chunk = await _db.Chunks.FindAsync(new object[] { chunkId.Value }, cancellationToken)
+                            .ConfigureAwait(false);
                         if (chunk != null)
                         {
                             chunk.ArchivalDecisionId = decision.Id;
@@ -383,13 +435,15 @@ namespace SovereignWorkshop.Librarian.Services
                     }
                     else
                     {
-                        var chunks = await _db.Chunks.Where(c => c.RevelationItemId == revelationItemId).ToListAsync(cancellationToken).ConfigureAwait(false);
+                        var chunks = await _db.Chunks.Where(c => c.RevelationItemId == revelationItemId)
+                            .ToListAsync(cancellationToken).ConfigureAwait(false);
                         if (chunks != null && chunks.Count > 0)
                         {
                             foreach (var c in chunks)
                             {
                                 c.ArchivalDecisionId = decision.Id;
                             }
+
                             _db.Chunks.UpdateRange(chunks);
                         }
                     }
@@ -398,25 +452,31 @@ namespace SovereignWorkshop.Librarian.Services
                 }
                 catch (Exception exLink)
                 {
-                    _logger.LogError(exLink, "LibrarianDecisionService: failed to link ArchivalDecision {DecisionId} to chunks for RevelationItem {Id}", decision.Id, revelationItemId);
+                    _logger.LogError(exLink,
+                        "LibrarianDecisionService: failed to link ArchivalDecision {DecisionId} to chunks for RevelationItem {Id}",
+                        decision.Id, revelationItemId);
                 }
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "LibrarianDecisionService: Failed to persist ArchivalDecision for {Id}", revelationItemId);
+                _logger.LogError(ex, "LibrarianDecisionService: Failed to persist ArchivalDecision for {Id}",
+                    revelationItemId);
             }
 
             // Upsert is now performed by the DecisionBackgroundWorker after EvaluateAsync returns.
             // DecisionService is responsible only for making the decision and persisting ArchivalDecision.
-            _logger.LogDebug("LibrarianDecisionService: decision persisted for {Id} => {Action}. Vector upsert deferred to background worker.", revelationItemId, result.Action);
-            
+            _logger.LogDebug(
+                "LibrarianDecisionService: decision persisted for {Id} => {Action}. Vector upsert deferred to background worker.",
+                revelationItemId, result.Action);
+
             return result;
         }
 
         // Try to find and parse the last complete JSON object from model output.
         // Returns (found, decision, reasoning, thoughtProcess, rawJson)
-        private static (bool found, string? decision, string? reasoning, string? thoughtProcess, string? raw) TryParseFinalJsonObject(
-            string raw)
+        private static (bool found, string? decision, string? reasoning, string? thoughtProcess, string? raw)
+            TryParseFinalJsonObject(
+                string raw)
         {
             if (string.IsNullOrWhiteSpace(raw)) return (false, null, null, null, null);
 
@@ -424,12 +484,15 @@ namespace SovereignWorkshop.Librarian.Services
             try
             {
                 // Quick attempt: look for a "choices" array and extract its first "text" value (if present).
-                var envelopeMatches = System.Text.RegularExpressions.Regex.Matches(raw, @"""choices""\s*:\s*\[", System.Text.RegularExpressions.RegexOptions.Singleline);
+                var envelopeMatches = System.Text.RegularExpressions.Regex.Matches(raw, @"""choices""\s*:\s*\[",
+                    System.Text.RegularExpressions.RegexOptions.Singleline);
                 if (envelopeMatches.Count > 0)
                 {
                     // Try to parse as JsonDocument and read choices[0].text (defensive)
                     using var doc = JsonDocument.Parse(raw);
-                    if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("choices", out var choices) && choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() > 0)
+                    if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                        doc.RootElement.TryGetProperty("choices", out var choices) &&
+                        choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() > 0)
                     {
                         var first = choices[0];
                         if (first.ValueKind == JsonValueKind.Object && first.TryGetProperty("text", out var textElem))
@@ -479,7 +542,8 @@ namespace SovereignWorkshop.Librarian.Services
             // one that parses successfully and contains expected keys (decision or decision_output).
             try
             {
-                var matches = System.Text.RegularExpressions.Regex.Matches(raw, @"\{(?:[^{}]|(?<open>\{)|(?<-open>\}))*\}(?(open)(?!))",
+                var matches = System.Text.RegularExpressions.Regex.Matches(raw,
+                    @"\{(?:[^{}]|(?<open>\{)|(?<-open>\}))*\}(?(open)(?!))",
                     System.Text.RegularExpressions.RegexOptions.Singleline);
                 if (matches.Count > 0)
                 {
@@ -503,7 +567,8 @@ namespace SovereignWorkshop.Librarian.Services
                             {
                                 looksLikeDecision = true;
                             }
-                            else if (doc.RootElement.TryGetProperty("decision_output", out var outElem) && outElem.ValueKind == JsonValueKind.Object &&
+                            else if (doc.RootElement.TryGetProperty("decision_output", out var outElem) &&
+                                     outElem.ValueKind == JsonValueKind.Object &&
                                      outElem.TryGetProperty("decision", out _))
                             {
                                 looksLikeDecision = true;
@@ -528,7 +593,9 @@ namespace SovereignWorkshop.Librarian.Services
                                 thought = tTop.GetString();
 
                             // nested decision_output
-                            if ((dec == null || reason == null) && doc.RootElement.TryGetProperty("decision_output", out var outElem2) && outElem2.ValueKind == JsonValueKind.Object)
+                            if ((dec == null || reason == null) &&
+                                doc.RootElement.TryGetProperty("decision_output", out var outElem2) &&
+                                outElem2.ValueKind == JsonValueKind.Object)
                             {
                                 if (dec == null && outElem2.TryGetProperty("decision", out var dNested))
                                     dec = dNested.GetString();
@@ -543,7 +610,8 @@ namespace SovereignWorkshop.Librarian.Services
                                 reason = r2.GetString();
 
                             // additional long analysis
-                            if (thought == null && doc.RootElement.TryGetProperty("analysis", out var a) && a.ValueKind == JsonValueKind.String)
+                            if (thought == null && doc.RootElement.TryGetProperty("analysis", out var a) &&
+                                a.ValueKind == JsonValueKind.String)
                                 thought = a.GetString();
 
                             // success — return this parsed candidate
@@ -589,7 +657,8 @@ namespace SovereignWorkshop.Librarian.Services
 
             if (!string.IsNullOrWhiteSpace(foundDecision))
             {
-                return (MapToAction(foundDecision), string.IsNullOrWhiteSpace(foundReason) ? TruncateForReason(resp) : foundReason);
+                return (MapToAction(foundDecision),
+                    string.IsNullOrWhiteSpace(foundReason) ? TruncateForReason(resp) : foundReason);
             }
 
             // As a last resort, create a short one-line reason using the first non-empty line (trimmed).
@@ -622,9 +691,10 @@ namespace SovereignWorkshop.Librarian.Services
                 _ => DecisionAction.NeedsHumanReview
             };
         }
-        
+
         // Helper accessor used by diagnostics controller to read the in-memory abort counter.
-        public static long GetMissingCollectionAbortCount() => Interlocked.Read(ref _decisionAbortMissingCollectionCount);
+        public static long GetMissingCollectionAbortCount() =>
+            Interlocked.Read(ref _decisionAbortMissingCollectionCount);
 
         private string BuildPrompt(string canonical, string neighbors)
         {
@@ -633,7 +703,8 @@ namespace SovereignWorkshop.Librarian.Services
             try
             {
                 var contentRoot = _env.ContentRootPath ?? AppContext.BaseDirectory;
-                var promptPath = _cfg.GetValue<string>("Librarian:PromptPath") ?? Path.Combine(contentRoot, "Docs/LibrarianDecisionPrompt.txt");
+                var promptPath = _cfg.GetValue<string>("Librarian:PromptPath") ??
+                                 Path.Combine(contentRoot, "Docs/LibrarianDecisionPrompt.txt");
                 if (File.Exists(promptPath))
                 {
                     // If explicit tokens present, replace them.
