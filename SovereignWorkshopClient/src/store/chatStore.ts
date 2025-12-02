@@ -39,6 +39,7 @@ export type ChatActions = {
     setCodexContent: (content: string | null) => void
     resetSession: () => void
     updateMessage: (messageId: string, newText: string) => void
+    updateMessagePartial: (clientMessageId: string | null, delta: string) => void
     updateMessageByClientMessageId: (clientMessageId: string, newId: string, newText: string, rawDto: MessageDto) => void
     removeMessage: (messageId: string) => void
     createAndSaveSessionFromCurrent: (name: string) => Promise<string | null>
@@ -159,6 +160,21 @@ export const useChatStore = create<ChatStore>((set, get) => ({
             updated.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
             return { messages: updated }
         }),
+    
+    // Append partial streaming text to the message identified by clientMessageId.
+    // If the message does not exist yet, this is a no-op (the placeholder should be created by server broadcast).
+    updateMessagePartial: (clientMessageId: string | null, delta: string) =>
+        set((state) => {
+            if (!clientMessageId) return { messages: state.messages }
+            const updated = state.messages.map((m) =>
+                (m.raw?.clientMessageId === clientMessageId)
+                    ? { ...m, text: (m.text ?? '') + (delta ?? '') }
+                    : m
+            )
+            updated.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
+            return { messages: updated }
+        }),
+    
     updateMessageByClientMessageId: (clientMessageId, newId, newText, rawDto) =>
         set((state) => {
             const updated = state.messages.map((m) =>
@@ -169,6 +185,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
             updated.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
             return { messages: updated }
         }),
+    
     removeMessage: (messageId) =>
         set((state) => {
             const filtered = state.messages.filter((m) => m.id !== messageId)

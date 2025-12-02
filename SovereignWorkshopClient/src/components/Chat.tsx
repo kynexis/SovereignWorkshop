@@ -103,7 +103,15 @@ export default function Chat() {
                     }
                 }
 
-                await startHub(onMessageAdded, onMessageReceived, onMessageUpdated, onMessageDeleted)
+                // Partial streaming handler: append deltas to the optimistic assistant message by clientMessageId
+                const onPartial = (sessionId: string, clientMessageId: string | null, delta: string) => {
+                    const store = useChatStore.getState();
+                    if (!store.currentSessionId) return;
+                    if (sessionId !== store.currentSessionId) return;
+                    store.updateMessagePartial(clientMessageId, delta);
+                }
+
+                await startHub(onMessageAdded, onMessageReceived, onMessageUpdated, onMessageDeleted, onPartial)
 
             } catch (e) {
                 console.error('Failed to start hub or manage session', e)

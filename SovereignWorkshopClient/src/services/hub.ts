@@ -37,7 +37,8 @@ export async function startHub(
     onMessageAdded: (dto: any, sessionId: string, clientMessageId?: string) => void,
     onMessageReceived: (user: string, message: string) => void,
     onMessageUpdated: (dto: any, sessionId: string) => void,
-    onMessageDeleted: (messageId: string, sessionId: string) => void
+    onMessageDeleted: (messageId: string, sessionId: string) => void,
+    onMessagePartial?: (sessionId: string, clientMessageId: string | null, delta: string) => void
 ) {
     const conn = getHub()
 
@@ -46,6 +47,16 @@ export async function startHub(
     conn.on('MessageReceived', onMessageReceived)
     conn.on('MessageUpdated', onMessageUpdated)
     conn.on('MessageDeleted', onMessageDeleted)
+    // Partial streaming updates (delta chunks)
+    if (onMessagePartial) {
+        conn.on('MessagePartial', (sessionId: string, clientMessageId: string | null, delta: string) => {
+            try {
+                onMessagePartial(sessionId, clientMessageId, delta)
+            } catch (err) {
+                console.warn('onMessagePartial handler threw', err)
+            }
+        })
+    }
 
     if (conn.state === signalR.HubConnectionState.Connected) return
 
