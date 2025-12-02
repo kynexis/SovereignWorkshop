@@ -48,7 +48,8 @@ namespace SovereignWorkshop.Librarian.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("RevelationItemId");
+                    b.HasIndex("RevelationItemId", "ChunkId")
+                        .IsUnique();
 
                     b.ToTable("ArchivalDecisions");
                 });

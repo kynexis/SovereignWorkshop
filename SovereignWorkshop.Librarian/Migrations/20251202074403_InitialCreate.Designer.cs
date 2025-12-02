@@ -11,7 +11,7 @@ using SovereignWorkshop.Librarian.Data;
 namespace SovereignWorkshop.Librarian.Migrations
 {
     [DbContext(typeof(LibrarianDbContext))]
-    [Migration("20251117072138_InitialCreate")]
+    [Migration("20251202074403_InitialCreate")]
     partial class InitialCreate
     {
         /// <inheritdoc />
@@ -51,7 +51,8 @@ namespace SovereignWorkshop.Librarian.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("RevelationItemId");
+                    b.HasIndex("RevelationItemId", "ChunkId")
+                        .IsUnique();
 
                     b.ToTable("ArchivalDecisions");
                 });

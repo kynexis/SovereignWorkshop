@@ -142,9 +142,10 @@ namespace SovereignWorkshop.Librarian.Migrations
                 });
 
             migrationBuilder.CreateIndex(
-                name: "IX_ArchivalDecisions_RevelationItemId",
+                name: "IX_ArchivalDecisions_RevelationItemId_ChunkId",
                 table: "ArchivalDecisions",
-                column: "RevelationItemId");
+                columns: new[] { "RevelationItemId", "ChunkId" },
+                unique: true);
 
             migrationBuilder.CreateIndex(
                 name: "IX_Chunks_ArchivalDecisionId",
