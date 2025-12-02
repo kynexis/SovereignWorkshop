@@ -664,6 +664,12 @@ namespace SovereignWorkshop.Librarian.Controllers
 
                     await _db.SaveChangesAsync(ct).ConfigureAwait(false);
 
+                    // Enqueue a Layer2 decision that includes the specific chunkId so the DecisionService can persist it on the ArchivalDecision.
+                    // This ensures migration/structured intake path results get immediate L2 review and the decision will be associated with the chunk row.
+                    var decisionReq = new DecisionRequest(rev.Id, rev.CanonicalText ?? string.Empty,
+                        collectionNameFinal, chunk.Id);
+                    await _decisionQueue.Writer.WriteAsync(decisionReq, ct).ConfigureAwait(false);
+
                     
                     // Enqueue intake for background processing so the Librarian pipeline will process this RevelationItem.
                     // This mirrors the behavior used in other intake paths (flat/seed) and ensures Chunk embedding

@@ -520,10 +520,16 @@ namespace SovereignWorkshop.Librarian.Services
                                     }
                                     else
                                     {
-                                        var dr = new DecisionRequest(rev.Id, rev.CanonicalText ?? string.Empty, targetCollectionName);
-                                        await _decisionQueue.Writer.WriteAsync(dr, cancellationToken).ConfigureAwait(false);
-                                        RecordIntakeDecision($"Layer1 (existing chunks) enqueued Layer2 decision for RevelationItem {rev.Id} (maxRel={maxRel:F3})");
+                                        // Prefer attaching a chunkId when available so the DecisionService can link the decision to a chunk.
+                                        var preferredChunkId = existingChunksForRev.FirstOrDefault()?.Id;
+                                        var dr = new DecisionRequest(rev.Id, rev.CanonicalText ?? string.Empty,
+                                            targetCollectionName, preferredChunkId);
+                                        await _decisionQueue.Writer.WriteAsync(dr, cancellationToken)
+                                            .ConfigureAwait(false);
+                                        RecordIntakeDecision(
+                                            $"Layer1 (existing chunks) enqueued Layer2 decision for RevelationItem {rev.Id} (maxRel={maxRel:F3})");
                                     }
+
                                 }
                                 catch (Exception exExistingLayer1)
                                 {
@@ -621,9 +627,14 @@ namespace SovereignWorkshop.Librarian.Services
                                         }
                                         else
                                         {
-                                            var dr = new DecisionRequest(rev.Id, rev.CanonicalText ?? string.Empty, targetCollectionName);
-                                            await _decisionQueue.Writer.WriteAsync(dr, cancellationToken).ConfigureAwait(false);
-                                            RecordIntakeDecision($"Layer1 enqueued Layer2 decision for RevelationItem {rev.Id} (maxRel={maxRel:F3})");
+                                            // Attach the first persisted chunk id so the DecisionService can persist ChunkId on the ArchivalDecision
+                                            var preferredChunkId = persisted.FirstOrDefault()?.Id;
+                                            var dr = new DecisionRequest(rev.Id, rev.CanonicalText ?? string.Empty,
+                                                targetCollectionName, preferredChunkId);
+                                            await _decisionQueue.Writer.WriteAsync(dr, cancellationToken)
+                                                .ConfigureAwait(false);
+                                            RecordIntakeDecision(
+                                                $"Layer1 enqueued Layer2 decision for RevelationItem {rev.Id} (maxRel={maxRel:F3})");
                                         }
                                     }
                                     catch (Exception exLayer1)
