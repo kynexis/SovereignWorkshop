@@ -54,44 +54,34 @@ namespace SovereignWorkshop.Chat.Adapters
             // Build request body with snake_case fields expected by llama-server
             var body = new Dictionary<string, object?>();
 
+            // Prefer constructing a "messages" array for chat/completions endpoints.
+            // Map canonical LLMRequest.History -> messages[{role, content}] to avoid sending the entire JSON as raw prompt.
+            var messages = new List<Dictionary<string, object?>>();
+            foreach (var m in request.History)
+            {
+                // Normalize roles: server expects "system", "user", "assistant", etc.
+                var role = (m.Role ?? "user").ToLowerInvariant();
+                // Each message may contain a single content string in this shape
+                messages.Add(new Dictionary<string, object?>
+                {
+                    { "role", role },
+                    {
+                        "content",
+                        new Dictionary<string, string> { { "type", "text" }, { "text", m.Content ?? string.Empty } }
+                    }
+                });
+            }
+
+            // Attach messages array
+            body["messages"] = messages;
+
             // model selection (keep as before)
             body["model"] = p?.Metadata != null && p.Metadata.TryGetValue("model", out var md)
                 ? md
                 : _config["LlamaServer:Local:ChatModel"];
 
-            // Detect if prompt is actually a JSON-serialized messages array produced by BatchProcessor.
-            // If so, set "messages" in the body; otherwise, set a single "prompt" string.
-            // We treat 'prompt' variable as either plain text or JSON array string.
-            string trimmedPrompt = (prompt ?? string.Empty).Trim();
-            bool promptIsMessagesJson = false;
-            if (!string.IsNullOrEmpty(trimmedPrompt))
-            {
-                // Simple detection: starts with '[' -> JSON array of messages OR starts with '{"messages"' -> object wrapper
-                if (trimmedPrompt.StartsWith("[") || trimmedPrompt.StartsWith("{\"messages", StringComparison.Ordinal))
-                {
-                    promptIsMessagesJson = true;
-                    try
-                    {
-                        // Parse into a JsonElement and attach into the body as "messages"
-                        using var doc = JsonDocument.Parse(trimmedPrompt);
-                        body["messages"] = doc.RootElement.Clone();
-                    }
-                    catch (JsonException)
-                    {
-                        // Not valid JSON -> fall back to plain prompt
-                        promptIsMessagesJson = false;
-                        body["prompt"] = prompt;
-                    }
-                }
-                else
-                {
-                    body["prompt"] = prompt;
-                }
-            }
-            else
-            {
-                body["prompt"] = prompt;
-            }
+            // Keep a fallback "prompt" for providers which still support that field (but primary payload is messages)
+            body["prompt"] = prompt;
 
             // Standard generation params
             body["temperature"] = p?.Temperature;
@@ -129,11 +119,11 @@ namespace SovereignWorkshop.Chat.Adapters
 
             try
             {
-                _logger.LogDebug("LlamaServerAdapter: POST /v1/completions keys={Keys}", string.Join(",", pruned.Keys));
+                _logger.LogDebug("LlamaServerAdapter: POST /v1/chat/completions keys={Keys}",
+                    string.Join(",", pruned.Keys));
                 var start = DateTime.UtcNow;
-                // Prefer the chat-completions path if we sent messages; otherwise use /v1/completions.
-                string endpoint = pruned.ContainsKey("messages") ? "/v1/chat/completions" : "/v1/completions";
-                // Use HttpRequestMessage to allow content from JsonElement when messages present
+                // Use the chat completions endpoint and messages array always (chat-style)
+                string endpoint = "/v1/chat/completions";
                 using var req = new HttpRequestMessage(HttpMethod.Post, endpoint)
                 {
                     Content = JsonContent.Create(pruned,
@@ -157,46 +147,98 @@ namespace SovereignWorkshop.Chat.Adapters
                 try
                 {
                     using var doc = JsonDocument.Parse(cleaned);
-                    // Attempt common extraction patterns:
-                    // - results[0].content
-                    if (doc.RootElement.TryGetProperty("results", out var results) && results.ValueKind == JsonValueKind.Array && results.GetArrayLength() > 0)
+
+                    // 1) chat-completions style: choices[0].message.content or choices[0].message.content.text
+                    if (doc.RootElement.TryGetProperty("choices", out var choices) &&
+                        choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() > 0)
+                    {
+                        var firstChoice = choices[0];
+                        // choices[0].message.content (string)
+                        if (firstChoice.TryGetProperty("message", out var message) &&
+                            message.ValueKind == JsonValueKind.Object)
+                        {
+                            if (message.TryGetProperty("content", out var contentElem))
+                            {
+                                // content could be string or object with text
+                                if (contentElem.ValueKind == JsonValueKind.String)
+                                    return new LLMResponse { Content = contentElem.GetString() ?? cleaned };
+                                if (contentElem.ValueKind == JsonValueKind.Object &&
+                                    contentElem.TryGetProperty("text", out var txt))
+                                    return new LLMResponse { Content = txt.GetString() ?? cleaned };
+                            }
+                        }
+
+                        // choices[0].delta.content (streaming partial)
+                        if (firstChoice.TryGetProperty("delta", out var delta) &&
+                            delta.ValueKind == JsonValueKind.Object &&
+                            delta.TryGetProperty("content", out var deltaContent))
+                        {
+                            if (deltaContent.ValueKind == JsonValueKind.String)
+                                return new LLMResponse { Content = deltaContent.GetString() ?? cleaned };
+                        }
+
+                        // choices[0].text (fallback)
+                        if (firstChoice.TryGetProperty("text", out var textFallback) &&
+                            textFallback.ValueKind == JsonValueKind.String)
+                        {
+                            return new LLMResponse { Content = textFallback.GetString() ?? cleaned };
+                        }
+                    }
+
+                    // 2) outputs[0].text (some servers)
+                    if (doc.RootElement.TryGetProperty("outputs", out var outputs) &&
+                        outputs.ValueKind == JsonValueKind.Array && outputs.GetArrayLength() > 0)
+                    {
+                        var out0 = outputs[0];
+                        if (out0.TryGetProperty("text", out var text0) && text0.ValueKind == JsonValueKind.String)
+                            return new LLMResponse { Content = text0.GetString() ?? cleaned };
+                        if (out0.TryGetProperty("message", out var msg0) && msg0.ValueKind == JsonValueKind.Object &&
+                            msg0.TryGetProperty("content", out var c0))
+                        {
+                            if (c0.ValueKind == JsonValueKind.String)
+                                return new LLMResponse { Content = c0.GetString() ?? cleaned };
+                        }
+                    }
+
+                    // 3) legacy / results / generated fields
+                    if (doc.RootElement.TryGetProperty("results", out var results) &&
+                        results.ValueKind == JsonValueKind.Array && results.GetArrayLength() > 0)
                     {
                         var first = results[0];
                         if (first.TryGetProperty("content", out var contentElem))
                         {
-                            var contentStr = contentElem.ValueKind == JsonValueKind.String ? contentElem.GetString() : contentElem.ToString();
+                            var contentStr = contentElem.ValueKind == JsonValueKind.String
+                                ? contentElem.GetString()
+                                : contentElem.ToString();
                             return new LLMResponse { Content = contentStr ?? cleaned };
                         }
-                        if (first.TryGetProperty("generated", out var gen)) return new LLMResponse { Content = gen.GetString() ?? cleaned };
-                        if (first.TryGetProperty("text", out var textElem)) return new LLMResponse { Content = textElem.GetString() ?? cleaned };
+
+                        if (first.TryGetProperty("generated", out var gen))
+                            return new LLMResponse { Content = gen.GetString() ?? cleaned };
+                        if (first.TryGetProperty("text", out var textElem))
+                            return new LLMResponse { Content = textElem.GetString() ?? cleaned };
                     }
 
-                    // - top-level "results" as string or array handled above
                     if (doc.RootElement.TryGetProperty("result", out var resultElem))
                     {
-                        if (resultElem.ValueKind == JsonValueKind.String) return new LLMResponse { Content = resultElem.GetString() ?? cleaned };
+                        if (resultElem.ValueKind == JsonValueKind.String)
+                            return new LLMResponse { Content = resultElem.GetString() ?? cleaned };
                         if (resultElem.ValueKind == JsonValueKind.Array && resultElem.GetArrayLength() > 0)
                         {
                             var it = resultElem[0];
-                            if (it.ValueKind == JsonValueKind.String) return new LLMResponse { Content = it.GetString() ?? cleaned };
-                            if (it.TryGetProperty("generated", out var g)) return new LLMResponse { Content = g.GetString() ?? cleaned };
+                            if (it.ValueKind == JsonValueKind.String)
+                                return new LLMResponse { Content = it.GetString() ?? cleaned };
+                            if (it.TryGetProperty("generated", out var g))
+                                return new LLMResponse { Content = g.GetString() ?? cleaned };
                         }
                     }
 
-                    // - top-level generated/generated_text
                     if (doc.RootElement.TryGetProperty("generated", out var generatedElem))
                         return new LLMResponse { Content = generatedElem.GetString() ?? cleaned };
                     if (doc.RootElement.TryGetProperty("generated_text", out var genTextElem))
                         return new LLMResponse { Content = genTextElem.GetString() ?? cleaned };
 
-                    // - outputs[0].text
-                    if (doc.RootElement.TryGetProperty("outputs", out var outputs) && outputs.ValueKind == JsonValueKind.Array && outputs.GetArrayLength() > 0)
-                    {
-                        var out0 = outputs[0];
-                        if (out0.TryGetProperty("text", out var text0)) return new LLMResponse { Content = text0.GetString() ?? cleaned };
-                    }
-
-                    // If none matched, return the cleaned raw body
+                    // Fallback: return cleaned raw body
                     return new LLMResponse { Content = cleaned };
                 }
                 catch (JsonException)
