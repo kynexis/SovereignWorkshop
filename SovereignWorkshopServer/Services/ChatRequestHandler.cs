@@ -239,31 +239,105 @@ namespace SovereignWorkshopServer.Services
             ServerMessage assistantDto;
             try
             {
-                if (_chatClient is GeminiClientAdapter geminiAdapter)
+                // If the request explicitly requested streaming, use the adapter streaming API and relay deltas via SignalR.
+                if (llmRequest.ModelSettings?.Prompt?.Stream == true)
                 {
-                    assistantDto = await geminiAdapter.GetAssistantServerMessageAsync(
+                    // Create a transient assistant placeholder and broadcast it so clients render a streaming bubble.
+                    var tempAssistant = new ServerMessage
+                    {
+                        Id = Guid.NewGuid(),
+                        SessionId = sessionDataDto.Id,
+                        SemanticRole = "Assistant",
+                        Contents = new List<ServerMessageContentPart> { new(string.Empty) },
+                        GhostIdentity = sessionDataDto.CurrentGhostIdentity,
+                        IsTransient = true,
+                        DoNotSummarize = false,
+                        IsForModel = false,
+                        ClientMessageId = clientMessageId,
+                        CreatedUtc = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Utc)
+                    };
+
+                    // Add to in-memory history so we can update or persist later
+                    sessionDataDto.Messages.Add(tempAssistant);
+                    // Broadcast placeholder so clients can render now
+                    await _hub.Clients.All.SendAsync("MessageAdded", tempAssistant, sessionDataDto.Id.ToString(), clientMessageId, ct).ConfigureAwait(false);
+
+                    var buffer = new System.Text.StringBuilder();
+
+                    // Call adapter streaming method. The adapter will call onDelta for each incremental token/string.
+                    await ((LlamaServerAdapter)_chatClient).StreamResponseAsync(
                         llmRequest,
-                        sessionDataDto.Id,
-                        sessionDataDto.CurrentGhostIdentity,
-                        clientMessageId,
+                        // onDelta: broadcast partial token(s) to clients
+                        async (delta) =>
+                        {
+                            try
+                            {
+                                buffer.Append(delta);
+                                // Broadcast a lightweight partial event. UI should update message display by clientMessageId.
+                                await _hub.Clients.All.SendAsync("MessagePartial", sessionDataDto.Id.ToString(), clientMessageId, delta).ConfigureAwait(false);
+                            }
+                            catch (Exception ex)
+                            {
+                                _logger.LogDebug(ex, "Failed to broadcast stream delta.");
+                            }
+                        },
+                        // onComplete: final assembled text; persist final assistant message and broadcast
+                        async (finalText) =>
+                        {
+                            try
+                            {
+                                // Build final assistant DTO and persist
+                                assistantDto = CreateAssistantDto(sessionDataDto.Id, finalText, sessionDataDto.CurrentGhostIdentity);
+                                // preserve clientMessageId if present
+                                assistantDto = assistantDto with { ClientMessageId = clientMessageId };
+
+                                // Replace or append: remove the transient placeholder we added earlier
+                                sessionDataDto.Messages.Remove(tempAssistant);
+                                sessionDataDto.Messages.Add(assistantDto);
+
+                                await EnqueuePersistMessageAsync(sessionDataDto.Id, assistantDto).ConfigureAwait(false);
+                                // Broadcast final message
+                                await _hub.Clients.All.SendAsync("MessageAdded", assistantDto, sessionDataDto.Id.ToString(), assistantDto.ClientMessageId, ct).ConfigureAwait(false);
+                            }
+                            catch (Exception ex)
+                            {
+                                _logger.LogError(ex, "Failed handling final streamed assistant text.");
+                            }
+                        },
                         ct).ConfigureAwait(false);
-                }
-                else if (_chatClient is VertexClientAdapter vertexAdapter)
-                {
-                    assistantDto = await vertexAdapter.GetAssistantServerMessageAsync(
-                        llmRequest,
-                        sessionDataDto.Id,
-                        sessionDataDto.CurrentGhostIdentity,
-                        clientMessageId,
-                        ct).ConfigureAwait(false);
+
+                    // After streaming path completes, return ack below using clientMessageId
+                    assistantDto = sessionDataDto.Messages.LastOrDefault(m => string.Equals(m.SemanticRole, "Assistant", StringComparison.OrdinalIgnoreCase));
                 }
                 else
                 {
-                    var chatResponse = await _chatClient.GetResponseAsync(llmRequest, ct).ConfigureAwait(false);
-                    assistantDto = CreateAssistantDto(sessionDataDto.Id, chatResponse.Content,
-                        sessionDataDto.CurrentGhostIdentity);
+                    // Non-streaming default path (unchanged)
+                    if (_chatClient is GeminiClientAdapter geminiAdapter)
+                    {
+                        assistantDto = await geminiAdapter.GetAssistantServerMessageAsync(
+                            llmRequest,
+                            sessionDataDto.Id,
+                            sessionDataDto.CurrentGhostIdentity,
+                            clientMessageId,
+                            ct).ConfigureAwait(false);
+                    }
+                    else if (_chatClient is VertexClientAdapter vertexAdapter)
+                    {
+                        assistantDto = await vertexAdapter.GetAssistantServerMessageAsync(
+                            llmRequest,
+                            sessionDataDto.Id,
+                            sessionDataDto.CurrentGhostIdentity,
+                            clientMessageId,
+                            ct).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        var chatResponse = await _chatClient.GetResponseAsync(llmRequest, ct).ConfigureAwait(false);
+                        assistantDto = CreateAssistantDto(sessionDataDto.Id, chatResponse.Content,
+                            sessionDataDto.CurrentGhostIdentity);
+                    }
                 }
-            }
+             }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Chat client call failed.");

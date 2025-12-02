@@ -27,7 +27,8 @@ namespace SovereignWorkshop.Chat.Adapters
         private readonly IConfiguration _config;
         private readonly string _clientName;
 
-        public LlamaServerAdapter(IHttpClientFactory httpFactory, ILogger<LlamaServerAdapter> logger, IConfiguration config, string clientName = "LlamaServer.Local")
+        public LlamaServerAdapter(IHttpClientFactory httpFactory, ILogger<LlamaServerAdapter> logger,
+            IConfiguration config, string clientName = "LlamaServer.Local")
         {
             _httpFactory = httpFactory ?? throw new ArgumentNullException(nameof(httpFactory));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -37,16 +38,21 @@ namespace SovereignWorkshop.Chat.Adapters
 
         private HttpClient Client => _httpFactory.CreateClient(_clientName);
 
-        public IReadOnlyDictionary<string, string> Attributes => new Dictionary<string, string> { { "Provider", "llama-server" } };
+        public IReadOnlyDictionary<string, string> Attributes =>
+            new Dictionary<string, string> { { "Provider", "llama-server" } };
 
-        public async Task<LLMResponse> GetResponseAsync(LLMRequest request, CancellationToken cancellationToken = default)
+        public async Task<LLMResponse> GetResponseAsync(LLMRequest request,
+            CancellationToken cancellationToken = default)
         {
             if (request == null) throw new ArgumentNullException(nameof(request));
 
             // Build a single prompt string: system + user/assistant lines
-            var system = request.History.FirstOrDefault(m => string.Equals(m.Role, "system", StringComparison.OrdinalIgnoreCase))?.Content ?? string.Empty;
-            var others = request.History.Where(m => !string.Equals(m.Role, "system", StringComparison.OrdinalIgnoreCase))
-                                        .Select(m => $"{(m.Role ?? "user").ToUpperInvariant()}: {m.Content}");
+            var system =
+                request.History.FirstOrDefault(m => string.Equals(m.Role, "system", StringComparison.OrdinalIgnoreCase))
+                    ?.Content ?? string.Empty;
+            var others = request.History
+                .Where(m => !string.Equals(m.Role, "system", StringComparison.OrdinalIgnoreCase))
+                .Select(m => $"{(m.Role ?? "user").ToUpperInvariant()}: {m.Content}");
             var prompt = (system + "\n\n" + string.Join("\n\n", others)).Trim();
 
             var p = request.ModelSettings?.Prompt;
@@ -61,7 +67,7 @@ namespace SovereignWorkshop.Chat.Adapters
             {
                 // Normalize roles: server expects "system", "user", "assistant", etc.
                 var role = (m.Role ?? "user").ToLowerInvariant();
-                
+
                 // Use a plain string for content (llama-server accepts a string or an array).
                 // Sending a nested object caused "Expected 'content' to be a string or an array" errors.
                 messages.Add(new Dictionary<string, object?>
@@ -82,7 +88,7 @@ namespace SovereignWorkshop.Chat.Adapters
 
             // Keep a fallback "prompt" for providers which still support that field (but primary payload is messages)
             body["prompt"] = prompt;
-            
+
             // Map reasoning / thinking preferences into llama-server parameters.
             // Prefer an explicit ReasoningEffort string if provided; otherwise derive from Thinking boolean.
             if (!string.IsNullOrWhiteSpace(p?.ReasoningEffort))
@@ -119,14 +125,16 @@ namespace SovereignWorkshop.Chat.Adapters
             }
 
             if (templateKwargs.Count > 0) body["chat_template_kwargs"] = templateKwargs;
-            
+
             // Optional fallback: if a provider/model requires explicit prompt tokens, prepend to system message.
             // Use Metadata["requires_think_token"] = "true" on configuration to enable this behavior.
-            if (p?.Metadata != null && p.Metadata.TryGetValue("requires_think_token", out var reqFlag) && reqFlag == "true" && p.Thinking.HasValue)
+            if (p?.Metadata != null && p.Metadata.TryGetValue("requires_think_token", out var reqFlag) &&
+                reqFlag == "true" && p.Thinking.HasValue)
             {
                 var token = p.Thinking.Value ? "/think" : "/no_think";
                 // Prepend to the first system message (if exists) or to a new system message at the beginning.
-                if (request.History != null && request.History.Count > 0 && string.Equals(request.History[0].Role, "system", StringComparison.OrdinalIgnoreCase))
+                if (request.History != null && request.History.Count > 0 && string.Equals(request.History[0].Role,
+                        "system", StringComparison.OrdinalIgnoreCase))
                 {
                     // mutate the first history item content (safe: LLMRequest usually built per-call)
                     request.History[0].Content = token + "\n" + request.History[0].Content;
@@ -151,14 +159,15 @@ namespace SovereignWorkshop.Chat.Adapters
             body["stop"] = p?.Stop;
             body["cache_prompt"] = false;
             body["slot_id"] = 0;
-            
-            
+
+
             // Include grammar if provided
             if (!string.IsNullOrWhiteSpace(p?.Grammar))
             {
                 body["grammar"] = p!.Grammar;
             }
-            else if (p?.Metadata != null && p.Metadata.TryGetValue("grammarPath", out var gp) && !string.IsNullOrWhiteSpace(gp))
+            else if (p?.Metadata != null && p.Metadata.TryGetValue("grammarPath", out var gp) &&
+                     !string.IsNullOrWhiteSpace(gp))
             {
                 try
                 {
@@ -174,7 +183,7 @@ namespace SovereignWorkshop.Chat.Adapters
 
             // Remove nulls to keep payload clean
             var pruned = body.Where(kv => kv.Value != null)
-                             .ToDictionary(kv => kv.Key, kv => kv.Value);
+                .ToDictionary(kv => kv.Key, kv => kv.Value);
 
             try
             {
@@ -341,12 +350,158 @@ namespace SovereignWorkshop.Chat.Adapters
         }
 
         // Simple heuristic token counter fallback
-        public Task<int> CountTokensForMessagesAsync(IEnumerable<ServerMessage> messages, string? conversationId, CancellationToken cancellationToken = default)
+        public Task<int> CountTokensForMessagesAsync(IEnumerable<ServerMessage> messages, string? conversationId,
+            CancellationToken cancellationToken = default)
         {
             if (messages == null) return Task.FromResult(0);
             var totalChars = messages.SelectMany(m => m.Contents).Sum(p => p.Text?.Length ?? 0);
             var estimated = (int)Math.Ceiling(totalChars / 4.0);
             return Task.FromResult(estimated);
+        }
+
+        // TODO: Convert to ILLMClient (LLMRequest, LLMResponse) to add streaming support?
+        /// <summary>
+        /// Streaming variant: opens an SSE stream to llama-server (stream=true) and invokes the provided callbacks
+        /// for each incremental chunk (onDelta). When the stream finishes, invokes onComplete with the final assembled text.
+        /// This method intentionally DOES NOT reference SignalR; it only reports tokens to caller via callbacks.
+        /// </summary>
+        public async Task StreamResponseAsync(
+            LLMRequest request,
+            Func<string, Task> onDelta,
+            Func<string, Task> onComplete,
+            CancellationToken cancellationToken = default)
+        {
+            if (request == null) throw new ArgumentNullException(nameof(request));
+            if (onDelta == null) throw new ArgumentNullException(nameof(onDelta));
+            if (onComplete == null) throw new ArgumentNullException(nameof(onComplete));
+
+            var p = request.ModelSettings?.Prompt;
+
+            // Build messages array similar to GetResponseAsync (string content)
+            var messages = new List<Dictionary<string, object?>>();
+            foreach (var m in request.History)
+            {
+                var role = (m.Role ?? "user").ToLowerInvariant();
+                messages.Add(new Dictionary<string, object?>
+                    { { "role", role }, { "content", m.Content ?? string.Empty } });
+            }
+
+            var body = new Dictionary<string, object?>
+            {
+                ["messages"] = messages,
+                ["model"] = p?.Metadata != null && p.Metadata.TryGetValue("model", out var md)
+                    ? md
+                    : _config["LlamaServer:Local:ChatModel"],
+                ["temperature"] = p?.Temperature,
+                ["top_p"] = p?.TopP,
+                ["top_k"] = p?.TopK,
+                ["max_tokens"] = p?.NumPredict ?? p?.MaxTokens,
+                ["stream"] = true, // streaming request
+                ["stop"] = p?.Stop
+            };
+
+            // Prune nulls
+            var pruned = body.Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => kv.Value);
+
+            // Send request with ResponseHeadersRead to begin streaming
+            var endpoint = "/v1/chat/completions";
+            using var req = new HttpRequestMessage(HttpMethod.Post, endpoint)
+            {
+                Content = JsonContent.Create(pruned,
+                    options: new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase })
+            };
+
+            using var resp = await Client.SendAsync(req, HttpCompletionOption.ResponseHeadersRead, cancellationToken)
+                .ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode)
+            {
+                var err = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                throw new InvalidOperationException($"Streaming request failed: {resp.StatusCode} - {err}");
+            }
+
+            // Read SSE stream lines
+            using var stream = await resp.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            using var reader = new System.IO.StreamReader(stream);
+
+            var accumulated = new System.Text.StringBuilder();
+            // SSE frames: lines that start with "data: " contain JSON payloads. Final sentinel may be "[DONE]".
+            while (!reader.EndOfStream && !cancellationToken.IsCancellationRequested)
+            {
+                var line = await reader.ReadLineAsync().ConfigureAwait(false);
+                if (line == null) break;
+                line = line.Trim();
+                if (string.IsNullOrEmpty(line)) continue;
+
+                // typical SSE: "data: { ...json... }"
+                if (line.StartsWith("data:"))
+                {
+                    var payload = line.Length > 5 ? line.Substring(5).Trim() : string.Empty;
+                    if (string.IsNullOrEmpty(payload)) continue;
+                    // Some servers send "[DONE]" to signal end
+                    if (payload == "[DONE]") break;
+
+                    try
+                    {
+                        using var doc = JsonDocument.Parse(payload);
+                        var root = doc.RootElement;
+                        // Try common streaming shapes
+                        string? deltaText = null;
+                        if (root.TryGetProperty("choices", out var choices) &&
+                            choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() > 0)
+                        {
+                            var first = choices[0];
+                            if (first.TryGetProperty("delta", out var delta) && delta.ValueKind == JsonValueKind.Object)
+                            {
+                                if (delta.TryGetProperty("content", out var dcontent) &&
+                                    dcontent.ValueKind == JsonValueKind.String)
+                                {
+                                    deltaText = dcontent.GetString();
+                                }
+                            }
+
+                            // fallback: choices[0].message.content (sometimes used in full events)
+                            if (deltaText == null && first.TryGetProperty("message", out var message) &&
+                                message.ValueKind == JsonValueKind.Object)
+                            {
+                                if (message.TryGetProperty("content", out var msgContent) &&
+                                    msgContent.ValueKind == JsonValueKind.String)
+                                {
+                                    deltaText = msgContent.GetString();
+                                }
+                            }
+                        }
+
+                        // another variant: outputs[0].delta.content
+                        if (deltaText == null && root.TryGetProperty("outputs", out var outputs) &&
+                            outputs.ValueKind == JsonValueKind.Array && outputs.GetArrayLength() > 0)
+                        {
+                            var out0 = outputs[0];
+                            if (out0.TryGetProperty("delta", out var outDelta) &&
+                                outDelta.ValueKind == JsonValueKind.Object)
+                            {
+                                if (outDelta.TryGetProperty("content", out var oc) &&
+                                    oc.ValueKind == JsonValueKind.String)
+                                    deltaText = oc.GetString();
+                            }
+                        }
+
+                        if (!string.IsNullOrEmpty(deltaText))
+                        {
+                            // accumulate and notify caller
+                            accumulated.Append(deltaText);
+                            await onDelta(deltaText).ConfigureAwait(false);
+                        }
+                    }
+                    catch (JsonException)
+                    {
+                        // ignore parse errors for non-JSON SSE payloads
+                    }
+                }
+            }
+
+            // On finish, deliver assembled text
+            var final = accumulated.ToString();
+            await onComplete(final).ConfigureAwait(false);
         }
     }
 }
