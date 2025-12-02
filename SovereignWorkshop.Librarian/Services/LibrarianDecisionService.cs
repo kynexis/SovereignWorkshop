@@ -205,7 +205,7 @@ namespace SovereignWorkshop.Librarian.Services
                 // Force synchronous single response (no streaming) for easier parsing and storage.
                 stream = false,
                 // Keep the call short: we only need reasoning + structured decision
-                max_tokens = 512,
+                max_tokens = 1024,
                 temperature = 0.2,
                 grammar = _cachedGrammarText,
                 slot_id = 0,
@@ -532,12 +532,12 @@ namespace SovereignWorkshop.Librarian.Services
 
         private string BuildPrompt(string canonical, string neighbors)
         {
-            // Prefer an external prompt file (Docs/LibrarianDecisionPrompt.md) with explicit tokens:
+            // Prefer an external prompt file (Docs/LibrarianDecisionPrompt.txt) with explicit tokens:
             // {{CANONICAL}} and {{NEIGHBORS}}. If file is missing, fall back to the inline prompt.
             try
             {
                 var contentRoot = _env.ContentRootPath ?? AppContext.BaseDirectory;
-                var promptPath = Path.Combine(contentRoot, "Docs", "LibrarianDecisionPrompt.md");
+                var promptPath = _cfg.GetValue<string>("Librarian:PromptPath") ?? Path.Combine(contentRoot, "Docs/LibrarianDecisionPrompt.txt");
                 if (File.Exists(promptPath))
                 {
                     // If explicit tokens present, replace them.

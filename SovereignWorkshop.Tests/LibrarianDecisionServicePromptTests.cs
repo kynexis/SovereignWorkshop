@@ -69,7 +69,7 @@ namespace SovereignWorkshop.Tests
         [Fact]
         public async Task BuildPrompt_ReplacesTokensInExternalMd()
         {
-            // Prepare a temporary content root with a Docs/LibrarianDecisionPrompt.md containing tokens.
+            // Prepare a temporary content root with a Docs/LibrarianDecisionPrompt.txt containing tokens.
             var tempRoot = Path.Combine(Path.GetTempPath(), "librarian_prompt_test_" + Guid.NewGuid().ToString("N"));
             Directory.CreateDirectory(tempRoot);
             var docsDir = Path.Combine(tempRoot, "Docs");
@@ -86,7 +86,7 @@ Matches:
 
 End.
 ";
-            var promptPath = Path.Combine(docsDir, "LibrarianDecisionPrompt.md");
+            var promptPath = Path.Combine(docsDir, "LibrarianDecisionPrompt.txt");
             await File.WriteAllTextAsync(promptPath, md);
 
             // Minimal in-memory DB context (we won't use it, but constructor requires it)
