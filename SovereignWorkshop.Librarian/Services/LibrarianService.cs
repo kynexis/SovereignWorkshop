@@ -17,9 +17,11 @@ namespace SovereignWorkshop.Librarian.Services
         private readonly IConfiguration _configuration;
         private readonly LibrarianRepository _repo;
         private readonly IChunker _chunker;
+
         private readonly int _layer1ChunkCheckLimit;
+
         // In-memory cache for collectionName -> collectionId (UUID). Avoids repeated GetOrCreate calls.
-        private readonly ConcurrentDictionary<string, string> _collectionIdCache = 
+        private readonly ConcurrentDictionary<string, string> _collectionIdCache =
             new(StringComparer.OrdinalIgnoreCase);
 
         // Recent intake decisions (kept in-memory for diagnostics)
@@ -58,9 +60,10 @@ namespace SovereignWorkshop.Librarian.Services
             _baseBackoffMs = _configuration.GetValue<int?>("Librarian:BaseBackoffMs") ?? 200;
             _embeddingBatchSize = _configuration.GetValue<int?>("Librarian:EmbeddingBatchSize") ?? 100;
             _layer1ChunkCheckLimit = _configuration.GetValue<int?>("Librarian:Layer1ChunkCheckLimit") ?? 10;
-            _defaultCollectionName = _configuration.GetValue<string?>("Librarian:DefaultCollectionName") ?? "DefaultCollection";
+            _defaultCollectionName = _configuration.GetValue<string?>("Librarian:DefaultCollectionName") ??
+                                     "DefaultCollection";
         }
-        
+
         /// <summary>
         /// Warm the in-memory collection id cache by listing collections from Chroma and recording their ids.
         /// Safe to call at startup; logs warnings on failure.
@@ -90,14 +93,16 @@ namespace SovereignWorkshop.Librarian.Services
                     }
                 }
 
-                _logger.LogInformation("Warmed Chroma collection cache with {Count} entries.", _collectionIdCache.Count);
+                _logger.LogInformation("Warmed Chroma collection cache with {Count} entries.",
+                    _collectionIdCache.Count);
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Failed to warm Chroma collection cache at startup; continuing without pre-warmed cache.");
+                _logger.LogWarning(ex,
+                    "Failed to warm Chroma collection cache at startup; continuing without pre-warmed cache.");
             }
         }
-        
+
         // Public admin method to re-chunk & embed a specific RevelationItem immediately.
         public async Task RechunkRevelationAsync(Guid revelationItemId, CancellationToken cancellationToken = default)
         {
@@ -109,10 +114,12 @@ namespace SovereignWorkshop.Librarian.Services
             }
 
             var collectionName = rev.Part?.Book?.Title ?? "Imported";
-            var candidates = _chunker.Chunk(rev.CanonicalText ?? string.Empty, collectionName, rev.Part?.Book?.Id, rev.PartId).ToList();
+            var candidates = _chunker
+                .Chunk(rev.CanonicalText ?? string.Empty, collectionName, rev.Part?.Book?.Id, rev.PartId).ToList();
             if (!candidates.Any())
             {
-                _logger.LogInformation("RechunkRevelationAsync: no chunks produced for RevelationItem {Id}.", revelationItemId);
+                _logger.LogInformation("RechunkRevelationAsync: no chunks produced for RevelationItem {Id}.",
+                    revelationItemId);
                 return;
             }
 
@@ -403,7 +410,8 @@ namespace SovereignWorkshop.Librarian.Services
                         continue;
                     }
 
-                    _logger.LogDebug("ProcessQueueAsync: dequeued item. CollectionName='{CollectionName}', SourceId='{SourceId}', SummaryCandidateLength={SumLen}",
+                    _logger.LogDebug(
+                        "ProcessQueueAsync: dequeued item. CollectionName='{CollectionName}', SourceId='{SourceId}', SummaryCandidateLength={SumLen}",
                         item.CollectionName ?? "<null>",
                         item.SourceId ?? "<null>",
                         item.SummaryCandidate?.Length ?? 0);
@@ -417,20 +425,26 @@ namespace SovereignWorkshop.Librarian.Services
                     {
                         try
                         {
-                            rev = await _repo.GetRevelationItemAsync(canonicalId, cancellationToken).ConfigureAwait(false);
+                            rev = await _repo.GetRevelationItemAsync(canonicalId, cancellationToken)
+                                .ConfigureAwait(false);
                             if (rev != null && !string.IsNullOrWhiteSpace(rev.CanonicalText))
                             {
                                 canonicalText = rev.CanonicalText;
-                                _logger.LogDebug("ProcessQueueAsync: loaded canonical text for RevelationItem {Id}", canonicalId);
+                                _logger.LogDebug("ProcessQueueAsync: loaded canonical text for RevelationItem {Id}",
+                                    canonicalId);
                             }
                             else
                             {
-                                _logger.LogWarning("ProcessQueueAsync: RevelationItem {Id} exists but has no canonical text; falling back to SummaryCandidate.", canonicalId);
+                                _logger.LogWarning(
+                                    "ProcessQueueAsync: RevelationItem {Id} exists but has no canonical text; falling back to SummaryCandidate.",
+                                    canonicalId);
                             }
                         }
                         catch (Exception ex)
                         {
-                            _logger.LogWarning(ex, "ProcessQueueAsync: failed to load RevelationItem {Id}; falling back to SummaryCandidate.", canonicalId);
+                            _logger.LogWarning(ex,
+                                "ProcessQueueAsync: failed to load RevelationItem {Id}; falling back to SummaryCandidate.",
+                                canonicalId);
                         }
                     }
 
@@ -440,63 +454,39 @@ namespace SovereignWorkshop.Librarian.Services
                     {
                         try
                         {
-                            var collectionName = item.CollectionName ?? rev.Part?.Book?.Title ?? "Imported";
-                            var candidates = _chunker
-                                .Chunk(canonicalText, collectionName, rev.Part?.Book?.Id, rev.PartId).ToList();
-                            if (candidates.Any())
+                            // If the RevelationItem already has chunks persisted (e.g. migration/structured intake),
+                            // skip re-chunking here to avoid creating duplicate chunk rows with different ids.
+                            var existingChunksForRev = await _repo.GetChunksForRevelationAsync(rev.Id, cancellationToken).ConfigureAwait(false);
+                            if (existingChunksForRev != null && existingChunksForRev.Count > 0)
                             {
-                                var chunks = candidates.Select(c => new Data.Chunk
-                                {
-                                    Id = c.Id,
-                                    RevelationItemId = rev.Id,
-                                    PartId = rev.PartId,
-                                    BookId = rev.Part?.Book?.Id,
-                                    CollectionName = c.CollectionName,
-                                    ChunkType = c.ChunkType,
-                                    SequenceInParent = c.SequenceInParent,
-                                    Text = c.Text,
-                                    Title = c.Title,
-                                    SourceHash = c.SourceHash,
-                                    Version = 1,
-                                    CreatedUtc = DateTime.UtcNow,
-                                    UpdatedUtc = DateTime.UtcNow
-                                }).ToList();
+                                _logger.LogDebug(
+                                    "ProcessQueueAsync: RevelationItem {Id} already has {Count} chunk(s) persisted; skipping re-chunk to avoid duplicates.",
+                                    rev.Id, existingChunksForRev.Count);
 
-                                var persisted = await _repo.AddChunksAsync(chunks, cancellationToken)
-                                    .ConfigureAwait(false);
-                                RecordIntakeDecision(
-                                    $"Intake processing: created {persisted.Count} chunks for RevelationItem {rev.Id}");
+                                // Mark that chunks are present so later single-document upsert is skipped.
+                                chunksUpserted = true;
 
-                                // Run Layer1: quick embedding+Chroma query to decide whether to skip, enqueue L2, or accept (defer final upsert).
+                                // Even if chunks exist, still run Layer1 relevance check and enqueue Layer2 decision when appropriate.
                                 try
                                 {
-                                    var targetCollectionName = persisted.FirstOrDefault()?.CollectionName ??
-                                                               _defaultCollectionName;
-
-                                    // Build embedding for canonical text (or use first chunk text if preferred)
-                                    var embedInput = (rev.CanonicalText ??
-                                                      persisted.FirstOrDefault()?.Text ?? string.Empty);
+                                    var targetCollectionName = item.CollectionName ?? existingChunksForRev.FirstOrDefault()?.CollectionName ?? _defaultCollectionName;
+                                    var embedInput = rev.CanonicalText ?? existingChunksForRev.FirstOrDefault()?.Text ?? string.Empty;
                                     var emb = await _embeddingProvider
-                                        .GenerateEmbeddingsAsync(new[] { embedInput }, EmbeddingType.Query,
-                                            cancellationToken).ConfigureAwait(false);
+                                        .GenerateEmbeddingsAsync(new[] { embedInput }, EmbeddingType.Query, cancellationToken)
+                                        .ConfigureAwait(false);
                                     var qvec = emb?.FirstOrDefault().ToArray() ?? Array.Empty<float>();
                                     double maxRel = 0.0;
 
                                     if (qvec.Length > 0)
                                     {
-                                        // Query existing vectors in Chroma for nearest neighbors
                                         try
                                         {
-                                            var chromaColl = await _chroma
-                                                .GetOrCreateCollectionAsync(targetCollectionName, cancellationToken)
-                                                .ConfigureAwait(false);
+                                            var chromaColl = await _chroma.GetOrCreateCollectionAsync(targetCollectionName, cancellationToken).ConfigureAwait(false);
                                             var collectionId = chromaColl?.Id;
                                             if (!string.IsNullOrWhiteSpace(collectionId))
                                             {
-                                                var qres = await _chroma.QueryEmbeddingsAsync(collectionId, qvec,
-                                                    _queryTopK, null, cancellationToken).ConfigureAwait(false);
-                                                if (qres?.Distances != null && qres.Distances.Count > 0 &&
-                                                    qres.Distances[0].Count > 0)
+                                                var qres = await _chroma.QueryEmbeddingsAsync(collectionId, qvec, _queryTopK, null, cancellationToken).ConfigureAwait(false);
+                                                if (qres?.Distances != null && qres.Distances.Count > 0 && qres.Distances[0].Count > 0)
                                                 {
                                                     var dists = qres.Distances[0].ToArray();
                                                     var maxDist = dists.Max();
@@ -509,62 +499,146 @@ namespace SovereignWorkshop.Librarian.Services
                                                     {
                                                         relevances = dists.Select(d => 1.0 - (double)d).ToArray();
                                                     }
-
                                                     maxRel = relevances.Length > 0 ? relevances.Max() : 0.0;
                                                 }
                                             }
                                         }
                                         catch (Exception qex)
                                         {
-                                            _logger.LogDebug(qex, "Layer1: Chroma query failed for RevelationItem {Id}",
-                                                rev.Id);
-                                            // If query failed, treat as unclear and enqueue L2 to be safe.
+                                            _logger.LogDebug(qex, "Layer1 (existing chunks): Chroma query failed for RevelationItem {Id}", rev.Id);
                                             maxRel = -1.0;
                                         }
                                     }
 
                                     var threshold = _minRelevance;
                                     var lowerBound = Math.Max(0.0, threshold - _decisionMargin);
-
                                     if (maxRel >= threshold)
                                     {
-                                        // Clearly duplicate — skip further action
-                                        var skipMsg =
-                                            $"Layer1 skip: RevelationItem {rev.Id} appears duplicate in collection {targetCollectionName} (maxRel={maxRel:F3})";
+                                        var skipMsg = $"Layer1 skip (existing chunks): RevelationItem {rev.Id} appears duplicate in collection {targetCollectionName} (maxRel={maxRel:F3})";
                                         _logger.LogInformation(skipMsg);
                                         RecordIntakeDecision(skipMsg);
                                     }
                                     else
                                     {
-                                        // Either borderline or clearly novel — enqueue Layer2 decision (DecisionService will decide and, if Accept, call vector-store)
-                                        var dr = new DecisionRequest(rev.Id, rev.CanonicalText ?? string.Empty,
-                                            targetCollectionName);
-                                        await _decisionQueue.Writer.WriteAsync(dr, cancellationToken)
-                                            .ConfigureAwait(false);
-                                        RecordIntakeDecision(
-                                            $"Layer1 enqueued Layer2 decision for RevelationItem {rev.Id} (maxRel={maxRel:F3})");
+                                        var dr = new DecisionRequest(rev.Id, rev.CanonicalText ?? string.Empty, targetCollectionName);
+                                        await _decisionQueue.Writer.WriteAsync(dr, cancellationToken).ConfigureAwait(false);
+                                        RecordIntakeDecision($"Layer1 (existing chunks) enqueued Layer2 decision for RevelationItem {rev.Id} (maxRel={maxRel:F3})");
                                     }
                                 }
-                                catch (Exception exLayer1)
+                                catch (Exception exExistingLayer1)
                                 {
-                                    _logger.LogError(exLayer1,
-                                        "Layer1 processing failed for RevelationItem {Id}; enqueuing Layer2 as fallback",
-                                        rev.Id);
-                                    // Fallback: enqueue Layer2 so human/LLM can decide
-                                    var drFallback = new DecisionRequest(rev.Id, rev.CanonicalText ?? string.Empty,
-                                        persisted.FirstOrDefault()?.CollectionName ?? _defaultCollectionName);
-                                    await _decisionQueue.Writer.WriteAsync(drFallback, cancellationToken)
-                                        .ConfigureAwait(false);
-                                    RecordIntakeDecision(
-                                        $"Layer1 fallback: enqueued Layer2 decision for RevelationItem {rev.Id}");
+                                    _logger.LogError(exExistingLayer1, "Layer1 (existing chunks) failed for RevelationItem {Id}; enqueuing Layer2 as fallback", rev.Id);
+                                    var drFallback = new DecisionRequest(rev.Id, rev.CanonicalText ?? string.Empty, existingChunksForRev.FirstOrDefault()?.CollectionName ?? _defaultCollectionName);
+                                    await _decisionQueue.Writer.WriteAsync(drFallback, cancellationToken).ConfigureAwait(false);
+                                    RecordIntakeDecision($"Layer1 fallback (existing chunks): enqueued Layer2 decision for RevelationItem {rev.Id}");
+                                }
+
+                                // Skip re-chunking because chunks already exist.
+                            }
+                            else
+                            {
+                                // Only perform chunking if we didn't detect existing chunk rows
+                                var collectionName = item.CollectionName ?? rev.Part?.Book?.Title ?? "Imported";
+                                var candidates = _chunker.Chunk(canonicalText, collectionName, rev.Part?.Book?.Id, rev.PartId).ToList();
+                                if (candidates.Any())
+                                {
+                                    var chunks = candidates.Select(c => new Data.Chunk
+                                    {
+                                        Id = c.Id,
+                                        RevelationItemId = rev.Id,
+                                        PartId = rev.PartId,
+                                        BookId = rev.Part?.Book?.Id,
+                                        CollectionName = c.CollectionName,
+                                        ChunkType = c.ChunkType,
+                                        SequenceInParent = c.SequenceInParent,
+                                        Text = c.Text,
+                                        Title = c.Title,
+                                        SourceHash = c.SourceHash,
+                                        Version = 1,
+                                        CreatedUtc = DateTime.UtcNow,
+                                        UpdatedUtc = DateTime.UtcNow
+                                    }).ToList();
+
+                                    var persisted = await _repo.AddChunksAsync(chunks, cancellationToken).ConfigureAwait(false);
+                                    RecordIntakeDecision($"Intake processing: created {persisted.Count} chunks for RevelationItem {rev.Id}");
+
+                                    // Mark that we created chunk-level rows so the later single-document upsert is skipped.
+                                    if (persisted != null && persisted.Count > 0)
+                                    {
+                                        chunksUpserted = true;
+                                    }
+
+                                    // Run Layer1 for newly created chunks (existing Layer1 logic preserved)
+                                    try
+                                    {
+                                        var targetCollectionName = persisted.FirstOrDefault()?.CollectionName ?? _defaultCollectionName;
+                                        var embedInput = (rev.CanonicalText ?? persisted.FirstOrDefault()?.Text) ?? string.Empty;
+                                        var emb = await _embeddingProvider.GenerateEmbeddingsAsync(new[] { embedInput }, EmbeddingType.Query, cancellationToken).ConfigureAwait(false);
+                                        var qvec = emb?.FirstOrDefault().ToArray() ?? Array.Empty<float>();
+                                        double maxRel = 0.0;
+
+                                        if (qvec.Length > 0)
+                                        {
+                                            try
+                                            {
+                                                var chromaColl = await _chroma.GetOrCreateCollectionAsync(targetCollectionName, cancellationToken).ConfigureAwait(false);
+                                                var collectionId = chromaColl?.Id;
+                                                if (!string.IsNullOrWhiteSpace(collectionId))
+                                                {
+                                                    var qres = await _chroma.QueryEmbeddingsAsync(collectionId, qvec, _queryTopK, null, cancellationToken).ConfigureAwait(false);
+                                                    if (qres?.Distances != null && qres.Distances.Count > 0 && qres.Distances[0].Count > 0)
+                                                    {
+                                                        var dists = qres.Distances[0].ToArray();
+                                                        var maxDist = dists.Max();
+                                                        double[] relevances;
+                                                        if (maxDist > 0.5)
+                                                        {
+                                                            relevances = dists.Select(d => (double)d).ToArray();
+                                                        }
+                                                        else
+                                                        {
+                                                            relevances = dists.Select(d => 1.0 - (double)d).ToArray();
+                                                        }
+                                                        maxRel = relevances.Length > 0 ? relevances.Max() : 0.0;
+                                                    }
+                                                }
+                                            }
+                                            catch (Exception qex)
+                                            {
+                                                _logger.LogDebug(qex, "Layer1: Chroma query failed for RevelationItem {Id}", rev.Id);
+                                                maxRel = -1.0;
+                                            }
+                                        }
+
+                                        var threshold = _minRelevance;
+                                        var lowerBound = Math.Max(0.0, threshold - _decisionMargin);
+
+                                        if (maxRel >= threshold)
+                                        {
+                                            var skipMsg = $"Layer1 skip: RevelationItem {rev.Id} appears duplicate in collection {targetCollectionName} (maxRel={maxRel:F3})";
+                                            _logger.LogInformation(skipMsg);
+                                            RecordIntakeDecision(skipMsg);
+                                        }
+                                        else
+                                        {
+                                            var dr = new DecisionRequest(rev.Id, rev.CanonicalText ?? string.Empty, targetCollectionName);
+                                            await _decisionQueue.Writer.WriteAsync(dr, cancellationToken).ConfigureAwait(false);
+                                            RecordIntakeDecision($"Layer1 enqueued Layer2 decision for RevelationItem {rev.Id} (maxRel={maxRel:F3})");
+                                        }
+                                    }
+                                    catch (Exception exLayer1)
+                                    {
+                                        _logger.LogError(exLayer1, "Layer1 processing failed for RevelationItem {Id}; enqueuing Layer2 as fallback", rev.Id);
+                                        var drFallback = new DecisionRequest(rev.Id, rev.CanonicalText ?? string.Empty, persisted.FirstOrDefault()?.CollectionName ?? _defaultCollectionName);
+                                        await _decisionQueue.Writer.WriteAsync(drFallback, cancellationToken).ConfigureAwait(false);
+                                        RecordIntakeDecision($"Layer1 fallback: enqueued Layer2 decision for RevelationItem {rev.Id}");
+                                    }
                                 }
                             }
                         }
                         catch (Exception ex)
                         {
-                            _logger.LogError(ex,
-                                "ProcessQueueAsync: chunking or persistence failed for RevelationItem {Id}",
-                                rev.Id);
+                            _logger.LogError(ex, "ProcessQueueAsync: chunking or persistence failed for RevelationItem {Id}", rev.Id);
                         }
                     }
 
@@ -572,7 +646,9 @@ namespace SovereignWorkshop.Librarian.Services
                     // If chunks were created & upserted above, SKIP the single canonical upsert to avoid duplicate records.
                     if (chunksUpserted)
                     {
-                        _logger.LogDebug("Skipping canonical single-item upsert because chunk-level upserts were performed for RevelationItem {Id}", rev?.Id);
+                        _logger.LogDebug(
+                            "Skipping canonical single-item upsert because chunk-level upserts were performed for RevelationItem {Id}",
+                            rev?.Id);
                         // continue processing next intake item — do not run the single-document upsert below.
                         continue;
                     }
@@ -586,7 +662,9 @@ namespace SovereignWorkshop.Librarian.Services
 
                     if (vec.Length == 0)
                     {
-                        _logger.LogWarning("Intake processing: no embedding generated for item with SourceId={SourceId}; skipping.", item.SourceId);
+                        _logger.LogWarning(
+                            "Intake processing: no embedding generated for item with SourceId={SourceId}; skipping.",
+                            item.SourceId);
                         continue;
                     }
 
@@ -597,7 +675,8 @@ namespace SovereignWorkshop.Librarian.Services
                         foreach (var v in vec) norm += (double)v * v;
                         norm = Math.Sqrt(norm);
                         var preview = string.Join(",", vec.Take(8).Select(f => f.ToString("F6")));
-                        _logger.LogDebug("Embedding debug: SourceId={SourceId}, vecLen={Len}, norm={Norm:F6}, preview=[{Preview}]",
+                        _logger.LogDebug(
+                            "Embedding debug: SourceId={SourceId}, vecLen={Len}, norm={Norm:F6}, preview=[{Preview}]",
                             item.SourceId, vec.Length, norm, preview);
                     }
                     catch (Exception dbgEx)
@@ -608,7 +687,9 @@ namespace SovereignWorkshop.Librarian.Services
 
                     if (string.IsNullOrWhiteSpace(item.CollectionName))
                     {
-                        _logger.LogWarning("Intake processing: no collection name specified for SourceId={SourceId}; skipping upsert.", item.SourceId);
+                        _logger.LogWarning(
+                            "Intake processing: no collection name specified for SourceId={SourceId}; skipping upsert.",
+                            item.SourceId);
                         continue;
                     }
 
@@ -619,10 +700,14 @@ namespace SovereignWorkshop.Librarian.Services
                         try
                         {
                             // Ensure collection exists and get its id
-                            var collection = await _chroma.GetOrCreateCollectionAsync(item.CollectionName, cancellationToken).ConfigureAwait(false);
+                            var collection = await _chroma
+                                .GetOrCreateCollectionAsync(item.CollectionName, cancellationToken)
+                                .ConfigureAwait(false);
                             if (collection == null || string.IsNullOrWhiteSpace(collection.Id))
                             {
-                                _logger.LogWarning("Intake processing: could not get or create Chroma collection '{CollectionName}'.", item.CollectionName);
+                                _logger.LogWarning(
+                                    "Intake processing: could not get or create Chroma collection '{CollectionName}'.",
+                                    item.CollectionName);
                                 break;
                             }
 
@@ -633,39 +718,54 @@ namespace SovereignWorkshop.Librarian.Services
                             ChromaClient.ChromaQueryResult? queryResult = null;
                             try
                             {
-                                queryResult = await _chroma.QueryEmbeddingsAsync(collectionId, vec, usedTopK, null, cancellationToken).ConfigureAwait(false);
+                                queryResult = await _chroma
+                                    .QueryEmbeddingsAsync(collectionId, vec, usedTopK, null, cancellationToken)
+                                    .ConfigureAwait(false);
                             }
                             catch (Exception qex)
                             {
-                                _logger.LogWarning(qex, "Intake processing: Chroma query failed for collection {CollectionId} on attempt {Attempt}.", collectionId, attempt);
+                                _logger.LogWarning(qex,
+                                    "Intake processing: Chroma query failed for collection {CollectionId} on attempt {Attempt}.",
+                                    collectionId, attempt);
                                 throw;
                             }
-                            
+
                             // Debug: log raw distances and top result metadata text for inspection
                             try
                             {
-                                if (queryResult?.Metadatas != null && queryResult.Metadatas.Count > 0 && queryResult.Metadatas[0].Count > 0)
+                                if (queryResult?.Metadatas != null && queryResult.Metadatas.Count > 0 &&
+                                    queryResult.Metadatas[0].Count > 0)
                                 {
                                     // Attempt to stringify metadata for the top-1 result if available
                                     var meta0 = queryResult.Metadatas[0][0];
-                                    string metaText = meta0 is IDictionary<string, object> md && md.TryGetValue("text", out var t) ? (t?.ToString() ?? "") : JsonSerializer.Serialize(meta0);
-                                    _logger.LogDebug("Chroma debug: Top metadata text (idx0) for collection {Collection}: {MetaPreview}", item.CollectionName, metaText.Length > 300 ? metaText.Substring(0, 300) + "..." : metaText);
+                                    string metaText =
+                                        meta0 is IDictionary<string, object> md && md.TryGetValue("text", out var t)
+                                            ? (t?.ToString() ?? "")
+                                            : JsonSerializer.Serialize(meta0);
+                                    _logger.LogDebug(
+                                        "Chroma debug: Top metadata text (idx0) for collection {Collection}: {MetaPreview}",
+                                        item.CollectionName,
+                                        metaText.Length > 300 ? metaText.Substring(0, 300) + "..." : metaText);
                                 }
                             }
                             catch (Exception dbgEx)
                             {
-                                _logger.LogDebug(dbgEx, "Chroma metadata debug failed for collection {Collection}", item.CollectionName);
+                                _logger.LogDebug(dbgEx, "Chroma metadata debug failed for collection {Collection}",
+                                    item.CollectionName);
                             }
                             // End debug logging
 
                             // Compute max relevance across returned distances (handle whether Chroma returned
                             // distances or similarities).
                             double maxRelevance = 0.0;
-                            if (queryResult?.Distances != null && queryResult.Distances.Count > 0 && queryResult.Distances[0].Count > 0)
+                            if (queryResult?.Distances != null && queryResult.Distances.Count > 0 &&
+                                queryResult.Distances[0].Count > 0)
                             {
                                 var dists = queryResult.Distances[0].ToArray();
                                 // Log raw distances for debugging
-                                _logger.LogDebug("Chroma debug: raw distances for collection {Collection}: {DistancesRaw}", item.CollectionName, string.Join(",", dists.Select(d => d.ToString("F6"))));
+                                _logger.LogDebug(
+                                    "Chroma debug: raw distances for collection {Collection}: {DistancesRaw}",
+                                    item.CollectionName, string.Join(",", dists.Select(d => d.ToString("F6"))));
 
                                 // Heuristic: if distances look like "similarities" (values high near 1.0),
                                 // use them directly as relevance. Otherwise treat as distances and compute 1 - d.
@@ -676,24 +776,30 @@ namespace SovereignWorkshop.Librarian.Services
                                 {
                                     // Chroma returned similarities (higher is more similar)
                                     relevances = dists.Select(d => (double)d).ToArray();
-                                    _logger.LogDebug("Chroma debug: interpreting returned numbers as similarities (max={Max})", maxDist);
+                                    _logger.LogDebug(
+                                        "Chroma debug: interpreting returned numbers as similarities (max={Max})",
+                                        maxDist);
                                 }
                                 else
                                 {
                                     // Chroma returned distances (lower = more similar), convert to relevance
                                     relevances = dists.Select(d => 1.0 - (double)d).ToArray();
-                                    _logger.LogDebug("Chroma debug: interpreting returned numbers as distances (max={Max}); converting with 1.0 - distance", maxDist);
+                                    _logger.LogDebug(
+                                        "Chroma debug: interpreting returned numbers as distances (max={Max}); converting with 1.0 - distance",
+                                        maxDist);
                                 }
 
                                 maxRelevance = relevances.Max();
-                                _logger.LogDebug("Chroma query distances for collection {Collection}: {Distances}. Computed relevances: {Relevances}. MaxRelevance={Max}",
+                                _logger.LogDebug(
+                                    "Chroma query distances for collection {Collection}: {Distances}. Computed relevances: {Relevances}. MaxRelevance={Max}",
                                     item.CollectionName, string.Join(",", dists.Select(d => d.ToString("F6"))),
                                     string.Join(",", relevances.Select(r => r.ToString("F6"))),
                                     maxRelevance);
                             }
                             else
                             {
-                                _logger.LogDebug("Chroma query returned no distances for collection {Collection}.", item.CollectionName);
+                                _logger.LogDebug("Chroma query returned no distances for collection {Collection}.",
+                                    item.CollectionName);
                             }
 
                             // Decide threshold from configuration
@@ -773,17 +879,21 @@ namespace SovereignWorkshop.Librarian.Services
                         }
                         catch (Exception ex)
                         {
-                            _logger.LogError(ex, "Intake processing attempt {Attempt} failed for SourceId={SourceId}.", attempt, item.SourceId);
+                            _logger.LogError(ex, "Intake processing attempt {Attempt} failed for SourceId={SourceId}.",
+                                attempt, item.SourceId);
                             if (attempt >= _retryCount)
                             {
-                                _logger.LogError("Intake processing: exhausted retries for SourceId={SourceId}; dropping item.", item.SourceId);
+                                _logger.LogError(
+                                    "Intake processing: exhausted retries for SourceId={SourceId}; dropping item.",
+                                    item.SourceId);
                                 break;
                             }
 
                             var backoff = _baseBackoffMs * Math.Pow(2, attempt - 1);
                             var jitter = new Random().Next(0, (int)backoff);
                             var delayMs = (int)backoff + jitter;
-                            _logger.LogInformation("Intake processing: retrying after {Delay}ms (attempt {Attempt}).", delayMs, attempt + 1);
+                            _logger.LogInformation("Intake processing: retrying after {Delay}ms (attempt {Attempt}).",
+                                delayMs, attempt + 1);
                             await Task.Delay(delayMs, cancellationToken).ConfigureAwait(false);
                         }
                     }
@@ -800,10 +910,11 @@ namespace SovereignWorkshop.Librarian.Services
                 }
             }
         }
-        
+
         // Bulk embed all chunks for a collection using DB paging and embedding batches.
         // This avoids many small requests when seeding; call this once after a big seed.
-        public async Task BatchEmbedCollectionAsync(string collectionName, CancellationToken cancellationToken = default)
+        public async Task BatchEmbedCollectionAsync(string collectionName,
+            CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(collectionName))
             {
@@ -813,14 +924,17 @@ namespace SovereignWorkshop.Librarian.Services
 
             // Page through DB to avoid loading everything into memory.
             const int dbPageSize = 1000; // how many chunk rows to read per DB page (tunable)
-            var total = await _repo.CountChunksForCollectionAsync(collectionName, cancellationToken).ConfigureAwait(false);
+            var total = await _repo.CountChunksForCollectionAsync(collectionName, cancellationToken)
+                .ConfigureAwait(false);
             if (total == 0)
             {
-                _logger.LogInformation("BatchEmbedCollectionAsync: no chunks found for collection {CollectionName}", collectionName);
+                _logger.LogInformation("BatchEmbedCollectionAsync: no chunks found for collection {CollectionName}",
+                    collectionName);
                 return;
             }
 
-            _logger.LogInformation("BatchEmbedCollectionAsync: embedding {Total} chunks for collection {CollectionName} (dbPageSize={DbPageSize}, embedBatchSize={EmbedBatchSize})",
+            _logger.LogInformation(
+                "BatchEmbedCollectionAsync: embedding {Total} chunks for collection {CollectionName} (dbPageSize={DbPageSize}, embedBatchSize={EmbedBatchSize})",
                 total, collectionName, dbPageSize, _embeddingBatchSize);
 
             var page = 0;
@@ -828,7 +942,9 @@ namespace SovereignWorkshop.Librarian.Services
             {
                 cancellationToken.ThrowIfCancellationRequested();
 
-                var chunkPage = await _repo.GetChunksForCollectionAsync(collectionName, page, dbPageSize, cancellationToken).ConfigureAwait(false);
+                var chunkPage = await _repo
+                    .GetChunksForCollectionAsync(collectionName, page, dbPageSize, cancellationToken)
+                    .ConfigureAwait(false);
                 if (chunkPage == null || chunkPage.Count == 0)
                 {
                     page++;
@@ -848,7 +964,8 @@ namespace SovereignWorkshop.Librarian.Services
                     }
                     catch (Exception ex)
                     {
-                        _logger.LogError(ex, "BatchEmbedCollectionAsync: embedding/upsert failed for collection {CollectionName} at dbPage {Page}, batchIndex {BatchIndex}.",
+                        _logger.LogError(ex,
+                            "BatchEmbedCollectionAsync: embedding/upsert failed for collection {CollectionName} at dbPage {Page}, batchIndex {BatchIndex}.",
                             collectionName, page, i / _embeddingBatchSize);
                         // continue with remaining batches/pages
                     }
@@ -857,7 +974,8 @@ namespace SovereignWorkshop.Librarian.Services
                 page++;
             }
 
-            _logger.LogInformation("BatchEmbedCollectionAsync: completed embedding for collection {CollectionName}", collectionName);
+            _logger.LogInformation("BatchEmbedCollectionAsync: completed embedding for collection {CollectionName}",
+                collectionName);
         }
     }
 }

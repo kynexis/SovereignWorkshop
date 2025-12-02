@@ -3,6 +3,7 @@ using SovereignWorkshop.Librarian.Data;
 using System;
 using System.Threading;
 using System.Threading.Tasks;
+using SovereignWorkshop.Core.Models.Librarian;
 
 namespace SovereignWorkshop.Librarian.Repositories
 {
@@ -21,6 +22,14 @@ namespace SovereignWorkshop.Librarian.Repositories
         {
             _db.RevelationItems.Add(item);
             await _db.SaveChangesAsync(ct);
+        }
+        
+        // Retrieve a single ArchivalDecision as DTO (optional helper for controllers)
+        public async Task<ArchivalDecisionDto?> GetArchivalDecisionDtoAsync(Guid id, CancellationToken ct = default)
+        {
+            var dec = await _db.ArchivalDecisions.FindAsync(new object[] { id }, ct).ConfigureAwait(false);
+            if (dec == null) return null;
+            return dec.ToDto();
         }
 
         // Get a single chunk by id (includes related navigation for convenience)

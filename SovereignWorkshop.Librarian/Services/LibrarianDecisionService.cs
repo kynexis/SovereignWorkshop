@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Interfaces;
@@ -216,7 +217,7 @@ namespace SovereignWorkshop.Librarian.Services
 
             // Call the LlamaServer HTTP endpoint path for generation.
             // If your local LlamaServer endpoint expects a different route, adjust here.
-            var resp = await client.PostAsync("/v1/chat/completions", content, cancellationToken).ConfigureAwait(false);
+            var resp = await client.PostAsync("/v1/completions", content, cancellationToken).ConfigureAwait(false);
 
             if (!resp.IsSuccessStatusCode)
             {
@@ -236,9 +237,21 @@ namespace SovereignWorkshop.Librarian.Services
                     var parsed = TryParseFinalJsonObject(respBody);
                     if (parsed.found)
                     {
-                        // if model returned a structured object: map fields
-                        result.Action = MapToAction(parsed.decision ?? string.Empty);
-                        result.Reasoning = (parsed.reasoning ?? string.Empty).Trim();
+                        // Map fields: prefer structured parse
+                        if (!string.IsNullOrWhiteSpace(parsed.decision))
+                            result.Action = MapToAction(parsed.decision);
+                        if (!string.IsNullOrWhiteSpace(parsed.reasoning))
+                            result.Reasoning = parsed.reasoning.Trim();
+                        // When available, store the thought_process into DetailsJson (more structured trace)
+                        if (!string.IsNullOrWhiteSpace(parsed.thoughtProcess))
+                        {
+                            result.RawModelResponse = parsed.thoughtProcess;
+                        }
+                        else
+                        {
+                            // keep full raw body as fallback
+                            result.RawModelResponse = respBody;
+                        }
                     }
                     else
                     {
@@ -246,6 +259,8 @@ namespace SovereignWorkshop.Librarian.Services
                         var fallback = ParseModelResponseFallback(respBody);
                         result.Action = fallback.action;
                         result.Reasoning = fallback.reasoning;
+                        // keep full raw body
+                        result.RawModelResponse = respBody;
                     }
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -261,7 +276,7 @@ namespace SovereignWorkshop.Librarian.Services
                 }
             }
 
-            // Persist an ArchivalDecision row for traceability (create new row).
+             // Persist an ArchivalDecision row for traceability (create new row).
             try
             {
                 var decision = new ArchivalDecision
@@ -278,6 +293,39 @@ namespace SovereignWorkshop.Librarian.Services
 
                 _db.ArchivalDecisions.Add(decision);
                 await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+                // Link persisted decision to existing chunks for this revelation by setting ArchivalDecisionId.
+                // If a specific chunkId was provided, prefer updating only that chunk; otherwise update all chunks for the revelation.
+                try
+                {
+                    if (chunkId.HasValue)
+                    {
+                        var chunk = await _db.Chunks.FindAsync(new object[] { chunkId.Value }, cancellationToken).ConfigureAwait(false);
+                        if (chunk != null)
+                        {
+                            chunk.ArchivalDecisionId = decision.Id;
+                            _db.Chunks.Update(chunk);
+                        }
+                    }
+                    else
+                    {
+                        var chunks = await _db.Chunks.Where(c => c.RevelationItemId == revelationItemId).ToListAsync(cancellationToken).ConfigureAwait(false);
+                        if (chunks != null && chunks.Count > 0)
+                        {
+                            foreach (var c in chunks)
+                            {
+                                c.ArchivalDecisionId = decision.Id;
+                            }
+                            _db.Chunks.UpdateRange(chunks);
+                        }
+                    }
+
+                    await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception exLink)
+                {
+                    _logger.LogError(exLink, "LibrarianDecisionService: failed to link ArchivalDecision {DecisionId} to chunks for RevelationItem {Id}", decision.Id, revelationItemId);
+                }
             }
             catch (Exception ex)
             {
@@ -292,11 +340,44 @@ namespace SovereignWorkshop.Librarian.Services
         }
 
         // Try to find and parse the last complete JSON object from model output.
-        // Returns (found, decision, reasoning, rawJson)
-        private static (bool found, string? decision, string? reasoning, string? raw) TryParseFinalJsonObject(
+        // Returns (found, decision, reasoning, thoughtProcess, rawJson)
+        private static (bool found, string? decision, string? reasoning, string? thoughtProcess, string? raw) TryParseFinalJsonObject(
             string raw)
         {
-            if (string.IsNullOrWhiteSpace(raw)) return (false, null, null, null);
+            if (string.IsNullOrWhiteSpace(raw)) return (false, null, null, null, null);
+
+            // If the model returned an envelope like {"choices":[{"text":"{...}"}], ...} try to extract choices[0].text first
+            try
+            {
+                // Quick attempt: look for a "choices" array and extract its first "text" value (if present).
+                var envelopeMatches = System.Text.RegularExpressions.Regex.Matches(raw, @"""choices""\s*:\s*\[", System.Text.RegularExpressions.RegexOptions.Singleline);
+                if (envelopeMatches.Count > 0)
+                {
+                    // Try to parse as JsonDocument and read choices[0].text (defensive)
+                    using var doc = JsonDocument.Parse(raw);
+                    if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("choices", out var choices) && choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() > 0)
+                    {
+                        var first = choices[0];
+                        if (first.ValueKind == JsonValueKind.Object && first.TryGetProperty("text", out var textElem))
+                        {
+                            if (textElem.ValueKind == JsonValueKind.String)
+                            {
+                                // Use the inner text as the candidate raw JSON/body to parse below
+                                raw = textElem.GetString() ?? raw;
+                            }
+                            else
+                            {
+                                // If text is an object/array, take its raw text
+                                raw = textElem.GetRawText();
+                            }
+                        }
+                    }
+                }
+            }
+            catch
+            {
+                // ignore — fall back to generic extraction below
+            }
 
             // Look for JSON objects in the raw string. We pick the last {...} as the most complete.
             try
@@ -305,25 +386,65 @@ namespace SovereignWorkshop.Librarian.Services
                     System.Text.RegularExpressions.RegexOptions.Singleline);
                 if (matches.Count > 0)
                 {
+                    // examine last match (most likely the structured response)
                     var last = matches[matches.Count - 1].Value;
-                    using var doc = JsonDocument.Parse(last);
-                    string? dec = null;
-                    string? reason = null;
-                    if (doc.RootElement.TryGetProperty("decision", out var d)) dec = d.GetString();
-                    if (doc.RootElement.TryGetProperty("reasoning", out var r)) reason = r.GetString();
-                    // Additional common keys we support
-                    if (dec == null && doc.RootElement.TryGetProperty("decision_type", out var d2)) dec = d2.GetString();
-                    if (reason == null && doc.RootElement.TryGetProperty("reason", out var r2)) reason = r2.GetString();
 
-                    return (true, dec, reason, last);
+                    try
+                    {
+                        using var doc = JsonDocument.Parse(last);
+                        string? dec = null;
+                        string? reason = null;
+                        string? thought = null;
+
+                        // 1) Top-level direct keys
+                        if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                        {
+                            if (doc.RootElement.TryGetProperty("decision", out var dTop))
+                                dec = dTop.GetString();
+
+                            if (doc.RootElement.TryGetProperty("reasoning", out var rTop))
+                                reason = rTop.GetString();
+
+                            if (doc.RootElement.TryGetProperty("thought_process", out var tTop))
+                                thought = tTop.GetString();
+
+                            // 2) Nested pattern used by prompt: decision_output.{decision,reasoning}
+                            if ((dec == null || reason == null) && doc.RootElement.TryGetProperty("decision_output", out var outElem) && outElem.ValueKind == JsonValueKind.Object)
+                            {
+                                if (dec == null && outElem.TryGetProperty("decision", out var dNested))
+                                    dec = dNested.GetString();
+                                if (reason == null && outElem.TryGetProperty("reasoning", out var rNested))
+                                    reason = rNested.GetString();
+                            }
+
+                            // 3) Also handle alternative keys we already supported
+                            if (dec == null && doc.RootElement.TryGetProperty("decision_type", out var d2))
+                                dec = d2.GetString();
+                            if (reason == null && doc.RootElement.TryGetProperty("reason", out var r2))
+                                reason = r2.GetString();
+
+                            // 4) If thought_process still null, attempt to extract any long "thought" or "analysis" field
+                            if (thought == null)
+                            {
+                                if (doc.RootElement.TryGetProperty("analysis", out var a) && a.ValueKind == JsonValueKind.String)
+                                    thought = a.GetString();
+                            }
+                        }
+
+                        return (true, dec, reason, thought, last);
+                    }
+                    catch
+                    {
+                        // If parsing the last {...} failed, ignore and fall through to fallback
+                    }
                 }
             }
             catch
             {
-                // ignore parse errors here — fallback will handle
+                // ignore regex/parse errors and fall back
             }
 
-            return (false, null, null, null);
+            return (false, null, null, null, null);
         }
 
         // Fallback parser: look for DECISION: and REASON: lines or try to extract a short summary.
