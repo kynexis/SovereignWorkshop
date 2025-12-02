@@ -61,16 +61,16 @@ namespace SovereignWorkshop.Chat.Adapters
             {
                 // Normalize roles: server expects "system", "user", "assistant", etc.
                 var role = (m.Role ?? "user").ToLowerInvariant();
-                // Each message may contain a single content string in this shape
+                
+                // Use a plain string for content (llama-server accepts a string or an array).
+                // Sending a nested object caused "Expected 'content' to be a string or an array" errors.
                 messages.Add(new Dictionary<string, object?>
                 {
                     { "role", role },
-                    {
-                        "content",
-                        new Dictionary<string, string> { { "type", "text" }, { "text", m.Content ?? string.Empty } }
-                    }
+                    { "content", m.Content ?? string.Empty }
                 });
             }
+
 
             // Attach messages array
             body["messages"] = messages;
@@ -88,6 +88,7 @@ namespace SovereignWorkshop.Chat.Adapters
             body["top_p"] = p?.TopP;
             body["top_k"] = p?.TopK;
             body["max_tokens"] = p?.NumPredict ?? p?.MaxTokens;
+            body["stream"] = p?.Stream;
             body["seed"] = p?.Seed;
             body["stop"] = p?.Stop;
             body["cache_prompt"] = false;

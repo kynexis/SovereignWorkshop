@@ -172,6 +172,10 @@ export const ControlPanel: React.FC = () => {
                         <input type="checkbox" checked={useSettingsStore.getState().thinkingMode ?? false} onChange={(e) => set('thinkingMode' as any, e.target.checked as any)} />
                         Thinking Mode
                     </label>
+                    <label style={{ marginLeft: 12 }}>
+                        <input type="checkbox" checked={useSettingsStore.getState().streamingMode ?? false} onChange={(e) => set('streamingMode' as any, e.target.checked as any)} />
+                        Streaming Mode
+                    </label>
                 </div>
 
                 <div>
