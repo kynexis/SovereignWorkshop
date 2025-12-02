@@ -277,7 +277,7 @@ namespace SovereignWorkshop.Librarian.Services
                 // Force synchronous single response (no streaming) for easier parsing and storage.
                 stream = false,
                 // Keep the call short: we only need reasoning + structured decision
-                max_tokens = 1024,
+                max_tokens = 512,
                 temperature = 0.2,
                 grammar = _cachedGrammarText,
                 slot_id = 0,
@@ -438,6 +438,28 @@ namespace SovereignWorkshop.Librarian.Services
                             {
                                 // Use the inner text as the candidate raw JSON/body to parse below
                                 raw = textElem.GetString() ?? raw;
+                                // Normalize common artefacts: trim, unescape quoted JSON string, and reduce to {...} span if necessary.
+                                raw = raw.Trim();
+                                // If model wrapped JSON in additional quotes (e.g. "\"{...}\""), try to unescape once
+                                if (raw.Length > 0 && raw[0] == '"' && raw[^1] == '"')
+                                {
+                                    try
+                                    {
+                                        raw = JsonSerializer.Deserialize<string>(raw) ?? raw;
+                                    }
+                                    catch
+                                    {
+                                        // ignore - leave raw as-is
+                                    }
+                                }
+
+                                // If there are characters before the first '{' or after the last '}', trim to that JSON span.
+                                var firstBrace = raw.IndexOf('{');
+                                var lastBrace = raw.LastIndexOf('}');
+                                if (firstBrace >= 0 && lastBrace > firstBrace)
+                                {
+                                    raw = raw.Substring(firstBrace, lastBrace - firstBrace + 1);
+                                }
                             }
                             else
                             {
