@@ -61,7 +61,7 @@ export async function buildCreateMessageRequest(
             frequencyPenalty: s.frequencyPenalty,
             maxTokens: s.chatMaxTokens ?? 2048,
             stream: s.streamingMode ?? false,
-            thinking: s.thinkingMode ?? false,
+            reasoningEffort: (s as any).reasoningEffort ?? undefined,
         },
         tools: {
             useGoogleSearch: g.useGoogleSearch,

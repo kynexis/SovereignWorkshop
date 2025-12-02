@@ -55,7 +55,13 @@ export const ControlPanel: React.FC = () => {
     const [synthInjectedBudget, setSynthInjectedBudget] = useState<number | undefined>((useSettingsStore.getState() as any).contextSynthesisInjectedBudget ?? undefined);
     const [synthPreferKernel, setSynthPreferKernel] = useState<boolean>((useSettingsStore.getState() as any).contextSynthesisPreferKernel ?? true);
     const [synthStyle, setSynthStyle] = useState<string>((useSettingsStore.getState() as any).contextSynthesisStyle ?? 'concise');
+    const [reasoningEffort, setReasoningEffort] = useState<string | undefined>((useSettingsStore.getState() as any).reasoningEffort);
 
+    // Persist to settings store when changed
+    useEffect(() => {
+        set('reasoningEffort' as any, reasoningEffort as any);
+    }, [reasoningEffort]);
+    
     // Persist synthesis settings to store whenever changed so api builder can read them
     useEffect(() => {
         // store arbitrary keys via generic setter
@@ -169,12 +175,19 @@ export const ControlPanel: React.FC = () => {
 
                 <div>
                     <label style={{ marginLeft: 12 }}>
-                        <input type="checkbox" checked={useSettingsStore.getState().thinkingMode ?? false} onChange={(e) => set('thinkingMode' as any, e.target.checked as any)} />
-                        Thinking Mode
-                    </label>
-                    <label style={{ marginLeft: 12 }}>
                         <input type="checkbox" checked={useSettingsStore.getState().streamingMode ?? false} onChange={(e) => set('streamingMode' as any, e.target.checked as any)} />
                         Streaming Mode
+                    </label>
+                </div>
+                <div>
+                    <label style={{ marginLeft: 12 }}>
+                        Reasoning Effort:
+                        <select value={reasoningEffort ?? 'none'} onChange={(e) => setReasoningEffort(e.target.value === 'none' ? undefined : e.target.value)}>
+                            <option value="none">None</option>
+                            <option value="low">Low</option>
+                            <option value="medium">Medium</option>
+                            <option value="high">High</option>
+                        </select>
                     </label>
                 </div>
 

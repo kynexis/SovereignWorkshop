@@ -82,6 +82,65 @@ namespace SovereignWorkshop.Chat.Adapters
 
             // Keep a fallback "prompt" for providers which still support that field (but primary payload is messages)
             body["prompt"] = prompt;
+            
+            // Map reasoning / thinking preferences into llama-server parameters.
+            // Prefer an explicit ReasoningEffort string if provided; otherwise derive from Thinking boolean.
+            if (!string.IsNullOrWhiteSpace(p?.ReasoningEffort))
+            {
+                body["reasoning_effort"] = p!.ReasoningEffort;
+            }
+            else if (p?.Thinking != null)
+            {
+                // simple mapping: true -> "high", false -> "low"
+                body["reasoning_effort"] = p!.Thinking.Value ? "high" : "low";
+            }
+
+            // Provide chat_template_kwargs as a flexible place for model-specific flags.
+            // Some llama-server variants / frontends accept chat_template_kwargs to configure thinking.
+            var templateKwargs = new Dictionary<string, object?>();
+            // Priority:
+            // 1) If explicit Thinking flag provided by client, use it.
+            // 2) Else if ReasoningEffort provided, include it (do not override thinking).
+            // 3) Else (no reasoning effort and no explicit thinking) — user selected "None" in UI — send thinking=false
+            if (p?.Thinking != null)
+            {
+                templateKwargs["thinking"] = p.Thinking.Value;
+            }
+            else if (!string.IsNullOrWhiteSpace(p?.ReasoningEffort))
+            {
+                // include reasoning effort but do not set thinking flag — server will decide behavior
+                templateKwargs["reasoning_effort"] = p!.ReasoningEffort;
+            }
+            else if (p != null)
+            {
+                // No reasoningEffort and no explicit Thinking value -> user likely picked "None".
+                // Explicitly instruct model/backend to disable thinking (server defaults to enabled).
+                templateKwargs["thinking"] = false;
+            }
+
+            if (templateKwargs.Count > 0) body["chat_template_kwargs"] = templateKwargs;
+            
+            // Optional fallback: if a provider/model requires explicit prompt tokens, prepend to system message.
+            // Use Metadata["requires_think_token"] = "true" on configuration to enable this behavior.
+            if (p?.Metadata != null && p.Metadata.TryGetValue("requires_think_token", out var req) && req == "true" && p.Thinking.HasValue)
+            {
+                var token = p.Thinking.Value ? "/think" : "/no_think";
+                // Prepend to the first system message (if exists) or to a new system message at the beginning.
+                if (request.History != null && request.History.Count > 0 && string.Equals(request.History[0].Role, "system", StringComparison.OrdinalIgnoreCase))
+                {
+                    // mutate the first history item content (safe: LLMRequest usually built per-call)
+                    request.History[0] = request.History[0] with { Content = token + "\n" + request.History[0].Content };
+                }
+                else
+                {
+                    // insert a system token message at start
+                    var tokenMsg = new LLMMessage { Role = "system", Content = token };
+                    var newHist = new List<LLMMessage> { tokenMsg };
+                    newHist.AddRange(request.History);
+                    request.History = newHist;
+                    // rebuild messages array to pick up changed history below (if necessary)
+                }
+            }
 
             // Standard generation params
             body["temperature"] = p?.Temperature;

@@ -14,7 +14,6 @@ type SettingsState = {
     systemInstructions: string
     developerMode: boolean
     settingsLoaded: boolean;
-    thinkingMode: boolean
     streamingMode: boolean
 
     // typed fields for context synthesis settings (client -> server)
@@ -71,7 +70,6 @@ export const useSettingsStore = create<SettingsState>()(
             systemInstructions: '',
             developerMode: false,
             settingsLoaded: false,
-            thinkingMode: false,
             streamingMode: false,
             isGeminiEnabled: false,
             isVertexAiEnabled: false,
