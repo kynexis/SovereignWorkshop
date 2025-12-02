@@ -44,7 +44,7 @@ The project uses a .NET (C#) backend with SignalR and a React (TypeScript) front
 *   **LLM Backend:** One or more of:
     - **Google Gemini API Key** (for cloud-based AI)
     - **Vertex AI** credentials/configuration
-    - **Local OpenAI-compatible LLM server** (e.g., Ollama, KoboldCpp)
+    - **Local OpenAI-compatible LLM server** (e.g., Llama Server, Ollama, KoboldCpp)
     - **Kernel-backed local models** (via configured kernel adapters)
 
 ### 1. Configure the Backend
@@ -170,6 +170,46 @@ RAG / Codex flow
 ## Architecture — SignalR Flow
 
 ![SignalR-driven request flow diagram](Docs/Assets/flow-diagram.svg)
+
+### Distributed Architecture & Completed Phases (0–3)
+
+The project has been extended into a two-service, distributed architecture with a formal implementation plan. Phases 0 through 3 of that plan have been completed, which introduces a separation between the real-time "Weaver" responsibilities and the long-term archival "Librarian" responsibilities.
+
+High-level summary of the completed outcomes
+- Phase 0 — Distributed Architecture & API Contract (COMPLETED)
+    - A separate Librarian service and a service-to-service API contract were introduced.
+    - The main server registers a typed HttpClient for Librarian communication.
+    - Two core Librarian endpoints were defined for high-priority retrieval and low-priority intake.
+
+- Phase 1 — The Librarian Service (COMPLETED)
+    - The Librarian Web API implements:
+        - POST /api/v1/retrieve — synchronous high-priority retrieval that returns canonical structured context.
+        - POST /api/v1/intake — asynchronous intake that accepts full summary candidates, stores canonical records, and enqueues background processing.
+    - A background archival pipeline (Layer 1) performs chunking, embedding, and rule-based assessment before an entry is marked searchable.
+    - A relational "Genesis" data model (Book → Part → Section → Artifact → Revelation) is present to act as the canonical source for future LLM-based reasoning.
+
+- Phase 2 — Weaver Extraction & Migration (COMPLETED)
+    - Weaver logic (ContextWeaver, ContextSynthesizer, migration batcher) was extracted into a separate Weaver library with strict boundaries — no direct DB access.
+    - The Weaver now sends summary candidates (Book-style objects) to the Librarian intake endpoint and calls the Librarian retrieval endpoint for synchronous retrievals.
+    - A migration batching service was introduced to safely migrate large volumes of historical tokens into the Librarian using batched processing.
+
+- Phase 3 — Solution Restructuring & Backend Migration (COMPLETED)
+    - Core domain definitions were moved into a Core library (domain models, shared DTOs, interfaces).
+    - Chat-related adapters and orchestration were reorganized into dedicated projects; Ollama-specific pieces were removed in favor of a standardized llama-server approach.
+    - The server became a composition root that registers Weaver and Chat modules, and backend inference was migrated toward llama-server (with continuous-batching and parallel slot configuration).
+
+What this means for developers and operators
+- Function separation: Real-time LLM interactions (Weaver/Chat) now focus on low-latency behavior and delegate archival, embedding, and long-term knowledge management to the Librarian service.
+- Clear contracts: Retrieval and intake flows are implemented as HTTP endpoints so the Weaver and other producers can integrate over the network.
+- Migration path: Large historical archives can be batched, transformed into the canonical "Genesis" format, and safely ingested into the Librarian with background processing.
+- Extensibility: The Genesis relational model and staged archival pipeline allow future improvements (Layer 2 LLM reasoning, reranking models, knowledge graphs) without reworking the core runtime chat flow.
+
+Next visible milestones (upcoming / in-progress)
+- Phase 1 refinements: introduce a Layer 2 LLM reasoning pass for nuanced archival decisions and generative justifications.
+- Phase 3.5: finalize deployment and verification across System A (Hot/3090) and System B (Steward/3080), complete full history migration, and perform client integration and cleanup.
+- Phase 4 and beyond: implement Plan/Act mode, ModeSwitcher, and the dual-agent Artificer/Observer loop for advanced autonomous tasks.
+
+For more detail on the distributed implementation plan, see Docs/Distributed-Architecture-Plan.md (or Distributed-Architecture-Plan.md at the repository root).
 
 ## Adapter README
 

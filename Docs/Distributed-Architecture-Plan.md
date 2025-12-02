@@ -40,7 +40,7 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 
 ---
 
-### Phase 1: The Librarian Service (System B - 3080) 🏛️ - ~90% COMPLETE - Needs llama-server + minor fixes
+### Phase 1: The Librarian Service (System B - 3080) 🏛️ - COMPLETED (Refinements not yet implemented)
 
 **Objective:** Build the intelligent archival service, starting with the foundational data flow and the "Layer 1" rule-based filter.
 
@@ -52,8 +52,7 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 | **1.4** | **Genesis Document Data Model** | `LibrarianDbContext.cs` | Implement the `Book`, `Part`, `Section`, `Artifact`, `Revelation` classes and the `DbContext` (using EF Core). <br> > This structured, relational data is the **critical foundation** for the *future* 'Layer 2' LLM, as it provides the hierarchy the LLM will eventually reason over.                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | **1.5** | **(New) Implement 'Layer 2' - LLM Reasoning Service** | `LibrarianDecisionService.cs` | **This is the *next* logical step *after* Phase 1.4 is complete.** <br> 1. Integrate the `8B` 'Librarian Model' (via `Ollama`) into a new service. <br> 2. Modify the Phase 1.3 flow: Candidates that *pass* the "Layer 1" rule-based filter are now sent to this service. <br> 3. The LLM will perform **nuanced, contextual reasoning** (e.g., "Is this a new perspective on an existing 'Artifact'?" or "Is this redundant given its 'Doctrine'?"). <br> 4. The LLM will provide **generative justifications** for its final "Accept" or "Reject" decisions.                                                                                                                                               |
 
-#### Notes to self: 
-- Fix ArchivalDecisions being parsed and persisted to the relation DB correctly. This will require Phase 3 completion.
+#### Notes to self:
 - 1.1 can be improved via a Text Reranking Model.
 - Layer 1 can be improved via picking chunks with highest TF-IDF weight (word frequency).
 - Layer 2 can be improved via a "Knowledge Graph".
@@ -63,7 +62,7 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 
 ---
 
-### Phase 2: Refactoring The Weaver & Migration Architecture (System A - 3090) 🕸️ - ~80% COMPLETE - Needs llama-server and completion of chain between Weaver and Librarian
+### Phase 2: Refactoring The Weaver & Migration Architecture (System A - 3090) 🕸️ - COMPLETED
 
 **Objective:** Modify the existing architecture to offload memory functions to The Librarian. This phase also handles the critical migration of 2M+ tokens of history using a dedicated batching mechanism.
 
@@ -78,12 +77,9 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 | **2.5** | **Expose Migration Endpoint** | `SovereignWorkshop.Server` / `MigrationController.cs` | Create `POST /api/v1/migration/batch`. <br> This controller endpoint injects the `BatchProcessor` from the new Weaver library to handle the long-running migration process. |
 | **2.6** | **Refactor `ContextSynthesizer` (Retrieval)** | `SovereignWorkshop.Weaver` / `ContextSynthesizer.cs`  | **Synchronous Retrieval:** Replace local vector search with a call to `Librarian: POST /api/v1/retrieve`. <br> **Wait Logic:** The Synthesizer must await the Librarian's structured response (canonical context) before returning the context to the Chat Request Handler. |
 
-#### Notes to self: 
-- 2.2 + 2.6 remaining.
-
 ---
 
-### Phase 3: Solution Restructuring & Backend Migration 🏗️ - ~80% COMPLETE - Needs llama-server (Remove Ollama)
+### Phase 3: Solution Restructuring & Backend Migration 🏗️ - COMPLETED
 
 **Objective:** Formally separate the monolithic `SovereignWorkshopServer` into domain-specific libraries and migrate the inference backend from Ollama to `llama-server` (native llama.cpp) to enable GBNF grammars and parallel slot processing.
 
@@ -96,6 +92,17 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 | **3.5** | **Infrastructure: Deploy `llama-server`** | **System A (3090) & System B (3080)** | Replace Ollama services with `llama-server` instances. <br> **Crucial Configuration:** <br> * `--cont-batching` (or `-cb`): Enables continuous batching. <br> * `-np 4`: Enables **4 parallel slots**. This allows the Weaver to process background tasks without blocking the main chat (if running on the same instance) or allows the Librarian to handle retrieval + intake simultaneously. <br> * `--n-gpu-layers 99`: Ensure full GPU offload. |
 
 ---
+
+### Phase 3.5: Intermission
+**Objective:** Move from legacy workshop to client server distributed architecture.
+- **System A:** `SovereignWorkshop.Server` (Orchestrator) + `SovereignWorkshop.Chat` (LLM Host) + `SovereignWorkshop.Weaver` (Migration Batcher)
+- **System B:** `SovereignWorkshop.Librarian` (Intake + Retrieval) + `LlamaServerEmbeddingProvider` (Embedding Provider)`
+- Verification of systems
+- Full Migration of History
+- Client side integration
+- Code Cleanup
+- Documentation
+
 
 ### Phase 4: Plan/Act Mode & The Artificer (System A - 3090) 💡
 
