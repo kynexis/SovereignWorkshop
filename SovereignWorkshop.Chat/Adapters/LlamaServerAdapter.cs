@@ -122,22 +122,21 @@ namespace SovereignWorkshop.Chat.Adapters
             
             // Optional fallback: if a provider/model requires explicit prompt tokens, prepend to system message.
             // Use Metadata["requires_think_token"] = "true" on configuration to enable this behavior.
-            if (p?.Metadata != null && p.Metadata.TryGetValue("requires_think_token", out var req) && req == "true" && p.Thinking.HasValue)
+            if (p?.Metadata != null && p.Metadata.TryGetValue("requires_think_token", out var reqFlag) && reqFlag == "true" && p.Thinking.HasValue)
             {
                 var token = p.Thinking.Value ? "/think" : "/no_think";
                 // Prepend to the first system message (if exists) or to a new system message at the beginning.
                 if (request.History != null && request.History.Count > 0 && string.Equals(request.History[0].Role, "system", StringComparison.OrdinalIgnoreCase))
                 {
                     // mutate the first history item content (safe: LLMRequest usually built per-call)
-                    request.History[0] = request.History[0] with { Content = token + "\n" + request.History[0].Content };
+                    request.History[0].Content = token + "\n" + request.History[0].Content;
                 }
                 else
                 {
                     // insert a system token message at start
                     var tokenMsg = new LLMMessage { Role = "system", Content = token };
-                    var newHist = new List<LLMMessage> { tokenMsg };
-                    newHist.AddRange(request.History);
-                    request.History = newHist;
+                    // Prepend the new message to the existing history list
+                    request.History.Insert(0, tokenMsg);
                     // rebuild messages array to pick up changed history below (if necessary)
                 }
             }
