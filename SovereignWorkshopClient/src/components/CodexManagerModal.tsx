@@ -67,8 +67,9 @@ export const CodexManagerModal: React.FC<CodexManagerModalProps> = ({ show, onCl
 
         setIsLoading(true);
         try {
-            // Pass the dimension to the API; api.uploadCodex will include it in FormData
-            await api.uploadCodex(selectedFile, newCollectionName, dimension);
+            // Use Librarian admin/seed endpoint for uploads.
+            // This delegates embedding/intake to the Librarian service (Phase 3.5 migration).
+            await api.uploadToLibrarianSeed(selectedFile, newCollectionName, dimension);
             alert(`File uploaded to new collection '${newCollectionName}'`);
             setNewCollectionName('');
             setSelectedFile(null);
@@ -90,7 +91,7 @@ export const CodexManagerModal: React.FC<CodexManagerModalProps> = ({ show, onCl
             <div className="modal-content">
                 <h2>Manage Codex</h2>
                 <p>Link a reusable Codex collection to this session.</p>
-                
+
                 <div className="collection-list">
                     <h4>Available Collections</h4>
                     {isLoading ? <p>Loading...</p> : (
@@ -110,11 +111,11 @@ export const CodexManagerModal: React.FC<CodexManagerModalProps> = ({ show, onCl
                 <div className="upload-section">
                     <h4>Upload to New Collection</h4>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                        <input 
-                            type="text" 
-                            placeholder="New collection name..." 
-                            value={newCollectionName} 
-                            onChange={(e) => setNewCollectionName(e.target.value)} 
+                        <input
+                            type="text"
+                            placeholder="New collection name..."
+                            value={newCollectionName}
+                            onChange={(e) => setNewCollectionName(e.target.value)}
                         />
                         <input
                             type="number"

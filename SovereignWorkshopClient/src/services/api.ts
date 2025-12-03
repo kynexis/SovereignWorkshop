@@ -149,6 +149,7 @@ export async function appendMessagesToSession(sessionId: string, messages: Messa
   await api.post(`/api/Sessions/${sessionId}/messages`, messages)
 }
 
+// TODO: Remove, Obsolete API
 export async function uploadCodex(file: File, collectionName: string, dimension: number): Promise<void> {
     const formData = new FormData();
     formData.append('file', file);
@@ -156,6 +157,22 @@ export async function uploadCodex(file: File, collectionName: string, dimension:
     formData.append('dimension', String(dimension)); // ensure dimension is sent (required by Chroma)
 
     await api.post(`/api/codex/upload`, formData, {
+        headers: {
+            'Content-Type': 'multipart/form-data'
+        }
+    });
+}
+
+// New helper: use Librarian admin/seed endpoint for uploads (admin/seed)
+export async function uploadToLibrarianSeed(file: File, collectionName: string, dimension: number): Promise<void> {
+    const formData = new FormData();
+    formData.append('file', file);
+    // SeedFromFile on the Librarian expects collection name/metadata; match field names consumed by Librarian's SeedFileRequest
+    formData.append('collectionName', collectionName);
+    formData.append('dimension', String(dimension));
+
+    // POST to the Librarian admin seed endpoint (server-side LibrarianController exposes SeedFromFile as a form endpoint)
+    await api.post(`/api/librarian/admin/seed`, formData, {
         headers: {
             'Content-Type': 'multipart/form-data'
         }
