@@ -19,6 +19,7 @@
     <ItemGroup>
       <ProjectReference Include="..\SovereignWorkshop.Core\SovereignWorkshop.Core.csproj" />
       <ProjectReference Include="..\SovereignWorkshop.Weaver\SovereignWorkshop.Weaver.csproj" />
+      <ProjectReference Include="..\SovereignWorkshopServer\SovereignWorkshopServer.csproj" />
     </ItemGroup>
 
 </Project>
