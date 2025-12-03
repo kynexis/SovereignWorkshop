@@ -8,18 +8,19 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 2.  **Formalize Weaver-Librarian Orchestration**: Separate high-priority (real-time retrieval) from low-priority (background archival) tasks.
 3.  **Implement the 'Genesis Document' Structure**: Enforce the hierarchical knowledge schema within The Librarian's logic.
 4.  **Transition to a Distributed Architecture**: Physically separate the "Hot" real-time system (3090) from the "Steward" archival system (3080).
-5.  **Implement "Implementer/Observer" Mode**: Create a specialized, dual-agent mode for advanced coding tasks.
+5.  **Implement "Artificer/Observer" Mode**: Create a specialized, dual-agent mode for advanced coding tasks.
 
 ---
 
 ### Core Architectural & Hardware Assumptions
 
-1.  **System A (Primary / "Hot") - NVIDIA 3090:**
+1.  **System A (Primary / "Hot") - NVIDIA 3090 + 3080:**
     * This system runs the front-line LLMs and the main `SovereignWorkshopServer`.
-    * **Mode 1 (Strategy/Chat):** Runs a single, large LLM instance. This *one* instance is used synchronously by both the **Primary LLM** (for chat) and **The Weaver** (for real-time summarization and context synthesis).
-    * **Mode 2 (Implementation):** The Mode 1 LLM is unloaded. Two new models are loaded: **The Implementer** (a specialized coding agent) and **The Observer** (a reasoning/translation agent).
+    * **Attachment Processing:** (3080) Qwen3-VL-4B (Illuminator) is used for local image processing. The description is then sent to the `ContextSynthesizer` for retrieval.
+    * **Mode 1 (Strategy/Chat):** (3090) Runs a single, large LLM instance. This *one* instance is used synchronously by both the **Primary LLM** (for chat) and **The Weaver** (for real-time summarization and context synthesis) and **The Synthesizer** (for retrieval).
+    * **Mode 2 (Implementation):** (3090) The Mode 1 LLM is unloaded. Two new models are loaded: **The Artificer** (a specialized coding agent) and **The Observer** (a reasoning/translation agent).
 
-2.  **System B (Secondary / "Steward") - NVIDIA 3080:**
+2.  **System B (Secondary / "Steward") - NVIDIA 1080TI :**
     * This system runs a new, dedicated `Librarian` service.
     * It manages all long-term memory and archival processes.
     * It hosts the **Embedding Model** and the **Librarian Model** (a smaller model sufficient for context comparison).
@@ -40,7 +41,7 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 
 ---
 
-### Phase 1: The Librarian Service (System B - 3080) 🏛️ - COMPLETED (Refinements not yet implemented)
+### Phase 1: The Librarian Service (System B - 1080TI ) 🏛️ - COMPLETED (Refinements not yet implemented)
 
 **Objective:** Build the intelligent archival service, starting with the foundational data flow and the "Layer 1" rule-based filter.
 
@@ -105,19 +106,19 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 
 ---
 
-### Phase 4: Local Multi-Modal & Attachment Pipeline 🖼️
+### Phase 4: Local Multi-Modal & Attachment Pipeline (System A - 3080) 🖼️
 
 **Objective:** Overhaul the attachment system to support efficient local processing. Instead of passing heavy Base64 strings to the chat model, a dedicated Vision-Language (VL) model converts visual data into descriptive text. This text is then synthesized with RAG data.
 
 **Hardware Strategy:**
-* **The Describer:** A lightweight, high-fidelity VL model (e.g., `Qwen2-VL-7B` or `Llava`) running on System A or B.
+* **The Describer:** A lightweight, high-fidelity VL model (e.g., `Qwen3-VL-4B` or `Qwen3-VL-8B`) running on System A 3080.
 
-| Task ID | Task Description | Key Components | Acceptance Criteria |
-| :--- | :--- | :--- | :--- |
-| **4.1** | **Refactor Storage & Hosting** | `AttachmentProcessor` / `FileController` | 1. Stop passing Base64 strings in the internal context object. <br> 2. Save uploaded files to a local `wwwroot/uploads` directory. <br> 3. Generate a local static URL or absolute file path for internal model consumption. |
-| **4.2** | **Implement "The Describer" Service** | `SovereignWorkshop.Vision` (New Project) | Create a dedicated service wrapping the VL Model. <br> **Input:** File Path/URL. <br> **Output:** Detailed textual description of the image/document. |
-| **4.3** | **Integrate Description Pipeline** | `AttachmentProcessor` | Modify the flow: <br> 1. User uploads file. <br> 2. Processor saves file. <br> 3. Processor *immediately* calls "The Describer". <br> 4. The generated description is stored as the `Content` of the attachment in the database. |
-| **4.4** | **Synthesize Description + RAG** | `ContextSynthesizer` | Update the Synthesizer to ingest the *Attachment Description* alongside RAG chunks. <br> **Result:** The Primary LLM receives a prompt containing: "Context from Database: [X]... Context from Attachments: [Image 1 depicts a UML diagram...]" |
+| Task ID | Task Description                        | Key Components                                | Acceptance Criteria                                                                                                                                                                                                                             |
+| :--- |:----------------------------------------|:----------------------------------------------|:------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **4.1** | **Refactor Storage & Hosting**          | `AttachmentProcessor` / `FileController`      | 1. Stop passing Base64 strings in the internal context object. <br> 2. Save uploaded files to a local `wwwroot/uploads` directory. <br> 3. Generate a local static URL or absolute file path for internal model consumption.                    |
+| **4.2** | **Implement "The Illuminator" Service** | `SovereignWorkshop.Illuminator` (New Project) | Create a dedicated service wrapping the VL Model. <br> **Input:** File Path/URL. <br> **Output:** Detailed textual description of the image/document.                                                                                           |
+| **4.3** | **Integrate Description Pipeline**      | `AttachmentProcessor`                         | Modify the flow: <br> 1. User uploads file. <br> 2. Processor saves file. <br> 3. Processor *immediately* calls "The Illuminator". <br> 4. The generated description is stored as the `Content` of the attachment in the database.              |
+| **4.4** | **Synthesize Description + RAG**        | `ContextSynthesizer`                          | Update the Synthesizer to ingest the *Attachment Description* alongside RAG chunks. <br> **Result:** The Primary LLM receives a prompt containing: "Context from Database: [X]... Context from Attachments: [Image 1 depicts a UML diagram...]" |
 
 ---
 
