@@ -31,12 +31,13 @@ public class DiagnosticsController : ControllerBase
     private readonly IContextWeaver _weaver;
     private readonly ILogger<DiagnosticsController> _logger;
     private readonly LlmSettings _llmSettings;
-    private readonly OllamaOptions _ollamaOptions;
+    private readonly IConfiguration _cfg;
 
 
     public DiagnosticsController(IDiagnosticsService diagnosticsService, IBackgroundTaskQueue queue,
         ApplicationDbContext db, IHostEnvironment env, IServiceProvider serviceProvider, IContextWeaver weaver,
-        ILogger<DiagnosticsController> logger, LlmSettings llmSettings, OllamaOptions ollamaOptions)
+        ILogger<DiagnosticsController> logger, LlmSettings llmSettings, IConfiguration cfg)
+
     {
         _diagnosticsService = diagnosticsService;
         _queue = queue;
@@ -47,14 +48,30 @@ public class DiagnosticsController : ControllerBase
         _weaver = weaver;
         _logger = logger;
         _llmSettings = llmSettings;
-        _ollamaOptions = ollamaOptions;
+        _cfg = cfg ?? throw new ArgumentNullException(nameof(cfg));
     }
 
 
     [HttpGet("llm-settings")]
     public IActionResult GetLlmSettings()
     {
-        var activeModelName = _llmSettings.UseLocalLlm ? _ollamaOptions.ChatModel : _llmSettings.GeminiModelName;
+        // Resolve LlamaServer config values to determine active model name.
+        string? activeModelName = null;
+        if (_llmSettings.UseLocalLlm)
+        {
+            // Prefer LlamaServer:Local:ChatModel
+            activeModelName = _cfg.GetValue<string?>("LlamaServer:Local:ChatModel")
+                              ?? _cfg.GetValue<string?>("LlamaServer:Local:Model")
+                              ?? "Unknown";
+        }
+        else
+        {
+            // If not using local LLM, prefer Gemini configured model name, but fall back to Archivist librarian model from LlamaServer
+            activeModelName = _llmSettings.GeminiModelName
+                              ?? _cfg.GetValue<string?>("LlamaServer:Archivist:LibrarianModel")
+                              ?? "Unknown";
+        }
+
         return Ok(new LlmSettingsRequest
         {
             UseLocalLlm = _llmSettings.UseLocalLlm,
