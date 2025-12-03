@@ -1,7 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Polly.CircuitBreaker;
 using SovereignWorkshop.Core.Interfaces;
-using SovereignWorkshopServer.Interfaces;
 using SovereignWorkshopServer.Policies;
 
 namespace SovereignWorkshopServer.Controllers;

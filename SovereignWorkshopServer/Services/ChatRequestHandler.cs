@@ -4,6 +4,8 @@ using Microsoft.AspNetCore.SignalR;
 using SovereignWorkshop.Chat.Adapters;
 using SovereignWorkshop.Chat.Configuration;
 using SovereignWorkshop.Chat.Utils.Converters;
+using SovereignWorkshop.Core.Clients;
+using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models;
 using SovereignWorkshop.Core.Models.Chat;
@@ -15,7 +17,6 @@ using SovereignWorkshopServer.Repositories;
 using SovereignWorkshopServer.Hubs;
 using SovereignWorkshopServer.Configuration;
 using SovereignWorkshopServer.Data;
-using SovereignWorkshopServer.Interfaces;
 using SovereignWorkshopServer.Mappers;
 using SovereignWorkshopServer.Models;
 using SovereignWorkshopServer.Storage;
@@ -49,8 +50,8 @@ namespace SovereignWorkshopServer.Services
         private readonly AttachmentsOptions _attachOpts;
         private readonly IBackgroundTaskQueue _bgQueue;
         private readonly ApplicationDbContext _db;
-        // TODO: Replace ICodexService with Librarian
-        private readonly ICodexService? _codexService;
+        // Replaced ICodexService with ILibrarianClient (Librarian service)
+        private readonly ILibrarianClient? _librarianClient;
         private readonly IContextWeaver _contextWeaver;
         private readonly IContextSynthesizer _contextSynthesizer;
         private readonly IDiagnosticsService _diagnosticsService;
@@ -71,7 +72,7 @@ namespace SovereignWorkshopServer.Services
             _bgQueue = bgQueue;
             _scopeFactory = scopeFactory;
             _db = db;
-            _codexService = serviceProvider.GetService(typeof(ICodexService)) as ICodexService;
+            _librarianClient = serviceProvider.GetService(typeof(ILibrarianClient)) as ILibrarianClient;
             _contextWeaver = contextWeaver;
             _contextSynthesizer = contextSynthesizer;
             _diagnosticsService = diagnosticsService;
@@ -152,20 +153,47 @@ namespace SovereignWorkshopServer.Services
             }
 
             // RAG: Retrieve context from Codex and process it with ContextWeaver
-            var userMessageText = string.Join(" ", clientDto.contents?.Select(c => c.Text) ?? Enumerable.Empty<string>());
+            var userMessageText =
+                string.Join(" ", clientDto.contents?.Select(c => c.Text) ?? Enumerable.Empty<string>());
             List<string>? rawRetrievedContextChunks = null;
             string processedContext = string.Empty;
 
-            if (!string.IsNullOrWhiteSpace(sessionDto.CodexCollectionName) && _codexService != null)
+            // Use the Librarian client for retrieval instead of the old Codex service.
+            if (!string.IsNullOrWhiteSpace(sessionDto.CodexCollectionName) && _librarianClient != null)
             {
-                rawRetrievedContextChunks = await _codexService.GetContextForMessageAsync(sessionDto.CodexCollectionName,
-                    userMessageText, clientDto.modelSettings?.minRelevanceScore ?? 0.0, ct).ConfigureAwait(false);
-
-                if (rawRetrievedContextChunks != null && rawRetrievedContextChunks.Any())
+                try
                 {
-                    var mappedModelSettings = ModelSettingsMapper.Map(clientDto.modelSettings);
-                    processedContext = await _contextSynthesizer.ProcessAndInjectContextAsync(rawRetrievedContextChunks,
-                        userMessageText, sessionDataDto.Messages, mappedModelSettings, ct).ConfigureAwait(false);
+                    var retrieveReq = new RetrieveRequest
+                    {
+                        CollectionName = sessionDto.CodexCollectionName,
+                        Query = userMessageText,
+                        MinRelevanceScore = clientDto.modelSettings?.minRelevanceScore ?? 0.0
+                    };
+
+                    var retrieveResp = await _librarianClient.RetrieveAsync(retrieveReq, ct).ConfigureAwait(false);
+                    if (retrieveResp?.Contexts != null && retrieveResp.Contexts.Any())
+                    {
+                        // Map retrieved contexts (plain strings) to the list expected by the synthesizer
+                        rawRetrievedContextChunks = retrieveResp.Contexts
+                            .Where(c => !string.IsNullOrWhiteSpace(c))
+                            .Select(c => c.Trim())
+                            .ToList();
+
+                        if (rawRetrievedContextChunks.Any())
+                        {
+                            var mappedModelSettings = ModelSettingsMapper.Map(clientDto.modelSettings);
+                            processedContext = await _contextSynthesizer.ProcessAndInjectContextAsync(
+                                    rawRetrievedContextChunks,
+                                    userMessageText, sessionDataDto.Messages, mappedModelSettings, ct)
+                                .ConfigureAwait(false);
+                        }
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex,
+                        "Librarian retrieval failed for session {SessionId}. Continuing without retrieved context.",
+                        sessionDataDto.Id);
                 }
             }
 
