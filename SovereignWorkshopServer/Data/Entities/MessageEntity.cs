@@ -38,4 +38,13 @@ public class MessageEntity
 
     // Navigation to parts
     public virtual ICollection<MessagePartEntity> Parts { get; set; } = new List<MessagePartEntity>();
+
+    // Ensure each new entity gets a unique Id by default
+    public MessageEntity()
+    {
+        if (Id == Guid.Empty)
+        {
+            Id = Guid.NewGuid();
+        }
+    }
 }

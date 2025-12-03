@@ -206,6 +206,24 @@ public class EfSessionRepository : ISessionRepository
             "Appending message to session {SessionId}: MessageId={MessageId}, Role={Role}, IsTransient={IsTransient}",
             sessionId, serverMessage.Id, serverMessage.SemanticRole, serverMessage.IsTransient);
 
+        // Idempotency check:
+        // If the caller provided a non-empty message Id and it already exists in the DB,
+        // assume this message was already persisted and skip re-inserting it.
+        if (serverMessage.Id != Guid.Empty)
+        {
+            var exists = await _db.Messages.AnyAsync(m => m.Id == serverMessage.Id);
+            if (exists)
+            {
+                _logger.LogDebug(
+                    "AppendMessageAsync: message {MessageId} already exists for session {SessionId}, skipping insert.",
+                    serverMessage.Id, sessionId);
+                // Still update session UpdatedUtc for convenience
+                session.UpdatedUtc = DateTime.UtcNow;
+                await _db.SaveChangesAsync();
+                return true;
+            }
+        }
+
         // Create MessageEntity (append-only)
         var msgEntity = new MessageEntity
         {
