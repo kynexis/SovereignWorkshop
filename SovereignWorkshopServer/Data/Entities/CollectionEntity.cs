@@ -3,13 +3,13 @@ using System.ComponentModel.DataAnnotations.Schema;
 
 namespace SovereignWorkshopServer.Data.Entities;
 
-public class CodexEntity
+public class CollectionEntity
 {
-    public CodexEntity()
+    public CollectionEntity()
     {
         Session = null!;
-        FileName = null!;
-        OriginalContent = null!;
+        CollectionName = null!;
+        ExternalCollectionId = null!;
     }
 
     [Key]
@@ -21,13 +21,15 @@ public class CodexEntity
     [ForeignKey(nameof(SessionId))]
     public SessionEntity Session { get; set; }
 
+    // The librarian-facing collection identifier (human-friendly name)
     [Required]
-    public string FileName { get; set; }
+    public string CollectionName { get; set; }
 
-    [Required]
-    public string OriginalContent { get; set; }
+    // Optional external id (for Librarian/Chroma collection id)
+    public string? ExternalCollectionId { get; set; }
 
     public DateTime ImportedUtc { get; set; }
 
     public DateTime UpdatedUtc { get; set; }
 }
+

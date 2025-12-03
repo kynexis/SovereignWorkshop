@@ -19,6 +19,6 @@ public class SessionEntity
     // The name of the ChromaDB collection associated with this session for RAG.
     // If null, no specific collection is linked.
     public string? CodexCollectionName { get; set; }
-    public virtual CodexEntity? Codex { get; set; }
+    public virtual CollectionEntity? Codex { get; set; }
     public virtual ICollection<AttachmentEntity> Attachments { get; set; } = new List<AttachmentEntity>();
 }
