@@ -205,9 +205,11 @@ What this means for developers and operators
 - Extensibility: The Genesis relational model and staged archival pipeline allow future improvements (Layer 2 LLM reasoning, reranking models, knowledge graphs) without reworking the core runtime chat flow.
 
 Next visible milestones (upcoming / in-progress)
-- Phase 1 refinements
-- Phase 3.5: finalize deployment and verification across System A (Hot/3090) and System B (Steward/3080), complete full history migration, and perform client integration and cleanup.
-- Phase 4 and beyond: implement Plan/Act mode, ModeSwitcher, and the dual-agent Artificer/Observer loop for advanced autonomous tasks.
+- Phase 1 refinements: Enhancing retrieval logic.
+- Phase 3.5 (Current): Finalizing verification across System A (Hot/3090) and System B (Steward/3080), completing full history migration, and code cleanup.
+- Phase 4: **Attachment Overhaul (Local Vision).** Replacing Base64 transfers with a dedicated Vision-Language (VL) pipeline. A specialized model will generate text descriptions for images/docs, which are then synthesized alongside RAG data for the Primary LLM.
+- Phase 5: **IDE Integration & The Emissary.** Integrating `SovereignEmissary` (Kotlin Plugin) and `SovereignMCPServer` to give the Workshop direct "eyes and hands" inside the Rider IDE.
+- Phase 6: **Plan/Act Mode.** Implementing the ModeSwitcher and the dual-agent Artificer/Observer loop to utilize Phase 5 tools for autonomous coding tasks.
 
 For more detail on the distributed implementation plan, see Docs/Distributed-Architecture-Plan.md (or Distributed-Architecture-Plan.md at the repository root).
 
