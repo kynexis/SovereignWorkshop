@@ -1,6 +1,13 @@
-root ::= decision-root
-decision-root ::= "{" ws "\"" "thought_process" "\"" ":" ws string "," ws "\"" "decision_output" "\"" ":" ws output-obj "}" ws
+root ::= ( thought-block )? ws decision-root
+
+# The thought block: specific tags with free-flowing text inside
+thought-block ::= "<think>" inside-thought "</think>" ws
+inside-thought ::= ([^<] | "<" [^/])* # The strict JSON Decision output (Removed "thought_process")
+decision-root ::= "{" ws "\"" "decision_output" "\"" ":" ws output-obj "}" ws
+
 output-obj ::= "{" ws "\"" "decision" "\"" ":" ws decision-enum "," ws "\"" "reasoning" "\"" ":" ws string "}" ws
 decision-enum ::= "\"" ("Accept" | "Reject" | "Merge" | "Append" | "NeedsHumanReview") "\"" ws
+
+# Standard Definitions
 string ::= "\"" ([^"\\\x7F\x00-\x1F] | "\\" (["\\bfnrt] | "u" [0-9a-fA-F]{4}))* "\"" ws
-ws ::= | " " | "\n" [ \t]{0,20}
+ws ::= ([ \t\n]*)

@@ -94,7 +94,7 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 
 ---
 
-### Phase 3.5: Intermission & Clean Up (Current Status) 🧹
+### Phase 3.5: Intermission & Clean Up (Current Status - 75% Complete - Full Migration remaining) 🧹
 **Objective:** Stabilize the transition from legacy workshop to the distributed client-server architecture.
 - **System A:** `SovereignWorkshop.Server` (Orchestrator) + `SovereignWorkshop.Chat` (LLM Host) + `SovereignWorkshop.Weaver` (Migration Batcher).
 - **System B:** `SovereignWorkshop.Librarian` (Intake + Retrieval) + `LlamaServerEmbeddingProvider` (Embedding Provider).

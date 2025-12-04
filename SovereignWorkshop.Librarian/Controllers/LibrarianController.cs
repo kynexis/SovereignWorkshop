@@ -22,6 +22,7 @@ namespace SovereignWorkshop.Librarian.Controllers
         private readonly IChunker _chunker;
         private readonly LibrarianRepository _repo;
         private readonly IDecisionQueue _decisionQueue;
+        private static readonly Regex ThinkBlockRegex = new Regex(@"(?s)<think>(.*?)</think>", RegexOptions.Compiled);
 
         public LibrarianController(ILibrarianService service, ILogger<LibrarianController> logger,
             Data.LibrarianDbContext db, IChunker chunker, LibrarianRepository repo, IDecisionQueue decisionQueue)
@@ -76,91 +77,91 @@ namespace SovereignWorkshop.Librarian.Controllers
         }
 
         [HttpPost("intake")]
-        public async Task<IActionResult> Intake([FromBody] IntakeRequest request, CancellationToken cancellationToken)
+public async Task<IActionResult> Intake([FromBody] IntakeRequest request, CancellationToken cancellationToken)
+{
+    if (string.IsNullOrWhiteSpace(request.SummaryCandidate))
+        return BadRequest("SummaryCandidate is required.");
+
+    var rawInput = request.SummaryCandidate.Trim();
+    string? extractedThoughts = null;
+
+    // 0. Extract <think> content (New Qwen3 Logic)
+    var thinkMatch = ThinkBlockRegex.Match(rawInput);
+    if (thinkMatch.Success)
+    {
+        extractedThoughts = thinkMatch.Groups[1].Value.Trim();
+        // Remove the think block so we can parse the remaining JSON
+        rawInput = ThinkBlockRegex.Replace(rawInput, "").Trim();
+    }
+
+    // 1. Detect JSON (The Weaver Fix) - Updated to use rawInput (cleaned) instead of trimmed
+    // If the LLM returns a wrapper object (e.g. { "choices": [ { "text": "..." } ], ... })
+    if (rawInput.StartsWith("{") && rawInput.Contains("\"choices\""))
+    {
+        try
         {
-            if (string.IsNullOrWhiteSpace(request.SummaryCandidate))
-                return BadRequest("SummaryCandidate is required.");
-
-            // 1. Detect JSON (The Weaver Fix)
-            var trimmed = request.SummaryCandidate.Trim();
-            
-            // If the LLM returns a wrapper object (e.g. { "choices": [ { "text": "..." } ], ... })
-            // attempt to extract the inner text payload. Many LlamaServer/OpenAI-compatible adapters
-            // return a top-level envelope where the usable content is in choices[0].text.
-            if (trimmed.StartsWith("{") && trimmed.Contains("\"choices\""))
+            using var doc = System.Text.Json.JsonDocument.Parse(rawInput);
+            if (doc.RootElement.TryGetProperty("choices", out var choices) && choices.ValueKind == System.Text.Json.JsonValueKind.Array && choices.GetArrayLength() > 0)
             {
-                try
+                var first = choices[0];
+                if (first.ValueKind == System.Text.Json.JsonValueKind.Object &&
+                    first.TryGetProperty("text", out var textElem))
                 {
-                    using var doc = System.Text.Json.JsonDocument.Parse(trimmed);
-                    if (doc.RootElement.TryGetProperty("choices", out var choices) && choices.ValueKind == System.Text.Json.JsonValueKind.Array && choices.GetArrayLength() > 0)
+                    string inner;
+                    if (textElem.ValueKind == System.Text.Json.JsonValueKind.String)
+                        inner = textElem.GetString() ?? string.Empty;
+                    else
+                        inner = textElem.GetRawText();
+
+                    inner = inner.Trim();
+                    
+                    // Also check inner text for think tags if the wrapper didn't have them but the payload does
+                    var innerThinkMatch = ThinkBlockRegex.Match(inner);
+                    if (innerThinkMatch.Success)
                     {
-                        var first = choices[0];
-                        if (first.ValueKind == System.Text.Json.JsonValueKind.Object &&
-                            first.TryGetProperty("text", out var textElem))
-                        {
-                            string inner;
-                            // text may be a JSON string (escaped) or already a JSON object/array.
-                            // If it's a string value, extract it; otherwise take the raw JSON text.
-                            if (textElem.ValueKind == System.Text.Json.JsonValueKind.String)
-                            {
-                                inner = textElem.GetString() ?? string.Empty;
-                            }
-                            else
-                            {
-                                // For object/array values, get the raw JSON representation and use that as the inner payload.
-                                inner = textElem.GetRawText();
-                            }
-
-                            inner = inner.Trim();
-                            // If the inner text is a quoted JSON string (escaped), try to unescape it once.
-                            if (inner.StartsWith("\"") && inner.EndsWith("\""))
-                            {
-                                try
-                                {
-                                    inner = System.Text.Json.JsonSerializer.Deserialize<string>(inner) ?? inner;
-                                }
-                                catch
-                                {
-                                    // ignore; leave as-is
-                                }
-                            }
-
-                            // Replace trimmed with the extracted inner JSON so downstream logic can parse GenesisBookDto
-                            trimmed = inner;
-                        }
+                        extractedThoughts = extractedThoughts ?? innerThinkMatch.Groups[1].Value.Trim();
+                        inner = ThinkBlockRegex.Replace(inner, "").Trim();
                     }
-                }
-                catch (System.Text.Json.JsonException)
-                {
-                    // If envelope parse fails, fall through and let existing logic attempt to parse trimmed.
+
+                    if (inner.StartsWith("\"") && inner.EndsWith("\""))
+                    {
+                        try { inner = System.Text.Json.JsonSerializer.Deserialize<string>(inner) ?? inner; } catch { }
+                    }
+                    rawInput = inner;
                 }
             }
-
-            if (trimmed.StartsWith("{") && trimmed.EndsWith("}"))
-            {
-                try 
-                {
-                    var genesisData = System.Text.Json.JsonSerializer.Deserialize<GenesisBookDto>(trimmed, 
-                        new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-
-                    if (genesisData != null)
-                    {
-                        // Pass through the intake's collection hint (if present). This ensures chunks are written to the intended collection.
-                        var collectionHint = string.IsNullOrWhiteSpace(request.CollectionName)
-                            ? null
-                            : request.CollectionName;
-                        return await ProcessStructuredIntakeAsync(genesisData, request.SourceId, collectionHint,
-                            cancellationToken);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning("Failed to parse JSON intake, falling back to text: {Message}", ex.Message);
-                }
-            }
-            // 2. Fallback: Old "Flat" Logic (Text/Markdown)
-            return await ProcessFlatIntakeAsync(request, cancellationToken);
         }
+        catch (System.Text.Json.JsonException)
+        {
+            // ignore
+        }
+    }
+
+    if (rawInput.StartsWith("{") && rawInput.EndsWith("}"))
+    {
+        try 
+        {
+            var genesisData = System.Text.Json.JsonSerializer.Deserialize<GenesisBookDto>(rawInput, 
+                new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+
+            if (genesisData != null)
+            {
+                var collectionHint = string.IsNullOrWhiteSpace(request.CollectionName) ? null : request.CollectionName;
+                
+                // PASS extractedThoughts HERE
+                return await ProcessStructuredIntakeAsync(genesisData, request.SourceId, collectionHint,
+                    extractedThoughts, cancellationToken);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning("Failed to parse JSON intake, falling back to text: {Message}", ex.Message);
+        }
+    }
+    
+    // 2. Fallback: Old "Flat" Logic.
+    return await ProcessFlatIntakeAsync(request, extractedThoughts, cancellationToken);
+}
 
         // Admin: force processing of a single RevelationItem by Id
         // allow forcing a Layer2 decision directly via ?forceDecision=true
@@ -572,7 +573,7 @@ namespace SovereignWorkshop.Librarian.Controllers
         }
 
         private async Task<IActionResult> ProcessStructuredIntakeAsync(GenesisBookDto data, string? sourceId,
-            string? collectionName, CancellationToken ct)
+            string? collectionName, string? intakeThoughts, CancellationToken ct) // <--- Added argument
         {
             // Normalize collection name fallback (use provided hint or sensible default).
             var collectionNameFinal = string.IsNullOrWhiteSpace(collectionName)
@@ -663,6 +664,27 @@ namespace SovereignWorkshop.Librarian.Controllers
                     }
 
                     await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+                    
+                    if (!string.IsNullOrWhiteSpace(intakeThoughts))
+                    {
+                        // We create an "Initial" ArchivalDecision to store the Chain-of-Thought
+                        // This saves the reasoning in the DB immediately.
+                        var thoughtDecision = new Data.ArchivalDecision
+                        {
+                            Id = Guid.NewGuid(),
+                            ChunkId = chunk.Id,
+                            RevelationItemId = rev.Id,
+                            Decision = "Intake", // Helper status indicating this isn't a final layer 2 decision yet
+                            Reason = "Automated intake reasoning captured from Weaver.",
+                            DetailsJson = intakeThoughts, // <--- Storing the <think> content here
+                            CreatedUtc = DateTime.UtcNow,
+                            ReviewedBy = "System/Weaver"
+                        };
+                
+                        // Assuming _db has ArchivalDecisions DbSet (LibrarianDbContext)
+                        _db.ArchivalDecisions.Add(thoughtDecision);
+                        await _db.SaveChangesAsync(ct);
+                    }
 
                     // Enqueue a Layer2 decision that includes the specific chunkId so the DecisionService can persist it on the ArchivalDecision.
                     // This ensures migration/structured intake path results get immediate L2 review and the decision will be associated with the chunk row.
@@ -707,9 +729,8 @@ namespace SovereignWorkshop.Librarian.Controllers
             Array.Copy(hash, 0, guidBytes, 0, 16);
             return new Guid(guidBytes);
         }
-
         
-        private async Task<IActionResult> ProcessFlatIntakeAsync(IntakeRequest request, CancellationToken cancellationToken)
+        private async Task<IActionResult> ProcessFlatIntakeAsync(IntakeRequest request, string? intakeThoughts, CancellationToken cancellationToken)
         {
             // Accept when EITHER a SummaryCandidate is provided OR a SourceId is provided (reprocess existing).
             if (request == null || (string.IsNullOrWhiteSpace(request.SummaryCandidate) && string.IsNullOrWhiteSpace(request.SourceId)))
@@ -769,9 +790,26 @@ namespace SovereignWorkshop.Librarian.Controllers
             // Ensure SourceId references the canonical row for background worker traceability
             request.SourceId = rev.Id.ToString();
 
-            // Optional: store provided metadata JSON on the RevelationItem if desired.
-            // (If you have a metadata column/property, persist it here. For now we keep MetadataJson in the IntakeRequest only.)
-            
+            // === NEW LOGIC: Store extracted thoughts in MetadataJson for the background worker ===
+            if (!string.IsNullOrWhiteSpace(intakeThoughts))
+            {
+                // Key and value are serialized separately to allow for simple string manipulation merging
+                var thoughtKey = "\"initialThoughts\": " + System.Text.Json.JsonSerializer.Serialize(intakeThoughts.Trim());
+                
+                if (string.IsNullOrWhiteSpace(request.MetadataJson) || request.MetadataJson.Trim() == "{}")
+                {
+                    // Simple case: no existing metadata, create a new object: {"initialThoughts": "..."}
+                    request.MetadataJson = "{" + thoughtKey + "}";
+                }
+                else
+                {
+                    // Simple case: assume it's a valid JSON object and insert the new key before the final '}'
+                    var trimmedMetadata = request.MetadataJson.Trim().TrimEnd('}');
+                    // Add a comma if the existing content is not empty (i.e., not just '{')
+                    request.MetadataJson = trimmedMetadata + (trimmedMetadata.EndsWith('{') ? string.Empty : ",") + thoughtKey + "}";
+                }
+            }
+
             // Ensure the queue receives the collection hint so downstream embedding uses the correct Chroma collection.
             request.CollectionName = collectionNameFinal;
             // Enqueue for background processing (this returns immediately)
