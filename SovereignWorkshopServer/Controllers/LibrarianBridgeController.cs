@@ -15,14 +15,16 @@ public class LibrarianBridgeController : ControllerBase
 {
     private readonly ILogger<LibrarianBridgeController> _logger;
     private readonly ILibrarianClient _librarian;
+    private readonly IHttpClientFactory _httpFactory;
     private readonly IConfiguration _cfg;
     private readonly ApplicationDbContext _db;
 
     public LibrarianBridgeController(ILogger<LibrarianBridgeController> logger,
-        ILibrarianClient librarian, IConfiguration cfg, ApplicationDbContext db)
+        ILibrarianClient librarian, IHttpClientFactory httpFactory, IConfiguration cfg, ApplicationDbContext db)
     {
         _logger = logger;
         _librarian = librarian;
+        _httpFactory = httpFactory;
         _cfg = cfg;
         _db = db;
     }
@@ -84,5 +86,78 @@ public class LibrarianBridgeController : ControllerBase
             message = $"Linked session {sessionId} to collection {dto.CollectionId}", collectionId = dto.CollectionId,
             cachedName = session.GetType().GetProperty("CachedCollectionName")?.GetValue(session)
         });
+    }
+
+    // POST /api/librarian/admin/seed
+    // Proxies multipart/form upload to Librarian's /api/v1/admin/seed endpoint.
+    [HttpPost("admin/seed")]
+    [DisableRequestSizeLimit] // optional — adjust as needed
+    public async Task<IActionResult> ProxySeedUpload(CancellationToken ct)
+    {
+        // Ensure a base url is configured
+        var baseUrl = _cfg["Librarian:BaseUrl"];
+        if (string.IsNullOrWhiteSpace(baseUrl))
+            return StatusCode(500, new { error = "Librarian base URL not configured (Librarian:BaseUrl)" });
+
+        // Ensure request is multipart
+        if (!Request.HasFormContentType)
+            return BadRequest(new { error = "Expected multipart/form-data" });
+
+        try
+        {
+            var client = _httpFactory.CreateClient();
+            client.BaseAddress = new Uri(baseUrl.TrimEnd('/') + "/");
+
+            // Forward the incoming request's form data and files to the Librarian service
+            var targetUrl = "api/v1/admin/seed";
+
+            // Build multipart content
+            var form = await Request.ReadFormAsync(ct).ConfigureAwait(false);
+            using var content = new MultipartFormDataContent();
+
+            // Copy non-file fields (form fields that are not file uploads)
+            foreach (var kvp in form.Where(f => f.Value.Count > 0 && Request.Form.Files.All(ff => ff.Name != f.Key)))
+            {
+                foreach (var v in kvp.Value)
+                {
+                    content.Add(new StringContent(v), kvp.Key);
+                }
+            }
+
+            // Copy files
+            foreach (var file in form.Files)
+            {
+                if (file.Length <= 0) continue;
+                var streamContent = new StreamContent(file.OpenReadStream());
+                // copy content type if present
+                if (!string.IsNullOrEmpty(file.ContentType))
+                    streamContent.Headers.ContentType =
+                        new System.Net.Http.Headers.MediaTypeHeaderValue(file.ContentType);
+
+                // NOTE: using the file's field name and filename as provided
+                content.Add(streamContent, file.Name, file.FileName);
+            }
+
+            // Forward request
+            var resp = await client.PostAsync(targetUrl, content, ct).ConfigureAwait(false);
+
+            // Relay status and body as plain JSON string (avoid ambiguous JsonDocument overloads).
+            var respBody = await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+            if (string.IsNullOrWhiteSpace(respBody))
+            {
+                return StatusCode((int)resp.StatusCode);
+            }
+
+            return Content(respBody, "application/json", System.Text.Encoding.UTF8);
+        }
+        catch (OperationCanceledException)
+        {
+            return StatusCode(499, new { error = "Client canceled" });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to proxy admin/seed to Librarian");
+            return StatusCode(500, new { error = ex.Message });
+        }
     }
 }
