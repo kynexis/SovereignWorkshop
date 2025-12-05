@@ -16,7 +16,6 @@ using SovereignWorkshop.Librarian.Repositories;
 using SovereignWorkshop.Librarian.Services;
 using Xunit;
 
-// TODO: Fix FOREIGN KEY constraint violation when saving entity changes. Deferred.
 namespace SovereignWorkshop.Tests
 {
     public class LibrarianDecisionServiceTests

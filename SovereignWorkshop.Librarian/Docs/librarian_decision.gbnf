@@ -1,4 +1,4 @@
-root ::= ( thought-block )? ws decision-root
+root ::= ws decision-root
 
 decision-root ::= "{" ws "\"" "decision_output" "\"" ":" ws output-obj "}" ws
 
