@@ -7,6 +7,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using SovereignWorkshop.Core.Models.Librarian;
+using SovereignWorkshop.Librarian.Chroma;
 using SovereignWorkshop.Librarian.Controllers;
 using SovereignWorkshop.Librarian.Repositories;
 using SovereignWorkshop.Librarian.Services;
@@ -40,14 +41,16 @@ namespace SovereignWorkshop.Tests
 
         // Build a test controller instance using a real repository backed by an in-memory SQLite DB.
         // We still mock ILibrarianService so EnqueueIntakeAsync is controllable in tests.
+        // Accept an optional ChromaClient (mock) so tests can control Chroma behaviour without network calls.
         private static LibrarianController CreateControllerWithMocks(out Mock<ILibrarianService> svcMock,
-            out SovereignWorkshop.Librarian.Repositories.LibrarianRepository repo,
-            out SovereignWorkshop.Librarian.Data.LibrarianDbContext db)
+            out LibrarianRepository repo,
+            out Librarian.Data.LibrarianDbContext db,
+            ChromaClient? chromaClient = null)
         {
             svcMock = new Mock<ILibrarianService>(MockBehavior.Strict);
             // EnqueueIntakeAsync will be called from ProcessFlatIntakeAsync / ProcessStructuredIntakeAsync; allow it.
             svcMock.Setup(s =>
-                    s.EnqueueIntakeAsync(It.IsAny<Core.Models.Librarian.IntakeRequest>(),
+                    s.EnqueueIntakeAsync(It.IsAny<IntakeRequest>(),
                         It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
@@ -55,25 +58,39 @@ namespace SovereignWorkshop.Tests
             var conn = new Microsoft.Data.Sqlite.SqliteConnection("DataSource=:memory:");
             conn.Open();
             var options =
-                new Microsoft.EntityFrameworkCore.DbContextOptionsBuilder<
-                        SovereignWorkshop.Librarian.Data.LibrarianDbContext>()
+                new DbContextOptionsBuilder<
+                        Librarian.Data.LibrarianDbContext>()
                     .UseSqlite(conn)
                     .Options;
-            db = new SovereignWorkshop.Librarian.Data.LibrarianDbContext(options);
+            db = new Librarian.Data.LibrarianDbContext(options);
             db.Database.EnsureCreated();
 
             // Use the real repository implementation (operates on the in-memory DB)
-            repo = new SovereignWorkshop.Librarian.Repositories.LibrarianRepository(db);
+            repo = new LibrarianRepository(db);
 
             // For controller constructor we still need a logger, chunker and decision queue
             var logger = new NullLogger<LibrarianController>();
-            var chunkerMock = new Mock<SovereignWorkshop.Librarian.Services.IChunker>(MockBehavior.Loose);
-            var decisionQueueMock = new Mock<SovereignWorkshop.Librarian.Services.IDecisionQueue>(MockBehavior.Loose);
+            var chunkerMock = new Mock<IChunker>(MockBehavior.Loose);
+            var decisionQueueMock = new Mock<IDecisionQueue>(MockBehavior.Loose);
 
-            // Build controller with mocked ILibrarianService and real repo
-            var controller = new LibrarianController(svcMock.Object, logger, db, chunkerMock.Object, repo,
-                decisionQueueMock.Object);
-            return controller;
+            // If caller didn't supply a ChromaClient, create a lightweight mock that returns empty list for collections.
+            if (chromaClient == null)
+            {
+                var chromaMock = new Mock<IChromaClient>(MockBehavior.Strict);
+                chromaMock.Setup(c => c.ListCollectionsAsync(It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(new List<ChromaClient.ChromaCollection>());
+                chromaClient = null; // we will pass the mock object below
+                // return controller with the mock
+                var controller = new LibrarianController(svcMock.Object, logger, db, chunkerMock.Object, repo,
+                    decisionQueueMock.Object, chromaMock.Object);
+                return controller;
+            }
+
+
+            // If caller provided a concrete chromaClient instance, use it
+            var controller2 = new LibrarianController(svcMock.Object, logger, db, chunkerMock.Object, repo,
+                decisionQueueMock.Object, chromaClient!);
+            return controller2;
         }
 
 
@@ -82,7 +99,7 @@ namespace SovereignWorkshop.Tests
         {
             // Arrange
             var envelope = BuildEnvelopeWithRawText(BookJson);
-            var intakeReq = new Core.Models.Librarian.IntakeRequest { SummaryCandidate = envelope };
+            var intakeReq = new IntakeRequest { SummaryCandidate = envelope };
 
             var controller = CreateControllerWithMocks(out var svcMock, out var repoMock, out var db);
 
@@ -111,7 +128,7 @@ namespace SovereignWorkshop.Tests
         {
             // Arrange
             var envelope = BuildEnvelopeWithEscapedText(BookJson);
-            var intakeReq = new Core.Models.Librarian.IntakeRequest { SummaryCandidate = envelope };
+            var intakeReq = new IntakeRequest { SummaryCandidate = envelope };
 
             var controller = CreateControllerWithMocks(out var svcMock, out var repoMock, out var db);
 
