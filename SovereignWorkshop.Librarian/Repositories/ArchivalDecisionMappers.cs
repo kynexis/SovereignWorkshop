@@ -1,7 +1,7 @@
 using System;
 using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Librarian.Data;
-
+using static SovereignWorkshop.Librarian.Repositories.ArchivalDecisionHelpers;
 
 namespace SovereignWorkshop.Librarian.Repositories
 {
@@ -28,6 +28,13 @@ namespace SovereignWorkshop.Librarian.Repositories
                 var plain = src.DetailsJson.Trim();
                 if (plain.Length <= detailsSummaryMax) dto.DetailsSummary = plain;
                 else dto.DetailsSummary = plain.Substring(0, detailsSummaryMax) + "...";
+
+                // Try to parse typed DecisionDetails and expose on DTO for admin consumers
+                var parsed = TryParseDetails(src.DetailsJson);
+                if (parsed != null)
+                {
+                    dto.ParsedDetails = parsed;
+                }
             }
 
             return dto;
