@@ -152,22 +152,38 @@ namespace SovereignWorkshopServer.Services
                 }
             }
 
-            // RAG: Retrieve context from Codex and process it with ContextWeaver
+            // RAG: Retrieve context from Codex and process it with ContextSynthesizer
             var userMessageText =
                 string.Join(" ", clientDto.contents?.Select(c => c.Text) ?? Enumerable.Empty<string>());
             List<string>? rawRetrievedContextChunks = null;
             string processedContext = string.Empty;
-
-            // Use the Librarian client for retrieval instead of the old Codex service.
-            if (!string.IsNullOrWhiteSpace(sessionDto.CodexCollectionName) && _librarianClient != null)
+            
+            if (sessionDataDto.CollectionId.HasValue && _librarianClient != null)
             {
                 try
                 {
+                    // Build a safe TopK value from model settings (do not directly rely on nested properties that might be null).
+                    // Determine TopK heuristically from client settings (prefer contextSynthesis.maxOutputTokens, fall back to prompt.maxTokens).
+                    int topK = 5;
+                    var tryMaxOut = clientDto.modelSettings?.contextSynthesis?.maxOutputTokens ??
+                                    clientDto.modelSettings?.prompt?.maxTokens;
+                    if (tryMaxOut.HasValue && tryMaxOut.Value > 0)
+                    {
+                        topK = Math.Min(10, Math.Max(1, tryMaxOut.Value / 100));
+                    }
+
+                    // Determine min relevance: prefer clientModelSettings.minRelevanceScore (top-level client field),
+                    // fall back to contextSynthesis.minRelevanceScore if present.
+                    double? minRelevance = clientDto.modelSettings?.minRelevanceScore;
+                    // ?? clientDto.modelSettings?.contextSynthesis?.minRelevanceScore; //TODO: uncomment when we have a default value for this
+
                     var retrieveReq = new RetrieveRequest
                     {
-                        CollectionName = sessionDto.CodexCollectionName,
+                        // Use CollectionName when calling Librarian; Librarian maps names or ids internally.
+                        CollectionName = sessionDataDto.CachedCollectionName ?? sessionDataDto.CollectionId?.ToString(),
                         Query = userMessageText,
-                        MinRelevanceScore = clientDto.modelSettings?.minRelevanceScore ?? 0.0
+                        MinRelevanceScore = minRelevance,
+                        TopK = topK
                     };
 
                     var retrieveResp = await _librarianClient.RetrieveAsync(retrieveReq, ct).ConfigureAwait(false);
@@ -183,17 +199,19 @@ namespace SovereignWorkshopServer.Services
                         {
                             var mappedModelSettings = ModelSettingsMapper.Map(clientDto.modelSettings);
                             processedContext = await _contextSynthesizer.ProcessAndInjectContextAsync(
-                                    rawRetrievedContextChunks,
-                                    userMessageText, sessionDataDto.Messages, mappedModelSettings, ct)
+                                rawRetrievedContextChunks,
+                                userMessageText, sessionDataDto.Messages, mappedModelSettings, ct)
                                 .ConfigureAwait(false);
                         }
                     }
                 }
+                catch (OperationCanceledException)
+                {
+                    _logger.LogWarning("Librarian retrieval timed out for session {SessionId}. Continuing without retrieved context.", sessionDataDto.Id);
+                }
                 catch (Exception ex)
                 {
-                    _logger.LogWarning(ex,
-                        "Librarian retrieval failed for session {SessionId}. Continuing without retrieved context.",
-                        sessionDataDto.Id);
+                    _logger.LogWarning(ex, "Librarian retrieval failed for session {SessionId}. Continuing without retrieved context.", sessionDataDto.Id);
                 }
             }
 

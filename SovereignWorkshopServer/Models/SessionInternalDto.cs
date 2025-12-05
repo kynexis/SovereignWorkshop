@@ -17,4 +17,8 @@ public sealed record SessionInternalDto
     public double Temperature { get; init; } = 0.7;
     public double TopP { get; init; } = 0.8;
     public List<AttachmentMetadata>? Attachments { get; init; }
+
+    // NEW: logical reference to Librarian.CollectionEntity.Id (GUID) and optional cached name
+    public Guid? CollectionId { get; init; }
+    public string? CachedCollectionName { get; init; }
 }

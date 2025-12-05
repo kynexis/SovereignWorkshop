@@ -18,6 +18,8 @@ public sealed record SessionResponse
     public double TopP { get; init; }
     public string? SystemInstructions { get; init; }
     public List<AttachmentMetadata>? Attachments { get; init; }
+    public Guid? CollectionId { get; init; }
+    public string? CachedCollectionName { get; init; }
 
     // Factory method to create from SessionEntityDto
     public static SessionResponse FromSessionEntityDto(SessionEntityDto entityDto)
@@ -35,7 +37,9 @@ public sealed record SessionResponse
             Temperature = entityDto.SessionData.Temperature,
             TopP = entityDto.SessionData.TopP,
             SystemInstructions = entityDto.SessionData.SystemInstructions,
-            Attachments = entityDto.SessionData.Attachments
+            Attachments = entityDto.SessionData.Attachments,
+            CollectionId = entityDto.SessionData.CollectionId,
+            CachedCollectionName = entityDto.SessionData.CachedCollectionName
         };
     }
 }
