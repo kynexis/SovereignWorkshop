@@ -379,8 +379,30 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
                             continue;
 
                         // Avoid duplicates: if a RevelationItem with the same canonical text and PartId already exists, reuse it instead of inserting.
-                        // Normalize candidate canonical text to include Book+Part header for consistent identity
-                        var candidateCanonical = $"Book: {book.Title}\nPart: {part.Title}\n\n{cand.Text?.Trim()}";
+                        // Normalize candidate canonical text to include Book+Part header for consistent identity.
+                        // NOTE: cand.Text produced by Chunker may already include Book/Part headers (when chunker detected them).
+                        // To avoid duplicated headers like:
+                        //   Book: X
+                        //   Part: Y
+                        //   Book: X
+                        //   Part: Y
+                        // detect that and use cand.Text as-is when it already starts with "Book:" (or "Part:").
+                        string rawCand = cand.Text?.Trim() ?? string.Empty;
+                        string candidateCanonical;
+                        var rawStart = rawCand.Length > 0
+                            ? rawCand.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+                                .FirstOrDefault()?.Trim() ?? string.Empty
+                            : string.Empty;
+                        if (rawStart.StartsWith("Book:", StringComparison.OrdinalIgnoreCase) ||
+                            rawStart.StartsWith("Part:", StringComparison.OrdinalIgnoreCase))
+                        {
+                            // cand.Text already contains header lines — use it directly (idempotent)
+                            candidateCanonical = rawCand;
+                        }
+                        else
+                        {
+                            candidateCanonical = $"Book: {book.Title}\nPart: {part.Title}\n\n{rawCand}";
+                        }
                         var existingRev = await _db.RevelationItems.FirstOrDefaultAsync(r =>
                                 r.PartId == part.Id && r.CanonicalText == candidateCanonical, cancellationToken)
                             .ConfigureAwait(false);
