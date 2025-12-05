@@ -24,7 +24,6 @@ namespace SovereignWorkshop.Librarian.Controllers
         private readonly LibrarianRepository _repo;
         private readonly IDecisionQueue _decisionQueue;
         private readonly IChromaClient _chroma;
-        private static readonly Regex ThinkBlockRegex = new Regex(@"(?s)<think>(.*?)</think>", RegexOptions.Compiled);
 
         public LibrarianController(ILibrarianService service, ILogger<LibrarianController> logger,
             LibrarianDbContext db, IChunker chunker, LibrarianRepository repo, IDecisionQueue decisionQueue, IChromaClient chroma)
@@ -86,16 +85,6 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
         return BadRequest("SummaryCandidate is required.");
 
     var rawInput = request.SummaryCandidate.Trim();
-    string? extractedThoughts = null;
-
-    // 0. Extract <think> content (New Qwen3 Logic)
-    var thinkMatch = ThinkBlockRegex.Match(rawInput);
-    if (thinkMatch.Success)
-    {
-        extractedThoughts = thinkMatch.Groups[1].Value.Trim();
-        // Remove the think block so we can parse the remaining JSON
-        rawInput = ThinkBlockRegex.Replace(rawInput, "").Trim();
-    }
 
     // 1. Detect JSON (The Weaver Fix) - Updated to use rawInput (cleaned) instead of trimmed
     // If the LLM returns a wrapper object (e.g. { "choices": [ { "text": "..." } ], ... })
@@ -117,14 +106,6 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
                         inner = textElem.GetRawText();
 
                     inner = inner.Trim();
-                    
-                    // Also check inner text for think tags if the wrapper didn't have them but the payload does
-                    var innerThinkMatch = ThinkBlockRegex.Match(inner);
-                    if (innerThinkMatch.Success)
-                    {
-                        extractedThoughts = extractedThoughts ?? innerThinkMatch.Groups[1].Value.Trim();
-                        inner = ThinkBlockRegex.Replace(inner, "").Trim();
-                    }
 
                     if (inner.StartsWith("\"") && inner.EndsWith("\""))
                     {
@@ -151,9 +132,8 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
             {
                 var collectionHint = string.IsNullOrWhiteSpace(request.CollectionName) ? null : request.CollectionName;
                 
-                // PASS extractedThoughts HERE
-                return await ProcessStructuredIntakeAsync(genesisData, request.SourceId, collectionHint,
-                    extractedThoughts, cancellationToken);
+                // PASS no intakeThoughts (we removed chain-of-thought capture)
+                return await ProcessStructuredIntakeAsync(genesisData, request.SourceId, collectionHint, cancellationToken);
             }
         }
         catch (Exception ex)
@@ -163,7 +143,7 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
     }
     
     // 2. Fallback: Old "Flat" Logic.
-    return await ProcessFlatIntakeAsync(request, extractedThoughts, cancellationToken);
+    return await ProcessFlatIntakeAsync(request, null, cancellationToken);
 }
 
         // Admin: force processing of a single RevelationItem by Id
@@ -576,7 +556,7 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
         }
 
         private async Task<IActionResult> ProcessStructuredIntakeAsync(GenesisBookDto data, string? sourceId,
-            string? collectionName, string? intakeThoughts, CancellationToken ct) // <--- Added argument
+            string? collectionName, CancellationToken ct)
         {
             // Normalize collection name fallback (use provided hint or sensible default).
             var collectionNameFinal = string.IsNullOrWhiteSpace(collectionName)
@@ -667,27 +647,6 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
                     }
 
                     await _db.SaveChangesAsync(ct).ConfigureAwait(false);
-                    
-                    if (!string.IsNullOrWhiteSpace(intakeThoughts))
-                    {
-                        // We create an "Initial" ArchivalDecision to store the Chain-of-Thought
-                        // This saves the reasoning in the DB immediately.
-                        var thoughtDecision = new ArchivalDecision
-                        {
-                            Id = Guid.NewGuid(),
-                            ChunkId = chunk.Id,
-                            RevelationItemId = rev.Id,
-                            Decision = "Intake", // Helper status indicating this isn't a final layer 2 decision yet
-                            Reason = "Automated intake reasoning captured from Weaver.",
-                            DetailsJson = intakeThoughts, // <--- Storing the <think> content here
-                            CreatedUtc = DateTime.UtcNow,
-                            ReviewedBy = "System/Weaver"
-                        };
-                
-                        // Assuming _db has ArchivalDecisions DbSet (LibrarianDbContext)
-                        _db.ArchivalDecisions.Add(thoughtDecision);
-                        await _db.SaveChangesAsync(ct);
-                    }
 
                     // Enqueue a Layer2 decision that includes the specific chunkId so the DecisionService can persist it on the ArchivalDecision.
                     // This ensures migration/structured intake path results get immediate L2 review and the decision will be associated with the chunk row.
