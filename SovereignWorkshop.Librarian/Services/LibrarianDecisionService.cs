@@ -28,7 +28,7 @@ namespace SovereignWorkshop.Librarian.Services
         private readonly LibrarianRepository _repo;
         private readonly LibrarianDbContext _db;
         private readonly IEmbeddingProvider _embeddingProvider;
-        private readonly ChromaClient _chroma;
+        private readonly IChromaClient _chroma;
         private readonly IVectorStore _vectorStore;
         private readonly IHostEnvironment _env;
         
@@ -46,7 +46,7 @@ namespace SovereignWorkshop.Librarian.Services
 
         public LibrarianDecisionService(IHttpClientFactory httpFactory, IConfiguration cfg,
             ILogger<LibrarianDecisionService> logger, LibrarianRepository repo, LibrarianDbContext db,
-            IEmbeddingProvider embeddingProvider, ChromaClient chroma, IVectorStore vectorStore, IHostEnvironment env)
+            IEmbeddingProvider embeddingProvider, IChromaClient chroma, IVectorStore vectorStore, IHostEnvironment env)
         {
             _httpFactory = httpFactory ?? throw new ArgumentNullException(nameof(httpFactory));
             _cfg = cfg ?? throw new ArgumentNullException(nameof(cfg));

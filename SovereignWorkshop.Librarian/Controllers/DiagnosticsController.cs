@@ -16,10 +16,10 @@ namespace SovereignWorkshop.Librarian.Controllers
     public class DiagnosticsController : ControllerBase
     {
         private readonly IEmbeddingProvider _emb;
-        private readonly ChromaClient _chroma;
+        private readonly IChromaClient _chroma;
         private readonly ILogger<DiagnosticsController> _logger;
 
-        public DiagnosticsController(IEmbeddingProvider emb, ChromaClient chroma, ILogger<DiagnosticsController> logger)
+        public DiagnosticsController(IEmbeddingProvider emb, IChromaClient chroma, ILogger<DiagnosticsController> logger)
         {
             _emb = emb;
             _chroma = chroma;

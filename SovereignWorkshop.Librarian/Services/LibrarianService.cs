@@ -10,7 +10,7 @@ namespace SovereignWorkshop.Librarian.Services
 {
     public class LibrarianService : ILibrarianService
     {
-        private readonly ChromaClient _chroma;
+        private readonly IChromaClient _chroma;
         private readonly ILogger<LibrarianService> _logger;
         private readonly IIntakeQueue _intakeQueue;
         private readonly IEmbeddingProvider _embeddingProvider;
@@ -38,7 +38,7 @@ namespace SovereignWorkshop.Librarian.Services
         private readonly IDecisionQueue _decisionQueue;
         private readonly double _decisionMargin;
 
-        public LibrarianService(ChromaClient chroma, IEmbeddingProvider embeddingProvider,
+        public LibrarianService(IChromaClient chroma, IEmbeddingProvider embeddingProvider,
             ILogger<LibrarianService> logger, IConfiguration configuration,
             LibrarianRepository repo, IIntakeQueue intakeQueue, IChunker chunker, IDecisionQueue decisionQueue)
         {

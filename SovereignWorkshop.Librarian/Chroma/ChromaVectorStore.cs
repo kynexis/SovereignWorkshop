@@ -12,11 +12,11 @@ namespace SovereignWorkshop.Librarian.Chroma
     public class ChromaVectorStore : IVectorStore
     {
         private readonly IEmbeddingProvider _embeddingProvider;
-        private readonly ChromaClient _chroma;
+        private readonly IChromaClient _chroma;
         private readonly LibrarianRepository _repo;
         private readonly ILogger<ChromaVectorStore> _logger;
 
-        public ChromaVectorStore(IEmbeddingProvider embeddingProvider, ChromaClient chroma, LibrarianRepository repo, ILogger<ChromaVectorStore> logger)
+        public ChromaVectorStore(IEmbeddingProvider embeddingProvider, IChromaClient chroma, LibrarianRepository repo, ILogger<ChromaVectorStore> logger)
         {
             _embeddingProvider = embeddingProvider ?? throw new ArgumentNullException(nameof(embeddingProvider));
             _chroma = chroma ?? throw new ArgumentNullException(nameof(chroma));
