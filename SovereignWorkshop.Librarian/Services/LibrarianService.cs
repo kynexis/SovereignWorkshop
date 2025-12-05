@@ -603,6 +603,28 @@ namespace SovereignWorkshop.Librarian.Services
                                                 "Failed to persist Layer1 archival decision (existing chunks) for RevelationItem {Id}",
                                                 rev.Id);
                                         }
+
+                                        // Immediately upsert existing persisted chunk(s) into Chroma so the vector DB contains the accepted item.
+                                        // This mirrors the behavior performed by the DecisionBackgroundWorker for Layer2 decisions.
+                                        try
+                                        {
+                                            if (existingChunksForRev != null && existingChunksForRev.Count > 0)
+                                            {
+                                                // Use the same helper to generate embeddings and upsert to Chroma (fires to embedding provider and Chroma).
+                                                await UpsertChunksToChromaAsync(existingChunksForRev, cancellationToken)
+                                                    .ConfigureAwait(false);
+                                                _logger.LogInformation(
+                                                    "Layer1: upserted {Count} existing chunk(s) for RevelationItem {Id} into Chroma after auto-accept.",
+                                                    existingChunksForRev.Count, rev.Id);
+                                            }
+                                        }
+                                        catch (Exception upEx)
+                                        {
+                                            _logger.LogError(upEx,
+                                                "Layer1: failed to upsert existing chunks for RevelationItem {Id} after auto-accept.",
+                                                rev.Id);
+                                        }
+                                            
                                         // Do not enqueue Layer2 — allow normal upsert flow to proceed.
                                     }
                                     else
@@ -758,6 +780,7 @@ namespace SovereignWorkshop.Librarian.Services
                                                 $"Layer1 auto-accept (existing chunks): RevelationItem {rev.Id} appears novel (maxRel={maxRel:F3}) <= autoAcceptThreshold {_autoAcceptThreshold:F3}; will be upserted without Layer2.";
                                             _logger.LogInformation(autoMsg);
                                             RecordIntakeDecision(autoMsg);
+
                                             // Persist a lightweight ArchivalDecision row indicating Layer1 auto-accepted this item.
                                             try
                                             {
@@ -785,6 +808,25 @@ namespace SovereignWorkshop.Librarian.Services
                                             {
                                                 _logger.LogDebug(exAd,
                                                     "Failed to persist Layer1 archival decision (existing chunks) for RevelationItem {Id}",
+                                                    rev.Id);
+                                            }
+                                            
+                                            // Immediately upsert the newly persisted chunk rows into Chroma so the vector DB contains the accepted item.
+                                            try
+                                            {
+                                                if (persisted != null && persisted.Count > 0)
+                                                {
+                                                    await UpsertChunksToChromaAsync(persisted, cancellationToken)
+                                                        .ConfigureAwait(false);
+                                                    _logger.LogInformation(
+                                                        "Layer1: upserted {Count} newly created chunk(s) for RevelationItem {Id} into Chroma after auto-accept.",
+                                                        persisted.Count, rev.Id);
+                                                }
+                                            }
+                                            catch (Exception upEx)
+                                            {
+                                                _logger.LogError(upEx,
+                                                    "Layer1: failed to upsert newly created chunks for RevelationItem {Id} after auto-accept.",
                                                     rev.Id);
                                             }
                                             // Do not enqueue Layer2 — allow normal upsert flow to proceed.
