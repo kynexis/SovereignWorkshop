@@ -5,6 +5,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Logging;
+using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Librarian.Chroma;
 using SovereignWorkshop.Librarian.Data;
@@ -670,6 +671,9 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
 
                     await _db.SaveChangesAsync(ct).ConfigureAwait(false);
                     
+                    // persisted chunk metadata only; embedding/upsert will be done in a batch per-book later
+                    // (this keeps structured intake fast and avoids heavy synchronous embedding work here)
+                    
                     // Enqueue intake for background processing so the Librarian pipeline will process this RevelationItem.
                     // This mirrors the behavior used in other intake paths (flat/seed) and ensures Chunk embedding
                     // and subsequent ArchivalDecision logic runs asynchronously.
@@ -690,7 +694,28 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
                 }
             }
 
-            return Accepted(new { message = "Structured intake processed", createdCount = createdIds.Count, book = book.Title });
+            // After the whole book has been created/persisted, run a batched embed for the collection.
+            // This uses LibrarianService.BatchEmbedCollectionAsync which pages DB and upserts in batches.
+            try
+            {
+                // Fire-and-wait the batch embed so we know vectors exist before returning (optional).
+                // If you prefer asynchronous background embed, remove await and call without awaiting.
+                await _service.BatchEmbedCollectionAsync(collectionNameFinal, ct).ConfigureAwait(false);
+                _logger.LogInformation(
+                    "ProcessStructuredIntakeAsync: completed batch embedding for collection {Collection}",
+                    collectionNameFinal);
+            }
+            catch (Exception exBatch)
+            {
+                _logger.LogError(exBatch,
+                    "ProcessStructuredIntakeAsync: batch embedding failed for collection {Collection}",
+                    collectionNameFinal);
+                // proceed — we still return Accepted; embeddings can be retried via admin endpoints if needed
+            }
+
+
+            return Accepted(new
+                { message = "Structured intake processed", createdCount = createdIds.Count, book = book.Title });
         }
 
         // Helper: create a deterministic GUID from a string input (use SHA256 and first 16 bytes).
