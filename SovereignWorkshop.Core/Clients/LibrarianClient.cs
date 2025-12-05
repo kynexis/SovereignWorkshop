@@ -38,5 +38,30 @@ namespace SovereignWorkshop.Core.Clients
         {
             return await RetrieveClient.GetAsync("/api/v1/health", cancellationToken);
         }
+
+        public async Task<List<CollectionInfoDto>> ListCollectionsAsync(CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                // GET /api/v1/collections - Librarian's collection listing endpoint
+                var resp = await RetrieveClient.GetAsync("/api/v1/collections", cancellationToken)
+                    .ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode)
+                {
+                    _logger.LogWarning("Librarian ListCollections returned non-success {StatusCode}", resp.StatusCode);
+                    return new List<CollectionInfoDto>();
+                }
+
+                var list = await resp.Content
+                    .ReadFromJsonAsync<List<CollectionInfoDto>>(cancellationToken: cancellationToken)
+                    .ConfigureAwait(false);
+                return list ?? new List<CollectionInfoDto>();
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Librarian ListCollections failed.");
+                return new List<CollectionInfoDto>();
+            }
+        }
     }
 }

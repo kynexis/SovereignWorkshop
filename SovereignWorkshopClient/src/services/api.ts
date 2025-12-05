@@ -161,14 +161,14 @@ export interface CollectionDto {
 
 // Fetch list of collections from Librarian service (proxyed by server or direct)
 export async function listCodexCollections(): Promise<CollectionDto[]> {
-    const res = await api.get('/api/librarian/collections'); // server-side route that forwards to Librarian
+    const res = await api.get('/api/librarian/collections'); // server-side route (LibrarianBridgeController) that proxies to Librarian
     return res.data as CollectionDto[];
 }
 
 // Link a session to a Librarian collection by collection id (GUID)
 export async function linkSessionToCollectionById(sessionId: string, collectionId: string): Promise<void> {
-    // PUT /api/Diagnostics/sessions/{sessionId}/collection exists in server for dev; adapt if you expose a different route.
-    await api.put(`/api/Diagnostics/sessions/${sessionId}/collection`, { collectionId });
+    // Use the new Librarian bridge endpoint which persists the logical CollectionId and optional cached name.
+    await api.put(`/api/librarian/sessions/${sessionId}/collection`, { collectionId });
 }
 
 // Admin seed/upload helper — posts multipart/form-data to Librarian seed endpoint via server proxy
