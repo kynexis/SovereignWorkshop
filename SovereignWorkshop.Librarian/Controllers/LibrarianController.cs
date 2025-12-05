@@ -736,8 +736,52 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
             try
             {
                 // Fire-and-wait the batch embed so we know vectors exist before returning (optional).
-                // If you prefer asynchronous background embed, remove await and call without awaiting.
-                await _service.BatchEmbedCollectionAsync(collectionNameFinal, ct).ConfigureAwait(false);
+                // enqueue a single BatchEmbedCollectionAsync per structured intake
+                try
+                {
+                    if (createdIds.Count > 0)
+                    {
+                        var bgQueue = HttpContext.RequestServices.GetRequiredService<IBackgroundTaskQueue>();
+                        // Enqueue a single background job for the collection
+                        await bgQueue.EnqueueAsync(async (token) =>
+                        {
+                            try
+                            {
+                                _logger.LogInformation(
+                                    "ProcessStructuredIntakeAsync: starting background batch embed for collection {Collection}",
+                                    collectionNameFinal);
+                                await _service.BatchEmbedCollectionAsync(collectionNameFinal, token)
+                                    .ConfigureAwait(false);
+                                _logger.LogInformation(
+                                    "ProcessStructuredIntakeAsync: completed background batch embed for collection {Collection}",
+                                    collectionNameFinal);
+                            }
+                            catch (OperationCanceledException)
+                            {
+                                _logger.LogInformation(
+                                    "ProcessStructuredIntakeAsync: background batch embed cancelled for collection {Collection}",
+                                    collectionNameFinal);
+                            }
+                            catch (Exception exBg)
+                            {
+                                _logger.LogError(exBg,
+                                    "ProcessStructuredIntakeAsync: background batch embed failed for collection {Collection}",
+                                    collectionNameFinal);
+                            }
+                        }).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        _logger.LogDebug(
+                            "ProcessStructuredIntakeAsync: no new revelations created; skipping background batch embed for collection {Collection}",
+                            collectionNameFinal);
+                    }
+                }
+                catch (Exception exEnqueue)
+                {
+                    _logger.LogError(exEnqueue, "ProcessStructuredIntakeAsync: failed to enqueue batch embed for collection {Collection}", collectionNameFinal);
+                }
+
                 _logger.LogInformation(
                     "ProcessStructuredIntakeAsync: completed batch embedding for collection {Collection}",
                     collectionNameFinal);

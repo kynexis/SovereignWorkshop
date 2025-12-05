@@ -75,6 +75,40 @@ namespace SovereignWorkshopServer.Controllers
 
                         var result = await _batchProcessor.StartMigrationAsync(content, collectionHint, linked.Token).ConfigureAwait(false);
                         _operations[opId] = result;
+
+                        // If a collection hint was provided and the migration completed, schedule a single batch-embed
+                        // from the controller (which has access to DI) so that background scheduling is performed safely.
+                        try
+                        {
+                            if (!string.IsNullOrWhiteSpace(collectionHint) && string.Equals(result.State, "Succeeded", StringComparison.OrdinalIgnoreCase))
+                            {
+                                var bgQueue = HttpContext.RequestServices.GetRequiredService<IBackgroundTaskQueue>();
+                                // Enqueue a single background job for the collection (fire-and-forget)
+                                await bgQueue.EnqueueAsync(async (token) =>
+                                {
+                                    try
+                                    {
+                                        _logger.LogInformation("MigrationController: starting background BatchEmbed for collection {Collection}", collectionHint);
+                                        var svcProvider = HttpContext.RequestServices;
+                                        var librarianSvc = svcProvider.GetRequiredService<SovereignWorkshop.Librarian.Services.ILibrarianService>();
+                                        await librarianSvc.BatchEmbedCollectionAsync(collectionHint!, token).ConfigureAwait(false);
+                                        _logger.LogInformation("MigrationController: finished background BatchEmbed for collection {Collection}", collectionHint);
+                                    }
+                                    catch (OperationCanceledException)
+                                    {
+                                        _logger.LogInformation("MigrationController: background batch embed cancelled for collection {Collection}", collectionHint);
+                                    }
+                                    catch (Exception exBg)
+                                    {
+                                        _logger.LogError(exBg, "MigrationController: background batch embed failed for collection {Collection}", collectionHint);
+                                    }
+                                }).ConfigureAwait(false);
+                            }
+                        }
+                        catch (Exception exEnq)
+                        {
+                            _logger.LogError(exEnq, "MigrationController: failed to enqueue background batch embed for collection {Collection}", collectionHint);
+                        }
                     }
                     catch (OperationCanceledException)
                     {

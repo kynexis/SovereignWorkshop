@@ -5,6 +5,7 @@ using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Core.Models.Weaver;
+using SovereignWorkshop.Librarian.Services;
 using SovereignWorkshop.Weaver.Interfaces;
 
 namespace SovereignWorkshop.Weaver.Services
@@ -131,6 +132,7 @@ namespace SovereignWorkshop.Weaver.Services
                     State = "Succeeded", PercentComplete = 100, LastUpdatedAt = DateTimeOffset.UtcNow,
                     Message = "Migration completed"
                 };
+
                 return op;
             }
             catch (OperationCanceledException)
