@@ -6,6 +6,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Models.Librarian;
+using SovereignWorkshop.Librarian.Chroma;
 using SovereignWorkshop.Librarian.Data;
 using SovereignWorkshop.Librarian.Repositories;
 using SovereignWorkshop.Librarian.Services;
@@ -18,14 +19,15 @@ namespace SovereignWorkshop.Librarian.Controllers
     {
         private readonly ILibrarianService _service;
         private readonly ILogger<LibrarianController> _logger;
-        private readonly Data.LibrarianDbContext _db;
+        private readonly LibrarianDbContext _db;
         private readonly IChunker _chunker;
         private readonly LibrarianRepository _repo;
         private readonly IDecisionQueue _decisionQueue;
+        private readonly IChromaClient _chroma;
         private static readonly Regex ThinkBlockRegex = new Regex(@"(?s)<think>(.*?)</think>", RegexOptions.Compiled);
 
         public LibrarianController(ILibrarianService service, ILogger<LibrarianController> logger,
-            Data.LibrarianDbContext db, IChunker chunker, LibrarianRepository repo, IDecisionQueue decisionQueue)
+            LibrarianDbContext db, IChunker chunker, LibrarianRepository repo, IDecisionQueue decisionQueue, IChromaClient chroma)
         {
             _service = service;
             _logger = logger;
@@ -33,6 +35,7 @@ namespace SovereignWorkshop.Librarian.Controllers
             _chunker = chunker;
             _repo = repo;
             _decisionQueue = decisionQueue;
+            _chroma = chroma ?? throw new ArgumentNullException(nameof(chroma));
         }
 
         [HttpGet("health")]
@@ -408,14 +411,14 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
                             // Use existingRev.Id for chunk linking.
                         }
 
-                        Data.RevelationItem rev;
+                        RevelationItem rev;
                         if (existingRev != null)
                         {
                             rev = existingRev;
                         }
                         else
                         {
-                            rev = new Data.RevelationItem
+                            rev = new RevelationItem
                             {
                                 PartId = part.Id,
                                 Title = cand.Title?.Length > 120 ? cand.Title.Substring(0, 120) : cand.Title,
@@ -440,7 +443,7 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
 
                         // Convert candidate -> chunk entity
                         var canonicalForChunk = candidateCanonical;
-                        var chunk = new Data.Chunk
+                        var chunk = new Chunk
                         {
                             // Keep candidate-provided Id when present, otherwise derive deterministic id from canonical text+scope.
                             Id = cand.Id == Guid.Empty
@@ -610,7 +613,7 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
                         $"Book: {book.Title}\nPart: {part.Title}\n\n## {sect.Title}\n* **Artifact:** {sect.Artifact}\n* **Revelation:** {sect.Revelation}";
                     
                     // Create RevelationItem
-                    var rev = new Data.RevelationItem
+                    var rev = new RevelationItem
                     {
                         PartId = part.Id,
                         Title = sect.Title,
@@ -622,7 +625,7 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
                     await _db.SaveChangesAsync(ct); // Save to get ID
 
                     // D. Create the Search Chunk (Vital for RAG)
-                    var chunk = new Data.Chunk
+                    var chunk = new Chunk
                     {
                         // Use deterministic GUID derived from canonical text so re-sends are idempotent
                         Id = CreateDeterministicGuid(collectionNameFinal + canonicalText + $"|book:{book.Id}|part:{part.Id}"),
@@ -669,7 +672,7 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
                     {
                         // We create an "Initial" ArchivalDecision to store the Chain-of-Thought
                         // This saves the reasoning in the DB immediately.
-                        var thoughtDecision = new Data.ArchivalDecision
+                        var thoughtDecision = new ArchivalDecision
                         {
                             Id = Guid.NewGuid(),
                             ChunkId = chunk.Id,
@@ -757,7 +760,7 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
                 existing = await _repo.GetRevelationItemAsync(srcGuid, cancellationToken).ConfigureAwait(false);
             }
 
-            Data.RevelationItem rev;
+            RevelationItem rev;
             if (existing != null)
             {
                 rev = existing;
@@ -776,7 +779,7 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
                 var title = MakeTitleFromText(request.SummaryCandidate ?? string.Empty);
                 // Build canonical text that includes Book + Part to keep RevelationItem.CanonicalText == Chunk.Text
                 var canonical = $"Book: {book.Title}\nPart: {part.Title}\n\n{request.SummaryCandidate ?? string.Empty}";
-                rev = new Data.RevelationItem
+                rev = new RevelationItem
                 {
                     PartId = part.Id,
                     Title = title,
@@ -845,6 +848,34 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
             var lastSpace = trimmed.LastIndexOf(' ');
             if (lastSpace > 0) trimmed = trimmed.Substring(0, lastSpace);
             return trimmed + "...";
+        }
+
+        // Lightweight collection-listing endpoint that returns Chroma collections.
+        // Intended for UI / bridge validation. Returns basic metadata using ChromaClient.
+        [HttpGet("collections")]
+        public async Task<IActionResult> ListCollections(CancellationToken cancellationToken)
+        {
+            try
+            {
+                // Use ChromaClient to list collections
+                var chromaCols = await _chroma.ListCollectionsAsync(cancellationToken).ConfigureAwait(false);
+
+                // Map to a lightweight DTO expected by server bridge & client (id as string = chroma external id)
+                var outList = chromaCols.Select(c => new
+                {
+                    id = c.Id, // string id from Chroma
+                    name = c.Name,
+                    externalCollectionId = c.Id,
+                    dimension = c.Dimension
+                }).ToList();
+
+                return Ok(outList);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "ListCollections failed.");
+                return StatusCode(500, new { error = ex.Message });
+            }
         }
     }
 }

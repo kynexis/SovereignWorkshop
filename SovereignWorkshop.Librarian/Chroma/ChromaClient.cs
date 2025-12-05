@@ -3,7 +3,7 @@ using JsonSerializer = System.Text.Json.JsonSerializer;
 
 namespace SovereignWorkshop.Librarian.Chroma;
 
-public class ChromaClient
+public class ChromaClient : IChromaClient
 {
     private readonly HttpClient _httpClient;
     private readonly ILogger<ChromaClient> _logger;
@@ -104,6 +104,18 @@ public class ChromaClient
         return JsonSerializer.Deserialize<List<ChromaCollection>>(responseBody, _jsonOptions) ??
                new List<ChromaCollection>();
     }
+    
+    async Task<List<ChromaCollection>> IChromaClient.ListCollectionsAsync(CancellationToken cancellationToken)
+                => await ListCollectionsAsync(cancellationToken).ConfigureAwait(false);
+        
+            async Task<ChromaCollection?> IChromaClient.GetOrCreateCollectionAsync(string collectionName, CancellationToken cancellationToken)
+                => await GetOrCreateCollectionAsync(collectionName, cancellationToken).ConfigureAwait(false);
+        
+            async Task IChromaClient.UpsertEmbeddingsAsync(string collectionId, string[] ids, IReadOnlyList<float[]> embeddings, IReadOnlyList<Dictionary<string, object>> metadatas, CancellationToken cancellationToken)
+                => await UpsertEmbeddingsAsync(collectionId, ids, embeddings, metadatas, cancellationToken).ConfigureAwait(false);
+        
+            async Task<ChromaQueryResult> IChromaClient.GetRecordsAsync(string collectionId, string[] ids, object? where, int? limit, CancellationToken cancellationToken)
+                => await GetRecordsAsync(collectionId, ids, where, limit, cancellationToken).ConfigureAwait(false);
 
     public async Task UpsertEmbeddingsAsync(string collectionId, string[] ids, IReadOnlyList<float[]> embeddings,
         IReadOnlyList<Dictionary<string, object>> metadatas, CancellationToken cancellationToken = default)

@@ -33,10 +33,9 @@ builder.Services.AddDbContext<LibrarianDbContext>(options =>
 });
 
 // Register Chroma HttpClient (copied Chroma client will use this)
-builder.Services.AddHttpClient<ChromaClient>(client =>
-{
-    client.BaseAddress = new Uri(chromaEndpoint);
-});
+builder.Services
+    .AddHttpClient<IChromaClient, ChromaClient>(client => { client.BaseAddress = new Uri(chromaEndpoint); });
+
 
 // Register named clients for LlamaServer Archivist endpoints
 builder.Services.AddHttpClient("LlamaServer.Archivist.Librarian", client =>
