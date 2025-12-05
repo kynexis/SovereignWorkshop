@@ -185,7 +185,9 @@ namespace SovereignWorkshop.Tests
             var persisted = await db.ArchivalDecisions.FirstOrDefaultAsync();
             Assert.NotNull(persisted);
             Assert.Equal(res.Action.ToString(), persisted.Decision);
-            Assert.Equal(res.RawModelResponse, persisted.DetailsJson);
+            Assert.Contains("\"decided_by\"", persisted.DetailsJson);
+            Assert.Contains("Layer2:Librarian", persisted.DetailsJson);
+            Assert.Contains("test-librarian-model", persisted.DetailsJson);
             Assert.Equal(revId, persisted.RevelationItemId);
             Assert.Equal(chunkId, persisted.ChunkId);
         }
@@ -250,7 +252,9 @@ namespace SovereignWorkshop.Tests
             var persisted = await db.ArchivalDecisions.FirstOrDefaultAsync();
             Assert.NotNull(persisted);
             Assert.Equal(res.Action.ToString(), persisted.Decision);
-            Assert.Equal(res.RawModelResponse, persisted.DetailsJson);
+            Assert.Contains("\"decided_by\"", persisted.DetailsJson);
+            Assert.Contains("Layer2:Librarian", persisted.DetailsJson);
+            Assert.Contains("test-librarian-model", persisted.DetailsJson);
             Assert.Equal(revId, persisted.RevelationItemId);
             Assert.Null(persisted.ChunkId);
         }

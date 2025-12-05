@@ -957,6 +957,58 @@ namespace SovereignWorkshop.Librarian.Services
                                 }
                             };
 
+                            // If we haven't created chunk rows earlier (chunksUpserted == false) create a deterministic Chunk
+                            // so decisions can be associated with a concrete chunkId. Only create when we have a revelation id.
+                            if (!chunksUpserted && Guid.TryParse(item.SourceId, out var revGuid))
+                            {
+                                try
+                                {
+                                    // Deterministic id derived from collectionName + canonical + revelation id ensures idempotency.
+                                    var chunkDetId = CreateDeterministicGuid(
+                                        (item.CollectionName ?? _defaultCollectionName) +
+                                        (canonicalText ?? string.Empty) + $"|revelation:{revGuid}");
+                                    var existingChunk = await _repo.GetChunkAsync(chunkDetId, cancellationToken)
+                                        .ConfigureAwait(false);
+                                    if (existingChunk == null)
+                                    {
+                                        var newChunk = new Data.Chunk
+                                        {
+                                            Id = chunkDetId,
+                                            RevelationItemId = revGuid,
+                                            PartId = rev?.PartId ?? Guid.Empty,
+                                            BookId = rev?.Part?.Book?.Id,
+                                            CollectionName = item.CollectionName ?? _defaultCollectionName,
+                                            ChunkType = "Revelation",
+                                            Text = canonicalText ?? string.Empty,
+                                            Title = (rev?.Title ?? "Imported")?.Substring(0,
+                                                Math.Min(120, rev?.Title?.Length ?? 0)),
+                                            CreatedUtc = DateTime.UtcNow,
+                                            UpdatedUtc = DateTime.UtcNow,
+                                            Version = 1
+                                        };
+
+                                        // Use repository helper to persist idempotently
+                                        var persistedList = await _repo
+                                            .AddChunksAsync(new[] { newChunk }, cancellationToken)
+                                            .ConfigureAwait(false);
+                                        if (persistedList != null && persistedList.Count > 0)
+                                        {
+                                            // Mark that a chunk row exists so later upsert logic won't create duplicates
+                                            chunksUpserted = true;
+                                        }
+                                    }
+                                    else
+                                    {
+                                        chunksUpserted = true;
+                                    }
+                                }
+                                catch (Exception exChunkCreate)
+                                {
+                                    _logger.LogDebug(exChunkCreate,
+                                        "Failed to create deterministic chunk for RevelationItem {RevId}", revGuid);
+                                }
+                            }
+
                             await _chroma.UpsertEmbeddingsAsync(collectionId, new[] { id }, new[] { vec }, metadatas,
                                 cancellationToken).ConfigureAwait(false);
 
@@ -1113,6 +1165,21 @@ namespace SovereignWorkshop.Librarian.Services
 
             _logger.LogInformation("BatchEmbedCollectionAsync: completed embedding for collection {CollectionName}",
                 collectionName);
+        }
+        
+        // TODO: move to a separate helper class? Duplicated in LibrarianController.
+        // Helper: create a deterministic GUID from a string input (use SHA256 and first 16 bytes).
+        // This makes Chunk.Id stable for the same canonical text, improving idempotency across re-sends.
+        private static Guid CreateDeterministicGuid(string input)
+        {
+            if (string.IsNullOrEmpty(input)) return Guid.NewGuid();
+            var bytes = System.Text.Encoding.UTF8.GetBytes(input);
+            using var sha = System.Security.Cryptography.SHA256.Create();
+            var hash = sha.ComputeHash(bytes);
+            // take first 16 bytes of hash to construct a GUID
+            var guidBytes = new byte[16];
+            Array.Copy(hash, 0, guidBytes, 0, 16);
+            return new Guid(guidBytes);
         }
     }
 }
