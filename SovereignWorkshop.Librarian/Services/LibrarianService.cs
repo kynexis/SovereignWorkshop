@@ -31,12 +31,12 @@ namespace SovereignWorkshop.Librarian.Services
         // Configurable defaults read from IConfiguration
         private readonly int _queryTopK;
         private readonly double _minRelevance;
+        private readonly double _autoAcceptThreshold;
         private readonly int _retryCount;
         private readonly int _baseBackoffMs;
         private readonly int _embeddingBatchSize;
         private readonly string _defaultCollectionName;
         private readonly IDecisionQueue _decisionQueue;
-        private readonly double _decisionMargin;
 
         public LibrarianService(IChromaClient chroma, IEmbeddingProvider embeddingProvider,
             ILogger<LibrarianService> logger, IConfiguration configuration,
@@ -55,7 +55,9 @@ namespace SovereignWorkshop.Librarian.Services
             _queryTopK = _configuration.GetValue<int?>("Librarian:IntakeTopK") ?? 10;
             // TODO: Change naming convention MinRelevanceScore -> MinSimilarityScore
             _minRelevance = _configuration.GetValue<double?>("Codex:MinRelevanceScore") ?? 0.75;
-            _decisionMargin = _configuration.GetValue<double?>("Librarian:DecisionMargin") ?? 0.05;
+            // Auto-accept threshold: if Layer1 sees a candidate extremely dissimilar (<= this),
+            // accept/upsert automatically and DO NOT invoke Layer2 LLM reasoning.
+            _autoAcceptThreshold = _configuration.GetValue<double?>("Codex:AutoAcceptThreshold") ?? 0.3;
             _retryCount = _configuration.GetValue<int?>("Librarian:RetryCount") ?? 3;
             _baseBackoffMs = _configuration.GetValue<int?>("Librarian:BaseBackoffMs") ?? 200;
             _embeddingBatchSize = _configuration.GetValue<int?>("Librarian:EmbeddingBatchSize") ?? 100;
@@ -505,18 +507,28 @@ namespace SovereignWorkshop.Librarian.Services
                                         }
                                         catch (Exception qex)
                                         {
-                                            _logger.LogDebug(qex, "Layer1 (existing chunks): Chroma query failed for RevelationItem {Id}", rev.Id);
+                                            _logger.LogDebug(qex,
+                                                "Layer1 (existing chunks): Chroma query failed for RevelationItem {Id}",
+                                                rev.Id);
                                             maxRel = -1.0;
                                         }
                                     }
 
                                     var threshold = _minRelevance;
-                                    var lowerBound = Math.Max(0.0, threshold - _decisionMargin);
                                     if (maxRel >= threshold)
                                     {
-                                        var skipMsg = $"Layer1 skip (existing chunks): RevelationItem {rev.Id} appears duplicate in collection {targetCollectionName} (maxRel={maxRel:F3})";
+                                        var skipMsg =
+                                            $"Layer1 skip (existing chunks): RevelationItem {rev.Id} appears duplicate in collection {targetCollectionName} (maxRel={maxRel:F3})";
                                         _logger.LogInformation(skipMsg);
                                         RecordIntakeDecision(skipMsg);
+                                    }
+                                    else if (maxRel <= _autoAcceptThreshold)
+                                    {
+                                        var autoMsg =
+                                            $"Layer1 auto-accept (existing chunks): RevelationItem {rev.Id} appears novel (maxRel={maxRel:F3}) <= autoAcceptThreshold {_autoAcceptThreshold:F3}; will be upserted without Layer2.";
+                                        _logger.LogInformation(autoMsg);
+                                        RecordIntakeDecision(autoMsg);
+                                        // Do not enqueue Layer2 — allow normal upsert flow to proceed.
                                     }
                                     else
                                     {
@@ -524,6 +536,7 @@ namespace SovereignWorkshop.Librarian.Services
                                         // Use repository to read existing decisions (GetRevelationItemAsync includes Decisions navigation).
                                         var revWithDecisions = await _repo
                                             .GetRevelationItemAsync(rev.Id, cancellationToken).ConfigureAwait(false);
+
                                         var preferredChunkId = existingChunksForRev.FirstOrDefault()?.Id;
                                         var alreadyHasDecision = false;
                                         if (revWithDecisions?.Decisions != null && revWithDecisions.Decisions.Any())
@@ -639,13 +652,20 @@ namespace SovereignWorkshop.Librarian.Services
                                         }
 
                                         var threshold = _minRelevance;
-                                        var lowerBound = Math.Max(0.0, threshold - _decisionMargin);
-
                                         if (maxRel >= threshold)
                                         {
-                                            var skipMsg = $"Layer1 skip: RevelationItem {rev.Id} appears duplicate in collection {targetCollectionName} (maxRel={maxRel:F3})";
+                                            var skipMsg =
+                                                $"Layer1 skip: RevelationItem {rev.Id} appears duplicate in collection {targetCollectionName} (maxRel={maxRel:F3})";
                                             _logger.LogInformation(skipMsg);
                                             RecordIntakeDecision(skipMsg);
+                                        }
+                                        else if (maxRel <= _autoAcceptThreshold)
+                                        {
+                                            var autoMsg =
+                                                $"Layer1 auto-accept: RevelationItem {rev.Id} appears novel (maxRel={maxRel:F3}) <= autoAcceptThreshold {_autoAcceptThreshold:F3}; will be upserted without Layer2.";
+                                            _logger.LogInformation(autoMsg);
+                                            RecordIntakeDecision(autoMsg);
+                                            // Do not enqueue Layer2 — allow normal upsert flow to proceed.
                                         }
                                         else
                                         {
@@ -654,6 +674,7 @@ namespace SovereignWorkshop.Librarian.Services
                                             var revWithDecisions = await _repo
                                                 .GetRevelationItemAsync(rev.Id, cancellationToken)
                                                 .ConfigureAwait(false);
+
                                             var alreadyHasDecision = false;
                                             if (revWithDecisions?.Decisions != null && revWithDecisions.Decisions.Any())
                                             {
@@ -853,11 +874,9 @@ namespace SovereignWorkshop.Librarian.Services
                                     item.CollectionName);
                             }
 
-                            // Decide threshold from configuration
                             var threshold = _minRelevance;
-                            // Only call Layer2 when the maxRelevance is below the strict threshold but within the margin.
-                            // This implements: call LLM if (threshold - margin) <= maxRelevance < threshold
-                            var lowerBound = Math.Max(0.0, threshold - _decisionMargin);
+                            // Option A: Layer2 is triggered for any item with relevance strictly between
+                            // AutoAcceptThreshold and MinRelevanceScore.
                             if (maxRelevance >= threshold)
                             {
                                 var skipMsg =
@@ -866,9 +885,18 @@ namespace SovereignWorkshop.Librarian.Services
                                 RecordIntakeDecision(skipMsg);
                                 break;
                             }
-                            else if (maxRelevance >= lowerBound && maxRelevance < threshold)
+                            else if (maxRelevance <= _autoAcceptThreshold)
                             {
-                                // Ambiguous / near-threshold — enqueue for Layer2 LLM decision (lenient policy).
+                                // Very dissimilar → auto-accept/upsert (no Layer2).
+                                var autoMsg =
+                                    $"Intake processing: candidate (SourceId={item.SourceId}) auto-accepted (maxRelevance={maxRelevance:F3}) <= autoAcceptThreshold {_autoAcceptThreshold:F3}; proceeding to upsert.";
+                                _logger.LogInformation(autoMsg);
+                                RecordIntakeDecision(autoMsg);
+                                // Continue with upsert flow (do not enqueue Layer2)
+                            }
+                            else if (maxRelevance > _autoAcceptThreshold && maxRelevance < threshold)
+                            {
+                                // In the middle band => enqueue Layer2 for LLM reasoning.
                                 if (Guid.TryParse(item.SourceId, out var sId))
                                 {
                                     var decisionReq = new DecisionRequest(sId, canonicalText ?? string.Empty,
@@ -876,13 +904,13 @@ namespace SovereignWorkshop.Librarian.Services
                                     await _decisionQueue.Writer.WriteAsync(decisionReq, cancellationToken)
                                         .ConfigureAwait(false);
                                     _logger.LogInformation(
-                                        "Enqueued Layer2 decision for borderline RevelationItem {Id} (maxRelevance={Max:F3}, threshold={Thresh:F3}, margin={Margin:F3})",
-                                        sId, maxRelevance, threshold, _decisionMargin);
+                                        "Enqueued Layer2 decision for RevelationItem {Id} (maxRelevance={Max:F3}, threshold={Thresh:F3})",
+                                        sId, maxRelevance, threshold);
                                     RecordIntakeDecision(
                                         $"Enqueued Layer2 decision for {sId} maxRelevance={maxRelevance:F3}");
                                 }
 
-                                // Continue to next attempt/loop (we do not upsert since we're deferring to LLM)
+                                // Continue to next attempt/loop (do not upsert since we're deferring to LLM)
                                 break;
                             }
 
@@ -908,8 +936,8 @@ namespace SovereignWorkshop.Librarian.Services
                             _logger.LogInformation(upsertMsg);
                             RecordIntakeDecision(upsertMsg);
 
-                            // After a successful upsert, optionally also enqueue for Layer 2 reasoning if you'd like LLM review of accepted items.
-                            if (Guid.TryParse(item.SourceId, out var newSId))
+                            // Only optionally enqueue Layer2 if this was NOT an auto-accept path.
+                            if (maxRelevance > _autoAcceptThreshold && Guid.TryParse(item.SourceId, out var newSId))
                             {
                                 // Enqueue for asynchronous LLM review (lenient: optional)
                                 var decisionReq2 = new DecisionRequest(newSId, canonicalText ?? string.Empty,
@@ -920,7 +948,6 @@ namespace SovereignWorkshop.Librarian.Services
                                     "Optionally enqueued Layer2 decision for newly upserted RevelationItem {Id}",
                                     newSId);
                             }
-
                             break; // success
                         }
                         catch (OperationCanceledException)
