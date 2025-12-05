@@ -5,22 +5,28 @@ interface CodexManagerModalProps {
     show: boolean;
     onClose: () => void;
     currentSessionId: string | null;
-    currentSessionCodexCollectionName: string | null;
+    currentSessionCodexCollectionName?: string | null;
+}
+
+interface CollectionDto {
+    id: string;
+    name: string;
+    externalCollectionId?: string | null;
+    dimension?: number | null;
 }
 
 export const CodexManagerModal: React.FC<CodexManagerModalProps> = ({ show, onClose, currentSessionId }) => {
-    const [collections, setCollections] = useState<string[]>([]);
+    const [collections, setCollections] = useState<CollectionDto[]>([]);
     const [isLoading, setIsLoading] = useState(false);
     const [selectedFile, setSelectedFile] = useState<File | null>(null);
     const [newCollectionName, setNewCollectionName] = useState('');
     const [dimension, setDimension] = useState<number>(1024);
 
-
     const fetchCollections = async () => {
         setIsLoading(true);
         try {
-            const collections = await api.listCodexCollections();
-            setCollections(collections);
+            const cols = await api.listCodexCollections();
+            setCollections(cols);
         } catch (error) {
             console.error("Failed to fetch codex collections:", error);
         } finally {
@@ -34,14 +40,15 @@ export const CodexManagerModal: React.FC<CodexManagerModalProps> = ({ show, onCl
         }
     }, [show]);
 
-    const handleLink = async (collectionName: string) => {
+    const handleLink = async (collectionId: string, collectionName?: string) => {
         if (!currentSessionId) {
             alert('No active session to link to.');
             return;
         }
         try {
-            await api.linkSessionToCollection(currentSessionId, collectionName);
-            alert(`Session linked to ${collectionName}`);
+            // Link by collection id (GUID) on the server; server will keep the authoritative mapping.
+            await api.linkSessionToCollectionById(currentSessionId, collectionId);
+            alert(`Session linked to ${collectionName ?? collectionId}`);
             onClose(); // Close modal on success
         } catch (error) {
             console.error("Failed to link collection:", error);
@@ -68,7 +75,7 @@ export const CodexManagerModal: React.FC<CodexManagerModalProps> = ({ show, onCl
         setIsLoading(true);
         try {
             // Use Librarian admin/seed endpoint for uploads.
-            // This delegates embedding/intake to the Librarian service (Phase 3.5 migration).
+            // This delegates embedding/intake to the Librarian service.
             await api.uploadToLibrarianSeed(selectedFile, newCollectionName, dimension);
             alert(`File uploaded to new collection '${newCollectionName}'`);
             setNewCollectionName('');
@@ -97,9 +104,12 @@ export const CodexManagerModal: React.FC<CodexManagerModalProps> = ({ show, onCl
                     {isLoading ? <p>Loading...</p> : (
                         <ul>
                             {collections.map(c => (
-                                <li key={c} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                    <span>{c}</span>
-                                    <button onClick={() => handleLink(c)} disabled={!currentSessionId}>Link</button>
+                                <li key={c.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+                                    <div>
+                                        <strong>{c.name}</strong>
+                                        {c.dimension ? <span style={{ marginLeft: 8, color: '#666' }}>dim:{c.dimension}</span> : null}
+                                    </div>
+                                    <button onClick={() => handleLink(c.id, c.name)} disabled={!currentSessionId}>Link</button>
                                 </li>
                             ))}
                         </ul>

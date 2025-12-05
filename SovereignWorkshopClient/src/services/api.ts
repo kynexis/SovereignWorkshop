@@ -149,21 +149,29 @@ export async function appendMessagesToSession(sessionId: string, messages: Messa
   await api.post(`/api/Sessions/${sessionId}/messages`, messages)
 }
 
-// TODO: Remove, Obsolete API
-export async function uploadCodex(file: File, collectionName: string, dimension: number): Promise<void> {
-    const formData = new FormData();
-    formData.append('file', file);
-    formData.append('collectionName', collectionName);
-    formData.append('dimension', String(dimension)); // ensure dimension is sent (required by Chroma)
+// --- Librarian API calls ---
 
-    await api.post(`/api/codex/upload`, formData, {
-        headers: {
-            'Content-Type': 'multipart/form-data'
-        }
-    });
+// DTO returned from Librarian GET /collections
+export interface CollectionDto {
+    id: string;
+    name: string;
+    externalCollectionId?: string | null;
+    dimension?: number | null;
 }
 
-// New helper: use Librarian admin/seed endpoint for uploads (admin/seed)
+// Fetch list of collections from Librarian service (proxyed by server or direct)
+export async function listCodexCollections(): Promise<CollectionDto[]> {
+    const res = await api.get('/api/librarian/collections'); // server-side route that forwards to Librarian
+    return res.data as CollectionDto[];
+}
+
+// Link a session to a Librarian collection by collection id (GUID)
+export async function linkSessionToCollectionById(sessionId: string, collectionId: string): Promise<void> {
+    // PUT /api/Diagnostics/sessions/{sessionId}/collection exists in server for dev; adapt if you expose a different route.
+    await api.put(`/api/Diagnostics/sessions/${sessionId}/collection`, { collectionId });
+}
+
+// Admin seed/upload helper — posts multipart/form-data to Librarian seed endpoint via server proxy
 export async function uploadToLibrarianSeed(file: File, collectionName: string, dimension: number): Promise<void> {
     const formData = new FormData();
     formData.append('file', file);
@@ -177,20 +185,6 @@ export async function uploadToLibrarianSeed(file: File, collectionName: string, 
             'Content-Type': 'multipart/form-data'
         }
     });
-}
-
-export async function getCodex(sessionId: string): Promise<{ id: string; fileName: string; originalContent: string; importedUtc: string; updatedUtc: string } | null> {
-  const res = await api.get(`/api/Codex/${sessionId}`);
-  return res.data;
-}
-
-export async function listCodexCollections(): Promise<string[]> {
-    const res = await api.get('/api/diagnostics/codex-collections');
-    return res.data as string[];
-}
-
-export async function linkSessionToCollection(sessionId: string, collectionName: string): Promise<void> {
-    await api.put(`/api/diagnostics/sessions/${sessionId}/collection`, { collectionName });
 }
 
 export async function getLlmSettings(): Promise<{ UseLocalLLM: boolean; UseGemini: boolean; GeminiModelName?: string; ActiveModelName: string }> {
