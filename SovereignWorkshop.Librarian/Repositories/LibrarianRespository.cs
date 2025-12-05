@@ -4,6 +4,9 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 using SovereignWorkshop.Core.Models.Librarian;
+using SovereignWorkshop.Librarian.Data.Entities;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+
 
 namespace SovereignWorkshop.Librarian.Repositories
 {
@@ -38,6 +41,43 @@ namespace SovereignWorkshop.Librarian.Repositories
             var dec = await _db.ArchivalDecisions.FindAsync(new object[] { id }, ct).ConfigureAwait(false);
             if (dec == null) return null;
             return dec.ToDto();
+        }
+        
+        // Find or create a Collections row that maps logical collection name -> external Chroma collection id.
+        // This populates the Collections table for admin/UI and can be used for FK relationships later.
+        public async Task<CollectionEntity?> GetOrCreateCollectionRowAsync(string collectionName, string externalId,
+            CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(collectionName))
+                collectionName =
+                    (_db.Database.ProviderName?.IndexOf("InMemory", StringComparison.OrdinalIgnoreCase) >= 0)
+                        ? "default"
+                        : "Unknown";
+            var existing = await _db.Collections.FirstOrDefaultAsync(c => c.CollectionName == collectionName, ct)
+                .ConfigureAwait(false);
+            if (existing != null)
+            {
+                // update external id if changed
+                if (existing.ExternalCollectionId != externalId)
+                {
+                    existing.ExternalCollectionId = externalId;
+                    existing.UpdatedUtc = DateTime.UtcNow;
+                    _db.Collections.Update(existing);
+                    await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+                }
+                return existing;
+            }
+
+            var row = new CollectionEntity
+            {
+                CollectionName = collectionName,
+                ExternalCollectionId = externalId,
+                ImportedUtc = DateTime.UtcNow,
+                UpdatedUtc = DateTime.UtcNow
+            };
+            _db.Collections.Add(row);
+            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return row;
         }
 
         // Get a single chunk by id (includes related navigation for convenience)
