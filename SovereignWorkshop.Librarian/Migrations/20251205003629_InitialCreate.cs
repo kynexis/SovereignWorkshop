@@ -26,6 +26,23 @@ namespace SovereignWorkshop.Librarian.Migrations
                 });
 
             migrationBuilder.CreateTable(
+                name: "Collections",
+                columns: table => new
+                {
+                    Id = table.Column<Guid>(type: "TEXT", nullable: false),
+                    CollectionName = table.Column<string>(type: "TEXT", nullable: false),
+                    ExternalCollectionId = table.Column<string>(type: "TEXT", nullable: true),
+                    Dimension = table.Column<int>(type: "INTEGER", nullable: true),
+                    ConfigurationJson = table.Column<string>(type: "TEXT", nullable: true),
+                    ImportedUtc = table.Column<DateTime>(type: "TEXT", nullable: false),
+                    UpdatedUtc = table.Column<DateTime>(type: "TEXT", nullable: false)
+                },
+                constraints: table =>
+                {
+                    table.PrimaryKey("PK_Collections", x => x.Id);
+                });
+
+            migrationBuilder.CreateTable(
                 name: "Parts",
                 columns: table => new
                 {
@@ -168,6 +185,16 @@ namespace SovereignWorkshop.Librarian.Migrations
                 column: "RevelationItemId");
 
             migrationBuilder.CreateIndex(
+                name: "IX_Collections_CollectionName",
+                table: "Collections",
+                column: "CollectionName");
+
+            migrationBuilder.CreateIndex(
+                name: "IX_Collections_ExternalCollectionId",
+                table: "Collections",
+                column: "ExternalCollectionId");
+
+            migrationBuilder.CreateIndex(
                 name: "IX_Parts_BookId",
                 table: "Parts",
                 column: "BookId");
@@ -188,6 +215,9 @@ namespace SovereignWorkshop.Librarian.Migrations
         {
             migrationBuilder.DropTable(
                 name: "Chunks");
+
+            migrationBuilder.DropTable(
+                name: "Collections");
 
             migrationBuilder.DropTable(
                 name: "ArchivalDecisions");

@@ -139,6 +139,40 @@ namespace SovereignWorkshop.Librarian.Migrations
                     b.ToTable("Chunks");
                 });
 
+            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Entities.CollectionEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CollectionName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ConfigurationJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("Dimension")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ExternalCollectionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("ImportedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CollectionName");
+
+                    b.HasIndex("ExternalCollectionId");
+
+                    b.ToTable("Collections");
+                });
+
             modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Part", b =>
                 {
                     b.Property<Guid>("Id")

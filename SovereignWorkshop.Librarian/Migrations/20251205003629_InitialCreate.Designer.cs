@@ -11,7 +11,7 @@ using SovereignWorkshop.Librarian.Data;
 namespace SovereignWorkshop.Librarian.Migrations
 {
     [DbContext(typeof(LibrarianDbContext))]
-    [Migration("20251202074403_InitialCreate")]
+    [Migration("20251205003629_InitialCreate")]
     partial class InitialCreate
     {
         /// <inheritdoc />
@@ -140,6 +140,40 @@ namespace SovereignWorkshop.Librarian.Migrations
                     b.HasIndex("RevelationItemId");
 
                     b.ToTable("Chunks");
+                });
+
+            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Entities.CollectionEntity", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("CollectionName")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ConfigurationJson")
+                        .HasColumnType("TEXT");
+
+                    b.Property<int?>("Dimension")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<string>("ExternalCollectionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("ImportedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("UpdatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("CollectionName");
+
+                    b.HasIndex("ExternalCollectionId");
+
+                    b.ToTable("Collections");
                 });
 
             modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Part", b =>
