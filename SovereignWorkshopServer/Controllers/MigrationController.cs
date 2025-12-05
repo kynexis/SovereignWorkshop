@@ -13,12 +13,18 @@ namespace SovereignWorkshopServer.Controllers
     {
         private readonly IBatchProcessor _batchProcessor;
         private readonly ILogger<MigrationController> _logger;
+        private readonly IBackgroundTaskQueue _bgQueue;
+        private readonly SovereignWorkshop.Librarian.Services.ILibrarianService _librarianService;
         private static readonly ConcurrentDictionary<string, OperationStatusDto> _operations = new();
 
-        public MigrationController(IBatchProcessor batchProcessor, ILogger<MigrationController> logger)
+        public MigrationController(IBatchProcessor batchProcessor, ILogger<MigrationController> logger,
+            IBackgroundTaskQueue backgroundTaskQueue,
+            SovereignWorkshop.Librarian.Services.ILibrarianService librarianService)
         {
             _batchProcessor = batchProcessor ?? throw new ArgumentNullException(nameof(batchProcessor));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+            _bgQueue = backgroundTaskQueue ?? throw new ArgumentNullException(nameof(backgroundTaskQueue));
+            _librarianService = librarianService ?? throw new ArgumentNullException(nameof(librarianService));
         }
 
         // Accept multipart/form-data with a file upload. Use [FromForm] to bind.
@@ -73,8 +79,61 @@ namespace SovereignWorkshopServer.Controllers
                         using var reader = new StreamReader(stream);
                         var content = await reader.ReadToEndAsync().ConfigureAwait(false);
 
-                        var result = await _batchProcessor.StartMigrationAsync(content, collectionHint, linked.Token).ConfigureAwait(false);
+                        var result = await _batchProcessor.StartMigrationAsync(content, collectionHint, linked.Token)
+                            .ConfigureAwait(false);
                         _operations[opId] = result;
+
+                        // If the migration succeeded and reported touched collections, schedule one background
+                        // batch-embed job per collection via injected IBackgroundTaskQueue and ILibrarianService.
+                        try
+                        {
+                            if (string.Equals(result.State, "Succeeded", StringComparison.OrdinalIgnoreCase)
+                                && result.CollectionsTouched != null && result.CollectionsTouched.Count > 0)
+                            {
+                                foreach (var coll in result.CollectionsTouched.Distinct(
+                                             StringComparer.OrdinalIgnoreCase))
+                                {
+                                    // enclosure capture
+                                    var collectionToEmbed = coll;
+                                    await _bgQueue.EnqueueAsync(async (token) =>
+                                    {
+                                        try
+                                        {
+                                            _logger.LogInformation(
+                                                "MigrationController: starting background BatchEmbed for collection {Collection}",
+                                                collectionToEmbed);
+                                            await _librarianService.BatchEmbedCollectionAsync(collectionToEmbed, token)
+                                                .ConfigureAwait(false);
+                                            _logger.LogInformation(
+                                                "MigrationController: finished background BatchEmbed for collection {Collection}",
+                                                collectionToEmbed);
+                                        }
+                                        catch (OperationCanceledException)
+                                        {
+                                            _logger.LogInformation(
+                                                "MigrationController: background batch embed cancelled for collection {Collection}",
+                                                collectionToEmbed);
+                                        }
+                                        catch (Exception exBg)
+                                        {
+                                            _logger.LogError(exBg,
+                                                "MigrationController: background batch embed failed for collection {Collection}",
+                                                collectionToEmbed);
+                                        }
+                                    }).ConfigureAwait(false);
+                                }
+                            }
+                            else
+                            {
+                                _logger.LogDebug(
+                                    "MigrationController: no collections to schedule batch embed for op {OpId}", opId);
+                            }
+                        }
+                        catch (Exception exEnq)
+                        {
+                            _logger.LogError(exEnq,
+                                "MigrationController: failed to enqueue batch embed jobs for op {OpId}", opId);
+                        }
 
                         // If a collection hint was provided and the migration completed, schedule a single batch-embed
                         // from the controller (which has access to DI) so that background scheduling is performed safely.

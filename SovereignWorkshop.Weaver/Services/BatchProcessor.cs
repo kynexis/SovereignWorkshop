@@ -58,7 +58,11 @@ namespace SovereignWorkshop.Weaver.Services
                 var chunkTexts = await CreateChunksFromMessagesAsync(messages, DefaultTokenChunkSize, ct)
                     .ConfigureAwait(false);
 
-                int total = chunkTexts.Count;
+                var total = chunkTexts.Count;
+                // track which collection names we intend to touch during this run (usually the provided hint,
+                // but we may extend to multiple collections in future).
+                var collectionsTouched = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+                var createdChunkCount = 0;
                 for (int i = 0; i < total; i++)
                 {
                     ct.ThrowIfCancellationRequested();
@@ -110,6 +114,10 @@ namespace SovereignWorkshop.Weaver.Services
                             else
                             {
                                 _logger.LogInformation("BatchProcessor: Librarian accepted chunk {Index}", i + 1);
+                                // record that we touched this collection and increment chunk count
+                                if (!string.IsNullOrWhiteSpace(intake.CollectionName))
+                                    collectionsTouched.Add(intake.CollectionName);
+                                createdChunkCount++;
                             }
                         }
                         catch (Exception ex)
@@ -129,8 +137,12 @@ namespace SovereignWorkshop.Weaver.Services
 
                 op = op with
                 {
-                    State = "Succeeded", PercentComplete = 100, LastUpdatedAt = DateTimeOffset.UtcNow,
-                    Message = "Migration completed"
+                    State = "Succeeded",
+                    PercentComplete = 100,
+                    LastUpdatedAt = DateTimeOffset.UtcNow,
+                    Message = "Migration completed",
+                    CollectionsTouched = collectionsTouched.Count > 0 ? collectionsTouched.ToList() : null,
+                    CreatedChunksCount = createdChunkCount
                 };
 
                 return op;

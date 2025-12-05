@@ -12,5 +12,11 @@ namespace SovereignWorkshop.Core.Models.Weaver
         public string? Message { get; init; }
         public DateTimeOffset CreatedAt { get; init; } = DateTimeOffset.UtcNow;
         public DateTimeOffset? LastUpdatedAt { get; init; }
+        
+        // Collections that were touched/used by this migration run (useful to schedule per-collection work)
+        public List<string>? CollectionsTouched { get; init; }
+        
+        // Total number of chunk candidates produced/processed by the BatchProcessor in this run.
+        public int CreatedChunksCount { get; init; }
     }
 }
