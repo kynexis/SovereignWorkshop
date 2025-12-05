@@ -521,6 +521,33 @@ namespace SovereignWorkshop.Librarian.Services
                                             $"Layer1 skip (existing chunks): RevelationItem {rev.Id} appears duplicate in collection {targetCollectionName} (maxRel={maxRel:F3})";
                                         _logger.LogInformation(skipMsg);
                                         RecordIntakeDecision(skipMsg);
+
+                                        // Persist a lightweight ArchivalDecision row indicating Layer1 rejected/skipped this item.
+                                        try
+                                        {
+                                            var ad = new ArchivalDecision
+                                            {
+                                                Id = Guid.NewGuid(),
+                                                // prefer the first existing chunk id for this revelation (may be null) preferredChunkId?
+                                                ChunkId = existingChunksForRev.FirstOrDefault()?.Id,
+                                                RevelationItemId = rev.Id,
+                                                Decision = "Reject",
+                                                Reason = $"Layer1 duplicate (maxRelevance={maxRel:F3})",
+                                                DetailsJson = System.Text.Json.JsonSerializer.Serialize(new
+                                                {
+                                                    decided_by = "Layer1:Reject", maxRelevance = Math.Round(maxRel, 4)
+                                                }),
+                                                CreatedUtc = DateTime.UtcNow,
+                                                ReviewedBy = "Layer1"
+                                            };
+                                            await _repo.AddArchivalDecisionAsync(ad, cancellationToken).ConfigureAwait(false);
+                                        }
+                                        catch (Exception exAd)
+                                        {
+                                            _logger.LogDebug(exAd,
+                                                "Failed to persist Layer1 archival decision for RevelationItem {Id}",
+                                                rev.Id);
+                                        }
                                     }
                                     else if (maxRel <= _autoAcceptThreshold)
                                     {
@@ -935,6 +962,35 @@ namespace SovereignWorkshop.Librarian.Services
                                 $"Intake processing: upserted embedding id={id} into collection {item.CollectionName}";
                             _logger.LogInformation(upsertMsg);
                             RecordIntakeDecision(upsertMsg);
+
+                            // Persist a lightweight ArchivalDecision row indicating Layer1 accepted/upserted this item.
+                            try
+                            {
+                                if (Guid.TryParse(item.SourceId, out var revIdForAd))
+                                {
+                                    var ad = new ArchivalDecision
+                                    {
+                                        Id = Guid.NewGuid(),
+                                        ChunkId = null,
+                                        RevelationItemId = revIdForAd,
+                                        Decision = "Accept",
+                                        Reason = $"Layer1 auto-accept (maxRelevance={maxRelevance:F3})",
+                                        DetailsJson = JsonSerializer.Serialize(new
+                                        {
+                                            decided_by = "Layer1:Accept", maxRelevance = Math.Round(maxRelevance, 4)
+                                        }),
+                                        CreatedUtc = DateTime.UtcNow,
+                                        ReviewedBy = "Layer1"
+                                    };
+                                    await _repo.AddArchivalDecisionAsync(ad, cancellationToken).ConfigureAwait(false);
+                                }
+                            }
+                            catch (Exception exAd2)
+                            {
+                                _logger.LogDebug(exAd2,
+                                    "Failed to persist Layer1 archival decision after upsert for SourceId {SourceId}",
+                                    item.SourceId);
+                            }
 
                             // Only optionally enqueue Layer2 if this was NOT an auto-accept path.
                             if (maxRelevance > _autoAcceptThreshold && Guid.TryParse(item.SourceId, out var newSId))

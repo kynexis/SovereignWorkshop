@@ -411,7 +411,13 @@ namespace SovereignWorkshop.Librarian.Services
                     Reason = string.IsNullOrWhiteSpace(result.Reasoning)
                         ? "No concise reasoning produced."
                         : result.Reasoning,
-                    DetailsJson = result.RawModelResponse, // store raw model output (full)
+                    // Store a small structured details object indicating which layer produced the decision,
+                    // the model used and the raw model output for traceability.
+                    DetailsJson = JsonSerializer.Serialize(new
+                    {
+                        decided_by = "Layer2:Librarian",
+                        model = model
+                    }),
                     CreatedUtc = DateTime.UtcNow,
                     ReviewedBy = null
                 };

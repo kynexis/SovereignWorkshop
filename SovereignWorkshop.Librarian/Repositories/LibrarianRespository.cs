@@ -23,6 +23,14 @@ namespace SovereignWorkshop.Librarian.Repositories
             _db.RevelationItems.Add(item);
             await _db.SaveChangesAsync(ct);
         }
+
+        // Persist an ArchivalDecision entity (small helper).
+        public async Task AddArchivalDecisionAsync(ArchivalDecision decision, CancellationToken ct = default)
+        {
+            if (decision == null) return;
+            _db.ArchivalDecisions.Add(decision);
+            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
         
         // Retrieve a single ArchivalDecision as DTO (optional helper for controllers)
         public async Task<ArchivalDecisionDto?> GetArchivalDecisionDtoAsync(Guid id, CancellationToken ct = default)
