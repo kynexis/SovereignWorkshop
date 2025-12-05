@@ -204,26 +204,4 @@ public class DiagnosticsController : ControllerBase
 
         return Ok(new { Message = "Demo weave scheduled", ConversationId = conversationId, DemoCount = demo.Count });
     }
-
-    [HttpPut("sessions/{sessionId:guid}/collection")]
-    public async Task<IActionResult> LinkSessionToCollection([FromRoute] Guid sessionId,
-        [FromBody] LinkCollectionDto dto, CancellationToken ct = default)
-    {
-        if (!_env.IsDevelopment())
-        {
-            return Forbid();
-        }
-
-        var session = await _db.Sessions.FindAsync(new object[] { sessionId }, ct);
-        if (session == null)
-        {
-            return NotFound($"Session with ID {sessionId} not found.");
-        }
-
-        session.CodexCollectionName = dto.CollectionName;
-        _db.Sessions.Update(session);
-        await _db.SaveChangesAsync(ct);
-
-        return Ok(new { Message = $"Session {sessionId} linked to collection {dto.CollectionName}" });
-    }
 }

@@ -43,7 +43,7 @@ public class EfSessionRepository : ISessionRepository
 
         _db.Sessions.Add(entity);
         await _db.SaveChangesAsync();
-        return new SessionEntityDto(entity.Id, entity.Name, entity.CreatedUtc, entity.UpdatedUtc, entity.CodexCollectionName, dto);
+        return new SessionEntityDto(entity.Id, entity.Name, entity.CreatedUtc, entity.UpdatedUtc, dto);
     }
 
     public async Task<SessionEntityDto?> GetByIdAsync(Guid id)
@@ -122,7 +122,7 @@ public class EfSessionRepository : ISessionRepository
             Attachments = attachments,
             SystemInstructions = e.SystemInstructions
         };
-        return new SessionEntityDto(e.Id, e.Name, e.CreatedUtc, e.UpdatedUtc, e.CodexCollectionName, sessionData);
+        return new SessionEntityDto(e.Id, e.Name, e.CreatedUtc, e.UpdatedUtc, sessionData);
     }
 
     public async Task<IEnumerable<SessionEntityDto>> ListAsync(int skip = 0, int take = 100)
@@ -138,7 +138,7 @@ public class EfSessionRepository : ISessionRepository
                 TopP = e.TopP,
                 SystemInstructions = e.SystemInstructions
             };
-            return new SessionEntityDto(e.Id, e.Name, e.CreatedUtc, e.UpdatedUtc, e.CodexCollectionName, sessionData);
+            return new SessionEntityDto(e.Id, e.Name, e.CreatedUtc, e.UpdatedUtc, sessionData);
         });
     }
 

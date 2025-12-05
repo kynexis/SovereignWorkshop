@@ -20,4 +20,4 @@ public interface ISessionRepository
 }
 
 // Small DTO used between controller and repo to avoid exposing EF types externally.
-public sealed record SessionEntityDto(Guid Id, string? Name, DateTime CreatedUtc, DateTime? UpdatedUtc, string? CodexCollectionName, SessionInternalDto SessionData);
+public sealed record SessionEntityDto(Guid Id, string? Name, DateTime CreatedUtc, DateTime? UpdatedUtc, SessionInternalDto SessionData);

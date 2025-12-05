@@ -16,7 +16,6 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     // --- Attachments & Sessions ---
     public DbSet<AttachmentEntity> Attachments { get; set; } = null!;
     public DbSet<SessionEntity> Sessions { get; set; } = null!;
-    public DbSet<CollectionEntity> Collections { get; set; } = null!;
 
     // --- Archive tables ---
     public DbSet<ArchiveVolumeDto> ArchiveVolumes { get; set; } = null!;
@@ -99,21 +98,14 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             b.Property(s => s.CreatedUtc).IsRequired();
             b.Property(s => s.SystemInstructions).HasColumnType("TEXT").IsRequired(false);
             b.HasIndex(s => s.CreatedUtc);
-            b.HasMany(s => s.Attachments).WithOne().HasForeignKey(a => a.SessionId).OnDelete(DeleteBehavior.Cascade); // Add cascade delete
-            b.HasMany<MessageEntity>().WithOne().HasForeignKey(m => m.SessionId).OnDelete(DeleteBehavior.Cascade); // Add relationship and cascade delete for Messages
-            b.HasOne(s => s.Codex).WithOne(c => c.Session).HasForeignKey<CollectionEntity>(c => c.SessionId).OnDelete(DeleteBehavior.Cascade); // One-to-one with Codex
-        });
-
-        // --- Codex configuration ---
-        modelBuilder.Entity<CollectionEntity>(b =>
-        {
-            b.HasKey(c => c.Id);
-            b.Property(c => c.SessionId).IsRequired();
-            b.HasIndex(c => c.SessionId).IsUnique(); // Enforce one-to-one
-            b.Property(c => c.CollectionName).IsRequired();
-            b.Property(c => c.ExternalCollectionId).IsRequired(false).HasColumnType("TEXT");
-            b.Property(c => c.ImportedUtc).IsRequired();
-            b.Property(c => c.UpdatedUtc).IsRequired();
+            b.HasMany(s => s.Attachments).WithOne().HasForeignKey(a => a.SessionId)
+                .OnDelete(DeleteBehavior.Cascade); // Add cascade delete
+            b.HasMany<MessageEntity>().WithOne().HasForeignKey(m => m.SessionId)
+                .OnDelete(DeleteBehavior.Cascade); // Add relationship and cascade delete for Messages
+            // Session -> Collection link is now a logical cross-service reference (Collection lives in Librarian service/db).
+            // Keep a nullable CollectionId and optional CachedCollectionName on the SessionEntity for UI convenience.
+            b.Property<Guid?>("CollectionId").IsRequired(false);
+            b.Property<string?>("CachedCollectionName").HasColumnType("TEXT").IsRequired(false);
         });
 
         // --- Attachment configuration ---

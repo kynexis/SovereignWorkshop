@@ -15,10 +15,12 @@ public class SessionEntity
     public double Temperature { get; set; }
     public double TopP { get; set; }
     public string? SystemInstructions { get; set; }
+    
+    // NEW: Logical link to the Librarian-owned Collection (store Librarian.CollectionEntity.Id)
+    // This is a cross-service application-level reference (no DB FK enforced across databases).
+    public Guid? CollectionId { get; set; }
 
-    // The name of the ChromaDB collection associated with this session for RAG.
-    // If null, no specific collection is linked.
-    public string? CodexCollectionName { get; set; }
-    public virtual CollectionEntity? Codex { get; set; }
+    // Optional cached collection display name to avoid an extra roundtrip in UI in common cases.
+    public string? CachedCollectionName { get; set; }
     public virtual ICollection<AttachmentEntity> Attachments { get; set; } = new List<AttachmentEntity>();
 }

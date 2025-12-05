@@ -8,7 +8,8 @@ namespace SovereignWorkshop.Librarian.Data
         public LibrarianDbContext(DbContextOptions<LibrarianDbContext> options) : base(options)
         {
         }
-
+    
+        public DbSet<Entities.CollectionEntity> Collections { get; set; } = null!;
         public DbSet<Book> Books { get; set; } = null!;
         public DbSet<Part> Parts { get; set; } = null!;
         public DbSet<RevelationItem> RevelationItems { get; set; } = null!;
@@ -19,6 +20,21 @@ namespace SovereignWorkshop.Librarian.Data
         {
             base.OnModelCreating(modelBuilder);
 
+            // Collections
+            modelBuilder.Entity<Entities.CollectionEntity>(c =>
+            {
+                c.HasKey(x => x.Id);
+                c.Property(x => x.CollectionName).IsRequired();
+                c.Property(x => x.ExternalCollectionId).HasColumnType("TEXT").IsRequired(false);
+                c.Property(x => x.ConfigurationJson).HasColumnType("TEXT").IsRequired(false);
+                c.Property(x => x.Dimension).IsRequired(false);
+                c.Property(x => x.ImportedUtc).IsRequired();
+                c.Property(x => x.UpdatedUtc).IsRequired();
+                c.HasIndex(x => x.CollectionName);
+                c.HasIndex(x => x.ExternalCollectionId).IsUnique(false);
+            });
+
+            // Books
             modelBuilder.Entity<Book>(b =>
             {
                 b.HasKey(x => x.Id);
@@ -28,6 +44,7 @@ namespace SovereignWorkshop.Librarian.Data
                     .OnDelete(DeleteBehavior.Cascade);
             });
 
+            // Parts
             modelBuilder.Entity<Part>(p =>
             {
                 p.HasKey(x => x.Id);
@@ -38,6 +55,7 @@ namespace SovereignWorkshop.Librarian.Data
                     .OnDelete(DeleteBehavior.Cascade);
             });
 
+            // RevelationItems
             modelBuilder.Entity<RevelationItem>(r =>
             {
                 r.HasKey(x => x.Id);
@@ -47,6 +65,7 @@ namespace SovereignWorkshop.Librarian.Data
                 r.HasIndex(x => x.RoleHint);
             });
 
+            // ArchivalDecisions
             modelBuilder.Entity<ArchivalDecision>(d =>
             {
                 d.HasKey(x => x.Id);
