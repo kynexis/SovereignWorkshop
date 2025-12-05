@@ -533,10 +533,12 @@ namespace SovereignWorkshop.Librarian.Services
                                                 RevelationItemId = rev.Id,
                                                 Decision = "Reject",
                                                 Reason = $"Layer1 duplicate (maxRelevance={maxRel:F3})",
-                                                DetailsJson = System.Text.Json.JsonSerializer.Serialize(new
-                                                {
-                                                    decided_by = "Layer1:Reject", maxRelevance = Math.Round(maxRel, 4)
-                                                }),
+                                                DetailsJson = ArchivalDecisionHelpers.SerializeDetails(
+                                                    new DecisionDetails
+                                                    {
+                                                        DecidedBy = "Layer1:Reject",
+                                                        MaxRelevance = Math.Round(maxRel, 4)
+                                                    }),
                                                 CreatedUtc = DateTime.UtcNow,
                                                 ReviewedBy = "Layer1"
                                             };
@@ -975,9 +977,10 @@ namespace SovereignWorkshop.Librarian.Services
                                         RevelationItemId = revIdForAd,
                                         Decision = "Accept",
                                         Reason = $"Layer1 auto-accept (maxRelevance={maxRelevance:F3})",
-                                        DetailsJson = JsonSerializer.Serialize(new
+                                        DetailsJson = ArchivalDecisionHelpers.SerializeDetails(new DecisionDetails
                                         {
-                                            decided_by = "Layer1:Accept", maxRelevance = Math.Round(maxRelevance, 4)
+                                            DecidedBy = "Layer1:Accept",
+                                            MaxRelevance = Math.Round(maxRelevance, 4)
                                         }),
                                         CreatedUtc = DateTime.UtcNow,
                                         ReviewedBy = "Layer1"
