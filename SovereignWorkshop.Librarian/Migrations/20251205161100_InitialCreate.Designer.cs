@@ -11,7 +11,7 @@ using SovereignWorkshop.Librarian.Data;
 namespace SovereignWorkshop.Librarian.Migrations
 {
     [DbContext(typeof(LibrarianDbContext))]
-    [Migration("20251205003629_InitialCreate")]
+    [Migration("20251205161100_InitialCreate")]
     partial class InitialCreate
     {
         /// <inheritdoc />
