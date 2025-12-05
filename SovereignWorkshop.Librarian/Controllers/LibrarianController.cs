@@ -510,6 +510,43 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
                     }
                 }
             }
+
+            // Schedule background batch-embed per collection (book). Use IBackgroundTaskQueue to avoid blocking the request.
+            try
+            {
+                var bgQueue = HttpContext.RequestServices.GetRequiredService<IBackgroundTaskQueue>();
+                // capture the collectionNameFinal in the closure
+                await bgQueue.EnqueueAsync(async (token) =>
+                {
+                    try
+                    {
+                        _logger.LogInformation(
+                            "SeedFromFile: starting background batch embed for collection {Collection}",
+                            collectionName);
+                        await _service.BatchEmbedCollectionAsync(collectionName, token).ConfigureAwait(false);
+                        _logger.LogInformation(
+                            "SeedFromFile: completed background batch embed for collection {Collection}",
+                            collectionName);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        _logger.LogInformation(
+                            "SeedFromFile: background batch embed cancelled for collection {Collection}",
+                            collectionName);
+                    }
+                    catch (Exception exBg)
+                    {
+                        _logger.LogError(exBg,
+                            "SeedFromFile: background batch embed failed for collection {Collection}", collectionName);
+                    }
+                }).ConfigureAwait(false);
+            }
+            catch (Exception exEnqueue)
+            {
+                _logger.LogError(exEnqueue, "SeedFromFile: failed to enqueue batch embed for collection {Collection}",
+                    collectionName);
+            }
+
             return Accepted(new
                 { created = createdRevs.Count, message = "Seed accepted and queued for chunking/processing." });
         }
