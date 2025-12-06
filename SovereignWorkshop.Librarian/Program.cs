@@ -101,6 +101,11 @@ builder.Services.AddHostedService<LibrarianBackgroundWorker>();
 // NEW: add a hosted service that warms the in-memory Chroma collection id cache on startup
 builder.Services.AddHostedService<CollectionCacheWarmup>();
 
+// Register a simple in-process background task queue used by controllers to enqueue non-critical work.
+// Provide a hosted worker that executes queued delegates with graceful shutdown support.
+builder.Services.AddSingleton<SovereignWorkshop.Core.Interfaces.IBackgroundTaskQueue, BackgroundTaskQueue>();
+builder.Services.AddHostedService<BackgroundTaskQueueWorker>();
+
 var app = builder.Build();
 
 if (app.Environment.IsDevelopment() || enableSwaggerInNonDev)
