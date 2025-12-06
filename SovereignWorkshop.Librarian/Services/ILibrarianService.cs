@@ -18,5 +18,8 @@ namespace SovereignWorkshop.Librarian.Services
 
         // Diagnostics: return a snapshot of recent intake decisions for health/tuning
         List<string> GetRecentIntakeDecisions();
+        
+        // Evaluate Layer1 logic for a list of created RevelationItem IDs after their chunks have been embedded.
+        Task EvaluateLayer1ForRevelationsAsync(IEnumerable<Guid> revelationIds, string collectionName, CancellationToken cancellationToken = default);
     }
 }

@@ -517,7 +517,7 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
             // Schedule background batch-embed per collection (book) via injected IBackgroundTaskQueue to avoid blocking the request.
             try
             {
-                // capture the collectionName in the closure
+                var idsSnapshot = createdRevs.ToList();
                 await _bgQueue.EnqueueAsync(async (token) =>
                 {
                     try
@@ -529,6 +529,15 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
                         _logger.LogInformation(
                             "SeedFromFile: completed background batch embed for collection {Collection}",
                             collectionName);
+
+                        if (idsSnapshot.Count > 0)
+                        {
+                            _logger.LogInformation("SeedFromFile: evaluating Layer1 for {Count} seeded revelations",
+                                idsSnapshot.Count);
+                            await _service.EvaluateLayer1ForRevelationsAsync(idsSnapshot, collectionName, token)
+                                .ConfigureAwait(false);
+                            _logger.LogInformation("SeedFromFile: completed Layer1 evaluation for seeded revelations");
+                        }
                     }
                     catch (OperationCanceledException)
                     {
@@ -539,7 +548,8 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
                     catch (Exception exBg)
                     {
                         _logger.LogError(exBg,
-                            "SeedFromFile: background batch embed failed for collection {Collection}", collectionName);
+                            "SeedFromFile: background batch embed / Layer1 evaluation failed for collection {Collection}",
+                            collectionName);
                     }
                 }).ConfigureAwait(false);
             }
@@ -718,16 +728,8 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
                     // and subsequent ArchivalDecision logic runs asynchronously.
                     if (!createdIds.Contains(rev.Id))
                     {
-                        var intakeForBackground = new IntakeRequest
-                        {
-                            SummaryCandidate = string.Empty,
-                            CollectionName = collectionNameFinal,
-                            SourceId = rev.Id.ToString(),
-                            MetadataJson = "{}"
-                        };
-                        // Await the enqueue (it's fast) to ensure the request is queued before returning Accepted.
-                        await _service.EnqueueIntakeAsync(intakeForBackground, ct).ConfigureAwait(false);
-                        // Ensure we don't enqueue the same rev again within this structured intake run
+                        // Track created revelation IDs for this structured intake run. We will run batch embedding once
+                        // and then evaluate Layer1 for each created revelation to decide whether to enqueue Layer2.
                         createdIds.Add(rev.Id);
                     }
                 }
@@ -743,33 +745,41 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
                 {
                     if (createdIds.Count > 0)
                     {
-                        // Enqueue a single background job for the collection using injected queue
-                        await _bgQueue.EnqueueAsync(async (token) =>
+                        // capture the collectionName + createdIds in the closure and schedule a single worker job
+                var idsSnapshot = createdIds.ToList(); // local copy
+                await _bgQueue.EnqueueAsync(async (token) =>
+                {
+                    try
+                    {
+                        _logger.LogInformation(
+                            "ProcessStructuredIntakeAsync: starting background batch embed for collection {Collection}",
+                            collectionName);
+                        // Ensure vectors exist before running Layer1 decisions
+                        await _service.BatchEmbedCollectionAsync(collectionName, token).ConfigureAwait(false);
+                        _logger.LogInformation(
+                            "ProcessStructuredIntakeAsync: completed background batch embed for collection {Collection}",
+                            collectionName);
+
+                        // After embedding, evaluate Layer1 for each created RevelationItem and enqueue Layer2 only when Layer1 logic requires it.
+                        if (idsSnapshot.Count > 0)
                         {
-                            try
-                            {
-                                _logger.LogInformation(
-                                    "ProcessStructuredIntakeAsync: starting background batch embed for collection {Collection}",
-                                    collectionNameFinal);
-                                await _service.BatchEmbedCollectionAsync(collectionNameFinal, token)
-                                    .ConfigureAwait(false);
-                                _logger.LogInformation(
-                                    "ProcessStructuredIntakeAsync: completed background batch embed for collection {Collection}",
-                                    collectionNameFinal);
-                            }
-                            catch (OperationCanceledException)
-                            {
-                                _logger.LogInformation(
-                                    "ProcessStructuredIntakeAsync: background batch embed cancelled for collection {Collection}",
-                                    collectionNameFinal);
-                            }
-                            catch (Exception exBg)
-                            {
-                                _logger.LogError(exBg,
-                                    "ProcessStructuredIntakeAsync: background batch embed failed for collection {Collection}",
-                                    collectionNameFinal);
-                            }
-                        }).ConfigureAwait(false);
+                            _logger.LogInformation("ProcessStructuredIntakeAsync: evaluating Layer1 for {Count} created revelations", idsSnapshot.Count);
+                            await _service.EvaluateLayer1ForRevelationsAsync(idsSnapshot, collectionName, token).ConfigureAwait(false);
+                            _logger.LogInformation("ProcessStructuredIntakeAsync: completed Layer1 evaluation for created revelations");
+                        }
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        _logger.LogInformation(
+                            "ProcessStructuredIntakeAsync: background batch embed cancelled for collection {Collection}",
+                            collectionName);
+                    }
+                    catch (Exception exBg)
+                    {
+                        _logger.LogError(exBg,
+                            "ProcessStructuredIntakeAsync: background batch embed / Layer1 evaluation failed for collection {Collection}", collectionName);
+                    }
+                }).ConfigureAwait(false);
                     }
                     else
                     {

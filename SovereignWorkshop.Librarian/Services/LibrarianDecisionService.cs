@@ -353,6 +353,18 @@ namespace SovereignWorkshop.Librarian.Services
             {
                 var respBody = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                 result.RawModelResponse = respBody;
+                
+                // If the model returned only whitespace/newlines (common when the model or endpoint returns an empty choice),
+                                // treat that as an empty model response and mark for human review with a small, trimmed reason.
+                                    if (string.IsNullOrWhiteSpace(respBody) || respBody.Trim().Length == 0)
+                                    {
+                                        _logger.LogWarning("LibrarianDecisionService: model returned empty/whitespace response for {Id}", revelationItemId);
+                                        result.Action = DecisionAction.NeedsHumanReview;
+                                        result.Reasoning = "Empty model response";
+                                        result.RawModelResponse = respBody; // keep raw for debugging but don't copy into Reason
+                                        // skip further parsing
+                                            goto PersistDecision;
+                                    }
 
                 try
                 {
@@ -400,6 +412,7 @@ namespace SovereignWorkshop.Librarian.Services
             }
 
             // Persist an ArchivalDecision row for traceability (create new row).
+            PersistDecision:
             try
             {
                 var decision = new ArchivalDecision

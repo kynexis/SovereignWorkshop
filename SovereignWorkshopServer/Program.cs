@@ -95,7 +95,7 @@ builder.Services.AddScoped<IAttachmentStore, EfAttachmentStore>();
 builder.Services.AddScoped<ISessionRepository, EfSessionRepository>();
 builder.Services.AddScoped<IArchiveStore, EfArchiveStore>();
 
-builder.Services.AddSingleton<IBackgroundTaskQueue, BackgroundTaskQueue>();
+builder.Services.AddSingleton<IBackgroundTaskQueue, SovereignWorkshopServer.Utils.BackgroundTaskQueue>();
 builder.Services.AddSingleton<IDiagnosticsService, DiagnosticsService>();
 builder.Services.AddHostedService<SessionPersistenceWorker>();
 
