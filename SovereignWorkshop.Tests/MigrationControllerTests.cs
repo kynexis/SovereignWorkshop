@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
@@ -19,17 +20,39 @@ namespace SovereignWorkshop.Tests
     public class MigrationControllerTests
     {
         [Fact]
-        public async Task StartBatchMigration_EnqueuesOuterBackgroundJob_WhenFileUploaded()
+        public async Task StartBatchMigration_OuterDelegateRuns_ThenControllerEnqueuesPerCollectionJobs()
         {
             // Arrange
-            var batchProcessorMock = new Mock<IBatchProcessor>(MockBehavior.Loose);
+            var batchProcessorMock = new Mock<IBatchProcessor>(MockBehavior.Strict);
             var loggerMock = new Mock<ILogger<MigrationController>>(MockBehavior.Loose);
 
-            // Mock the constructor-injected background queue (not used by outer enqueue path but required by ctor)
-            var bgQueueCtorMock = new Mock<IBackgroundTaskQueue>(MockBehavior.Loose);
+            // Prepare a fake operation status that indicates success and touched two collections
+            var op = new OperationStatusDto
+            {
+                OperationId = Guid.NewGuid().ToString(),
+                State = "Succeeded",
+                PercentComplete = 100,
+                Message = "Done",
+                CollectionsTouched = new System.Collections.Generic.List<string> { "col-a", "col-b" },
+                CreatedChunksCount = 2
+            };
+
+            // BatchProcessor will be called by the outer delegate; return our op
+            batchProcessorMock
+                .Setup(b => b.StartMigrationAsync(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(op);
+
+            // This mock will be injected into MigrationController constructor and should receive per-collection enqueues.
+            var bgQueueCtorMock = new Mock<IBackgroundTaskQueue>(MockBehavior.Strict);
+            int perCollectionEnqueueCalls = 0;
             bgQueueCtorMock
                 .Setup(q => q.EnqueueAsync(It.IsAny<Func<CancellationToken, Task>>()))
-                .Returns(Task.CompletedTask);
+                .Returns<Func<CancellationToken, Task>>(d =>
+                {
+                    // record that controller attempted to enqueue a per-collection background job
+                    perCollectionEnqueueCalls++;
+                    return Task.CompletedTask;
+                });
 
             var librarianServiceMock = new Mock<ILibrarianService>(MockBehavior.Loose);
 
@@ -37,17 +60,19 @@ namespace SovereignWorkshop.Tests
                 bgQueueCtorMock.Object, librarianServiceMock.Object);
 
             // Prepare a mock IBackgroundTaskQueue that will be returned from HttpContext.RequestServices
+            // This is the outer queue used by the controller to schedule the long-running migration task.
             var bgQueueRequestMock = new Mock<IBackgroundTaskQueue>(MockBehavior.Strict);
-            bool enqueueCalled = false;
+            Func<CancellationToken, Task>? capturedOuterDelegate = null;
             bgQueueRequestMock
                 .Setup(q => q.EnqueueAsync(It.IsAny<Func<CancellationToken, Task>>()))
-                .Callback<Func<CancellationToken, Task>>(d =>
+                .Returns<Func<CancellationToken, Task>>(d =>
                 {
-                    enqueueCalled = true;
-                })
-                .Returns(Task.CompletedTask);
+                    // capture the delegate so we can invoke it to simulate background work running
+                    capturedOuterDelegate = d;
+                    return Task.CompletedTask;
+                });
 
-            // Build a ServiceProvider that returns our request-scoped queue
+            // Build a ServiceProvider that returns our request-scoped outer queue
             var services = new ServiceCollection();
             services.AddSingleton<IBackgroundTaskQueue>(bgQueueRequestMock.Object);
             var sp = services.BuildServiceProvider();
@@ -60,7 +85,8 @@ namespace SovereignWorkshop.Tests
 
             // Create a small in-memory file to simulate upload
             var fileContent = "line1\nline2";
-            var stream = new MemoryStream(System.Text.Encoding.UTF8.GetBytes(fileContent));
+            var bytes = System.Text.Encoding.UTF8.GetBytes(fileContent);
+            var stream = new MemoryStream(bytes);
             var formFile = new FormFile(stream, 0, stream.Length, "file", "test.txt")
             {
                 Headers = new HeaderDictionary(),
@@ -73,13 +99,30 @@ namespace SovereignWorkshop.Tests
                 CollectionNameHint = "test-collection"
             };
 
-            // Act
+            // Act: call controller to schedule the outer task
             var result = await controller.StartBatchMigration(req);
 
-            // Assert
+            // Assert: controller returned AcceptedAtActionResult and outer enqueue was captured
             Assert.IsType<AcceptedAtActionResult>(result);
-            Assert.True(enqueueCalled, "Expected outer background queue EnqueueAsync to be invoked.");
-            bgQueueRequestMock.Verify(q => q.EnqueueAsync(It.IsAny<Func<CancellationToken, Task>>()), Times.Once);
+            Assert.NotNull(capturedOuterDelegate);
+
+            // Now simulate the background worker executing the captured delegate.
+            // The delegate will read the temporary file and call batchProcessor.StartMigrationAsync (which we mocked).
+            await capturedOuterDelegate!(CancellationToken.None);
+
+            // Verify that the constructor-injected queue was used to enqueue one per touched collection
+            Assert.Equal(op.CollectionsTouched.Count, perCollectionEnqueueCalls);
+
+            // Verify mocks
+            batchProcessorMock.Verify(
+                b => b.StartMigrationAsync(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
+                Times.Once);
+            // Controller's RequestServices queue is invoked for the outer task and (in this implementation) again when scheduling the single collection hint job,
+            // so expect exactly 2 calls here.
+            bgQueueRequestMock.Verify(q => q.EnqueueAsync(It.IsAny<Func<CancellationToken, Task>>()),
+                Times.Exactly(2)); // outer enqueue + fallback enqueue
+            bgQueueCtorMock.Verify(q => q.EnqueueAsync(It.IsAny<Func<CancellationToken, Task>>()),
+                Times.Exactly(op.CollectionsTouched.Count)); // per-collection enqueues
         }
     }
 }
