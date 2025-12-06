@@ -4,123 +4,153 @@ using SovereignWorkshop.Core.Interfaces;
 
 namespace SovereignWorkshopServer.Utils;
 
-// Bounded, thread-safe background queue. If capacity is null, it's unbounded.
-public sealed class BackgroundTaskQueue : IBackgroundTaskQueue, IDisposable
+// Channel-backed background queue for enqueuing delegates.
+// EnqueueAsync returns quickly; a hosted worker will execute delegates sequentially.
+public class BackgroundTaskQueue : IBackgroundTaskQueue, IDisposable
 {
-    private readonly Channel<Func<CancellationToken, Task>> _queue;
-    private readonly CancellationTokenSource _cts = new();
-    // Track pending work items so callers / monitoring can read a quick count.
-    private int _pendingCount;
-    
-    // Recent errors buffer (simple ring). Stores text messages; most recent are at the tail.
+    private readonly Channel<Func<CancellationToken, Task>> _channel;
     private readonly ConcurrentQueue<string> _recentErrors = new();
-    private readonly int _recentErrorCapacity = 50;
+    private readonly IServiceProvider _serviceProvider;
+    private bool _disposed;
 
-    public BackgroundTaskQueue(int? capacity = null)
+    public BackgroundTaskQueue(IServiceProvider serviceProvider, int capacity = 1024)
     {
-        var options = new BoundedChannelOptions(capacity ?? int.MaxValue)
+        _serviceProvider = serviceProvider ?? throw new ArgumentNullException(nameof(serviceProvider));
+        // Bounded channel to avoid unbounded memory growth in pathological cases.
+        var options = new BoundedChannelOptions(capacity)
         {
             SingleReader = true,
             SingleWriter = false,
             FullMode = BoundedChannelFullMode.Wait
         };
-        _queue = Channel.CreateBounded<Func<CancellationToken, Task>>(options);
-        _pendingCount = 0;
+        _channel = Channel.CreateBounded<Func<CancellationToken, Task>>(options);
     }
 
-    // Accepts a work item and returns when it has been written into the channel (or the write was cancelled).
-    public async Task EnqueueAsync(Func<CancellationToken, Task> workItem)
+    // Enqueue work that needs a scoped IServiceProvider. The queue will create a scope when running it.
+    public async Task EnqueueScopedAsync(Func<IServiceProvider, CancellationToken, Task> work)
     {
-        if (workItem == null) throw new ArgumentNullException(nameof(workItem));
-        // Increment BEFORE writing so counts reflect items accepted even if the channel write blocks a bit.
-        Interlocked.Increment(ref _pendingCount);
-        try
-        {
-            await _queue.Writer.WriteAsync(workItem, _cts.Token).ConfigureAwait(false);
-        }
-        catch
-        {
-            // If write failed, decrement the counter to stay consistent.
-            Interlocked.Decrement(ref _pendingCount);
-            throw;
-        }
-    }
+        if (work == null) throw new ArgumentNullException(nameof(work));
 
-    // Record an exception to the in-memory recent-errors buffer (thread-safe).
-    public void ReportError(Exception ex)
-    {
-        try
+        // Wrap the scoped work into the channel's delegate shape.
+        Func<CancellationToken, Task> wrapper = async (ct) =>
         {
-            if (ex == null) return;
-            var text = $"[{DateTime.UtcNow:O}] {ex.GetType().Name}: {ex.Message}";
-            _recentErrors.Enqueue(text);
-            // Trim to capacity
-            while (_recentErrors.Count > _recentErrorCapacity && _recentErrors.TryDequeue(out _))
+            using var scope = _serviceProvider.CreateScope();
+            try
             {
+                await work(scope.ServiceProvider, ct).ConfigureAwait(false);
             }
-        }
-        catch
-        {
-            // best-effort: swallow to avoid secondary failures
-        }
-    }
-
-    // Return snapshot of recent errors (most recent first)
-    public IEnumerable<string> GetRecentErrors()
-    {
-        // Return a reversed snapshot so caller sees most recent first.
-        var arr = _recentErrors.ToArray();
-        Array.Reverse(arr);
-        return arr;
-    }
-
-    // Clear the recent-errors buffer.
-    public void ClearRecentErrors()
-    {
-        try
-        {
-            while (_recentErrors.TryDequeue(out _))
+            catch (Exception ex)
             {
+                // Surface the exception into the queue's error buffer for diagnostics, but do not rethrow to avoid crashing the worker.
+                ReportError(ex);
+                throw;
             }
-        }
-        catch
-        {
-            // best-effort: swallow
-        }
+        };
+
+        await _channel.Writer.WriteAsync(wrapper).ConfigureAwait(false);
     }
-    
-    public async Task<Func<CancellationToken, Task>?> DequeueAsync(CancellationToken cancellationToken)
+
+    public async Task EnqueueAsync(Func<CancellationToken, Task> work)
+    {
+        if (work == null) throw new ArgumentNullException(nameof(work));
+        await _channel.Writer.WriteAsync(work).ConfigureAwait(false);
+    }
+
+    // Called by hosted worker to read the next work item; returns null if channel completed or cancelled.
+    public Task<Func<CancellationToken, Task>?> DequeueAsync(CancellationToken cancellationToken)
+    {
+        return ReadAsync(cancellationToken);
+    }
+
+    private async Task<Func<CancellationToken, Task>?> ReadAsync(CancellationToken cancellationToken)
     {
         try
         {
-            var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _cts.Token);
-            // ReadAsync will wait for an item or throw OperationCanceledException on cancellation.
-            var item = await _queue.Reader.ReadAsync(linked.Token).ConfigureAwait(false);
-            // Decrement pending count now that worker has taken responsibility for the item.
-            Interlocked.Decrement(ref _pendingCount);
+            var item = await _channel.Reader.ReadAsync(cancellationToken).ConfigureAwait(false);
             return item;
         }
         catch (OperationCanceledException)
         {
             return null;
         }
+        catch (ChannelClosedException)
+        {
+            return null;
+        }
     }
 
-    public int GetQueuedCount() => Volatile.Read(ref _pendingCount);
+    // Expose whether queue is empty (diagnostics)
+    public bool IsEmpty => _channel.Reader.Count == 0;
 
-    // Wait until queue is empty or cancellation requested.
-    // This polls the _pendingCount with small delays to avoid complex channel introspection.
+    // Return number of queued items (diagnostics)
+    public int GetQueuedCount() => _channel.Reader.Count;
+
+    // Report simple error (implement as logging sink in your real code; minimal here).
+    // Stores a recent error message in an in-memory bounded queue for diagnostics.
+    public void ReportError(Exception ex)
+    {
+        try
+        {
+            var msg = ex?.ToString() ?? "<null>";
+            // Keep recent errors limited; ConcurrentQueue doesn't have Trim, so we enqueue and then trim below.
+            _recentErrors.Enqueue(msg);
+
+            // Keep recent errors bounded to ~200 entries
+            while (_recentErrors.Count > 200 && _recentErrors.TryDequeue(out _))
+            {
+            }
+        }
+        catch
+        {
+            /* swallow */
+        }
+    }
+
+    public IEnumerable<string> GetRecentErrors()
+    {
+        return _recentErrors.ToArray();
+    }
+
+    public void ClearRecentErrors()
+    {
+        while (_recentErrors.TryDequeue(out _))
+        {
+        }
+    }
+
+    // Allow callers to wait until queue becomes empty or cancellation requested.
+    // This polls with a small delay to avoid busy-waiting.
     public async Task WaitForEmptyAsync(CancellationToken cancellationToken)
     {
-        while (Volatile.Read(ref _pendingCount) > 0)
+        // Fast-path: if already empty return immediately.
+        if (IsEmpty) return;
+
+        while (!cancellationToken.IsCancellationRequested)
         {
-            await Task.Delay(100, cancellationToken).ConfigureAwait(false);
+            if (IsEmpty) return;
+            await Task.Delay(50, cancellationToken).ConfigureAwait(false);
         }
+
+        // If cancelled, throw to inform caller
+        cancellationToken.ThrowIfCancellationRequested();
+    }
+
+    // Allow graceful completion by letting writers complete the channel.
+    public void Complete()
+    {
+        _channel.Writer.TryComplete();
     }
 
     public void Dispose()
     {
-        try { _cts.Cancel(); } catch { }
-        _cts.Dispose();
+        if (_disposed) return;
+        _disposed = true;
+        try
+        {
+            _channel.Writer.TryComplete();
+        }
+        catch
+        {
+        }
     }
 }

@@ -83,72 +83,83 @@ namespace SovereignWorkshop.Librarian.Controllers
         }
 
         [HttpPost("intake")]
-public async Task<IActionResult> Intake([FromBody] IntakeRequest request, CancellationToken cancellationToken)
-{
-    if (string.IsNullOrWhiteSpace(request.SummaryCandidate))
-        return BadRequest("SummaryCandidate is required.");
-
-    var rawInput = request.SummaryCandidate.Trim();
-
-    // 1. Detect JSON (The Weaver Fix) - Updated to use rawInput (cleaned) instead of trimmed
-    // If the LLM returns a wrapper object (e.g. { "choices": [ { "text": "..." } ], ... })
-    if (rawInput.StartsWith("{") && rawInput.Contains("\"choices\""))
-    {
-        try
+        public async Task<IActionResult> Intake([FromBody] IntakeRequest request, CancellationToken cancellationToken)
         {
-            using var doc = System.Text.Json.JsonDocument.Parse(rawInput);
-            if (doc.RootElement.TryGetProperty("choices", out var choices) && choices.ValueKind == System.Text.Json.JsonValueKind.Array && choices.GetArrayLength() > 0)
+            if (string.IsNullOrWhiteSpace(request.SummaryCandidate))
+                return BadRequest("SummaryCandidate is required.");
+
+            var rawInput = request.SummaryCandidate.Trim();
+
+            // 1. Detect JSON (The Weaver Fix) - Updated to use rawInput (cleaned) instead of trimmed
+            // If the LLM returns a wrapper object (e.g. { "choices": [ { "text": "..." } ], ... })
+            if (rawInput.StartsWith("{") && rawInput.Contains("\"choices\""))
             {
-                var first = choices[0];
-                if (first.ValueKind == System.Text.Json.JsonValueKind.Object &&
-                    first.TryGetProperty("text", out var textElem))
+                try
                 {
-                    string inner;
-                    if (textElem.ValueKind == System.Text.Json.JsonValueKind.String)
-                        inner = textElem.GetString() ?? string.Empty;
-                    else
-                        inner = textElem.GetRawText();
-
-                    inner = inner.Trim();
-
-                    if (inner.StartsWith("\"") && inner.EndsWith("\""))
+                    using var doc = System.Text.Json.JsonDocument.Parse(rawInput);
+                    if (doc.RootElement.TryGetProperty("choices", out var choices) &&
+                        choices.ValueKind == System.Text.Json.JsonValueKind.Array && choices.GetArrayLength() > 0)
                     {
-                        try { inner = System.Text.Json.JsonSerializer.Deserialize<string>(inner) ?? inner; } catch { }
+                        var first = choices[0];
+                        if (first.ValueKind == System.Text.Json.JsonValueKind.Object &&
+                            first.TryGetProperty("text", out var textElem))
+                        {
+                            string inner;
+                            if (textElem.ValueKind == System.Text.Json.JsonValueKind.String)
+                                inner = textElem.GetString() ?? string.Empty;
+                            else
+                                inner = textElem.GetRawText();
+
+                            inner = inner.Trim();
+
+                            if (inner.StartsWith("\"") && inner.EndsWith("\""))
+                            {
+                                try
+                                {
+                                    inner = System.Text.Json.JsonSerializer.Deserialize<string>(inner) ?? inner;
+                                }
+                                catch
+                                {
+                                }
+                            }
+
+                            rawInput = inner;
+                        }
                     }
-                    rawInput = inner;
+                }
+                catch (System.Text.Json.JsonException)
+                {
+                    // ignore
                 }
             }
-        }
-        catch (System.Text.Json.JsonException)
-        {
-            // ignore
-        }
-    }
 
-    if (rawInput.StartsWith("{") && rawInput.EndsWith("}"))
-    {
-        try 
-        {
-            var genesisData = System.Text.Json.JsonSerializer.Deserialize<GenesisBookDto>(rawInput, 
-                new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
-
-            if (genesisData != null)
+            if (rawInput.StartsWith("{") && rawInput.EndsWith("}"))
             {
-                var collectionHint = string.IsNullOrWhiteSpace(request.CollectionName) ? null : request.CollectionName;
-                
-                // PASS no intakeThoughts (we removed chain-of-thought capture)
-                return await ProcessStructuredIntakeAsync(genesisData, request.SourceId, collectionHint, cancellationToken);
+                try
+                {
+                    var genesisData = System.Text.Json.JsonSerializer.Deserialize<GenesisBookDto>(rawInput,
+                        new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+
+                    if (genesisData != null)
+                    {
+                        var collectionHint = string.IsNullOrWhiteSpace(request.CollectionName)
+                            ? null
+                            : request.CollectionName;
+
+                        // PASS no intakeThoughts (we removed chain-of-thought capture)
+                        return await ProcessStructuredIntakeAsync(genesisData, request.SourceId, collectionHint,
+                            cancellationToken);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning("Failed to parse JSON intake, falling back to text: {Message}", ex.Message);
+                }
             }
+
+            // 2. Fallback: Old "Flat" Logic.
+            return await ProcessFlatIntakeAsync(request, null, cancellationToken);
         }
-        catch (Exception ex)
-        {
-            _logger.LogWarning("Failed to parse JSON intake, falling back to text: {Message}", ex.Message);
-        }
-    }
-    
-    // 2. Fallback: Old "Flat" Logic.
-    return await ProcessFlatIntakeAsync(request, null, cancellationToken);
-}
 
         // Admin: force processing of a single RevelationItem by Id
         // allow forcing a Layer2 decision directly via ?forceDecision=true
@@ -270,7 +281,7 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
 
             return Accepted(new { results });
         }
-        
+
         // Admin: force processing of all RevelationItems in the database.
         [HttpPost("admin/seed")]
         [Consumes("multipart/form-data")]
@@ -407,6 +418,7 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
                         {
                             candidateCanonical = $"Book: {book.Title}\nPart: {part.Title}\n\n{rawCand}";
                         }
+
                         var existingRev = await _db.RevelationItems.FirstOrDefaultAsync(r =>
                                 r.PartId == part.Id && r.CanonicalText == candidateCanonical, cancellationToken)
                             .ConfigureAwait(false);
@@ -453,7 +465,8 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
                         {
                             // Keep candidate-provided Id when present, otherwise derive deterministic id from canonical text+scope.
                             Id = cand.Id == Guid.Empty
-                                ? CreateDeterministicGuid(collectionName + canonicalForChunk + $"|book:{book.Id}|part:{part.Id}")
+                                ? CreateDeterministicGuid(collectionName + canonicalForChunk +
+                                                          $"|book:{book.Id}|part:{part.Id}")
                                 : cand.Id,
                             RevelationItemId = rev.Id,
                             PartId = part.Id,
@@ -511,29 +524,41 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
             try
             {
                 var idsSnapshot = createdRevs.ToList();
-                await _bgQueue.EnqueueAsync(async (token) =>
+                // Enqueue background work that receives a scoped IServiceProvider when executed.
+                await _bgQueue.EnqueueScopedAsync(async (sp, token) =>
                 {
                     try
                     {
-                        _logger.LogInformation("SeedFromFile: starting background batch embed for collection {Collection}", collectionName);
+                        var scopedService = sp.GetRequiredService<ILibrarianService>();
+                        _logger.LogInformation(
+                            "SeedFromFile: starting background batch embed for collection {Collection}",
+                            collectionName);
                         // Ensure vectors exist before running Layer1 decisions
-                        await _service.BatchEmbedCollectionAsync(collectionName, token).ConfigureAwait(false);
-                        _logger.LogInformation("SeedFromFile: completed background batch embed for collection {Collection}", collectionName);
+                        await scopedService.BatchEmbedCollectionAsync(collectionName, token).ConfigureAwait(false);
+                        _logger.LogInformation(
+                            "SeedFromFile: completed background batch embed for collection {Collection}",
+                            collectionName);
 
                         if (idsSnapshot.Count > 0)
                         {
-                            _logger.LogInformation("SeedFromFile: evaluating Layer1 for {Count} seeded revelations", idsSnapshot.Count);
-                            await _service.EvaluateLayer1ForRevelationsAsync(idsSnapshot, collectionName, token).ConfigureAwait(false);
+                            _logger.LogInformation("SeedFromFile: evaluating Layer1 for {Count} seeded revelations",
+                                idsSnapshot.Count);
+                            await scopedService.EvaluateLayer1ForRevelationsAsync(idsSnapshot, collectionName, token)
+                                .ConfigureAwait(false);
                             _logger.LogInformation("SeedFromFile: completed Layer1 evaluation for seeded revelations");
                         }
                     }
                     catch (OperationCanceledException)
                     {
-                        _logger.LogInformation("SeedFromFile: background batch embed cancelled for collection {Collection}", collectionName);
+                        _logger.LogInformation(
+                            "SeedFromFile: background batch embed cancelled for collection {Collection}",
+                            collectionName);
                     }
                     catch (Exception exBg)
                     {
-                        _logger.LogError(exBg, "SeedFromFile: background batch embed / Layer1 evaluation failed for collection {Collection}", collectionName);
+                        _logger.LogError(exBg,
+                            "SeedFromFile: background batch embed / Layer1 evaluation failed for collection {Collection}",
+                            collectionName);
                     }
                 }).ConfigureAwait(false);
             }
@@ -577,7 +602,7 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
                 return StatusCode(500, new { error = "Failed to re-chunk and embed item.", details = ex.Message });
             }
         }
-        
+
         // Admin: embed all chunks in a collection in bulk (paged + batched).
         [HttpPost("admin/embed-collection")]
         public async Task<IActionResult> EmbedCollection([FromQuery] string collectionName,
@@ -647,16 +672,16 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
                     // This ensures RevelationItem.CanonicalText == Chunk.Text (as required).
                     var canonicalText =
                         $"Book: {book.Title}\nPart: {part.Title}\n\n## {sect.Title}\n* **Artifact:** {sect.Artifact}\n* **Revelation:** {sect.Revelation}";
-                    
+
                     // Create RevelationItem
                     var rev = new RevelationItem
                     {
                         PartId = part.Id,
                         Title = sect.Title,
                         RoleHint = "Weaver-JSON",
-                        CanonicalText = canonicalText 
+                        CanonicalText = canonicalText
                     };
-                    
+
                     _db.RevelationItems.Add(rev);
                     await _db.SaveChangesAsync(ct); // Save to get ID
 
@@ -664,7 +689,8 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
                     var chunk = new Chunk
                     {
                         // Use deterministic GUID derived from canonical text so re-sends are idempotent
-                        Id = CreateDeterministicGuid(collectionNameFinal + canonicalText + $"|book:{book.Id}|part:{part.Id}"),
+                        Id = CreateDeterministicGuid(collectionNameFinal + canonicalText +
+                                                     $"|book:{book.Id}|part:{part.Id}"),
                         RevelationItemId = rev.Id,
                         PartId = part.Id,
                         BookId = book.Id,
@@ -703,10 +729,10 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
                     }
 
                     await _db.SaveChangesAsync(ct).ConfigureAwait(false);
-                    
+
                     // persisted chunk metadata only; embedding/upsert will be done in a batch per-book later
                     // (this keeps structured intake fast and avoids heavy synchronous embedding work here)
-                    
+
                     // Enqueue intake for background processing so the Librarian pipeline will process this RevelationItem.
                     // This mirrors the behavior used in other intake paths (flat/seed) and ensures Chunk embedding
                     // and subsequent ArchivalDecision logic runs asynchronously.
@@ -729,41 +755,49 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
                 {
                     if (createdIds.Count > 0)
                     {
-                        // capture the collectionName + createdIds in the closure and schedule a single worker job
-                var idsSnapshot = createdIds.ToList(); // local copy
-                await _bgQueue.EnqueueAsync(async (token) =>
-                {
-                    try
-                    {
-                        _logger.LogInformation(
-                            "ProcessStructuredIntakeAsync: starting background batch embed for collection {Collection}",
-                            collectionName);
-                        // Ensure vectors exist before running Layer1 decisions
-                        await _service.BatchEmbedCollectionAsync(collectionName, token).ConfigureAwait(false);
-                        _logger.LogInformation(
-                            "ProcessStructuredIntakeAsync: completed background batch embed for collection {Collection}",
-                            collectionName);
-
-                        // After embedding, evaluate Layer1 for each created RevelationItem and enqueue Layer2 only when Layer1 logic requires it.
-                        if (idsSnapshot.Count > 0)
+                        // capture the collectionName  createdIds in the closure and schedule a single worker job
+                        var idsSnapshot = createdIds.ToList(); // local copy
+                        await _bgQueue.EnqueueScopedAsync(async (sp, token) =>
                         {
-                            _logger.LogInformation("ProcessStructuredIntakeAsync: evaluating Layer1 for {Count} created revelations", idsSnapshot.Count);
-                            await _service.EvaluateLayer1ForRevelationsAsync(idsSnapshot, collectionName, token).ConfigureAwait(false);
-                            _logger.LogInformation("ProcessStructuredIntakeAsync: completed Layer1 evaluation for created revelations");
-                        }
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        _logger.LogInformation(
-                            "ProcessStructuredIntakeAsync: background batch embed cancelled for collection {Collection}",
-                            collectionName);
-                    }
-                    catch (Exception exBg)
-                    {
-                        _logger.LogError(exBg,
-                            "ProcessStructuredIntakeAsync: background batch embed / Layer1 evaluation failed for collection {Collection}", collectionName);
-                    }
-                }).ConfigureAwait(false);
+                            try
+                            {
+                                var scopedService = sp.GetRequiredService<ILibrarianService>();
+                                _logger.LogInformation(
+                                    "ProcessStructuredIntakeAsync: starting background batch embed for collection {Collection}",
+                                    collectionName);
+                                // Ensure vectors exist before running Layer1 decisions
+                                await scopedService.BatchEmbedCollectionAsync(collectionName, token)
+                                    .ConfigureAwait(false);
+                                _logger.LogInformation(
+                                    "ProcessStructuredIntakeAsync: completed background batch embed for collection {Collection}",
+                                    collectionName);
+
+                                // After embedding, evaluate Layer1 for each created RevelationItem and enqueue Layer2 only when Layer1 logic requires it.
+                                if (idsSnapshot.Count > 0)
+                                {
+                                    _logger.LogInformation(
+                                        "ProcessStructuredIntakeAsync: evaluating Layer1 for {Count} created revelations",
+                                        idsSnapshot.Count);
+                                    await scopedService
+                                        .EvaluateLayer1ForRevelationsAsync(idsSnapshot, collectionName, token)
+                                        .ConfigureAwait(false);
+                                    _logger.LogInformation(
+                                        "ProcessStructuredIntakeAsync: completed Layer1 evaluation for created revelations");
+                                }
+                            }
+                            catch (OperationCanceledException)
+                            {
+                                _logger.LogInformation(
+                                    "ProcessStructuredIntakeAsync: background batch embed cancelled for collection {Collection}",
+                                    collectionName);
+                            }
+                            catch (Exception exBg)
+                            {
+                                _logger.LogError(exBg,
+                                    "ProcessStructuredIntakeAsync: background batch embed / Layer1 evaluation failed for collection {Collection}",
+                                    collectionName);
+                            }
+                        }).ConfigureAwait(false);
                     }
                     else
                     {
@@ -774,8 +808,11 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
                 }
                 catch (Exception exEnqueue)
                 {
-                    _logger.LogError(exEnqueue, "ProcessStructuredIntakeAsync: failed to enqueue batch embed for collection {Collection}", collectionNameFinal);
+                    _logger.LogError(exEnqueue,
+                        "ProcessStructuredIntakeAsync: failed to enqueue batch embed for collection {Collection}",
+                        collectionNameFinal);
                 }
+
                 _logger.LogInformation(
                     "ProcessStructuredIntakeAsync: completed batch embedding for collection {Collection}",
                     collectionNameFinal);
@@ -805,11 +842,13 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
             Array.Copy(hash, 0, guidBytes, 0, 16);
             return new Guid(guidBytes);
         }
-        
-        private async Task<IActionResult> ProcessFlatIntakeAsync(IntakeRequest request, string? intakeThoughts, CancellationToken cancellationToken)
+
+        private async Task<IActionResult> ProcessFlatIntakeAsync(IntakeRequest request, string? intakeThoughts,
+            CancellationToken cancellationToken)
         {
             // Accept when EITHER a SummaryCandidate is provided OR a SourceId is provided (reprocess existing).
-            if (request == null || (string.IsNullOrWhiteSpace(request.SummaryCandidate) && string.IsNullOrWhiteSpace(request.SourceId)))
+            if (request == null || (string.IsNullOrWhiteSpace(request.SummaryCandidate) &&
+                                    string.IsNullOrWhiteSpace(request.SourceId)))
             {
                 return BadRequest("Either SummaryCandidate or SourceId is required.");
             }
@@ -838,7 +877,8 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
             {
                 rev = existing;
                 // If canonical text is empty but we were given a SummaryCandidate, update it (non-destructive).
-                if (string.IsNullOrWhiteSpace(rev.CanonicalText) && !string.IsNullOrWhiteSpace(request.SummaryCandidate))
+                if (string.IsNullOrWhiteSpace(rev.CanonicalText) &&
+                    !string.IsNullOrWhiteSpace(request.SummaryCandidate))
                 {
                     // Prepend Book/Part headers to canonical text to ensure consistency with chunk text.
                     rev.CanonicalText = $"Book: {book.Title}\nPart: {part.Title}\n\n{request.SummaryCandidate}";
@@ -870,8 +910,9 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
             if (!string.IsNullOrWhiteSpace(intakeThoughts))
             {
                 // Key and value are serialized separately to allow for simple string manipulation merging
-                var thoughtKey = "\"initialThoughts\": " + System.Text.Json.JsonSerializer.Serialize(intakeThoughts.Trim());
-                
+                var thoughtKey = "\"initialThoughts\": " +
+                                 System.Text.Json.JsonSerializer.Serialize(intakeThoughts.Trim());
+
                 if (string.IsNullOrWhiteSpace(request.MetadataJson) || request.MetadataJson.Trim() == "{}")
                 {
                     // Simple case: no existing metadata, create a new object: {"initialThoughts": "..."}
@@ -882,7 +923,8 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
                     // Simple case: assume it's a valid JSON object and insert the new key before the final '}'
                     var trimmedMetadata = request.MetadataJson.Trim().TrimEnd('}');
                     // Add a comma if the existing content is not empty (i.e., not just '{')
-                    request.MetadataJson = trimmedMetadata + (trimmedMetadata.EndsWith('{') ? string.Empty : ",") + thoughtKey + "}";
+                    request.MetadataJson = trimmedMetadata + (trimmedMetadata.EndsWith('{') ? string.Empty : ",") +
+                                           thoughtKey + "}";
                 }
             }
 

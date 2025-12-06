@@ -14,10 +14,12 @@ namespace SovereignWorkshop.Librarian.Services
     {
         private readonly Channel<Func<CancellationToken, Task>> _channel;
         private readonly ConcurrentQueue<string> _recentErrors = new();
+        private readonly IServiceProvider _serviceProvider;
         private bool _disposed;
 
-        public BackgroundTaskQueue(int capacity = 1024)
+        public BackgroundTaskQueue(IServiceProvider serviceProvider, int capacity = 1024)
         {
+            _serviceProvider = serviceProvider ?? throw new ArgumentNullException(nameof(serviceProvider));
             // Bounded channel to avoid unbounded memory growth in pathological cases.
             var options = new BoundedChannelOptions(capacity)
             {
@@ -26,6 +28,30 @@ namespace SovereignWorkshop.Librarian.Services
                 FullMode = BoundedChannelFullMode.Wait
             };
             _channel = Channel.CreateBounded<Func<CancellationToken, Task>>(options);
+        }
+
+        // Enqueue work that needs a scoped IServiceProvider. The queue will create a scope when running it.
+        public async Task EnqueueScopedAsync(Func<IServiceProvider, CancellationToken, Task> work)
+        {
+            if (work == null) throw new ArgumentNullException(nameof(work));
+
+            // Wrap the scoped work into the channel's delegate shape.
+            Func<CancellationToken, Task> wrapper = async (ct) =>
+            {
+                using var scope = _serviceProvider.CreateScope();
+                try
+                {
+                    await work(scope.ServiceProvider, ct).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    // Surface the exception into the queue's error buffer for diagnostics, but do not rethrow to avoid crashing the worker.
+                    ReportError(ex);
+                    throw;
+                }
+            };
+
+            await _channel.Writer.WriteAsync(wrapper).ConfigureAwait(false);
         }
 
         public async Task EnqueueAsync(Func<CancellationToken, Task> work)
