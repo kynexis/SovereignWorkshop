@@ -25,9 +25,11 @@ namespace SovereignWorkshop.Librarian.Controllers
         private readonly LibrarianRepository _repo;
         private readonly IDecisionQueue _decisionQueue;
         private readonly IChromaClient _chroma;
+        private readonly IBackgroundTaskQueue _bgQueue;
 
         public LibrarianController(ILibrarianService service, ILogger<LibrarianController> logger,
-            LibrarianDbContext db, IChunker chunker, LibrarianRepository repo, IDecisionQueue decisionQueue, IChromaClient chroma)
+            LibrarianDbContext db, IChunker chunker, LibrarianRepository repo, IDecisionQueue decisionQueue,
+            IChromaClient chroma, IBackgroundTaskQueue bgQueue)
         {
             _service = service;
             _logger = logger;
@@ -36,6 +38,7 @@ namespace SovereignWorkshop.Librarian.Controllers
             _repo = repo;
             _decisionQueue = decisionQueue;
             _chroma = chroma ?? throw new ArgumentNullException(nameof(chroma));
+            _bgQueue = bgQueue ?? throw new ArgumentNullException(nameof(bgQueue));
         }
 
         [HttpGet("health")]
@@ -511,12 +514,11 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
                 }
             }
 
-            // Schedule background batch-embed per collection (book). Use IBackgroundTaskQueue to avoid blocking the request.
+            // Schedule background batch-embed per collection (book) via injected IBackgroundTaskQueue to avoid blocking the request.
             try
             {
-                var bgQueue = HttpContext.RequestServices.GetRequiredService<IBackgroundTaskQueue>();
-                // capture the collectionNameFinal in the closure
-                await bgQueue.EnqueueAsync(async (token) =>
+                // capture the collectionName in the closure
+                await _bgQueue.EnqueueAsync(async (token) =>
                 {
                     try
                     {
@@ -741,9 +743,8 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
                 {
                     if (createdIds.Count > 0)
                     {
-                        var bgQueue = HttpContext.RequestServices.GetRequiredService<IBackgroundTaskQueue>();
-                        // Enqueue a single background job for the collection
-                        await bgQueue.EnqueueAsync(async (token) =>
+                        // Enqueue a single background job for the collection using injected queue
+                        await _bgQueue.EnqueueAsync(async (token) =>
                         {
                             try
                             {
@@ -781,7 +782,6 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
                 {
                     _logger.LogError(exEnqueue, "ProcessStructuredIntakeAsync: failed to enqueue batch embed for collection {Collection}", collectionNameFinal);
                 }
-
                 _logger.LogInformation(
                     "ProcessStructuredIntakeAsync: completed batch embedding for collection {Collection}",
                     collectionNameFinal);
@@ -793,7 +793,6 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
                     collectionNameFinal);
                 // proceed — we still return Accepted; embeddings can be retried via admin endpoints if needed
             }
-
 
             return Accepted(new
                 { message = "Structured intake processed", createdCount = createdIds.Count, book = book.Title });

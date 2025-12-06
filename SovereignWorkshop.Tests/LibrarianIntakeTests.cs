@@ -82,14 +82,14 @@ namespace SovereignWorkshop.Tests
                 chromaClient = null; // we will pass the mock object below
                 // return controller with the mock
                 var controller = new LibrarianController(svcMock.Object, logger, db, chunkerMock.Object, repo,
-                    decisionQueueMock.Object, chromaMock.Object);
+                    decisionQueueMock.Object, chromaMock.Object, TODO);
                 return controller;
             }
 
 
             // If caller provided a concrete chromaClient instance, use it
             var controller2 = new LibrarianController(svcMock.Object, logger, db, chunkerMock.Object, repo,
-                decisionQueueMock.Object, chromaClient!);
+                decisionQueueMock.Object, chromaClient!, TODO);
             return controller2;
         }
 
