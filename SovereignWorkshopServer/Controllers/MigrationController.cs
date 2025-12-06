@@ -30,7 +30,7 @@ namespace SovereignWorkshopServer.Controllers
         // Accept multipart/form-data with a file upload. Use [FromForm] to bind.
         [HttpPost("batch")]
         [RequestSizeLimit(1_000_000_000)] // ~1GB limit — adjust as needed
-        public async Task<IActionResult> StartBatchMigration([FromForm] MigrationUploadRequest request)
+        public async Task<IActionResult> StartBatchMigration([FromForm] MigrationUploadRequest request, CancellationToken cancellationToken)
         {
             if (request == null) return BadRequest("Missing request.");
             if (request.File == null || request.File.Length == 0) return BadRequest("Missing file upload.");
@@ -45,9 +45,11 @@ namespace SovereignWorkshopServer.Controllers
                 $"weaver_migration_{opId}_{Path.GetFileName(request.File.FileName)}");
             try
             {
+                // Use the supplied cancellation token (framework will bind RequestAborted in normal requests;
+                // tests can pass CancellationToken.None)
                 await using (var fs = System.IO.File.Create(tempFile))
                 {
-                    await request.File.CopyToAsync(fs, HttpContext.RequestAborted).ConfigureAwait(false);
+                    await request.File.CopyToAsync(fs, cancellationToken).ConfigureAwait(false);
                 }
             }
             catch (OperationCanceledException)
@@ -70,12 +72,11 @@ namespace SovereignWorkshopServer.Controllers
 
                 var collectionHint = request.CollectionNameHint;
                 var filePath = tempFile;
-
-                var queue = HttpContext.RequestServices.GetRequiredService<IBackgroundTaskQueue>();
+                
                 // Use the injected background queue to schedule the outer migration processing task
                 await _bgQueue.EnqueueAsync(async (token) =>
                 {
-                    using var linked = CancellationTokenSource.CreateLinkedTokenSource(token);
+                    using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, cancellationToken);
                     try
                     {
                         _operations[opId] = _operations[opId] with
