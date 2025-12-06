@@ -63,5 +63,32 @@ namespace SovereignWorkshop.Core.Clients
                 return new List<CollectionInfoDto>();
             }
         }
+
+        // Trigger the remote Librarian admin bulk-embed endpoint for a collection.
+        // This is a convenience wrapper that posts to the admin embed endpoint and returns the HttpResponseMessage.
+        public async Task<HttpResponseMessage> TriggerEmbedCollectionAsync(string collectionName,
+            CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(collectionName))
+                throw new ArgumentException("collectionName is required", nameof(collectionName));
+
+            // POST /api/v1/admin/embed-collection?collectionName=...
+            var url = $"/api/v1/admin/embed-collection?collectionName={Uri.EscapeDataString(collectionName)}";
+            try
+            {
+                var resp = await IntakeClient.PostAsync(url, null, cancellationToken).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode)
+                {
+                    _logger.LogWarning("TriggerEmbedCollectionAsync: remote embed returned {Status}", resp.StatusCode);
+                }
+
+                return resp;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "TriggerEmbedCollectionAsync failed for {Collection}", collectionName);
+                throw;
+            }
+        }
     }
 }

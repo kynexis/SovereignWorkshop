@@ -54,10 +54,14 @@ namespace SovereignWorkshop.Tests
                     return Task.CompletedTask;
                 });
 
-            var librarianServiceMock = new Mock<ILibrarianService>(MockBehavior.Loose);
+            var librarianClientMock = new Mock<SovereignWorkshop.Core.Clients.ILibrarianClient>(MockBehavior.Loose);
+            // When TriggerEmbedCollectionAsync is called, return 200 OK
+            librarianClientMock.Setup(c =>
+                    c.TriggerEmbedCollectionAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new HttpResponseMessage(System.Net.HttpStatusCode.OK));
 
             var controller = new MigrationController(batchProcessorMock.Object, loggerMock.Object,
-                bgQueueCtorMock.Object, librarianServiceMock.Object);
+                bgQueueCtorMock.Object, librarianClientMock.Object);
 
             // Prepare a mock IBackgroundTaskQueue that will be returned from HttpContext.RequestServices
             // This is the outer queue used by the controller to schedule the long-running migration task.
@@ -123,6 +127,13 @@ namespace SovereignWorkshop.Tests
                 Times.Exactly(2)); // outer enqueue + fallback enqueue
             bgQueueCtorMock.Verify(q => q.EnqueueAsync(It.IsAny<Func<CancellationToken, Task>>()),
                 Times.Exactly(op.CollectionsTouched.Count)); // per-collection enqueues
+
+            // Also verify that MigrationController used the ILibrarianClient to request the remote embed for each collection.
+            foreach (var coll in op.CollectionsTouched)
+            {
+                librarianClientMock.Verify(c => c.TriggerEmbedCollectionAsync(coll, It.IsAny<CancellationToken>()),
+                    Times.AtLeastOnce);
+            }
         }
     }
 }
