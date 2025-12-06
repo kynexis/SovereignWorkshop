@@ -6,6 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Librarian.Chroma;
 using SovereignWorkshop.Librarian.Controllers;
@@ -73,6 +74,12 @@ namespace SovereignWorkshop.Tests
             var chunkerMock = new Mock<IChunker>(MockBehavior.Loose);
             var decisionQueueMock = new Mock<IDecisionQueue>(MockBehavior.Loose);
 
+            // Provide a mock background task queue and make EnqueueAsync succeed (capture not needed here)
+            var bgQueueMock = new Mock<IBackgroundTaskQueue>(MockBehavior.Loose);
+            bgQueueMock
+                .Setup(q => q.EnqueueAsync(It.IsAny<Func<CancellationToken, Task>>()))
+                .Returns(Task.CompletedTask);
+
             // If caller didn't supply a ChromaClient, create a lightweight mock that returns empty list for collections.
             if (chromaClient == null)
             {
@@ -82,14 +89,14 @@ namespace SovereignWorkshop.Tests
                 chromaClient = null; // we will pass the mock object below
                 // return controller with the mock
                 var controller = new LibrarianController(svcMock.Object, logger, db, chunkerMock.Object, repo,
-                    decisionQueueMock.Object, chromaMock.Object, TODO);
+                    decisionQueueMock.Object, chromaMock.Object, bgQueueMock.Object);
                 return controller;
             }
 
 
             // If caller provided a concrete chromaClient instance, use it
             var controller2 = new LibrarianController(svcMock.Object, logger, db, chunkerMock.Object, repo,
-                decisionQueueMock.Object, chromaClient!, TODO);
+                decisionQueueMock.Object, chromaClient!, bgQueueMock.Object);;
             return controller2;
         }
 
