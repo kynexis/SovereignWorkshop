@@ -500,14 +500,7 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
 
                         if (!createdRevs.Contains(rev.Id))
                         {
-                            var intake = new IntakeRequest
-                            {
-                                SummaryCandidate = string.Empty,
-                                CollectionName = string.IsNullOrWhiteSpace(collectionName) ? "Genesis-Memory-Core" : collectionName,
-                                SourceId = rev.Id.ToString(),
-                                MetadataJson = "{}"
-                            };
-                            await _service.EnqueueIntakeAsync(intake, cancellationToken).ConfigureAwait(false);
+                            // Track created revelation IDs for this seed run. We'll batch-embed and then evaluate Layer1 for each id.
                             createdRevs.Add(rev.Id);
                         }
                     }
@@ -522,34 +515,25 @@ public async Task<IActionResult> Intake([FromBody] IntakeRequest request, Cancel
                 {
                     try
                     {
-                        _logger.LogInformation(
-                            "SeedFromFile: starting background batch embed for collection {Collection}",
-                            collectionName);
+                        _logger.LogInformation("SeedFromFile: starting background batch embed for collection {Collection}", collectionName);
+                        // Ensure vectors exist before running Layer1 decisions
                         await _service.BatchEmbedCollectionAsync(collectionName, token).ConfigureAwait(false);
-                        _logger.LogInformation(
-                            "SeedFromFile: completed background batch embed for collection {Collection}",
-                            collectionName);
+                        _logger.LogInformation("SeedFromFile: completed background batch embed for collection {Collection}", collectionName);
 
                         if (idsSnapshot.Count > 0)
                         {
-                            _logger.LogInformation("SeedFromFile: evaluating Layer1 for {Count} seeded revelations",
-                                idsSnapshot.Count);
-                            await _service.EvaluateLayer1ForRevelationsAsync(idsSnapshot, collectionName, token)
-                                .ConfigureAwait(false);
+                            _logger.LogInformation("SeedFromFile: evaluating Layer1 for {Count} seeded revelations", idsSnapshot.Count);
+                            await _service.EvaluateLayer1ForRevelationsAsync(idsSnapshot, collectionName, token).ConfigureAwait(false);
                             _logger.LogInformation("SeedFromFile: completed Layer1 evaluation for seeded revelations");
                         }
                     }
                     catch (OperationCanceledException)
                     {
-                        _logger.LogInformation(
-                            "SeedFromFile: background batch embed cancelled for collection {Collection}",
-                            collectionName);
+                        _logger.LogInformation("SeedFromFile: background batch embed cancelled for collection {Collection}", collectionName);
                     }
                     catch (Exception exBg)
                     {
-                        _logger.LogError(exBg,
-                            "SeedFromFile: background batch embed / Layer1 evaluation failed for collection {Collection}",
-                            collectionName);
+                        _logger.LogError(exBg, "SeedFromFile: background batch embed / Layer1 evaluation failed for collection {Collection}", collectionName);
                     }
                 }).ConfigureAwait(false);
             }

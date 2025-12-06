@@ -432,27 +432,6 @@ namespace SovereignWorkshop.Librarian.Services
 
                     _logger.LogInformation("Processing intake item for collection {Collection}", item.CollectionName);
 
-                    // Detect if the producer set a metadata flag telling us to skip Layer2 (admin/seed path).
-                    // Default: false (do not skip).
-                    var skipLayer2 = false;
-                    try
-                    {
-                        if (!string.IsNullOrWhiteSpace(item.MetadataJson))
-                        {
-                            using var mdDoc = JsonDocument.Parse(item.MetadataJson);
-                            if (mdDoc.RootElement.ValueKind == JsonValueKind.Object &&
-                                mdDoc.RootElement.TryGetProperty("skipLayer2", out var skipElem) &&
-                                skipElem.ValueKind == JsonValueKind.True)
-                            {
-                                skipLayer2 = true;
-                            }
-                        }
-                    }
-                    catch (Exception exSkipParse)
-                    {
-                        _logger.LogDebug(exSkipParse, "ProcessQueueAsync: failed to parse MetadataJson (ignoring).");
-                    }
-
                     // If a SourceId is present and it looks like a GUID, prefer loading canonical text from DB.
                     string canonicalText = item.SummaryCandidate ?? string.Empty;
                     RevelationItem? rev = null;
