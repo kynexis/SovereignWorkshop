@@ -74,10 +74,32 @@ namespace SovereignWorkshop.Tests
             var chunkerMock = new Mock<IChunker>(MockBehavior.Loose);
             var decisionQueueMock = new Mock<IDecisionQueue>(MockBehavior.Loose);
 
-            // Provide a mock background task queue and make EnqueueAsync succeed (capture not needed here)
             var bgQueueMock = new Mock<IBackgroundTaskQueue>(MockBehavior.Loose);
+            // When a delegate is enqueued, run it immediately on the threadpool to simulate the background worker.
             bgQueueMock
                 .Setup(q => q.EnqueueAsync(It.IsAny<Func<CancellationToken, Task>>()))
+                .Returns<Func<CancellationToken, Task>>(d =>
+                {
+                    // run delegate asynchronously so it doesn't block the controller call path
+                    _ = Task.Run(async () =>
+                    {
+                        try
+                        {
+                            await d(CancellationToken.None).ConfigureAwait(false);
+                        }
+                        catch
+                        {
+                            // swallow — tests will assert DB state / mocked calls separately
+                        }
+                    });
+
+                    return Task.CompletedTask;
+                });
+
+            // Allow the service to accept batch embed and Layer1 evaluation calls (these will run in background delegate).
+            svcMock.Setup(s => s.BatchEmbedCollectionAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .Returns(Task.CompletedTask);
+            svcMock.Setup(s => s.EvaluateLayer1ForRevelationsAsync(It.IsAny<IEnumerable<Guid>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .Returns(Task.CompletedTask);
 
             // If caller didn't supply a ChromaClient, create a lightweight mock that returns empty list for collections.
