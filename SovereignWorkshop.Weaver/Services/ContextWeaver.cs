@@ -47,7 +47,7 @@ namespace SovereignWorkshop.Weaver.Services
             Func<List<ServerMessage>, string?, int?, Task>? onArchived = null,
             CancellationToken cancellationToken = default)
         {
-            return _backgroundTaskQueue.EnqueueAsync(async (ct) =>
+            return _backgroundTaskQueue.EnqueueScopedAsync(async (sp, ct) =>
             {
                 try
                 {

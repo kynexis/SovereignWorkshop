@@ -29,6 +29,7 @@ using SovereignWorkshopServer.Services;
 using SovereignWorkshopServer.Services.BackgroundWorkers;
 using SovereignWorkshopServer.Storage;
 using SovereignWorkshopServer.Utils;
+using BackgroundTaskQueue = SovereignWorkshopServer.Utils.BackgroundTaskQueue;
 using MEA = Microsoft.Extensions.AI;
 
 #pragma warning disable SKEXP0010
@@ -95,7 +96,7 @@ builder.Services.AddScoped<IAttachmentStore, EfAttachmentStore>();
 builder.Services.AddScoped<ISessionRepository, EfSessionRepository>();
 builder.Services.AddScoped<IArchiveStore, EfArchiveStore>();
 
-builder.Services.AddSingleton<IBackgroundTaskQueue, SovereignWorkshopServer.Utils.BackgroundTaskQueue>();
+builder.Services.AddSingleton<IBackgroundTaskQueue>(sp => new BackgroundTaskQueue(sp));
 builder.Services.AddSingleton<IDiagnosticsService, DiagnosticsService>();
 builder.Services.AddHostedService<SessionPersistenceWorker>();
 

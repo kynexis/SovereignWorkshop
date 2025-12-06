@@ -5,7 +5,6 @@ using SovereignWorkshop.Core.Interfaces;
 namespace SovereignWorkshopServer.Utils;
 
 // Channel-backed background queue for enqueuing delegates.
-// EnqueueAsync returns quickly; a hosted worker will execute delegates sequentially.
 public class BackgroundTaskQueue : IBackgroundTaskQueue, IDisposable
 {
     private readonly Channel<Func<CancellationToken, Task>> _channel;

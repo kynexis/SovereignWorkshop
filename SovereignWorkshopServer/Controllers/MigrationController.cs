@@ -73,8 +73,8 @@ namespace SovereignWorkshopServer.Controllers
                 var collectionHint = request.CollectionNameHint;
                 var filePath = tempFile;
                 
-                // Use the injected background queue to schedule the outer migration processing task
-                await _bgQueue.EnqueueAsync(async (token) =>
+                // Use scope-aware enqueue so any scoped services used inside the migration jobs are resolved in a fresh scope.
+                await _bgQueue.EnqueueScopedAsync(async (sp, token) =>
                 {
                     using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, cancellationToken);
                     try
@@ -94,36 +94,30 @@ namespace SovereignWorkshopServer.Controllers
                         _operations[opId] = result;
 
                         // If the migration succeeded and reported touched collections, schedule one background
-                        // batch-embed job per collection via injected IBackgroundTaskQueue and ILibrarianService.
+                        // batch-embed job per collection; enqueue each as a scope-aware job that will call the remote client.
                         try
                         {
                             if (string.Equals(result.State, "Succeeded", StringComparison.OrdinalIgnoreCase)
                                 && result.CollectionsTouched != null && result.CollectionsTouched.Count > 0)
                             {
-                                foreach (var coll in result.CollectionsTouched.Distinct(
-                                             StringComparer.OrdinalIgnoreCase))
+                                foreach (var coll in result.CollectionsTouched.Distinct(StringComparer.OrdinalIgnoreCase))
                                 {
-                                    // enclosure capture
                                     var collectionToEmbed = coll;
-                                    await _bgQueue.EnqueueAsync(async (token) =>
+                                    await _bgQueue.EnqueueScopedAsync(async (sp2, token2) =>
                                     {
                                         try
                                         {
+                                            var librarianClient = sp2.GetRequiredService<SovereignWorkshop.Core.Clients.ILibrarianClient>();
                                             _logger.LogInformation(
                                                 "MigrationController: requesting remote batch embed for collection {Collection}",
                                                 collectionToEmbed);
-                                            // Call remote Librarian via ILibrarianClient to trigger the admin embed endpoint.
-                                            var resp = await _librarianClient
-                                                .TriggerEmbedCollectionAsync(collectionToEmbed, token)
-                                                .ConfigureAwait(false);
+                                            var resp = await librarianClient.TriggerEmbedCollectionAsync(collectionToEmbed, token2).ConfigureAwait(false);
                                             if (!resp.IsSuccessStatusCode)
                                             {
                                                 _logger.LogWarning(
                                                     "MigrationController: remote embed request for {Collection} returned {Status}",
                                                     collectionToEmbed, resp.StatusCode);
-                                                _bgQueue.ReportError(
-                                                    new InvalidOperationException(
-                                                        $"Remote embed request failed: {resp.StatusCode}"));
+                                                _bgQueue.ReportError(new InvalidOperationException($"Remote embed request failed: {resp.StatusCode}"));
                                             }
                                             else
                                             {
@@ -150,14 +144,12 @@ namespace SovereignWorkshopServer.Controllers
                             }
                             else
                             {
-                                _logger.LogDebug(
-                                    "MigrationController: no collections to schedule batch embed for op {OpId}", opId);
+                                _logger.LogDebug("MigrationController: no collections to schedule batch embed for op {OpId}", opId);
                             }
                         }
                         catch (Exception exEnq)
                         {
-                            _logger.LogError(exEnq,
-                                "MigrationController: failed to enqueue batch embed jobs for op {OpId}", opId);
+                            _logger.LogError(exEnq, "MigrationController: failed to enqueue batch embed jobs for op {OpId}", opId);
                         }
                     }
                     catch (OperationCanceledException)
@@ -177,15 +169,7 @@ namespace SovereignWorkshopServer.Controllers
                     }
                     finally
                     {
-                        // Best-effort cleanup of temp file
-                        try
-                        {
-                            System.IO.File.Delete(filePath);
-                        }
-                        catch
-                        {
-                            /* ignore */
-                        }
+                        try { System.IO.File.Delete(filePath); } catch { }
                     }
                 }).ConfigureAwait(false);
             }

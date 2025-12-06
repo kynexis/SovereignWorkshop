@@ -591,10 +591,9 @@ namespace SovereignWorkshopServer.Services
 
                 _logger.LogDebug("Enqueuing persistence for message {MessageId} in session {SessionId} (role={Role})",
                     message.Id, sessionId, role);
-                await _bgQueue.EnqueueAsync(async _ =>
+                await _bgQueue.EnqueueScopedAsync(async (sp, ct) =>
                 {
-                    using var scope = _scopeFactory.CreateScope();
-                    var repo = scope.ServiceProvider.GetRequiredService<ISessionRepository>();
+                    var repo = sp.GetRequiredService<ISessionRepository>();
                     await repo.AppendMessageAsync(sessionId, message);
                 }).ConfigureAwait(false);
             }

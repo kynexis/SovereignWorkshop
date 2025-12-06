@@ -39,36 +39,56 @@ namespace SovereignWorkshop.Tests
 
             // BatchProcessor will be called by the outer delegate; return our op
             batchProcessorMock
-                .Setup(b => b.StartMigrationAsync(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .Setup(b => b.StartMigrationAsync(It.IsAny<string>(), It.IsAny<string?>(),
+                    It.IsAny<CancellationToken>()))
                 .ReturnsAsync(op);
 
             // This mock will be injected into MigrationController constructor and should receive both the outer enqueue (the migration processor)
-            // and later per-collection enqueues. We'll capture the first delegate as the outer task and count subsequent enqueues.
+            // and later per-collection enqueues. We must mock EnqueueScopedAsync (controller now uses scope-aware queue).
             var bgQueueCtorMock = new Mock<IBackgroundTaskQueue>(MockBehavior.Strict);
             int perCollectionEnqueueCalls = 0;
-            Func<CancellationToken, Task>? capturedOuterDelegate = null;
+            Func<IServiceProvider, CancellationToken, Task>? capturedOuterScoped = null;
+
+            // librarianClientMock is needed by the scoped service provider below; declare and set up it first.
+            var librarianClientMock = new Mock<SovereignWorkshop.Core.Clients.ILibrarianClient>(MockBehavior.Loose);
+            librarianClientMock.Setup(c =>
+                    c.TriggerEmbedCollectionAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new HttpResponseMessage(System.Net.HttpStatusCode.OK));
+
+            // Prepare a small service provider that will be supplied when executing scoped delegates.
+            var spServices = new ServiceCollection();
+            spServices.AddSingleton<SovereignWorkshop.Core.Clients.ILibrarianClient>(librarianClientMock.Object);
+            var scopedTestServiceProvider = spServices.BuildServiceProvider();
+
             bgQueueCtorMock
-                .Setup(q => q.EnqueueAsync(It.IsAny<Func<CancellationToken, Task>>()))
-                .Returns<Func<CancellationToken, Task>>(d =>
+                .Setup(q => q.EnqueueScopedAsync(It.IsAny<Func<IServiceProvider, CancellationToken, Task>>()))
+                .Returns<Func<IServiceProvider, CancellationToken, Task>>(f =>
                 {
-                    if (capturedOuterDelegate == null)
+                    if (capturedOuterScoped == null)
                     {
-                        // first call is the outer migration processing delegate
-                        capturedOuterDelegate = d;
+                        // first call is the outer (migration) delegate
+                        capturedOuterScoped = f;
                     }
                     else
                     {
-                        // subsequent calls are per-collection enqueues
+                        // subsequent calls are per-collection enqueues; run them to simulate worker execution.
                         perCollectionEnqueueCalls++;
-                        // Execute the per-collection delegate to simulate the background worker running it.
-                        // Run synchronously/asynchronously and ignore exceptions so test continues.
-                        _ = Task.Run(() => d(CancellationToken.None));
+                        _ = Task.Run(() => f(scopedTestServiceProvider, CancellationToken.None));
                     }
 
                     return Task.CompletedTask;
                 });
-
-            var librarianClientMock = new Mock<SovereignWorkshop.Core.Clients.ILibrarianClient>(MockBehavior.Loose);
+            
+            // Also allow tests that still call EnqueueAsync (some code paths) — treat similarly: capture and run.
+            bgQueueCtorMock
+                .Setup(q => q.EnqueueAsync(It.IsAny<Func<CancellationToken, Task>>()))
+                .Returns<Func<CancellationToken, Task>>(d =>
+                {
+                    // For safety, run any simple delegates if the controller still uses EnqueueAsync
+                    _ = Task.Run(() => d(CancellationToken.None));
+                    return Task.CompletedTask;
+                });
+            
             // When TriggerEmbedCollectionAsync is called, return 200 OK
             librarianClientMock.Setup(c =>
                     c.TriggerEmbedCollectionAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
@@ -98,12 +118,10 @@ namespace SovereignWorkshop.Tests
 
             // Assert: controller returned AcceptedAtActionResult and outer enqueue delegate was captured
             Assert.IsType<AcceptedAtActionResult>(result);
-            Assert.NotNull(capturedOuterDelegate);
+            Assert.NotNull(capturedOuterScoped);
 
-            // Now simulate the background worker executing the captured outer delegate.
-            // The delegate will read the temporary file and call batchProcessor.StartMigrationAsync (which we mocked),
-            // and then enqueue per-collection requests (which our mock counts).
-            await capturedOuterDelegate!(CancellationToken.None);
+            // Execute the captured scoped outer delegate using our test ServiceProvider so inner per-collection enqueues can resolve ILibrarianClient.
+            await capturedOuterScoped!(scopedTestServiceProvider, CancellationToken.None);
 
             // Verify that the constructor-injected queue was used to enqueue one per touched collection
             Assert.Equal(op.CollectionsTouched.Count, perCollectionEnqueueCalls);
@@ -113,8 +131,10 @@ namespace SovereignWorkshop.Tests
                 b => b.StartMigrationAsync(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()),
                 Times.Once);
             // The constructor-injected queue should have been used: one outer enqueue + one per collection delegates.
-            bgQueueCtorMock.Verify(q => q.EnqueueAsync(It.IsAny<Func<CancellationToken, Task>>()), Times.Exactly(1 + op.CollectionsTouched.Count));
-            
+            bgQueueCtorMock.Verify(
+                q => q.EnqueueScopedAsync(It.IsAny<Func<IServiceProvider, CancellationToken, Task>>()),
+                Times.Exactly(1 + op.CollectionsTouched.Count));
+
             // Also verify that MigrationController used the ILibrarianClient to request the remote embed for each collection.
             foreach (var coll in op.CollectionsTouched)
             {
