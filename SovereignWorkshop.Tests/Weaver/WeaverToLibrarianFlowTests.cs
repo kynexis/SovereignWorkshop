@@ -1,7 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Threading;
-using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -13,7 +9,7 @@ using SovereignWorkshop.Weaver.Interfaces;
 using SovereignWorkshop.Weaver.Services;
 using Xunit;
 
-namespace SovereignWorkshop.Tests
+namespace SovereignWorkshop.Tests.Weaver
 {
     public class WeaverToLibrarianFlowTests
     {

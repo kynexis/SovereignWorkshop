@@ -6,7 +6,7 @@ using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Librarian.Services;
 using Xunit;
 
-namespace SovereignWorkshop.Tests
+namespace SovereignWorkshop.Tests.Librarian.Archival
 {
     // Fake decision service to capture calls
     class FakeDecisionService : ILibrarianDecisionService

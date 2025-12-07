@@ -1,18 +1,11 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading;
-using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Logging.Abstractions;
-using Moq;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.Weaver;
 using SovereignWorkshopServer.Data;
 using Xunit;
 
-namespace SovereignWorkshop.Tests
+namespace SovereignWorkshop.Tests.Server
 {
     public class ChatArchivalPersistenceTests
     {

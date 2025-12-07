@@ -1,7 +1,3 @@
-using System;
-using System.Collections.Generic;
-using System.Threading;
-using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -14,7 +10,7 @@ using SovereignWorkshop.Librarian.Repositories;
 using SovereignWorkshop.Librarian.Services;
 using Xunit;
 
-namespace SovereignWorkshop.Tests
+namespace SovereignWorkshop.Tests.Librarian
 {
     public class LibrarianIntakeTests
     {
@@ -45,7 +41,7 @@ namespace SovereignWorkshop.Tests
         // Accept an optional ChromaClient (mock) so tests can control Chroma behaviour without network calls.
         private static LibrarianController CreateControllerWithMocks(out Mock<ILibrarianService> svcMock,
             out LibrarianRepository repo,
-            out Librarian.Data.LibrarianDbContext db,
+            out SovereignWorkshop.Librarian.Data.LibrarianDbContext db,
             ChromaClient? chromaClient = null)
         {
             svcMock = new Mock<ILibrarianService>(MockBehavior.Strict);
@@ -60,10 +56,10 @@ namespace SovereignWorkshop.Tests
             conn.Open();
             var options =
                 new DbContextOptionsBuilder<
-                        Librarian.Data.LibrarianDbContext>()
+                        SovereignWorkshop.Librarian.Data.LibrarianDbContext>()
                     .UseSqlite(conn)
                     .Options;
-            db = new Librarian.Data.LibrarianDbContext(options);
+            db = new SovereignWorkshop.Librarian.Data.LibrarianDbContext(options);
             db.Database.EnsureCreated();
 
             // Use the real repository implementation (operates on the in-memory DB)
