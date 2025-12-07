@@ -21,7 +21,6 @@ public class LibrarianAdminController : ControllerBase
     private readonly IChunker _chunker;
     private readonly LibrarianRepository _repo;
     private readonly IDecisionQueue _decisionQueue;
-    private readonly IChromaClient _chroma;
     private readonly IBackgroundTaskQueue _bgQueue;
 
     public LibrarianAdminController(ILibrarianService service, ILogger<LibrarianController> logger,
@@ -34,7 +33,6 @@ public class LibrarianAdminController : ControllerBase
         _chunker = chunker;
         _repo = repo;
         _decisionQueue = decisionQueue;
-        _chroma = chroma ?? throw new ArgumentNullException(nameof(chroma));
         _bgQueue = bgQueue ?? throw new ArgumentNullException(nameof(bgQueue));
     }
 

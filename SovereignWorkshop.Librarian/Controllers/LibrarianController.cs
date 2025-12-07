@@ -29,7 +29,6 @@ namespace SovereignWorkshop.Librarian.Controllers
         private readonly ILogger<LibrarianController> _logger;
         private readonly LibrarianDbContext _db;
         private readonly LibrarianRepository _repo;
-        private readonly IDecisionQueue _decisionQueue;
         private readonly IChromaClient _chroma;
         private readonly IBackgroundTaskQueue _bgQueue;
         
@@ -41,7 +40,6 @@ namespace SovereignWorkshop.Librarian.Controllers
             _logger = logger;
             _db = db;
             _repo = repo;
-            _decisionQueue = decisionQueue;
             _chroma = chroma ?? throw new ArgumentNullException(nameof(chroma));
             _bgQueue = bgQueue ?? throw new ArgumentNullException(nameof(bgQueue));
         }
