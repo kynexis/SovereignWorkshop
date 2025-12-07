@@ -23,7 +23,6 @@ namespace SovereignWorkshop.Tests
             {
                 Id = Guid.NewGuid(),
                 RevelationItemId = revId,
-                ChunkId = chunkId,
                 Decision = parsedDecision,
                 Reason = parsedReasoning,
                 DetailsJson = ArchivalDecisionHelpers.SerializeDetails(new DecisionDetails { DecidedBy = "Layer2:Librarian", Model = "qwen-test", TimestampUtc = DateTime.UtcNow }),
@@ -35,7 +34,6 @@ namespace SovereignWorkshop.Tests
             Assert.Equal(parsedDecision, entity.Decision);
             Assert.Equal(parsedReasoning, entity.Reason);
             Assert.False(string.IsNullOrWhiteSpace(entity.DetailsJson));
-            Assert.Equal(chunkId, entity.ChunkId);
             Assert.Equal(revId, entity.RevelationItemId);
             Assert.True(entity.CreatedUtc <= DateTime.UtcNow && entity.CreatedUtc > DateTime.UtcNow.AddMinutes(-5));
         }
@@ -46,7 +44,6 @@ namespace SovereignWorkshop.Tests
             var entity = new ArchivalDecision
             {
                 Id = Guid.NewGuid(),
-                ChunkId = Guid.NewGuid(),
                 RevelationItemId = Guid.NewGuid(),
                 Decision = "Merge",
                 Reason = "Combines two similar ideas",
@@ -58,7 +55,6 @@ namespace SovereignWorkshop.Tests
             var dto = entity.ToDto();
 
             Assert.Equal(entity.Id, dto.Id);
-            Assert.Equal(entity.ChunkId, dto.ChunkId);
             Assert.Equal(entity.RevelationItemId, dto.RevelationItemId);
             Assert.Equal("Merge", dto.Decision);
             Assert.Equal("tester", dto.ReviewedBy);

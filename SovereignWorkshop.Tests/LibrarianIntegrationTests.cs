@@ -181,7 +181,6 @@ namespace SovereignWorkshop.Tests
             var ad = persisted.FirstOrDefault(d => d.RevelationItemId == rev.Id);
             Assert.NotNull(ad);
             Assert.Equal("Accept", ad!.Decision); // auto-accepted branch sets "Accept"
-            Assert.Equal(chunk.Id, ad.ChunkId);
             Assert.Contains("Layer1:Accept", ad.DetailsJson ?? string.Empty);
         }
 

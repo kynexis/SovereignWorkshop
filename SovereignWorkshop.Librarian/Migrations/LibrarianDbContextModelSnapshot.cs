@@ -23,9 +23,6 @@ namespace SovereignWorkshop.Librarian.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
-                    b.Property<Guid?>("ChunkId")
-                        .HasColumnType("TEXT");
-
                     b.Property<DateTime>("CreatedUtc")
                         .HasColumnType("TEXT");
 
@@ -48,8 +45,7 @@ namespace SovereignWorkshop.Librarian.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("RevelationItemId", "ChunkId")
-                        .IsUnique();
+                    b.HasIndex("RevelationItemId");
 
                     b.ToTable("ArchivalDecisions");
                 });

@@ -174,7 +174,7 @@ namespace SovereignWorkshop.Tests
             var svc = new LibrarianDecisionService(httpFactory, cfg, logger, repo, db, emb, chroma, vectorStore, env);
 
             // Call EvaluateAsync with chunkId
-            var res = await svc.EvaluateAsync(revId, "candidate context", chunkId, CancellationToken.None);
+            var res = await svc.EvaluateAsync(revId, "candidate context", CancellationToken.None);
 
             // Check result mapping
             Assert.Equal(DecisionAction.Merge, res.Action);
@@ -188,7 +188,6 @@ namespace SovereignWorkshop.Tests
             Assert.Contains("Layer2:Librarian", persisted.DetailsJson);
             Assert.Contains("test-librarian-model", persisted.DetailsJson);
             Assert.Equal(revId, persisted.RevelationItemId);
-            Assert.Equal(chunkId, persisted.ChunkId);
         }
         
         [Fact]
@@ -241,7 +240,7 @@ namespace SovereignWorkshop.Tests
             var svc = new LibrarianDecisionService(httpFactory, cfg, logger, repo, db, emb, chroma, vectorStore, env);
 
             // Call EvaluateAsync without chunkId (null)
-            var res = await svc.EvaluateAsync(revId, "candidate context no chunk", null, CancellationToken.None);
+            var res = await svc.EvaluateAsync(revId, "candidate context no chunk", CancellationToken.None);
 
             // Check result mapping
             Assert.Equal(DecisionAction.Accept, res.Action);
@@ -255,7 +254,6 @@ namespace SovereignWorkshop.Tests
             Assert.Contains("Layer2:Librarian", persisted.DetailsJson);
             Assert.Contains("test-librarian-model", persisted.DetailsJson);
             Assert.Equal(revId, persisted.RevelationItemId);
-            Assert.Null(persisted.ChunkId);
         }
 
         // tiny IHttpClientFactory adapter for the fake HttpClient

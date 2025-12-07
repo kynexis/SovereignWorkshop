@@ -13,7 +13,7 @@ namespace SovereignWorkshop.Tests
     {
         public ConcurrentBag<Guid> CalledIds { get; } = new();
 
-        public Task<DecisionResult> EvaluateAsync(Guid revelationItemId, string contextText, Guid? chunkId = null,
+        public Task<DecisionResult> EvaluateAsync(Guid revelationItemId, string contextText,
             CancellationToken cancellationToken = default)
         {
             CalledIds.Add(revelationItemId);
