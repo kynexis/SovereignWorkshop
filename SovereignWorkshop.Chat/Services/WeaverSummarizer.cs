@@ -231,7 +231,6 @@ public class WeaverSummarizer : ISummarizer
             FrequencyPenalty = 1.08f,
         };
         
-        // TODO: Fix Grammar support (llama.cpp can't parse file)
         // Merge grammar from configuration (lazy-read & cache)
         if (!string.IsNullOrWhiteSpace(_weaverGrammarPath))
         {
