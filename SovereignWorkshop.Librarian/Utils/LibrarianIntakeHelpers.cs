@@ -9,14 +9,14 @@ using SovereignWorkshop.Librarian.Services;
 
 namespace SovereignWorkshop.Librarian.Utils;
 
-public class LibrarianControllerHelpers
+public class LibrarianIntakeHelpers
 {
     private readonly LibrarianDbContext _db;
     private readonly LibrarianRepository _repo;
     private readonly IBackgroundTaskQueue _bgQueue;
     private readonly ILogger<LibrarianController> _logger;
     
-    public LibrarianControllerHelpers(LibrarianDbContext db, LibrarianRepository repo, IBackgroundTaskQueue bgQueue, ILogger<LibrarianController> logger)
+    public LibrarianIntakeHelpers(LibrarianDbContext db, LibrarianRepository repo, IBackgroundTaskQueue bgQueue, ILogger<LibrarianController> logger)
     {
         _db = db;
         _repo = repo;
@@ -25,30 +25,6 @@ public class LibrarianControllerHelpers
     }
     
     public record HelperResult(int StatusCode, object Body);
-
-    // Helper: create a deterministic GUID from a string input (use SHA256 and first 16 bytes).
-    // This makes Chunk.Id stable for the same canonical text, improving idempotency across re-sends.
-    public static Guid CreateDeterministicGuid(string input)
-    {
-        if (string.IsNullOrEmpty(input)) return Guid.NewGuid();
-        var bytes = System.Text.Encoding.UTF8.GetBytes(input);
-        using var sha = System.Security.Cryptography.SHA256.Create();
-        var hash = sha.ComputeHash(bytes);
-        // take first 16 bytes of hash to construct a GUID
-        var guidBytes = new byte[16];
-        Array.Copy(hash, 0, guidBytes, 0, 16);
-        return new Guid(guidBytes);
-    }
-    // Helper: create a deterministic SHA256 hash string from input.
-    // Used for the SourceHash field for integrity checking.
-    public static string CreateSha256HashString(string input)
-    {
-        if (string.IsNullOrEmpty(input)) return string.Empty;
-        var bytes = System.Text.Encoding.UTF8.GetBytes(input);
-        using var sha = System.Security.Cryptography.SHA256.Create();
-        var hashBytes = sha.ComputeHash(bytes);
-        return BitConverter.ToString(hashBytes).Replace("-", string.Empty).ToLowerInvariant();
-    }
     
     // Helper: build a concise title from a block of text/markdown.
     // Prefer a Markdown heading if present, otherwise the first non-empty line; fallback to a trimmed substring.
@@ -140,7 +116,7 @@ public class LibrarianControllerHelpers
 
                     var chunk = new Chunk
                     {
-                        Id = LibrarianControllerHelpers.CreateDeterministicGuid(collectionNameFinal + canonicalText +
+                        Id = LibrarianGeneralHelpers.CreateDeterministicGuid(collectionNameFinal + canonicalText +
                                                      $"|book:{book.Id}|part:{part.Id}"),
                         RevelationItemId = rev.Id,
                         PartId = part.Id,
@@ -149,7 +125,7 @@ public class LibrarianControllerHelpers
                         ChunkType = "Revelation",
                         Text = canonicalText,
                         Title = sect.Title,
-                        SourceHash = LibrarianControllerHelpers.CreateSha256HashString(canonicalText),
+                        SourceHash = LibrarianGeneralHelpers.CreateSha256HashString(canonicalText),
                         CreatedUtc = DateTime.UtcNow,
                         UpdatedUtc = DateTime.UtcNow
                     };

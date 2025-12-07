@@ -224,7 +224,7 @@ public class LibrarianAdminController : ControllerBase
                     {
                         // Keep candidate-provided Id when present, otherwise derive deterministic id from canonical text+scope.
                         Id = cand.Id == Guid.Empty
-                            ? LibrarianControllerHelpers.CreateDeterministicGuid(collectionName + canonicalForChunk +
+                            ? LibrarianGeneralHelpers.CreateDeterministicGuid(collectionName + canonicalForChunk +
                                 $"|book:{book.Id}|part:{part.Id}")
                             : cand.Id,
                         RevelationItemId = rev.Id,

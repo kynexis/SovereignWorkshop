@@ -150,7 +150,7 @@ namespace SovereignWorkshop.Librarian.Controllers
                             : request.CollectionName;
 
                         // PASS dependencies into the helper and handle the HelperResult
-                        var helperResult = await LibrarianControllerHelpers.ProcessStructuredIntakeAsync(
+                        var helperResult = await LibrarianIntakeHelpers.ProcessStructuredIntakeAsync(
                             genesisData,
                             request.SourceId,
                             collectionHint,
@@ -172,7 +172,7 @@ namespace SovereignWorkshop.Librarian.Controllers
                 }
             }
             // 2. Fallback: Old "Flat" Logic.
-            var flatResult = await LibrarianControllerHelpers.ProcessFlatIntakeAsync(
+            var flatResult = await LibrarianIntakeHelpers.ProcessFlatIntakeAsync(
                 request,
                 null,
                 _db,
