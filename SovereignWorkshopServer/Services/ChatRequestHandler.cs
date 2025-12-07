@@ -11,6 +11,7 @@ using SovereignWorkshop.Core.Models;
 using SovereignWorkshop.Core.Models.Chat;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.RAG;
+using SovereignWorkshop.Core.Models.Weaver;
 using SovereignWorkshop.Weaver;
 using SovereignWorkshop.Weaver.Interfaces;
 using SovereignWorkshopServer.Repositories;
@@ -444,7 +445,7 @@ namespace SovereignWorkshopServer.Services
                 }
 
                 // Optionally trigger ContextWeaver based on token count
-                const int weaverTokenThreshold = 50_000;
+                const int weaverTokenThreshold = 40_000;
                 try
                 {
                     var currentSessionTokenCount =
@@ -453,25 +454,71 @@ namespace SovereignWorkshopServer.Services
                     if (currentSessionTokenCount > weaverTokenThreshold)
                     {
                         _logger.LogInformation(
-                            "Session {SessionId} token count ({TokenCount}) exceeded threshold ({Threshold}). Triggering ContextWeaver.",
+                            "Session {SessionId} token count ({TokenCount}) exceeded threshold ({Threshold}). Triggering ContextWeaver to archive 10k tokens.",
                             sessionDataDto.Id, currentSessionTokenCount, weaverTokenThreshold);
 
+                        // Persist archived lines into ApplicationDbContext as JSON lines and then remove from in-memory history.
                         await _contextWeaver.TriggerWeaveInBackgroundAsync(
                             sessionDataDto.Messages,
                             sessionDataDto.Id.ToString(),
-                            (archivedMessages, summary, archivedTokenCount) =>
+                            async (archivedMessages, summary, archivedTokenCount) =>
                             {
-                                foreach (var msg in archivedMessages)
+                                try
                                 {
-                                    sessionDataDto.Messages.Remove(msg);
+                                    // Persist archived messages as JSON lines into ArchiveVolume/ArchiveLine
+                                    if (archivedMessages != null && archivedMessages.Count > 0)
+                                    {
+                                        var volume = new ArchiveVolumeDto
+                                        {
+                                            Id = Guid.NewGuid(),
+                                            ConversationId = sessionDataDto.Id.ToString(),
+                                            CreatedUtc = DateTime.UtcNow
+                                        };
+                                        _db.ArchiveVolumes.Add(volume);
+                                        await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+
+                                        var seq = 0;
+                                        foreach (var msg in archivedMessages)
+                                        {
+                                            seq++;
+                                            var jsonLine = System.Text.Json.JsonSerializer.Serialize(new
+                                            {
+                                                SemanticRole = msg.SemanticRole,
+                                                CreatedUtc = msg.CreatedUtc,
+                                                Contents = msg.Contents?.Select(c => new { c.Text, c.MediaType, c.AttachmentId })
+                                            });
+
+                                            var line = new ArchiveLineDto
+                                            {
+                                                Id = Guid.NewGuid(),
+                                                VolumeId = volume.Id,
+                                                Sequence = seq,
+                                                JsonLine = jsonLine,
+                                                CreatedUtc = DateTime.UtcNow
+                                            };
+                                            _db.ArchiveLines.Add(line);
+                                        }
+                                        await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+                                    }
+
+                                    // Remove archived messages from in-memory session after persisting
+                                    foreach (var msg in archivedMessages)
+                                    {
+                                        sessionDataDto.Messages.Remove(msg);
+                                    }
+
+                                    _logger.LogInformation(
+                                        "ContextWeaver callback: Persisted and removed {Count} messages from active session history for session {SessionId}.",
+                                        archivedMessages.Count, sessionDataDto.Id);
+                                }
+                                catch (Exception ex)
+                                {
+                                    _logger.LogError(ex, "Failed to persist archived messages for session {SessionId}.", sessionDataDto.Id);
                                 }
 
-                                _logger.LogInformation(
-                                    "ContextWeaver callback: Removed {Count} messages from active session history for session {SessionId}.",
-                                    archivedMessages.Count, sessionDataDto.Id);
-
-                                return Task.CompletedTask;
+                                return;
                             },
+                            targetTokenBudget: 10_000,
                             ct).ConfigureAwait(false);
                     }
                 }

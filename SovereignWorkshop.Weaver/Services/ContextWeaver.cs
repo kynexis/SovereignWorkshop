@@ -17,7 +17,6 @@ namespace SovereignWorkshop.Weaver.Services
         private readonly ILogger<ContextWeaver> _logger;
         private readonly IBackgroundTaskQueue _backgroundTaskQueue;
         private readonly ILLMClient _clientAdapter;
-        private readonly IContextSynthesizer _synthesizer;
         private readonly ILibrarianClient? _librarianClient;
         private readonly bool _useExternalLibrarian;
         private const int DefaultArchiveRotationTokenLimit = 250_000;
@@ -36,7 +35,6 @@ namespace SovereignWorkshop.Weaver.Services
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _backgroundTaskQueue = backgroundTaskQueue ?? throw new ArgumentNullException(nameof(backgroundTaskQueue));
             _clientAdapter = clientAdapter ?? throw new ArgumentNullException(nameof(clientAdapter));
-            _synthesizer = synthesizer ?? throw new ArgumentNullException(nameof(synthesizer));
             _librarianClient = librarianClient;
             _useExternalLibrarian = configuration?.GetValue<bool?>("Librarian:UseExternalLibrarian") ?? false;
         }
@@ -44,7 +42,7 @@ namespace SovereignWorkshop.Weaver.Services
         public Task TriggerWeaveInBackgroundAsync(
             IReadOnlyList<ServerMessage> currentConversation,
             string? conversationId,
-            Func<List<ServerMessage>, string?, int?, Task>? onArchived = null,
+            Func<List<ServerMessage>, string?, int?, Task>? onArchived = null, int? targetTokenBudget = null,
             CancellationToken cancellationToken = default)
         {
             return _backgroundTaskQueue.EnqueueScopedAsync(async (sp, ct) =>
@@ -69,9 +67,17 @@ namespace SovereignWorkshop.Weaver.Services
                         _logger.LogWarning(ex, "Token counting failed; fallback selection will be used.");
                     }
 
-                    var targetTokens = overallTokenCount > 0
-                        ? Math.Max(1, overallTokenCount / 2)
-                        : DefaultArchiveRotationTokenLimit / 10;
+                    int targetTokens;
+                    if (targetTokenBudget.HasValue && targetTokenBudget.Value > 0)
+                    {
+                        targetTokens = targetTokenBudget.Value;
+                    }
+                    else
+                    {
+                        targetTokens = overallTokenCount > 0
+                            ? Math.Max(1, overallTokenCount / 2)
+                            : DefaultArchiveRotationTokenLimit / 10;
+                    }
 
                     var toArchive = await SelectArchiveBatchByTokenBudgetAsync(currentConversation, targetTokens, conversationId, ct).ConfigureAwait(false);
                     if (!toArchive.Any())

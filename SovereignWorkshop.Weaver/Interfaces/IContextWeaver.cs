@@ -11,7 +11,7 @@ namespace SovereignWorkshop.Weaver.Interfaces
         Task TriggerWeaveInBackgroundAsync(
             IReadOnlyList<ServerMessage> currentConversation,
             string? conversationId,
-            Func<List<ServerMessage>, string?, int?, Task>? onArchived = null,
+            Func<List<ServerMessage>, string?, int?, Task>? onArchived = null, int? targetTokenBudget = null,
             CancellationToken cancellationToken = default);
     }
 }

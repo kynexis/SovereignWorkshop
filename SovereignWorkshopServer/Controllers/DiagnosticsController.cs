@@ -161,7 +161,7 @@ public class DiagnosticsController : ControllerBase
             return Task.CompletedTask;
         };
 
-        await _weaver.TriggerWeaveInBackgroundAsync(messages, conversationId, onArchived, HttpContext.RequestAborted);
+        await _weaver.TriggerWeaveInBackgroundAsync(messages, conversationId, onArchived, cancellationToken: HttpContext.RequestAborted);
 
         return Ok(new { Message = "Weaver triggered", MessageCount = messages.Count, ConversationId = conversationId });
     }
@@ -200,7 +200,7 @@ public class DiagnosticsController : ControllerBase
             return Task.CompletedTask;
         };
 
-        await _weaver.TriggerWeaveInBackgroundAsync(demo, conversationId, onArchived, HttpContext.RequestAborted);
+        await _weaver.TriggerWeaveInBackgroundAsync(demo, conversationId, onArchived, cancellationToken: HttpContext.RequestAborted);
 
         return Ok(new { Message = "Demo weave scheduled", ConversationId = conversationId, DemoCount = demo.Count });
     }
