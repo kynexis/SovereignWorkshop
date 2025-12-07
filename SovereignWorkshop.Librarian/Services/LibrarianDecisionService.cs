@@ -248,6 +248,8 @@ namespace SovereignWorkshop.Librarian.Services
                     .GenerateEmbeddingsAsync(new[] { canonical ?? string.Empty }, EmbeddingType.Query,
                         cancellationToken).ConfigureAwait(false);
                 var qvec = emb?.FirstOrDefault().ToArray() ?? Array.Empty<float>();
+
+                double maxRel = 0.0;
                 if (qvec.Length > 0)
                 {
                     // Resolve collection via Chroma client (GetOrCreate returns ChromaCollection with Id)
@@ -273,6 +275,32 @@ namespace SovereignWorkshop.Librarian.Services
                                     neighborsBuilder.AppendLine($"- Neighbor[{n}]: {t.ToString()?.Trim()}");
                                 }
                             }
+                        }
+                        // Also compute max relevance from returned distances (if provided) to include in DetailsJson later.
+                        try
+                        {
+                            if (qres?.Distances != null && qres.Distances.Count > 0 && qres.Distances[0].Count > 0)
+                            {
+                                var dists = qres.Distances[0].ToArray();
+                                var maxDist = dists.Max();
+                                double[] relevances;
+                                if (maxDist > 0.5)
+                                {
+                                    // Chroma returned similarities
+                                    relevances = dists.Select(d => (double)d).ToArray();
+                                }
+                                else
+                                {
+                                    // Chroma returned distances; convert
+                                    relevances = dists.Select(d => 1.0 - (double)d).ToArray();
+                                }
+
+                                maxRel = relevances.Length > 0 ? relevances.Max() : 0.0;
+                            }
+                        }
+                        catch (Exception)
+                        {
+                            // ignore distance parsing errors; leave maxRel as default 0.0
                         }
                     }
                 }
