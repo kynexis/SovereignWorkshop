@@ -479,174 +479,19 @@ namespace SovereignWorkshop.Librarian.Services
 
                                 // Mark that chunks are present so later single-document upsert is skipped.
                                 chunksUpserted = true;
-                                
-                                // Prefer the first persisted chunk id for decision association.
-                                // Make sure preferredChunkId is defined for the subsequent Layer1 branches (Accept/Reject).
-                                Guid? preferredChunkId = existingChunksForRev.FirstOrDefault()?.Id;
 
                                 // Even if chunks exist, still run Layer1 relevance check and enqueue Layer2 decision when appropriate.
                                 try
                                 {
-                                    var targetCollectionName = item.CollectionName ?? existingChunksForRev.FirstOrDefault()?.CollectionName ?? _defaultCollectionName;
-                                    var embedInput = rev.CanonicalText ?? existingChunksForRev.FirstOrDefault()?.Text ?? string.Empty;
-                                    var emb = await _embeddingProvider
-                                        .GenerateEmbeddingsAsync(new[] { embedInput }, EmbeddingType.Query, cancellationToken)
-                                        .ConfigureAwait(false);
-                                    var qvec = emb?.FirstOrDefault().ToArray() ?? Array.Empty<float>();
-                                    double maxRel = 0.0;
-
-                                    if (qvec.Length > 0)
-                                    {
-                                        try
-                                        {
-                                            var chromaColl = await _chroma.GetOrCreateCollectionAsync(targetCollectionName, cancellationToken).ConfigureAwait(false);
-                                            var collectionId = chromaColl?.Id;
-                                            if (!string.IsNullOrWhiteSpace(collectionId))
-                                            {
-                                                var qres = await _chroma.QueryEmbeddingsAsync(collectionId, qvec, _queryTopK, null, cancellationToken).ConfigureAwait(false);
-                                                if (qres?.Distances != null && qres.Distances.Count > 0 && qres.Distances[0].Count > 0)
-                                                {
-                                                    var dists = qres.Distances[0].ToArray();
-                                                    var maxDist = dists.Max();
-                                                    double[] relevances;
-                                                    if (maxDist > 0.5)
-                                                    {
-                                                        relevances = dists.Select(d => (double)d).ToArray();
-                                                    }
-                                                    else
-                                                    {
-                                                        relevances = dists.Select(d => 1.0 - (double)d).ToArray();
-                                                    }
-                                                    maxRel = relevances.Length > 0 ? relevances.Max() : 0.0;
-                                                }
-                                            }
-                                        }
-                                        catch (Exception qex)
-                                        {
-                                            _logger.LogDebug(qex,
-                                                "Layer1 (existing chunks): Chroma query failed for RevelationItem {Id}",
-                                                rev.Id);
-                                            maxRel = -1.0;
-                                        }
-                                    }
-
-                                    var threshold = _minRelevance;
-                                    if (maxRel >= threshold)
-                                    {
-                                        var skipMsg =
-                                            $"Layer1 skip (existing chunks): RevelationItem {rev.Id} appears duplicate in collection {targetCollectionName} (maxRel={maxRel:F3})";
-                                        _logger.LogInformation(skipMsg);
-                                        RecordIntakeDecision(skipMsg);
-
-                                        // Persist a lightweight ArchivalDecision row indicating Layer1 rejected/skipped this item.
-                                        try
-                                        {
-                                            var ad = new ArchivalDecision
-                                            {
-                                                Id = Guid.NewGuid(),
-                                                RevelationItemId = rev.Id,
-                                                Decision = "Reject",
-                                                Reason = $"Layer1 duplicate (maxRelevance={maxRel:F3})",
-                                                DetailsJson = ArchivalDecisionHelpers.SerializeDetails(
-                                                    new DecisionDetails
-                                                    {
-                                                        DecidedBy = "Layer1:Reject",
-                                                        MaxRelevance = Math.Round(maxRel, 4)
-                                                    }),
-                                                CreatedUtc = DateTime.UtcNow,
-                                                ReviewedBy = "Layer1"
-                                            };
-                                            await _repo.AddArchivalDecisionAsync(ad, cancellationToken)
-                                                .ConfigureAwait(false);
-                                        }
-                                        catch (Exception exAd)
-                                        {
-                                            _logger.LogDebug(exAd,
-                                                "Failed to persist Layer1 archival decision for RevelationItem {Id}",
-                                                rev.Id);
-                                        }
-                                    }
-                                    else if (maxRel <= _autoAcceptThreshold)
-                                    {
-                                        var autoMsg =
-                                            $"Layer1 auto-accept (existing chunks): RevelationItem {rev.Id} appears novel (maxRel={maxRel:F3}) <= autoAcceptThreshold {_autoAcceptThreshold:F3}; will be upserted without Layer2.";
-                                        _logger.LogInformation(autoMsg);
-                                        RecordIntakeDecision(autoMsg);
-
-                                        // Persist a lightweight ArchivalDecision row indicating Layer1 auto-accepted this item.
-                                        try
-                                        {
-                                            var ad = new ArchivalDecision
-                                            {
-                                                Id = Guid.NewGuid(),
-                                                RevelationItemId = rev.Id,
-                                                Decision = "Accept",
-                                                Reason = $"Layer1 auto-accept (maxRelevance={maxRel:F3})",
-                                                DetailsJson = ArchivalDecisionHelpers.SerializeDetails(
-                                                    new DecisionDetails
-                                                    {
-                                                        DecidedBy = "Layer1:Accept",
-                                                        MaxRelevance = Math.Round(maxRel, 4)
-                                                    }),
-                                                CreatedUtc = DateTime.UtcNow,
-                                                ReviewedBy = "Layer1"
-                                            };
-                                            await _repo.AddArchivalDecisionAsync(ad, cancellationToken)
-                                                .ConfigureAwait(false);
-                                        }
-                                        catch (Exception exAd)
-                                        {
-                                            _logger.LogDebug(exAd,
-                                                "Failed to persist Layer1 archival decision (existing chunks) for RevelationItem {Id}",
-                                                rev.Id);
-                                        }
-
-                                        // Immediately upsert existing persisted chunk(s) into Chroma so the vector DB contains the accepted item.
-                                        // This mirrors the behavior performed by the DecisionBackgroundWorker for Layer2 decisions.
-                                        try
-                                        {
-                                            if (existingChunksForRev != null && existingChunksForRev.Count > 0)
-                                            {
-                                                // Use the same helper to generate embeddings and upsert to Chroma (fires to embedding provider and Chroma).
-                                                await UpsertChunksToChromaAsync(existingChunksForRev, cancellationToken)
-                                                    .ConfigureAwait(false);
-                                                _logger.LogInformation(
-                                                    "Layer1: upserted {Count} existing chunk(s) for RevelationItem {Id} into Chroma after auto-accept.",
-                                                    existingChunksForRev.Count, rev.Id);
-                                            }
-                                        }
-                                        catch (Exception upEx)
-                                        {
-                                            _logger.LogError(upEx,
-                                                "Layer1: failed to upsert existing chunks for RevelationItem {Id} after auto-accept.",
-                                                rev.Id);
-                                        }
-                                            
-                                        // Do not enqueue Layer2 — allow normal upsert flow to proceed.
-                                    }
-                                    else
-                                    {
-                                        // Before enqueuing, check whether an ArchivalDecision already exists for this revelation & chunk.
-                                        // Use repository to read existing decisions (GetRevelationItemAsync includes Decisions navigation).
-                                        var revWithDecisions = await _repo
-                                            .GetRevelationItemAsync(rev.Id, cancellationToken).ConfigureAwait(false);
-
-                                        var alreadyHasDecision = revWithDecisions?.Decisions != null &&
-                                                                 revWithDecisions.Decisions.Any();
-
-                                        if (!alreadyHasDecision)
-                                        {
-                                            // DecisionRequest no longer includes a preferredChunkId parameter.
-                                            var dr = new DecisionRequest(rev.Id, rev.CanonicalText ?? string.Empty,
-                                                targetCollectionName);
-                                            await _decisionQueue.Writer.WriteAsync(dr, cancellationToken)
-                                                .ConfigureAwait(false);
-                                        }
-
-
-                                        RecordIntakeDecision(
-                                            $"Layer1 (existing chunks) enqueued Layer2 decision for RevelationItem {rev.Id} (maxRel={maxRel:F3})");
-                                    }
+                                    // Compute the embed input and collection name for Layer1 when chunks already exist.
+                                    var targetCollectionName = item.CollectionName ??
+                                                               existingChunksForRev.FirstOrDefault()?.CollectionName ??
+                                                               _defaultCollectionName;
+                                    var embedInput = rev.CanonicalText ??
+                                                     existingChunksForRev.FirstOrDefault()?.Text ?? string.Empty;
+                                    // Delegate Layer1 decision logic to helper to avoid duplication.
+                                    await PerformLayer1DecisionAsync(rev.Id, embedInput, targetCollectionName,
+                                        existingChunksForRev, cancellationToken).ConfigureAwait(false);
                                 }
                                 catch (Exception exExistingLayer1)
                                 {
@@ -703,143 +548,13 @@ namespace SovereignWorkshop.Librarian.Services
                                     // Run Layer1 for newly created chunks (existing Layer1 logic preserved)
                                     try
                                     {
+                                        // Delegate Layer1 decision logic to shared helper
                                         var targetCollectionName = persisted.FirstOrDefault()?.CollectionName ??
                                                                    _defaultCollectionName;
                                         var embedInput = (rev.CanonicalText ?? persisted.FirstOrDefault()?.Text) ??
                                                          string.Empty;
-                                        var emb = await _embeddingProvider
-                                            .GenerateEmbeddingsAsync(new[] { embedInput }, EmbeddingType.Query,
-                                                cancellationToken).ConfigureAwait(false);
-                                        var qvec = emb?.FirstOrDefault().ToArray() ?? Array.Empty<float>();
-                                        double maxRel = 0.0;
-
-                                        if (qvec.Length > 0)
-                                        {
-                                            try
-                                            {
-                                                var chromaColl = await _chroma
-                                                    .GetOrCreateCollectionAsync(targetCollectionName, cancellationToken)
-                                                    .ConfigureAwait(false);
-                                                var collectionId = chromaColl?.Id;
-                                                if (!string.IsNullOrWhiteSpace(collectionId))
-                                                {
-                                                    var qres = await _chroma.QueryEmbeddingsAsync(collectionId, qvec,
-                                                        _queryTopK, null, cancellationToken).ConfigureAwait(false);
-                                                    if (qres?.Distances != null && qres.Distances.Count > 0 &&
-                                                        qres.Distances[0].Count > 0)
-                                                    {
-                                                        var dists = qres.Distances[0].ToArray();
-                                                        var maxDist = dists.Max();
-                                                        double[] relevances;
-                                                        if (maxDist > 0.5)
-                                                        {
-                                                            relevances = dists.Select(d => (double)d).ToArray();
-                                                        }
-                                                        else
-                                                        {
-                                                            relevances = dists.Select(d => 1.0 - (double)d).ToArray();
-                                                        }
-
-                                                        maxRel = relevances.Length > 0 ? relevances.Max() : 0.0;
-                                                    }
-                                                }
-                                            }
-                                            catch (Exception qex)
-                                            {
-                                                _logger.LogDebug(qex,
-                                                    "Layer1: Chroma query failed for RevelationItem {Id}", rev.Id);
-                                                maxRel = -1.0;
-                                            }
-                                        }
-
-                                        var threshold = _minRelevance;
-                                        if (maxRel >= threshold)
-                                        {
-                                            var skipMsg =
-                                                $"Layer1 skip: RevelationItem {rev.Id} appears duplicate in collection {targetCollectionName} (maxRel={maxRel:F3})";
-                                            _logger.LogInformation(skipMsg);
-                                            RecordIntakeDecision(skipMsg);
-                                        }
-                                        else if (maxRel <= _autoAcceptThreshold)
-                                        {
-                                            var autoMsg =
-                                                $"Layer1 auto-accept (existing chunks): RevelationItem {rev.Id} appears novel (maxRel={maxRel:F3}) <= autoAcceptThreshold {_autoAcceptThreshold:F3}; will be upserted without Layer2.";
-                                            _logger.LogInformation(autoMsg);
-                                            RecordIntakeDecision(autoMsg);
-
-                                            // Persist a lightweight ArchivalDecision row indicating Layer1 auto-accepted this item.
-                                            try
-                                            {
-                                                var preferredChunkId = existingChunksForRev.FirstOrDefault()?.Id;
-                                                var ad = new ArchivalDecision
-                                                {
-                                                    Id = Guid.NewGuid(),
-                                                    RevelationItemId = rev.Id,
-                                                    Decision = "Accept",
-                                                    Reason = $"Layer1 auto-accept (maxRelevance={maxRel:F3})",
-                                                    DetailsJson = ArchivalDecisionHelpers.SerializeDetails(
-                                                        new DecisionDetails
-                                                        {
-                                                            DecidedBy = "Layer1:Accept",
-                                                            MaxRelevance = Math.Round(maxRel, 4)
-                                                        }),
-                                                    CreatedUtc = DateTime.UtcNow,
-                                                    ReviewedBy = "Layer1"
-                                                };
-                                                await _repo.AddArchivalDecisionAsync(ad, cancellationToken)
-                                                    .ConfigureAwait(false);
-                                                // Link ALL associated chunks to this decision ID.
-                                                await _repo.UpdateChunksArchivalDecisionIdAsync(rev.Id, ad.Id, cancellationToken).ConfigureAwait(false);
-                                            }
-                                            catch (Exception exAd)
-                                            {
-                                                _logger.LogDebug(exAd,
-                                                    "Failed to persist Layer1 archival decision (existing chunks) for RevelationItem {Id}",
-                                                    rev.Id);
-                                            }
-                                            
-                                            // Immediately upsert the newly persisted chunk rows into Chroma so the vector DB contains the accepted item.
-                                            try
-                                            {
-                                                if (persisted != null && persisted.Count > 0)
-                                                {
-                                                    await UpsertChunksToChromaAsync(persisted, cancellationToken)
-                                                        .ConfigureAwait(false);
-                                                    _logger.LogInformation(
-                                                        "Layer1: upserted {Count} newly created chunk(s) for RevelationItem {Id} into Chroma after auto-accept.",
-                                                        persisted.Count, rev.Id);
-                                                }
-                                            }
-                                            catch (Exception upEx)
-                                            {
-                                                _logger.LogError(upEx,
-                                                    "Layer1: failed to upsert newly created chunks for RevelationItem {Id} after auto-accept.",
-                                                    rev.Id);
-                                            }
-                                            // Do not enqueue Layer2 — allow normal upsert flow to proceed.
-                                        }
-                                        else
-                                        {
-                                            var preferredChunkId = persisted.FirstOrDefault()?.Id;
-                                            // Check for existing decisions on this revelation/chunk before enqueueing
-                                            var revWithDecisions = await _repo
-                                                .GetRevelationItemAsync(rev.Id, cancellationToken)
-                                                .ConfigureAwait(false);
-
-                                            var alreadyHasDecision = revWithDecisions?.Decisions != null &&
-                                                                     revWithDecisions.Decisions.Any();
-
-                                            if (!alreadyHasDecision)
-                                            {
-                                                var dr = new DecisionRequest(rev.Id, rev.CanonicalText ?? string.Empty,
-                                                    targetCollectionName);
-                                                await _decisionQueue.Writer.WriteAsync(dr, cancellationToken)
-                                                    .ConfigureAwait(false);
-                                            }
-
-                                            RecordIntakeDecision(
-                                                $"Layer1 enqueued Layer2 decision for RevelationItem {rev.Id} (maxRel={maxRel:F3})");
-                                        }
+                                        await PerformLayer1DecisionAsync(rev.Id, embedInput, targetCollectionName,
+                                            persisted, cancellationToken).ConfigureAwait(false);
                                     }
                                     catch (Exception exLayer1)
                                     {
@@ -1340,183 +1055,8 @@ namespace SovereignWorkshop.Librarian.Services
                     var canonicalText = rev.CanonicalText ?? string.Empty;
                     var targetCollectionName = collectionName ?? _defaultCollectionName;
 
-                    // Generate a query embedding for canonical text
-                    var emb = await _embeddingProvider
-                        .GenerateEmbeddingsAsync(new[] { canonicalText }, EmbeddingType.Query, cancellationToken)
-                        .ConfigureAwait(false);
-                    var qvec = emb?.FirstOrDefault().ToArray() ?? Array.Empty<float>();
-                    double maxRel = 0.0;
-
-                    if (qvec.Length > 0)
-                    {
-                        try
-                        {
-                            var chromaColl = await _chroma
-                                .GetOrCreateCollectionAsync(targetCollectionName, cancellationToken)
-                                .ConfigureAwait(false);
-                            var collectionId = chromaColl?.Id;
-                            if (!string.IsNullOrWhiteSpace(collectionId))
-                            {
-                                var qres = await _chroma
-                                    .QueryEmbeddingsAsync(collectionId, qvec, _queryTopK, null, cancellationToken)
-                                    .ConfigureAwait(false);
-                                if (qres?.Distances != null && qres.Distances.Count > 0 && qres.Distances[0].Count > 0)
-                                {
-                                    var dists = qres.Distances[0].ToArray();
-                                    var maxDist = dists.Max();
-                                    double[] relevances;
-                                    if (maxDist > 0.5)
-                                    {
-                                        relevances = dists.Select(d => (double)d).ToArray();
-                                    }
-                                    else
-                                    {
-                                        relevances = dists.Select(d => 1.0 - (double)d).ToArray();
-                                    }
-
-                                    maxRel = relevances.Length > 0 ? relevances.Max() : 0.0;
-                                }
-                            }
-                        }
-                        catch (Exception qex)
-                        {
-                            _logger.LogDebug(qex,
-                                "EvaluateLayer1ForRevelationsAsync: Chroma query failed for RevelationItem {Id}",
-                                revId);
-                            maxRel = -1.0;
-                        }
-                    }
-
-                    var threshold = _minRelevance;
-
-                    if (maxRel >= threshold)
-                    {
-                        var skipMsg =
-                            $"Layer1 skip (post-seed): RevelationItem {revId} appears duplicate in collection {targetCollectionName} (maxRel={maxRel:F3})";
-                        _logger.LogInformation(skipMsg);
-                        RecordIntakeDecision(skipMsg);
-
-                        // Persist a lightweight ArchivalDecision row indicating Layer1 rejected/skipped this item.
-                        try
-                        {
-                            var ad = new ArchivalDecision
-                            {
-                                Id = Guid.NewGuid(),
-                                RevelationItemId = revId,
-                                Decision = "Reject",
-                                Reason = $"Layer1 duplicate (maxRelevance={maxRel:F3})",
-                                DetailsJson = ArchivalDecisionHelpers.SerializeDetails(new DecisionDetails
-                                {
-                                    DecidedBy = "Layer1:Reject",
-                                    MaxRelevance = Math.Round(maxRel, 4)
-                                }),
-                                CreatedUtc = DateTime.UtcNow,
-                                ReviewedBy = "Layer1"
-                            };
-                            await _repo.AddArchivalDecisionAsync(ad, cancellationToken).ConfigureAwait(false);
-                            
-                            try
-                            {
-                                await _repo.UpdateChunksArchivalDecisionIdAsync(revId, ad.Id, cancellationToken).ConfigureAwait(false);
-                            }
-                            catch (Exception exUpdate)
-                            {
-                                _logger.LogError(exUpdate, "Failed to update Chunk.ArchivalDecisionId for Rejected Revelation {RevId}", revId);
-                            }
-                        }
-                        catch (Exception exAd)
-                        {
-                            _logger.LogDebug(exAd,
-                                "EvaluateLayer1ForRevelationsAsync: failed to persist Layer1 reject for {Id}", revId);
-                        }
-                    }
-                    else if (maxRel <= _autoAcceptThreshold)
-                    {
-                        var autoMsg =
-                            $"Layer1 auto-accept (post-seed): RevelationItem {revId} novel (maxRel={maxRel:F3}) => upsert.";
-                        _logger.LogInformation(autoMsg);
-                        RecordIntakeDecision(autoMsg);
-
-                        // Persist ArchivalDecision Accept and ensure chunks are upserted (call UpsertChunksToChromaAsync on existing chunks)
-                        try
-                        {
-                            var ad = new ArchivalDecision
-                            {
-                                Id = Guid.NewGuid(),
-                                RevelationItemId = revId,
-                                Decision = "Accept",
-                                Reason = $"Layer1 auto-accept (maxRelevance={maxRel:F3})",
-                                DetailsJson = ArchivalDecisionHelpers.SerializeDetails(new DecisionDetails
-                                {
-                                    DecidedBy = "Layer1:Accept",
-                                    MaxRelevance = Math.Round(maxRel, 4)
-                                }),
-                                CreatedUtc = DateTime.UtcNow,
-                                ReviewedBy = "Layer1"
-                            };
-                            await _repo.AddArchivalDecisionAsync(ad, cancellationToken).ConfigureAwait(false);
-                            
-                            try
-                            {
-                                await _repo.UpdateChunksArchivalDecisionIdAsync(revId, ad.Id, cancellationToken).ConfigureAwait(false);
-                            }
-                            catch (Exception exUpdate)
-                            {
-                                _logger.LogError(exUpdate, "Failed to update Chunk.ArchivalDecisionId for Rejected Revelation {RevId}", revId);
-                            }
-                        }
-                        catch (Exception exAd)
-                        {
-                            _logger.LogDebug(exAd,
-                                "EvaluateLayer1ForRevelationsAsync: failed to persist Layer1 accept for {Id}", revId);
-                        }
-
-                        // Upsert the persisted chunk rows for this revelation into Chroma now.
-                        try
-                        {
-                            var chunks = await _repo.GetChunksForRevelationAsync(revId, cancellationToken)
-                                .ConfigureAwait(false);
-                            if (chunks != null && chunks.Count > 0)
-                            {
-                                await UpsertChunksToChromaAsync(chunks, cancellationToken).ConfigureAwait(false);
-                            }
-                        }
-                        catch (Exception upEx)
-                        {
-                            _logger.LogError(upEx,
-                                "EvaluateLayer1ForRevelationsAsync: failed to upsert chunks for {Id}", revId);
-                        }
-                    }
-                    else
-                    {
-                        // middle band => enqueue Layer2 decision (same guard for existing decisions as in ProcessQueueAsync)
-                        try
-                        {
-                            var revWithDecisions = await _repo.GetRevelationItemAsync(revId, cancellationToken)
-                                .ConfigureAwait(false);
-                            var alreadyHasDecision =
-                                revWithDecisions?.Decisions != null && revWithDecisions.Decisions.Any();
-                            if (!alreadyHasDecision)
-                            {
-                                var dr = new DecisionRequest(revId, rev.CanonicalText ?? string.Empty,
-                                    targetCollectionName);
-                                await _decisionQueue.Writer.WriteAsync(dr, cancellationToken).ConfigureAwait(false);
-                                RecordIntakeDecision(
-                                    $"Layer1 (post-seed) enqueued Layer2 decision for RevelationItem {revId} (maxRel={maxRel:F3})");
-                            }
-                            else
-                            {
-                                _logger.LogInformation(
-                                    "EvaluateLayer1ForRevelationsAsync: skipping enqueue for {Id} because decision already exists",
-                                    revId);
-                            }
-                        }
-                        catch (Exception exEnq)
-                        {
-                            _logger.LogError(exEnq,
-                                "EvaluateLayer1ForRevelationsAsync: failed to enqueue Layer2 for {Id}", revId);
-                        }
-                    }
+                    // Reuse shared Layer1 helper (no chunk list available here; helper will fetch chunks as needed).
+                    await PerformLayer1DecisionAsync(revId, canonicalText, targetCollectionName, null, cancellationToken).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                 {
@@ -1527,6 +1067,186 @@ namespace SovereignWorkshop.Librarian.Services
                 {
                     _logger.LogError(ex, "EvaluateLayer1ForRevelationsAsync: failed for RevelationItem {Id}", revId);
                     // continue to next id
+                }
+            }
+        }
+        
+        // NEW Private Method: Handles Layer1 decision logic in one place to avoid duplication.
+        private async Task PerformLayer1DecisionAsync(Guid revId, string canonicalText, string collectionName,
+            List<Data.Chunk>? chunksToUpsert, CancellationToken cancellationToken)
+        {
+            // Normalize inputs/fallbacks
+            var targetCollectionName = string.IsNullOrWhiteSpace(collectionName) ? _defaultCollectionName : collectionName;
+            var embedInput = canonicalText ?? string.Empty;
+
+            // Generate query embedding
+            double maxRel = 0.0;
+            try
+            {
+                var emb = await _embeddingProvider
+                    .GenerateEmbeddingsAsync(new[] { embedInput }, EmbeddingType.Query, cancellationToken)
+                    .ConfigureAwait(false);
+                var qvec = emb?.FirstOrDefault().ToArray() ?? Array.Empty<float>();
+                if (qvec.Length > 0)
+                {
+                    try
+                    {
+                        var chromaColl = await _chroma.GetOrCreateCollectionAsync(targetCollectionName, cancellationToken).ConfigureAwait(false);
+                        var collectionId = chromaColl?.Id;
+                        if (!string.IsNullOrWhiteSpace(collectionId))
+                        {
+                            var qres = await _chroma.QueryEmbeddingsAsync(collectionId, qvec, _queryTopK, null, cancellationToken).ConfigureAwait(false);
+                            if (qres?.Distances != null && qres.Distances.Count > 0 && qres.Distances[0].Count > 0)
+                            {
+                                var dists = qres.Distances[0].ToArray();
+                                var maxDist = dists.Max();
+                                double[] relevances;
+                                if (maxDist > 0.5)
+                                {
+                                    relevances = dists.Select(d => (double)d).ToArray();
+                                }
+                                else
+                                {
+                                    relevances = dists.Select(d => 1.0 - (double)d).ToArray();
+                                }
+
+                                maxRel = relevances.Length > 0 ? relevances.Max() : 0.0;
+                            }
+                        }
+                    }
+                    catch (Exception qex)
+                    {
+                        _logger.LogDebug(qex, "PerformLayer1DecisionAsync: Chroma query failed for RevelationItem {Id}", revId);
+                        maxRel = -1.0;
+                    }
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogDebug(ex, "PerformLayer1DecisionAsync: embedding generation failed for RevelationItem {Id}", revId);
+                maxRel = -1.0;
+            }
+
+            var threshold = _minRelevance;
+
+            if (maxRel >= threshold)
+            {
+                var skipMsg = $"Layer1 skip: RevelationItem {revId} appears duplicate in collection {targetCollectionName} (maxRel={maxRel:F3})";
+                _logger.LogInformation(skipMsg);
+                RecordIntakeDecision(skipMsg);
+
+                try
+                {
+                    var ad = new ArchivalDecision
+                    {
+                        Id = Guid.NewGuid(),
+                        RevelationItemId = revId,
+                        Decision = "Reject",
+                        Reason = $"Layer1 duplicate (maxRelevance={maxRel:F3})",
+                        DetailsJson = ArchivalDecisionHelpers.SerializeDetails(new DecisionDetails
+                        {
+                            DecidedBy = "Layer1:Reject",
+                            MaxRelevance = Math.Round(maxRel, 4)
+                        }),
+                        CreatedUtc = DateTime.UtcNow,
+                        ReviewedBy = "Layer1"
+                    };
+                    await _repo.AddArchivalDecisionAsync(ad, cancellationToken).ConfigureAwait(false);
+
+                    // Link decision to all chunks for this revelation
+                    try
+                    {
+                        await _repo.UpdateChunksArchivalDecisionIdAsync(revId, ad.Id, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (Exception exUpdate)
+                    {
+                        _logger.LogError(exUpdate, "PerformLayer1DecisionAsync: failed to update Chunk.ArchivalDecisionId for Revelation {RevId}", revId);
+                    }
+                }
+                catch (Exception exAd)
+                {
+                    _logger.LogDebug(exAd, "PerformLayer1DecisionAsync: failed to persist Layer1 reject for {Id}", revId);
+                }
+            }
+            else if (maxRel <= _autoAcceptThreshold)
+            {
+                var autoMsg = $"Layer1 auto-accept: RevelationItem {revId} novel (maxRel={maxRel:F3}) => upsert.";
+                _logger.LogInformation(autoMsg);
+                RecordIntakeDecision(autoMsg);
+
+                try
+                {
+                    var ad = new ArchivalDecision
+                    {
+                        Id = Guid.NewGuid(),
+                        RevelationItemId = revId,
+                        Decision = "Accept",
+                        Reason = $"Layer1 auto-accept (maxRelevance={maxRel:F3})",
+                        DetailsJson = ArchivalDecisionHelpers.SerializeDetails(new DecisionDetails
+                        {
+                            DecidedBy = "Layer1:Accept",
+                            MaxRelevance = Math.Round(maxRel, 4)
+                        }),
+                        CreatedUtc = DateTime.UtcNow,
+                        ReviewedBy = "Layer1"
+                    };
+                    await _repo.AddArchivalDecisionAsync(ad, cancellationToken).ConfigureAwait(false);
+
+                    // Link decision to all chunks for this revelation
+                    try
+                    {
+                        await _repo.UpdateChunksArchivalDecisionIdAsync(revId, ad.Id, cancellationToken).ConfigureAwait(false);
+                    }
+                    catch (Exception exUpdate)
+                    {
+                        _logger.LogError(exUpdate, "PerformLayer1DecisionAsync: failed to update Chunk.ArchivalDecisionId for Revelation {RevId}", revId);
+                    }
+                }
+                catch (Exception exAd)
+                {
+                    _logger.LogDebug(exAd, "PerformLayer1DecisionAsync: failed to persist Layer1 accept for {Id}", revId);
+                }
+
+                // Upsert chunks (use provided list if available, otherwise fetch)
+                try
+                {
+                    List<Data.Chunk> chunks;
+                    if (chunksToUpsert != null && chunksToUpsert.Count > 0)
+                        chunks = chunksToUpsert;
+                    else
+                        chunks = await _repo.GetChunksForRevelationAsync(revId, cancellationToken).ConfigureAwait(false);
+
+                    if (chunks != null && chunks.Count > 0)
+                    {
+                        await UpsertChunksToChromaAsync(chunks, cancellationToken).ConfigureAwait(false);
+                    }
+                }
+                catch (Exception upEx)
+                {
+                    _logger.LogError(upEx, "PerformLayer1DecisionAsync: failed to upsert chunks for {Id}", revId);
+                }
+            }
+            else
+            {
+                // middle band => enqueue Layer2 decision if none exists
+                try
+                {
+                    var revWithDecisions = await _repo.GetRevelationItemAsync(revId, cancellationToken).ConfigureAwait(false);
+                    var alreadyHasDecision = revWithDecisions?.Decisions != null && revWithDecisions.Decisions.Any();
+                    if (!alreadyHasDecision)
+                    {
+                        var dr = new DecisionRequest(revId, canonicalText ?? string.Empty, targetCollectionName);
+                        await _decisionQueue.Writer.WriteAsync(dr, cancellationToken).ConfigureAwait(false);
+                        RecordIntakeDecision($"Layer1 enqueued Layer2 decision for RevelationItem {revId} (maxRel={maxRel:F3})");
+                    }
+                    else
+                    {
+                        _logger.LogInformation("PerformLayer1DecisionAsync: skipping enqueue for {Id} because decision already exists", revId);
+                    }
+                }
+                catch (Exception exEnq)
+                {
+                    _logger.LogError(exEnq, "PerformLayer1DecisionAsync: failed to enqueue Layer2 for {Id}", revId);
                 }
             }
         }
