@@ -14,7 +14,6 @@ namespace SovereignWorkshop.Librarian.Repositories
             var dto = new ArchivalDecisionDto
             {
                 Id = src.Id,
-                ChunkId = src.ChunkId,
                 RevelationItemId = src.RevelationItemId,
                 Decision = src.Decision ?? string.Empty,
                 Reason = src.Reason,

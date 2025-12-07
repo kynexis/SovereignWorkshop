@@ -18,20 +18,46 @@ namespace SovereignWorkshop.Librarian.Repositories
         public async Task<Book?> GetBookAsync(Guid id, CancellationToken ct = default) =>
             await _db.Books.Include(b => b.Parts).ThenInclude(p => p.RevelationItems).FirstOrDefaultAsync(b => b.Id == id, ct);
 
-        public async Task<RevelationItem?> GetRevelationItemAsync(Guid id, CancellationToken ct = default) =>
-            await _db.RevelationItems.Include(r => r.Part).ThenInclude(p => p.Book).Include(r => r.Decisions).Include(r => r.Chunks).FirstOrDefaultAsync(r => r.Id == id, ct);
-
         public async Task AddRevelationItemAsync(RevelationItem item, CancellationToken ct = default)
         {
             _db.RevelationItems.Add(item);
             await _db.SaveChangesAsync(ct);
         }
+        
+        public async Task<RevelationItem?> GetRevelationItemAsync(Guid id, CancellationToken ct = default) =>
+            await _db.RevelationItems.Include(r => r.Part).ThenInclude(p => p.Book).Include(r => r.Decisions).Include(r => r.Chunks).FirstOrDefaultAsync(r => r.Id == id, ct);
 
         // Persist an ArchivalDecision entity (small helper).
         public async Task AddArchivalDecisionAsync(ArchivalDecision decision, CancellationToken ct = default)
         {
             if (decision == null) return;
             _db.ArchivalDecisions.Add(decision);
+            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        
+        public async Task UpdateChunkArchivalDecisionIdAsync(Guid chunkId, Guid archivalDecisionId, CancellationToken ct = default)
+        {
+            var chunk = await _db.Chunks.FirstOrDefaultAsync(c => c.Id == chunkId, ct).ConfigureAwait(false);
+            if (chunk == null) return;
+            chunk.ArchivalDecisionId = archivalDecisionId;
+            _db.Chunks.Update(chunk);
+            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        
+        // NEW: Update all Chunks related to a RevelationItem with the ArchivalDecisionId
+        public async Task UpdateChunksArchivalDecisionIdAsync(Guid revelationItemId, Guid archivalDecisionId, CancellationToken ct = default)
+        {
+            var chunks = await _db.Chunks
+                .Where(c => c.RevelationItemId == revelationItemId)
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+
+            foreach (var chunk in chunks)
+            {
+                chunk.ArchivalDecisionId = archivalDecisionId;
+            }
+
+            _db.Chunks.UpdateRange(chunks); // Mark all for update
             await _db.SaveChangesAsync(ct).ConfigureAwait(false);
         }
         

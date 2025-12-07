@@ -140,7 +140,6 @@ namespace SovereignWorkshop.Librarian.Services
         }
 
         public async Task<DecisionResult> EvaluateAsync(Guid revelationItemId, string contextText,
-            Guid? chunkId = null,
             CancellationToken cancellationToken = default)
         {
             var result = new DecisionResult
@@ -241,27 +240,6 @@ namespace SovereignWorkshop.Librarian.Services
             // Build a richer context using canonical + top neighbors from Chroma (if available).
             var neighborsBuilder = new StringBuilder();
             neighborsBuilder.AppendLine("Nearby existing contexts (from vector DB):");
-
-            // If a specific chunkId was provided, prefer its collectionName and text for neighbor lookup/context
-            if (chunkId.HasValue)
-            {
-                try
-                {
-                    var chunk = await _repo.GetChunkAsync(chunkId.Value, cancellationToken).ConfigureAwait(false);
-                    if (chunk != null)
-                    {
-                        if (!string.IsNullOrWhiteSpace(chunk.CollectionName))
-                            collectionName = chunk.CollectionName;
-                        // Use chunk text as the most-relevant canonical snippet for neighbor-query/prompt
-                        if (!string.IsNullOrWhiteSpace(chunk.Text))
-                            canonical = chunk.Text;
-                    }
-                }
-                catch (Exception exChunk)
-                {
-                    _logger.LogDebug(exChunk, "LibrarianDecisionService: failed to load chunk {ChunkId}", chunkId);
-                }
-            }
 
             try
             {
@@ -418,7 +396,6 @@ namespace SovereignWorkshop.Librarian.Services
                 var decision = new ArchivalDecision
                 {
                     Id = Guid.NewGuid(),
-                    ChunkId = chunkId, // optionally set if caller provided a chunk id
                     RevelationItemId = revelationItemId,
                     Decision = result.Action.ToString(), // map to ArchivalDecision.Decision
                     Reason = string.IsNullOrWhiteSpace(result.Reasoning)
@@ -438,42 +415,17 @@ namespace SovereignWorkshop.Librarian.Services
                 _db.ArchivalDecisions.Add(decision);
                 await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-                // Link persisted decision to existing chunks for this revelation by setting ArchivalDecisionId.
-                // If a specific chunkId was provided, prefer updating only that chunk; otherwise update all chunks for the revelation.
+                // Link the decision to ALL chunks belonging to this revelation (use repository helper).
                 try
                 {
-                    if (chunkId.HasValue)
-                    {
-                        var chunk = await _db.Chunks.FindAsync(new object[] { chunkId.Value }, cancellationToken)
-                            .ConfigureAwait(false);
-                        if (chunk != null)
-                        {
-                            chunk.ArchivalDecisionId = decision.Id;
-                            _db.Chunks.Update(chunk);
-                        }
-                    }
-                    else
-                    {
-                        var chunks = await _db.Chunks.Where(c => c.RevelationItemId == revelationItemId)
-                            .ToListAsync(cancellationToken).ConfigureAwait(false);
-                        if (chunks != null && chunks.Count > 0)
-                        {
-                            foreach (var c in chunks)
-                            {
-                                c.ArchivalDecisionId = decision.Id;
-                            }
-
-                            _db.Chunks.UpdateRange(chunks);
-                        }
-                    }
-
-                    await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                    await _repo.UpdateChunksArchivalDecisionIdAsync(revelationItemId, decision.Id, cancellationToken)
+                        .ConfigureAwait(false);
                 }
                 catch (Exception exLink)
                 {
                     _logger.LogError(exLink,
-                        "LibrarianDecisionService: failed to link ArchivalDecision {DecisionId} to chunks for RevelationItem {Id}",
-                        decision.Id, revelationItemId);
+                        "LibrarianDecisionService: failed to update Chunk.ArchivalDecisionId for RevelationItem {RevId} with Decision {DecisionId}",
+                        revelationItemId, decision.Id);
                 }
             }
             catch (Exception ex)

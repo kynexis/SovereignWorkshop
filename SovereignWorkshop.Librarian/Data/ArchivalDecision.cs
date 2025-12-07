@@ -7,9 +7,6 @@ namespace SovereignWorkshop.Librarian.Data
     {
         [Key] public Guid Id { get; set; }
 
-        // The chunk this decision primarily concerns (nullable if decision is broader)
-        public Guid? ChunkId { get; set; }
-
         // The revelation item (optional)
         public Guid? RevelationItemId { get; set; }
 

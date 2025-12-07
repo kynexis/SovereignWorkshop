@@ -68,7 +68,7 @@ builder.Services.AddSingleton<IChunker>(sp =>
         new ChunkerOptions
         {
             MinChunkChars = 200,
-            MaxChunkChars = 6000
+            MaxChunkChars = 4000
         }));
 
 // Register the shared intake queue as a singleton so controller, service and background worker share it.

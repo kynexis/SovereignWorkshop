@@ -3,7 +3,6 @@ namespace SovereignWorkshop.Core.Models.Librarian;
 public class ArchivalDecisionDto
 {
     public Guid Id { get; set; }
-    public Guid? ChunkId { get; set; }
     public Guid? RevelationItemId { get; set; }
     public string Decision { get; set; } = string.Empty;
     public string? Reason { get; set; }
