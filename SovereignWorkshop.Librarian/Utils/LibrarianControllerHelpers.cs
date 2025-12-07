@@ -1,0 +1,345 @@
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.Mvc;
+using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Core.Models.Librarian;
+using SovereignWorkshop.Librarian.Controllers;
+using SovereignWorkshop.Librarian.Data;
+using SovereignWorkshop.Librarian.Repositories;
+using SovereignWorkshop.Librarian.Services;
+
+namespace SovereignWorkshop.Librarian.Utils;
+
+public class LibrarianControllerHelpers
+{
+    private readonly LibrarianDbContext _db;
+    private readonly LibrarianRepository _repo;
+    private readonly IBackgroundTaskQueue _bgQueue;
+    private readonly ILogger<LibrarianController> _logger;
+    
+    public LibrarianControllerHelpers(LibrarianDbContext db, LibrarianRepository repo, IBackgroundTaskQueue bgQueue, ILogger<LibrarianController> logger)
+    {
+        _db = db;
+        _repo = repo;
+        _bgQueue = bgQueue;
+        _logger = logger;
+    }
+    
+    public record HelperResult(int StatusCode, object Body);
+
+    // Helper: create a deterministic GUID from a string input (use SHA256 and first 16 bytes).
+    // This makes Chunk.Id stable for the same canonical text, improving idempotency across re-sends.
+    public static Guid CreateDeterministicGuid(string input)
+    {
+        if (string.IsNullOrEmpty(input)) return Guid.NewGuid();
+        var bytes = System.Text.Encoding.UTF8.GetBytes(input);
+        using var sha = System.Security.Cryptography.SHA256.Create();
+        var hash = sha.ComputeHash(bytes);
+        // take first 16 bytes of hash to construct a GUID
+        var guidBytes = new byte[16];
+        Array.Copy(hash, 0, guidBytes, 0, 16);
+        return new Guid(guidBytes);
+    }
+    // Helper: create a deterministic SHA256 hash string from input.
+    // Used for the SourceHash field for integrity checking.
+    public static string CreateSha256HashString(string input)
+    {
+        if (string.IsNullOrEmpty(input)) return string.Empty;
+        var bytes = System.Text.Encoding.UTF8.GetBytes(input);
+        using var sha = System.Security.Cryptography.SHA256.Create();
+        var hashBytes = sha.ComputeHash(bytes);
+        return BitConverter.ToString(hashBytes).Replace("-", string.Empty).ToLowerInvariant();
+    }
+    
+    // Helper: build a concise title from a block of text/markdown.
+    // Prefer a Markdown heading if present, otherwise the first non-empty line; fallback to a trimmed substring.
+    private static string MakeTitleFromText(string text, int maxLen = 120)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return "Untitled";
+
+        var lines = text.Split(new[] { '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)
+            .Select(l => l.Trim())
+            .Where(l => !string.IsNullOrWhiteSpace(l))
+            .ToArray();
+
+        if (lines.Length == 0) return "Untitled";
+
+        // Prefer a heading line (#, ##, ###...)
+        var heading = lines.FirstOrDefault(l => l.StartsWith("#"));
+        var candidate = heading ?? lines[0];
+
+        // Remove leading markdown heading markers if present
+        candidate = Regex.Replace(candidate, @"^\s*#+\s*", string.Empty).Trim();
+
+        if (candidate.Length <= maxLen) return candidate;
+
+        var trimmed = candidate.Substring(0, maxLen);
+        var lastSpace = trimmed.LastIndexOf(' ');
+        if (lastSpace > 0) trimmed = trimmed.Substring(0, lastSpace);
+        return trimmed + "...";
+    }
+
+    /// <summary>
+    /// Processes a structured intake of book data, handles the normalization of inputs,
+    /// and enqueues background tasks for further processing. Updates or creates resources in the database accordingly.
+    /// </summary>
+    /// <param name="data">The data transfer object representing the structure of the book and its parts.</param>
+    /// <param name="sourceId">An optional identifier of the source from which the data originates.</param>
+    /// <param name="collectionName">An optional name of the collection where the book data will be categorized.</param>
+    /// <param name="db">The database context instance for interacting with the database.</param>
+    /// <param name="repo">The repository instance to query or persist book-related entities.</param>
+    /// <param name="bgQueue">The background task queue used to enqueue long-running tasks.</param>
+    /// <param name="logger">The logger instance for logging operational information and errors.</param>
+    /// <param name="service">The librarian service used for business logic or additional processing needs.</param>
+    /// <param name="ct">The cancellation token to propagate notifications that the operation should be canceled.</param>
+    /// <returns>A result containing the HTTP status code and associated response data as a body object.</returns>
+    public static async Task<HelperResult> ProcessStructuredIntakeAsync(GenesisBookDto data, string? sourceId,
+            string? collectionName, LibrarianDbContext db, LibrarianRepository repo, IBackgroundTaskQueue bgQueue,
+            ILogger<LibrarianController> logger, ILibrarianService service, CancellationToken ct)
+    {
+            // Normalize collection name fallback (use provided hint or sensible default).
+            var collectionNameFinal = string.IsNullOrWhiteSpace(collectionName)
+                ? "Genesis-Memory-Core"
+                : collectionName.Trim();
+
+            // A. Find/Create Book
+            var book = await repo.GetOrCreateBookByTitleAsync(data.BookTitle, ct);
+            if (!string.IsNullOrWhiteSpace(data.BookPreamble))
+            {
+                book.Preamble = data.BookPreamble;
+                db.Books.Update(book);
+            }
+
+            var createdIds = new List<Guid>();
+
+            // B. Iterate Parts
+            foreach (var partDto in data.Parts)
+            {
+                var part = await repo.GetOrCreatePartAsync(book.Id, partDto.PartTitle, ct);
+                if (!string.IsNullOrWhiteSpace(partDto.PartPreamble))
+                {
+                    part.Preamble = partDto.PartPreamble;
+                    db.Parts.Update(part);
+                }
+
+                // C. Iterate Sections (Revelations)
+                foreach (var sect in partDto.Sections)
+                {
+                    var canonicalText =
+                        $"Book: {book.Title}\nPart: {part.Title}\n\n## {sect.Title}\n* **Artifact:** {sect.Artifact}\n* **Revelation:** {sect.Revelation}";
+
+                    var rev = new RevelationItem
+                    {
+                        PartId = part.Id,
+                        Title = sect.Title,
+                        RoleHint = "Weaver-JSON",
+                        CanonicalText = canonicalText
+                    };
+
+                    db.RevelationItems.Add(rev);
+                    await db.SaveChangesAsync(ct); // Save to get ID
+
+                    var chunk = new Chunk
+                    {
+                        Id = LibrarianControllerHelpers.CreateDeterministicGuid(collectionNameFinal + canonicalText +
+                                                     $"|book:{book.Id}|part:{part.Id}"),
+                        RevelationItemId = rev.Id,
+                        PartId = part.Id,
+                        BookId = book.Id,
+                        CollectionName = collectionNameFinal,
+                        ChunkType = "Revelation",
+                        Text = canonicalText,
+                        Title = sect.Title,
+                        SourceHash = LibrarianControllerHelpers.CreateSha256HashString(canonicalText),
+                        CreatedUtc = DateTime.UtcNow,
+                        UpdatedUtc = DateTime.UtcNow
+                    };
+
+                    var existingChunk = await db.Chunks.FindAsync(new object[] { chunk.Id }, ct).ConfigureAwait(false);
+                    if (existingChunk == null)
+                    {
+                        db.Chunks.Add(chunk);
+                    }
+                    else
+                    {
+                        existingChunk.RevelationItemId = chunk.RevelationItemId;
+                        existingChunk.PartId = chunk.PartId;
+                        existingChunk.BookId = chunk.BookId;
+                        existingChunk.CollectionName = chunk.CollectionName;
+                        existingChunk.ChunkType = chunk.ChunkType;
+                        existingChunk.SequenceInParent = chunk.SequenceInParent;
+                        existingChunk.Text = chunk.Text;
+                        existingChunk.Title = chunk.Title;
+                        existingChunk.SourceHash = chunk.SourceHash;
+                        existingChunk.Version = chunk.Version;
+                        existingChunk.UpdatedUtc = DateTime.UtcNow;
+                    }
+
+                    await db.SaveChangesAsync(ct).ConfigureAwait(false);
+
+                    if (!createdIds.Contains(rev.Id))
+                    {
+                        createdIds.Add(rev.Id);
+                    }
+                }
+            }
+
+            try
+            {
+                if (createdIds.Count > 0)
+                {
+                    var idsSnapshot = createdIds.ToList();
+                    await bgQueue.EnqueueScopedAsync(async (sp, token) =>
+                    {
+                        try
+                        {
+                            var scopedService = sp.GetRequiredService<ILibrarianService>();
+                            logger.LogInformation(
+                                "ProcessStructuredIntakeAsync: starting background processing for collection {Collection}",
+                                collectionName);
+                            if (idsSnapshot.Count > 0)
+                            {
+                                logger.LogInformation(
+                                    "ProcessStructuredIntakeAsync: evaluating Layer1 for {Count} created revelations",
+                                    idsSnapshot.Count);
+                                await scopedService
+                                    .EvaluateLayer1ForRevelationsAsync(idsSnapshot, collectionName, token)
+                                    .ConfigureAwait(false);
+                                logger.LogInformation(
+                                    "ProcessStructuredIntakeAsync: completed Layer1 evaluation for created revelations");
+                            }
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            logger.LogInformation(
+                                "ProcessStructuredIntakeAsync: background processing cancelled for collection {Collection}",
+                                collectionName);
+                        }
+                        catch (Exception exBg)
+                        {
+                            logger.LogError(exBg,
+                                "ProcessStructuredIntakeAsync: background Layer1 evaluation failed for collection {Collection}",
+                                collectionName);
+                        }
+                    }).ConfigureAwait(false);
+                }
+                else
+                {
+                    logger.LogDebug(
+                        "ProcessStructuredIntakeAsync: no new revelations created; skipping background processing for collection {Collection}",
+                        collectionNameFinal);
+                }
+
+                logger.LogInformation(
+                    "ProcessStructuredIntakeAsync: queued processing for collection {Collection}",
+                    collectionNameFinal);
+            }
+            catch (Exception exEnqueue)
+            {
+                logger.LogError(exEnqueue,
+                    "ProcessStructuredIntakeAsync: failed to enqueue processing for collection {Collection}",
+                    collectionNameFinal);
+                // proceed — we'll still return Accepted; embeddings can be retried via admin endpoints if needed
+            }
+
+            var body = new { message = "Structured intake processed", createdCount = createdIds.Count, book = book.Title };
+            return new HelperResult(202, body);
+        }
+
+    /// <summary>
+    /// Processes a flat intake request by ensuring data normalization, creating or updating relevant resources,
+    /// and enqueuing the task for background processing. Associates the data with a book and its part according to
+    /// the provided request details.
+    /// </summary>
+    /// <param name="request">The intake request containing summary, source ID, and collection information.</param>
+    /// <param name="intakeThoughts">Optional feedback or notes accompanying the intake request.</param>
+    /// <param name="db">The database context instance to interact with the application's database.</param>
+    /// <param name="repo">The repository instance used for querying and persisting book-related data.</param>
+    /// <param name="bgQueue">The background task queue for enqueuing asynchronous processing tasks.</param>
+    /// <param name="logger">The logger instance for capturing logs and errors during the operation.</param>
+    /// <param name="service">The librarian service responsible for handling business logic related to intake requests.</param>
+    /// <param name="cancellationToken">The cancellation token to handle operation cancellation requests.</param>
+    /// <returns>A result object containing the HTTP status code and the response body, which includes the unique identifier of the processed data.</returns>
+    public static async Task<HelperResult> ProcessFlatIntakeAsync(IntakeRequest request, string? intakeThoughts,
+        LibrarianDbContext db, LibrarianRepository repo, IBackgroundTaskQueue bgQueue,
+        ILogger<LibrarianController> logger, ILibrarianService service, CancellationToken cancellationToken)
+    {
+        if (request == null || (string.IsNullOrWhiteSpace(request.SummaryCandidate) &&
+                                string.IsNullOrWhiteSpace(request.SourceId)))
+        {
+            return new HelperResult(400, "Either SummaryCandidate or SourceId is required.");
+        }
+
+        var bookTitle = string.IsNullOrWhiteSpace(request.CollectionName)
+            ? "Uncategorized"
+            : request.CollectionName!.Trim();
+        var collectionNameFinal = string.IsNullOrWhiteSpace(request.CollectionName)
+            ? "Genesis-Memory-Core"
+            : request.CollectionName!.Trim();
+
+        var book = await repo.GetOrCreateBookByTitleAsync(bookTitle, cancellationToken).ConfigureAwait(false);
+        var part = await repo.GetOrCreatePartAsync(book.Id, "Imported", cancellationToken).ConfigureAwait(false);
+
+        RevelationItem? existing = null;
+        if (!string.IsNullOrWhiteSpace(request.SourceId) && Guid.TryParse(request.SourceId, out var srcGuid))
+        {
+            existing = await repo.GetRevelationItemAsync(srcGuid, cancellationToken).ConfigureAwait(false);
+        }
+
+        RevelationItem rev;
+        var canonical = $"Book: {book.Title}\nPart: {part.Title}\n\n{request.SummaryCandidate ?? string.Empty}";
+
+        if (existing != null)
+        {
+            rev = existing;
+            if (string.IsNullOrWhiteSpace(rev.CanonicalText) &&
+                !string.IsNullOrWhiteSpace(request.SummaryCandidate))
+            {
+                rev.CanonicalText = canonical;
+                db.RevelationItems.Update(rev);
+                await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+        else
+        {
+            var title = MakeTitleFromText(request.SummaryCandidate ?? string.Empty);
+            rev = new RevelationItem
+            {
+                PartId = part.Id,
+                Title = title,
+                RoleHint = null,
+                CanonicalText = canonical
+            };
+            db.RevelationItems.Add(rev);
+            await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+        }
+
+        request.SourceId = rev.Id.ToString();
+
+        if (!string.IsNullOrWhiteSpace(intakeThoughts))
+        {
+            var thoughtKey = "\"initialThoughts\": " +
+                             System.Text.Json.JsonSerializer.Serialize(intakeThoughts.Trim());
+
+            if (string.IsNullOrWhiteSpace(request.MetadataJson) || request.MetadataJson.Trim() == "{}")
+            {
+                request.MetadataJson = "{" + thoughtKey + "}";
+            }
+            else
+            {
+                var trimmedMetadata = request.MetadataJson.Trim().TrimEnd('}');
+                request.MetadataJson = trimmedMetadata + (trimmedMetadata.EndsWith('{') ? string.Empty : ",") +
+                                       thoughtKey + "}";
+            }
+        }
+
+        request.CollectionName = collectionNameFinal;
+
+        // Enqueue using the passed-in service (the controller will provide ILibrarianService when calling this helper)
+        await service.EnqueueIntakeAsync(request, cancellationToken).ConfigureAwait(false);
+
+        var body = new { id = rev.Id };
+        return new HelperResult(202, body);
+    }
+
+        
+}
