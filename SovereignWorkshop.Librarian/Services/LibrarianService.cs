@@ -544,8 +544,6 @@ namespace SovereignWorkshop.Librarian.Services
                                             var ad = new ArchivalDecision
                                             {
                                                 Id = Guid.NewGuid(),
-                                                // prefer the first existing chunk id for this revelation (may be null) preferredChunkId?
-                                                ChunkId = preferredChunkId,
                                                 RevelationItemId = rev.Id,
                                                 Decision = "Reject",
                                                 Reason = $"Layer1 duplicate (maxRelevance={maxRel:F3})",
@@ -581,7 +579,6 @@ namespace SovereignWorkshop.Librarian.Services
                                             var ad = new ArchivalDecision
                                             {
                                                 Id = Guid.NewGuid(),
-                                                ChunkId = preferredChunkId,
                                                 RevelationItemId = rev.Id,
                                                 Decision = "Accept",
                                                 Reason = $"Layer1 auto-accept (maxRelevance={maxRel:F3})",
@@ -633,30 +630,19 @@ namespace SovereignWorkshop.Librarian.Services
                                         // Use repository to read existing decisions (GetRevelationItemAsync includes Decisions navigation).
                                         var revWithDecisions = await _repo
                                             .GetRevelationItemAsync(rev.Id, cancellationToken).ConfigureAwait(false);
-                                        
-                                        var alreadyHasDecision = false;
-                                        if (revWithDecisions?.Decisions != null && revWithDecisions.Decisions.Any())
-                                        {
-                                            // If any decision exists for the same chunk (when we have preferredChunkId) or any decision for the revelation, skip enqueue.
-                                            if (preferredChunkId.HasValue &&
-                                                revWithDecisions.Decisions.Any(d =>
-                                                    d.ChunkId == preferredChunkId.Value))
-                                            {
-                                                alreadyHasDecision = true;
-                                            }
-                                            else if (!preferredChunkId.HasValue && revWithDecisions.Decisions.Any())
-                                            {
-                                                alreadyHasDecision = true;
-                                            }
-                                        }
+
+                                        var alreadyHasDecision = revWithDecisions?.Decisions != null &&
+                                                                 revWithDecisions.Decisions.Any();
 
                                         if (!alreadyHasDecision)
                                         {
+                                            // DecisionRequest no longer includes a preferredChunkId parameter.
                                             var dr = new DecisionRequest(rev.Id, rev.CanonicalText ?? string.Empty,
-                                                targetCollectionName, preferredChunkId);
+                                                targetCollectionName);
                                             await _decisionQueue.Writer.WriteAsync(dr, cancellationToken)
                                                 .ConfigureAwait(false);
                                         }
+
 
                                         RecordIntakeDecision(
                                             $"Layer1 (existing chunks) enqueued Layer2 decision for RevelationItem {rev.Id} (maxRel={maxRel:F3})");
@@ -788,7 +774,6 @@ namespace SovereignWorkshop.Librarian.Services
                                                 var ad = new ArchivalDecision
                                                 {
                                                     Id = Guid.NewGuid(),
-                                                    ChunkId = preferredChunkId,
                                                     RevelationItemId = rev.Id,
                                                     Decision = "Accept",
                                                     Reason = $"Layer1 auto-accept (maxRelevance={maxRel:F3})",
@@ -803,6 +788,8 @@ namespace SovereignWorkshop.Librarian.Services
                                                 };
                                                 await _repo.AddArchivalDecisionAsync(ad, cancellationToken)
                                                     .ConfigureAwait(false);
+                                                // Link ALL associated chunks to this decision ID.
+                                                await _repo.UpdateChunksArchivalDecisionIdAsync(rev.Id, ad.Id, cancellationToken).ConfigureAwait(false);
                                             }
                                             catch (Exception exAd)
                                             {
@@ -839,21 +826,13 @@ namespace SovereignWorkshop.Librarian.Services
                                                 .GetRevelationItemAsync(rev.Id, cancellationToken)
                                                 .ConfigureAwait(false);
 
-                                            var alreadyHasDecision = false;
-                                            if (revWithDecisions?.Decisions != null && revWithDecisions.Decisions.Any())
-                                            {
-                                                if (preferredChunkId.HasValue &&
-                                                    revWithDecisions.Decisions.Any(d =>
-                                                        d.ChunkId == preferredChunkId.Value))
-                                                    alreadyHasDecision = true;
-                                                else if (!preferredChunkId.HasValue && revWithDecisions.Decisions.Any())
-                                                    alreadyHasDecision = true;
-                                            }
+                                            var alreadyHasDecision = revWithDecisions?.Decisions != null &&
+                                                                     revWithDecisions.Decisions.Any();
 
                                             if (!alreadyHasDecision)
                                             {
                                                 var dr = new DecisionRequest(rev.Id, rev.CanonicalText ?? string.Empty,
-                                                    targetCollectionName, preferredChunkId);
+                                                    targetCollectionName);
                                                 await _decisionQueue.Writer.WriteAsync(dr, cancellationToken)
                                                     .ConfigureAwait(false);
                                             }
@@ -1123,6 +1102,7 @@ namespace SovereignWorkshop.Librarian.Services
                                             Text = canonicalText ?? string.Empty,
                                             Title = (rev?.Title ?? "Imported")?.Substring(0,
                                                 Math.Min(120, rev?.Title?.Length ?? 0)),
+                                            SourceHash = ComputeSourceHash(canonicalText ?? string.Empty),
                                             CreatedUtc = DateTime.UtcNow,
                                             UpdatedUtc = DateTime.UtcNow,
                                             Version = 1
@@ -1136,11 +1116,14 @@ namespace SovereignWorkshop.Librarian.Services
                                         {
                                             // Mark that a chunk row exists so later upsert logic won't create duplicates
                                             chunksUpserted = true;
+                                            // make chunkDetId available to downstream archival decision creation
+                                            id = chunkDetId.ToString();
                                         }
                                     }
                                     else
                                     {
                                         chunksUpserted = true;
+                                        id = existingChunk.Id.ToString();
                                     }
                                 }
                                 catch (Exception exChunkCreate)
@@ -1166,7 +1149,6 @@ namespace SovereignWorkshop.Librarian.Services
                                     var ad = new ArchivalDecision
                                     {
                                         Id = Guid.NewGuid(),
-                                        ChunkId = null,
                                         RevelationItemId = revIdForAd,
                                         Decision = "Accept",
                                         Reason = $"Layer1 auto-accept (maxRelevance={maxRelevance:F3})",
@@ -1239,6 +1221,15 @@ namespace SovereignWorkshop.Librarian.Services
                     // continue processing subsequent items
                 }
             }
+        }
+        
+        private static string ComputeSourceHash(string text)
+        {
+            if (string.IsNullOrEmpty(text)) return string.Empty;
+            using var sha = System.Security.Cryptography.SHA256.Create();
+            var bytes = System.Text.Encoding.UTF8.GetBytes(text);
+            var hash = sha.ComputeHash(bytes);
+            return BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
         }
 
         // Bulk embed all chunks for a collection using DB paging and embedding batches.
@@ -1322,10 +1313,11 @@ namespace SovereignWorkshop.Librarian.Services
             Array.Copy(hash, 0, guidBytes, 0, 16);
             return new Guid(guidBytes);
         }
-        
+
         // Evaluate Layer1 logic for a list of created RevelationItem IDs after their chunks have been embedded.
         // This mirrors the Layer1 checks performed in ProcessQueueAsync so decisions remain consistent.
-        public async Task EvaluateLayer1ForRevelationsAsync(IEnumerable<Guid> revelationIds, string collectionName, CancellationToken cancellationToken = default)
+        public async Task EvaluateLayer1ForRevelationsAsync(IEnumerable<Guid> revelationIds, string collectionName,
+            CancellationToken cancellationToken = default)
         {
             if (revelationIds == null) return;
             var ids = revelationIds.ToList();
@@ -1340,7 +1332,8 @@ namespace SovereignWorkshop.Librarian.Services
                     var rev = await _repo.GetRevelationItemAsync(revId, cancellationToken).ConfigureAwait(false);
                     if (rev == null)
                     {
-                        _logger.LogDebug("EvaluateLayer1ForRevelationsAsync: RevelationItem {Id} not found; skipping.", revId);
+                        _logger.LogDebug("EvaluateLayer1ForRevelationsAsync: RevelationItem {Id} not found; skipping.",
+                            revId);
                         continue;
                     }
 
@@ -1348,7 +1341,9 @@ namespace SovereignWorkshop.Librarian.Services
                     var targetCollectionName = collectionName ?? _defaultCollectionName;
 
                     // Generate a query embedding for canonical text
-                    var emb = await _embeddingProvider.GenerateEmbeddingsAsync(new[] { canonicalText }, EmbeddingType.Query, cancellationToken).ConfigureAwait(false);
+                    var emb = await _embeddingProvider
+                        .GenerateEmbeddingsAsync(new[] { canonicalText }, EmbeddingType.Query, cancellationToken)
+                        .ConfigureAwait(false);
                     var qvec = emb?.FirstOrDefault().ToArray() ?? Array.Empty<float>();
                     double maxRel = 0.0;
 
@@ -1356,11 +1351,15 @@ namespace SovereignWorkshop.Librarian.Services
                     {
                         try
                         {
-                            var chromaColl = await _chroma.GetOrCreateCollectionAsync(targetCollectionName, cancellationToken).ConfigureAwait(false);
+                            var chromaColl = await _chroma
+                                .GetOrCreateCollectionAsync(targetCollectionName, cancellationToken)
+                                .ConfigureAwait(false);
                             var collectionId = chromaColl?.Id;
                             if (!string.IsNullOrWhiteSpace(collectionId))
                             {
-                                var qres = await _chroma.QueryEmbeddingsAsync(collectionId, qvec, _queryTopK, null, cancellationToken).ConfigureAwait(false);
+                                var qres = await _chroma
+                                    .QueryEmbeddingsAsync(collectionId, qvec, _queryTopK, null, cancellationToken)
+                                    .ConfigureAwait(false);
                                 if (qres?.Distances != null && qres.Distances.Count > 0 && qres.Distances[0].Count > 0)
                                 {
                                     var dists = qres.Distances[0].ToArray();
@@ -1374,13 +1373,16 @@ namespace SovereignWorkshop.Librarian.Services
                                     {
                                         relevances = dists.Select(d => 1.0 - (double)d).ToArray();
                                     }
+
                                     maxRel = relevances.Length > 0 ? relevances.Max() : 0.0;
                                 }
                             }
                         }
                         catch (Exception qex)
                         {
-                            _logger.LogDebug(qex, "EvaluateLayer1ForRevelationsAsync: Chroma query failed for RevelationItem {Id}", revId);
+                            _logger.LogDebug(qex,
+                                "EvaluateLayer1ForRevelationsAsync: Chroma query failed for RevelationItem {Id}",
+                                revId);
                             maxRel = -1.0;
                         }
                     }
@@ -1389,7 +1391,8 @@ namespace SovereignWorkshop.Librarian.Services
 
                     if (maxRel >= threshold)
                     {
-                        var skipMsg = $"Layer1 skip (post-seed): RevelationItem {revId} appears duplicate in collection {targetCollectionName} (maxRel={maxRel:F3})";
+                        var skipMsg =
+                            $"Layer1 skip (post-seed): RevelationItem {revId} appears duplicate in collection {targetCollectionName} (maxRel={maxRel:F3})";
                         _logger.LogInformation(skipMsg);
                         RecordIntakeDecision(skipMsg);
 
@@ -1399,7 +1402,6 @@ namespace SovereignWorkshop.Librarian.Services
                             var ad = new ArchivalDecision
                             {
                                 Id = Guid.NewGuid(),
-                                ChunkId = null,
                                 RevelationItemId = revId,
                                 Decision = "Reject",
                                 Reason = $"Layer1 duplicate (maxRelevance={maxRel:F3})",
@@ -1412,15 +1414,26 @@ namespace SovereignWorkshop.Librarian.Services
                                 ReviewedBy = "Layer1"
                             };
                             await _repo.AddArchivalDecisionAsync(ad, cancellationToken).ConfigureAwait(false);
+                            
+                            try
+                            {
+                                await _repo.UpdateChunksArchivalDecisionIdAsync(revId, ad.Id, cancellationToken).ConfigureAwait(false);
+                            }
+                            catch (Exception exUpdate)
+                            {
+                                _logger.LogError(exUpdate, "Failed to update Chunk.ArchivalDecisionId for Rejected Revelation {RevId}", revId);
+                            }
                         }
                         catch (Exception exAd)
                         {
-                            _logger.LogDebug(exAd, "EvaluateLayer1ForRevelationsAsync: failed to persist Layer1 reject for {Id}", revId);
+                            _logger.LogDebug(exAd,
+                                "EvaluateLayer1ForRevelationsAsync: failed to persist Layer1 reject for {Id}", revId);
                         }
                     }
                     else if (maxRel <= _autoAcceptThreshold)
                     {
-                        var autoMsg = $"Layer1 auto-accept (post-seed): RevelationItem {revId} novel (maxRel={maxRel:F3}) => upsert.";
+                        var autoMsg =
+                            $"Layer1 auto-accept (post-seed): RevelationItem {revId} novel (maxRel={maxRel:F3}) => upsert.";
                         _logger.LogInformation(autoMsg);
                         RecordIntakeDecision(autoMsg);
 
@@ -1430,7 +1443,6 @@ namespace SovereignWorkshop.Librarian.Services
                             var ad = new ArchivalDecision
                             {
                                 Id = Guid.NewGuid(),
-                                ChunkId = null,
                                 RevelationItemId = revId,
                                 Decision = "Accept",
                                 Reason = $"Layer1 auto-accept (maxRelevance={maxRel:F3})",
@@ -1443,16 +1455,27 @@ namespace SovereignWorkshop.Librarian.Services
                                 ReviewedBy = "Layer1"
                             };
                             await _repo.AddArchivalDecisionAsync(ad, cancellationToken).ConfigureAwait(false);
+                            
+                            try
+                            {
+                                await _repo.UpdateChunksArchivalDecisionIdAsync(revId, ad.Id, cancellationToken).ConfigureAwait(false);
+                            }
+                            catch (Exception exUpdate)
+                            {
+                                _logger.LogError(exUpdate, "Failed to update Chunk.ArchivalDecisionId for Rejected Revelation {RevId}", revId);
+                            }
                         }
                         catch (Exception exAd)
                         {
-                            _logger.LogDebug(exAd, "EvaluateLayer1ForRevelationsAsync: failed to persist Layer1 accept for {Id}", revId);
+                            _logger.LogDebug(exAd,
+                                "EvaluateLayer1ForRevelationsAsync: failed to persist Layer1 accept for {Id}", revId);
                         }
 
                         // Upsert the persisted chunk rows for this revelation into Chroma now.
                         try
                         {
-                            var chunks = await _repo.GetChunksForRevelationAsync(revId, cancellationToken).ConfigureAwait(false);
+                            var chunks = await _repo.GetChunksForRevelationAsync(revId, cancellationToken)
+                                .ConfigureAwait(false);
                             if (chunks != null && chunks.Count > 0)
                             {
                                 await UpsertChunksToChromaAsync(chunks, cancellationToken).ConfigureAwait(false);
@@ -1460,7 +1483,8 @@ namespace SovereignWorkshop.Librarian.Services
                         }
                         catch (Exception upEx)
                         {
-                            _logger.LogError(upEx, "EvaluateLayer1ForRevelationsAsync: failed to upsert chunks for {Id}", revId);
+                            _logger.LogError(upEx,
+                                "EvaluateLayer1ForRevelationsAsync: failed to upsert chunks for {Id}", revId);
                         }
                     }
                     else
@@ -1468,22 +1492,29 @@ namespace SovereignWorkshop.Librarian.Services
                         // middle band => enqueue Layer2 decision (same guard for existing decisions as in ProcessQueueAsync)
                         try
                         {
-                            var revWithDecisions = await _repo.GetRevelationItemAsync(revId, cancellationToken).ConfigureAwait(false);
-                            var alreadyHasDecision = revWithDecisions?.Decisions != null && revWithDecisions.Decisions.Any();
+                            var revWithDecisions = await _repo.GetRevelationItemAsync(revId, cancellationToken)
+                                .ConfigureAwait(false);
+                            var alreadyHasDecision =
+                                revWithDecisions?.Decisions != null && revWithDecisions.Decisions.Any();
                             if (!alreadyHasDecision)
                             {
-                                var dr = new DecisionRequest(revId, rev.CanonicalText ?? string.Empty, targetCollectionName);
+                                var dr = new DecisionRequest(revId, rev.CanonicalText ?? string.Empty,
+                                    targetCollectionName);
                                 await _decisionQueue.Writer.WriteAsync(dr, cancellationToken).ConfigureAwait(false);
-                                RecordIntakeDecision($"Layer1 (post-seed) enqueued Layer2 decision for RevelationItem {revId} (maxRel={maxRel:F3})");
+                                RecordIntakeDecision(
+                                    $"Layer1 (post-seed) enqueued Layer2 decision for RevelationItem {revId} (maxRel={maxRel:F3})");
                             }
                             else
                             {
-                                _logger.LogInformation("EvaluateLayer1ForRevelationsAsync: skipping enqueue for {Id} because decision already exists", revId);
+                                _logger.LogInformation(
+                                    "EvaluateLayer1ForRevelationsAsync: skipping enqueue for {Id} because decision already exists",
+                                    revId);
                             }
                         }
                         catch (Exception exEnq)
                         {
-                            _logger.LogError(exEnq, "EvaluateLayer1ForRevelationsAsync: failed to enqueue Layer2 for {Id}", revId);
+                            _logger.LogError(exEnq,
+                                "EvaluateLayer1ForRevelationsAsync: failed to enqueue Layer2 for {Id}", revId);
                         }
                     }
                 }

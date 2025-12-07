@@ -1,9 +1,15 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Infrastructure;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Librarian;
@@ -479,6 +485,7 @@ namespace SovereignWorkshop.Librarian.Controllers
                             SequenceInParent = cand.SequenceInParent,
                             Text = canonicalForChunk,
                             Title = cand.Title,
+                            // SourceHash provided by the IChunker is used here.
                             SourceHash = cand.SourceHash,
                             Version = 1,
                             CreatedUtc = DateTime.UtcNow,
@@ -531,14 +538,10 @@ namespace SovereignWorkshop.Librarian.Controllers
                     {
                         var scopedService = sp.GetRequiredService<ILibrarianService>();
                         _logger.LogInformation(
-                            "SeedFromFile: starting background batch embed for collection {Collection}",
+                            "SeedFromFile: starting background processing for collection {Collection}",
                             collectionName);
-                        // Ensure vectors exist before running Layer1 decisions
-                        await scopedService.BatchEmbedCollectionAsync(collectionName, token).ConfigureAwait(false);
-                        _logger.LogInformation(
-                            "SeedFromFile: completed background batch embed for collection {Collection}",
-                            collectionName);
-
+                        // IMPORTANT: Run Layer1 evaluation BEFORE embedding the newly-created chunks.
+                        // This prevents the candidate(s) from being visible in Chroma when Layer1 compares against existing content.
                         if (idsSnapshot.Count > 0)
                         {
                             _logger.LogInformation("SeedFromFile: evaluating Layer1 for {Count} seeded revelations",
@@ -547,24 +550,28 @@ namespace SovereignWorkshop.Librarian.Controllers
                                 .ConfigureAwait(false);
                             _logger.LogInformation("SeedFromFile: completed Layer1 evaluation for seeded revelations");
                         }
+
+                        // FIXED: Do NOT run BatchEmbedCollectionAsync here. 
+                        // EvaluateLayer1 handles upsert for Auto-Accepted items.
+                        // DecisionBackgroundWorker handles upsert for Layer2-Accepted items.
                     }
                     catch (OperationCanceledException)
                     {
                         _logger.LogInformation(
-                            "SeedFromFile: background batch embed cancelled for collection {Collection}",
+                            "SeedFromFile: background processing cancelled for collection {Collection}",
                             collectionName);
                     }
                     catch (Exception exBg)
                     {
                         _logger.LogError(exBg,
-                            "SeedFromFile: background batch embed / Layer1 evaluation failed for collection {Collection}",
+                            "SeedFromFile: background Layer1 evaluation failed for collection {Collection}",
                             collectionName);
                     }
                 }).ConfigureAwait(false);
             }
             catch (Exception exEnqueue)
             {
-                _logger.LogError(exEnqueue, "SeedFromFile: failed to enqueue batch embed for collection {Collection}",
+                _logger.LogError(exEnqueue, "SeedFromFile: failed to enqueue processing for collection {Collection}",
                     collectionName);
             }
 
@@ -669,7 +676,6 @@ namespace SovereignWorkshop.Librarian.Controllers
                 {
                     // Create the canonical text blob for this specific revelation.
                     // Include Book and Part headers so the stored canonical text matches the chunk text and is unambiguous.
-                    // This ensures RevelationItem.CanonicalText == Chunk.Text (as required).
                     var canonicalText =
                         $"Book: {book.Title}\nPart: {part.Title}\n\n## {sect.Title}\n* **Artifact:** {sect.Artifact}\n* **Revelation:** {sect.Revelation}";
 
@@ -688,7 +694,7 @@ namespace SovereignWorkshop.Librarian.Controllers
                     // D. Create the Search Chunk (Vital for RAG)
                     var chunk = new Chunk
                     {
-                        // Use deterministic GUID derived from canonical text so re-sends are idempotent
+                        // Use deterministic GUID for ID (robust idempotency)
                         Id = CreateDeterministicGuid(collectionNameFinal + canonicalText +
                                                      $"|book:{book.Id}|part:{part.Id}"),
                         RevelationItemId = rev.Id,
@@ -699,14 +705,15 @@ namespace SovereignWorkshop.Librarian.Controllers
                         ChunkType = "Revelation",
                         Text = canonicalText,
                         Title = sect.Title,
+                        // FIX: Calculate SourceHash to ensure the field is populated (for change tracking/integrity)
+                        SourceHash = CreateSha256HashString(canonicalText),
                         CreatedUtc = DateTime.UtcNow,
                         UpdatedUtc = DateTime.UtcNow
                     };
 
 
-                    // E. Insert chunk to Chroma/DB
-                    // Persist the chunk metadata to the relational DB only (do NOT upsert vectors to Chroma here).
-                    // This lets decision logic run first (querying Chroma *without* the candidate being present).
+                    // E. Insert chunk to DB
+                    // Persist the chunk metadata to the relational DB only.
                     var existingChunk = await _db.Chunks.FindAsync(new object[] { chunk.Id }, ct).ConfigureAwait(false);
                     if (existingChunk == null)
                     {
@@ -723,104 +730,80 @@ namespace SovereignWorkshop.Librarian.Controllers
                         existingChunk.SequenceInParent = chunk.SequenceInParent;
                         existingChunk.Text = chunk.Text;
                         existingChunk.Title = chunk.Title;
-                        existingChunk.SourceHash = chunk.SourceHash;
+                        existingChunk.SourceHash = chunk.SourceHash; // Update hash on re-intake
                         existingChunk.Version = chunk.Version;
                         existingChunk.UpdatedUtc = DateTime.UtcNow;
                     }
 
                     await _db.SaveChangesAsync(ct).ConfigureAwait(false);
 
-                    // persisted chunk metadata only; embedding/upsert will be done in a batch per-book later
-                    // (this keeps structured intake fast and avoids heavy synchronous embedding work here)
-
-                    // Enqueue intake for background processing so the Librarian pipeline will process this RevelationItem.
-                    // This mirrors the behavior used in other intake paths (flat/seed) and ensures Chunk embedding
-                    // and subsequent ArchivalDecision logic runs asynchronously.
                     if (!createdIds.Contains(rev.Id))
                     {
-                        // Track created revelation IDs for this structured intake run. We will run batch embedding once
-                        // and then evaluate Layer1 for each created revelation to decide whether to enqueue Layer2.
+                        // Track created revelation IDs for this structured intake run.
                         createdIds.Add(rev.Id);
                     }
                 }
             }
 
-            // After the whole book has been created/persisted, run a batched embed for the collection.
-            // This uses LibrarianService.BatchEmbedCollectionAsync which pages DB and upserts in batches.
+            // Schedule background batch-embed per collection (book) via injected IBackgroundTaskQueue to avoid blocking the request.
             try
             {
-                // Fire-and-wait the batch embed so we know vectors exist before returning (optional).
-                // enqueue a single BatchEmbedCollectionAsync per structured intake
-                try
+                if (createdIds.Count > 0)
                 {
-                    if (createdIds.Count > 0)
+                    // capture the collectionName createdIds in the closure and schedule a single worker job
+                    var idsSnapshot = createdIds.ToList(); // local copy
+                    await _bgQueue.EnqueueScopedAsync(async (sp, token) =>
                     {
-                        // capture the collectionName  createdIds in the closure and schedule a single worker job
-                        var idsSnapshot = createdIds.ToList(); // local copy
-                        await _bgQueue.EnqueueScopedAsync(async (sp, token) =>
+                        try
                         {
-                            try
+                            var scopedService = sp.GetRequiredService<ILibrarianService>();
+                            _logger.LogInformation(
+                                "ProcessStructuredIntakeAsync: starting background processing for collection {Collection}",
+                                collectionName);
+                            // IMPORTANT: Evaluate Layer1 before embedding newly-created chunks
+                            if (idsSnapshot.Count > 0)
                             {
-                                var scopedService = sp.GetRequiredService<ILibrarianService>();
                                 _logger.LogInformation(
-                                    "ProcessStructuredIntakeAsync: starting background batch embed for collection {Collection}",
-                                    collectionName);
-                                // Ensure vectors exist before running Layer1 decisions
-                                await scopedService.BatchEmbedCollectionAsync(collectionName, token)
+                                    "ProcessStructuredIntakeAsync: evaluating Layer1 for {Count} created revelations",
+                                    idsSnapshot.Count);
+                                await scopedService
+                                    .EvaluateLayer1ForRevelationsAsync(idsSnapshot, collectionName, token)
                                     .ConfigureAwait(false);
                                 _logger.LogInformation(
-                                    "ProcessStructuredIntakeAsync: completed background batch embed for collection {Collection}",
-                                    collectionName);
-
-                                // After embedding, evaluate Layer1 for each created RevelationItem and enqueue Layer2 only when Layer1 logic requires it.
-                                if (idsSnapshot.Count > 0)
-                                {
-                                    _logger.LogInformation(
-                                        "ProcessStructuredIntakeAsync: evaluating Layer1 for {Count} created revelations",
-                                        idsSnapshot.Count);
-                                    await scopedService
-                                        .EvaluateLayer1ForRevelationsAsync(idsSnapshot, collectionName, token)
-                                        .ConfigureAwait(false);
-                                    _logger.LogInformation(
-                                        "ProcessStructuredIntakeAsync: completed Layer1 evaluation for created revelations");
-                                }
+                                    "ProcessStructuredIntakeAsync: completed Layer1 evaluation for created revelations");
                             }
-                            catch (OperationCanceledException)
-                            {
-                                _logger.LogInformation(
-                                    "ProcessStructuredIntakeAsync: background batch embed cancelled for collection {Collection}",
-                                    collectionName);
-                            }
-                            catch (Exception exBg)
-                            {
-                                _logger.LogError(exBg,
-                                    "ProcessStructuredIntakeAsync: background batch embed / Layer1 evaluation failed for collection {Collection}",
-                                    collectionName);
-                            }
-                        }).ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        _logger.LogDebug(
-                            "ProcessStructuredIntakeAsync: no new revelations created; skipping background batch embed for collection {Collection}",
-                            collectionNameFinal);
-                    }
+                            // Upsertion (embedding) is now handled only inside EvaluateLayer1ForRevelationsAsync 
+                            // (for Auto-Accepted items) or by the DecisionBackgroundWorker (for Layer2 Accepted items).
+                        }
+                        catch (OperationCanceledException)
+                        {
+                            _logger.LogInformation(
+                                "ProcessStructuredIntakeAsync: background processing cancelled for collection {Collection}",
+                                collectionName);
+                        }
+                        catch (Exception exBg)
+                        {
+                            _logger.LogError(exBg,
+                                "ProcessStructuredIntakeAsync: background Layer1 evaluation failed for collection {Collection}",
+                                collectionName);
+                        }
+                    }).ConfigureAwait(false);
                 }
-                catch (Exception exEnqueue)
+                else
                 {
-                    _logger.LogError(exEnqueue,
-                        "ProcessStructuredIntakeAsync: failed to enqueue batch embed for collection {Collection}",
+                    _logger.LogDebug(
+                        "ProcessStructuredIntakeAsync: no new revelations created; skipping background processing for collection {Collection}",
                         collectionNameFinal);
                 }
 
                 _logger.LogInformation(
-                    "ProcessStructuredIntakeAsync: completed batch embedding for collection {Collection}",
+                    "ProcessStructuredIntakeAsync: queued processing for collection {Collection}",
                     collectionNameFinal);
             }
-            catch (Exception exBatch)
+            catch (Exception exEnqueue)
             {
-                _logger.LogError(exBatch,
-                    "ProcessStructuredIntakeAsync: batch embedding failed for collection {Collection}",
+                _logger.LogError(exEnqueue,
+                    "ProcessStructuredIntakeAsync: failed to enqueue processing for collection {Collection}",
                     collectionNameFinal);
                 // proceed — we still return Accepted; embeddings can be retried via admin endpoints if needed
             }
@@ -841,6 +824,17 @@ namespace SovereignWorkshop.Librarian.Controllers
             var guidBytes = new byte[16];
             Array.Copy(hash, 0, guidBytes, 0, 16);
             return new Guid(guidBytes);
+        }
+
+        // Helper: create a deterministic SHA256 hash string from input.
+        // Used for the SourceHash field for integrity checking.
+        private static string CreateSha256HashString(string input)
+        {
+            if (string.IsNullOrEmpty(input)) return string.Empty;
+            var bytes = System.Text.Encoding.UTF8.GetBytes(input);
+            using var sha = System.Security.Cryptography.SHA256.Create();
+            var hashBytes = sha.ComputeHash(bytes);
+            return BitConverter.ToString(hashBytes).Replace("-", string.Empty).ToLowerInvariant();
         }
 
         private async Task<IActionResult> ProcessFlatIntakeAsync(IntakeRequest request, string? intakeThoughts,
@@ -873,6 +867,8 @@ namespace SovereignWorkshop.Librarian.Controllers
             }
 
             RevelationItem rev;
+            var canonical = $"Book: {book.Title}\nPart: {part.Title}\n\n{request.SummaryCandidate ?? string.Empty}";
+
             if (existing != null)
             {
                 rev = existing;
@@ -881,7 +877,7 @@ namespace SovereignWorkshop.Librarian.Controllers
                     !string.IsNullOrWhiteSpace(request.SummaryCandidate))
                 {
                     // Prepend Book/Part headers to canonical text to ensure consistency with chunk text.
-                    rev.CanonicalText = $"Book: {book.Title}\nPart: {part.Title}\n\n{request.SummaryCandidate}";
+                    rev.CanonicalText = canonical;
                     _db.RevelationItems.Update(rev);
                     await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
                 }
@@ -891,7 +887,6 @@ namespace SovereignWorkshop.Librarian.Controllers
                 // create new RevelationItem
                 var title = MakeTitleFromText(request.SummaryCandidate ?? string.Empty);
                 // Build canonical text that includes Book + Part to keep RevelationItem.CanonicalText == Chunk.Text
-                var canonical = $"Book: {book.Title}\nPart: {part.Title}\n\n{request.SummaryCandidate ?? string.Empty}";
                 rev = new RevelationItem
                 {
                     PartId = part.Id,
