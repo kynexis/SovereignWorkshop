@@ -1,9 +1,4 @@
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Threading;
 using System.Threading.Channels;
-using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -13,12 +8,11 @@ using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Librarian.Chroma;
 using SovereignWorkshop.Librarian.Data;
-using SovereignWorkshop.Librarian.Data.Entities;
 using SovereignWorkshop.Librarian.Repositories;
 using SovereignWorkshop.Librarian.Services;
 using Xunit;
 
-namespace SovereignWorkshop.Tests
+namespace SovereignWorkshop.Tests.Librarian
 {
     // Integration-ish tests that exercise the Layer1 flow + ArchivalDecision persistence
     // and ensure Collections rows are created when embeddings are upserted.

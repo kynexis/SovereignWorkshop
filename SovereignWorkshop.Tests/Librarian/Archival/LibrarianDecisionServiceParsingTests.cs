@@ -1,12 +1,9 @@
-using System;
-using System.Linq;
 using System.Reflection;
 using System.Text.Json;
-using System.Threading.Tasks;
-using Xunit;
 using SovereignWorkshop.Librarian.Services;
+using Xunit;
 
-namespace SovereignWorkshop.Tests
+namespace SovereignWorkshop.Tests.Librarian.Archival
 {
     public class LibrarianDecisionServiceParsingTests
     {

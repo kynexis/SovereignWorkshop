@@ -1,9 +1,8 @@
-using System;
-using Xunit;
 using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Librarian.Repositories;
+using Xunit;
 
-namespace SovereignWorkshop.Tests
+namespace SovereignWorkshop.Tests.Librarian.Archival
 {
     public class ArchivalDecisionHelpersTests
     {

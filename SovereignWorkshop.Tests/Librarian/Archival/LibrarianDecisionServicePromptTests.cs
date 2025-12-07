@@ -16,7 +16,7 @@ using SovereignWorkshop.Librarian.Repositories;
 using SovereignWorkshop.Librarian.Services;
 using Xunit;
 
-namespace SovereignWorkshop.Tests
+namespace SovereignWorkshop.Tests.Librarian.Archival
 {
     public class LibrarianDecisionServicePromptTests
     {
