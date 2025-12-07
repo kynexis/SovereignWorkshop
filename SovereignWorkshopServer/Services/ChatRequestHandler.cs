@@ -468,19 +468,21 @@ namespace SovereignWorkshopServer.Services
                                     // Persist archived messages as JSON lines into ArchiveVolume/ArchiveLine
                                     if (archivedMessages != null && archivedMessages.Count > 0)
                                     {
+                                        // Create and persist the volume first so we have an Id to reference for lines.
                                         var volume = new ArchiveVolumeDto
                                         {
                                             Id = Guid.NewGuid(),
                                             ConversationId = sessionDataDto.Id.ToString(),
                                             CreatedUtc = DateTime.UtcNow
                                         };
+
                                         _db.ArchiveVolumes.Add(volume);
                                         await _db.SaveChangesAsync(ct).ConfigureAwait(false);
 
-                                        var seq = 0;
+                                        
                                         foreach (var msg in archivedMessages)
                                         {
-                                            seq++;
+                                            var seq = 0;
                                             var jsonLine = System.Text.Json.JsonSerializer.Serialize(new
                                             {
                                                 SemanticRole = msg.SemanticRole,
@@ -499,6 +501,32 @@ namespace SovereignWorkshopServer.Services
                                             _db.ArchiveLines.Add(line);
                                         }
                                         await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+
+                                        // If an external Librarian client is configured, request it to process the persisted volume.
+                                        // We call ProcessVolumeAsync with the volume Id so the Librarian can run the WeaverSummarizer  intake flow.
+                                        if (_librarianClient != null)
+                                        {
+                                            var volumeId = volume.Id;
+                                            _ = Task.Run(async () =>
+                                            {
+                                                try
+                                                {
+                                                    var resp = await _librarianClient.ProcessVolumeAsync(volumeId, CancellationToken.None).ConfigureAwait(false);
+                                                    if (!resp.IsSuccessStatusCode)
+                                                    {
+                                                        _logger.LogWarning("Requested Librarian to process volume {VolumeId} but received status {Status}", volumeId, resp.StatusCode);
+                                                    }
+                                                    else
+                                                    {
+                                                        _logger.LogInformation("Requested Librarian to process volume {VolumeId}", volumeId);
+                                                    }
+                                                }
+                                                catch (Exception ex)
+                                                {
+                                                    _logger.LogError(ex, "Failed to request Librarian to process volume {VolumeId}", volumeId);
+                                                }
+                                            });
+                                        }
                                     }
 
                                     // Remove archived messages from in-memory session after persisting

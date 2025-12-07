@@ -90,5 +90,30 @@ namespace SovereignWorkshop.Core.Clients
                 throw;
             }
         }
+
+        // Request the Librarian service to process a persisted archive volume (created by the Chat/Weaver host).
+        public async Task<HttpResponseMessage> ProcessVolumeAsync(Guid volumeId,
+            CancellationToken cancellationToken = default)
+        {
+            if (volumeId == Guid.Empty) throw new ArgumentException("volumeId is required", nameof(volumeId));
+            var url = $"/api/v1/volumes/{volumeId}/process";
+            try
+            {
+                // Use IntakeClient for admin-style requests (same client used for intake/admin operations).
+                var resp = await IntakeClient.PostAsync(url, null, cancellationToken).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode)
+                {
+                    _logger.LogWarning("ProcessVolumeAsync: remote call returned {Status} for volume {VolumeId}",
+                        resp.StatusCode, volumeId);
+                }
+
+                return resp;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "ProcessVolumeAsync failed for volume {VolumeId}", volumeId);
+                throw;
+            }
+        }
     }
 }
