@@ -14,6 +14,7 @@ public class AttachmentEntity
     public string RelativePath { get; set; } = string.Empty;
     public long Size { get; set; }
     public DateTime UploadedUtc { get; set; } = DateTime.UtcNow;
+    public string? Description { get; set; } // New property to store the Illuminator's description
 
     public Guid? SessionId { get; set; }
 }

@@ -20,6 +20,7 @@ using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Librarian.Services;
 using SovereignWorkshop.Weaver.Interfaces;
 using SovereignWorkshop.Weaver.Services;
+using SovereignWorkshopServer.Clients;
 using SovereignWorkshopServer.Configuration;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Hubs;
@@ -123,6 +124,14 @@ builder.Services.AddHttpClient("Librarian.Intake", client =>
         client.BaseAddress = new Uri(librarianBase);
     })
     // Use the general HTTP resilience policy for now (you can specialize later)
+    .AddPolicyHandler((sp, request) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
+
+// Register Illuminator client
+var illuminatorBaseUrl = builder.Configuration["IlluminatorClientSettings:BaseUrl"] ?? "http://localhost:5293";
+builder.Services.AddHttpClient<IIlluminatorClient, IlluminatorClient>(client =>
+    {
+        client.BaseAddress = new Uri(illuminatorBaseUrl);
+    })
     .AddPolicyHandler((sp, request) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
 
 // --- Add named LlamaServer HttpClients (Local + Archivist + Embedding) ---

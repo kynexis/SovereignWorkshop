@@ -198,10 +198,18 @@ namespace SovereignWorkshopServer.Services
 
                         if (rawRetrievedContextChunks.Any())
                         {
+                            // Retrieve attachment descriptions for the current session
+                            var attachmentDescriptions = _db.Attachments
+                                .Where(a => a.SessionId == sessionDataDto.Id && !string.IsNullOrWhiteSpace(a.Description))
+                                .Select(a => a.Description!)
+                                .ToList();
+
                             var mappedModelSettings = ModelSettingsMapper.Map(clientDto.modelSettings);
                             processedContext = await _contextSynthesizer.ProcessAndInjectContextAsync(
                                 rawRetrievedContextChunks,
-                                userMessageText, sessionDataDto.Messages, mappedModelSettings, ct)
+                                attachmentDescriptions, // Pass the extracted descriptions
+                                userMessageText,
+                                sessionDataDto.Messages, mappedModelSettings, ct)
                                 .ConfigureAwait(false);
                         }
                     }
