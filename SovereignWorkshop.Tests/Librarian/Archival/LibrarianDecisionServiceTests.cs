@@ -1,11 +1,8 @@
-using System.Net;
-using System.Text;
 using System.Text.Json;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -14,57 +11,14 @@ using SovereignWorkshop.Librarian.Chroma;
 using SovereignWorkshop.Librarian.Data;
 using SovereignWorkshop.Librarian.Repositories;
 using SovereignWorkshop.Librarian.Services;
+using SovereignWorkshop.Tests.Fakes;
+using SovereignWorkshop.Tests.Helpers;
 using Xunit;
 
 namespace SovereignWorkshop.Tests.Librarian.Archival
 {
     public class LibrarianDecisionServiceTests
     {
-        // A simple HttpMessageHandler that returns a fixed JSON body
-        class FakeHandler : HttpMessageHandler
-        {
-            private readonly string _body;
-            public FakeHandler(string body) { _body = body; }
-            protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
-            {
-                var msg = new HttpResponseMessage(HttpStatusCode.OK)
-                {
-                    Content = new StringContent(_body, Encoding.UTF8, "application/json")
-                };
-                return Task.FromResult(msg);
-            }
-        }
-        
-        // Minimal fake embedding provider that returns a constant small vector
-        class FakeEmbeddingProvider : IEmbeddingProvider
-        {
-            public Task<IReadOnlyList<ReadOnlyMemory<float>>> GenerateEmbeddingsAsync(IEnumerable<string> texts, EmbeddingType type, CancellationToken cancellationToken = default)
-            {
-                var list = new List<ReadOnlyMemory<float>>();
-                foreach (var _ in texts)
-                {
-                    list.Add(new float[] { 0.1f, 0.2f, 0.3f }.AsMemory());
-                }
-                return Task.FromResult((IReadOnlyList<ReadOnlyMemory<float>>)list);
-            }
-        }
-
-        // Minimal fake ChromaClient that returns empty query results (we only need Db persistence check)
-        class FakeChroma : ChromaClient
-        {
-            public FakeChroma() : base(new HttpClient(new FakeHandler("{}")), new NullLogger<ChromaClient>()) { }
-        }
-        
-        // Minimal fake vector store used by tests (no-op)
-        class FakeVectorStore : IVectorStore
-        {
-            public Task UpsertEmbeddingsForRevelationAsync(Guid revelationItemId, string collectionName, CancellationToken ct = default)
-            {
-                // Record or no-op for unit tests
-                return Task.CompletedTask;
-            }
-        }
-
         // Test helper: create a RevelationItem (and optional Chunk) in the provided DbContext.
         // Returns (revelationId, chunkId) where chunkId is null if no chunk was requested.
         private static async Task<(Guid revelationId, Guid? chunkId)> CreateRevelationWithOptionalChunkAsync(
@@ -126,40 +80,27 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
         [Fact]
         public async Task EvaluateAsync_PersistsArchivalDecision_WithChunkId()
         {
-            // Setup in-memory sqlite EF context
-            var conn = new SqliteConnection("DataSource=:memory:");
-            conn.Open();
-            var options = new DbContextOptionsBuilder<LibrarianDbContext>().UseSqlite(conn).Options;
-            using var db = new LibrarianDbContext(options);
-            db.Database.EnsureCreated();
+            // Arrange
+            await using var conn = new SqliteConnection("DataSource=:memory:");
+            await conn.OpenAsync();
+            await using var db = DbTestUtils.CreateLibrarianDbContext(conn);
 
-            // create a sample RevelationItem and a Chunk (helper will persist and return IDs)
             var (revId, chunkId) = await CreateRevelationWithOptionalChunkAsync(db, includeChunk: true);
 
-            // Build dependencies: IHttpClientFactory that returns client using FakeHandler returning JSON
             var responseObject = new { decision = "Merge", reasoning = "Test reasoning" };
             var body = JsonSerializer.Serialize(responseObject);
-            var handler = new FakeHandler(body);
-            var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost") };
 
-            // Provide a minimal IConfiguration that contains the expected LibrarianModel key so the service does not
-            // early-abort with NeedsHumanReview. The value can be any non-empty string for testing.
             var services = new ServiceCollection();
-            var inMemory = new Dictionary<string, string?>
-            {
-                // LibrarianDecisionService looks for Ollama:Archivist:LibrarianModel (and fallbacks).
-                { "LlamaServer:Archivist:LibrarianModel", "test-librarian-model" }
-            };
-            services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build());
-            services.AddSingleton<IHttpClientFactory>(new FuncHttpClientFactory(client));
+            var inMemorySettings = new Dictionary<string, string?> { { "LlamaServer:Archivist:LibrarianModel", "test-librarian-model" } };
+            
+            services.AddSingleton(SharedMocks.CreateConfiguration(inMemorySettings));
+            services.AddSingleton(SharedMocks.CreateHttpClientFactoryMock(body).Object);
             services.AddSingleton<ILogger<LibrarianDecisionService>>(new NullLogger<LibrarianDecisionService>());
-            services.AddSingleton<ILogger<LibrarianRepository>>(new NullLogger<LibrarianRepository>());
             services.AddSingleton<LibrarianRepository>(sp => new LibrarianRepository(db));
             services.AddSingleton<IEmbeddingProvider, FakeEmbeddingProvider>();
-            services.AddSingleton<ChromaClient>(sp => new FakeChroma());
+            services.AddSingleton<IChromaClient, FakeChromaClient>();
             services.AddSingleton<IVectorStore, FakeVectorStore>();
-            services.AddSingleton<IHostEnvironment>(new HostEnvironment
-                { ContentRootPath = Directory.GetCurrentDirectory() });
+            services.AddSingleton(SharedMocks.CreateHostEnvironmentMock().Object);
             
             var provider = services.BuildServiceProvider();
             var httpFactory = provider.GetRequiredService<IHttpClientFactory>();
@@ -167,20 +108,19 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             var logger = provider.GetRequiredService<ILogger<LibrarianDecisionService>>();
             var repo = provider.GetRequiredService<LibrarianRepository>();
             var emb = provider.GetRequiredService<IEmbeddingProvider>();
-            var chroma = provider.GetRequiredService<ChromaClient>();
+            var chroma = provider.GetRequiredService<IChromaClient>();
             var vectorStore = provider.GetRequiredService<IVectorStore>();
             var env = provider.GetRequiredService<IHostEnvironment>();
             
             var svc = new LibrarianDecisionService(httpFactory, cfg, logger, repo, db, emb, chroma, vectorStore, env);
 
-            // Call EvaluateAsync with chunkId
+            // Act
             var res = await svc.EvaluateAsync(revId, "candidate context", CancellationToken.None);
 
-            // Check result mapping
+            // Assert
             Assert.Equal(DecisionAction.Merge, res.Action);
             Assert.Equal("Test reasoning", res.Reasoning);
 
-            // Verify an ArchivalDecision row was persisted
             var persisted = await db.ArchivalDecisions.FirstOrDefaultAsync();
             Assert.NotNull(persisted);
             Assert.Equal(res.Action.ToString(), persisted.Decision);
@@ -193,60 +133,47 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
         [Fact]
         public async Task EvaluateAsync_PersistsArchivalDecision_WithoutChunkId()
         {
-            // Setup in-memory sqlite EF context
-            var conn = new SqliteConnection("DataSource=:memory:");
-            conn.Open();
-            var options = new DbContextOptionsBuilder<LibrarianDbContext>().UseSqlite(conn).Options;
-            using var db = new LibrarianDbContext(options);
-            db.Database.EnsureCreated();
+            // Arrange
+            await using var conn = new SqliteConnection("DataSource=:memory:");
+            await conn.OpenAsync();
+            await using var db = DbTestUtils.CreateLibrarianDbContext(conn);
 
-            // create a sample RevelationItem (no chunk for this test)
             var (revId, _) = await CreateRevelationWithOptionalChunkAsync(db, includeChunk: false);
-
-            // Build dependencies: IHttpClientFactory that returns client using FakeHandler returning JSON
+            
             var responseObject = new { decision = "Accept", reasoning = "Reason without chunk" };
             var body = JsonSerializer.Serialize(responseObject);
-            var handler = new FakeHandler(body);
-            var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost") };
-
-            // Provide a minimal IConfiguration that contains the expected LibrarianModel key so the service does not
-            // early-abort with NeedsHumanReview. The value can be any non-empty string for testing.
+            
             var services = new ServiceCollection();
-            var inMemory = new Dictionary<string, string?>
-            {
-                // LibrarianDecisionService looks for Ollama:Archivist:LibrarianModel (and fallbacks).
-                { "LlamaServer:Archivist:LibrarianModel", "test-librarian-model" }
-            };
-            services.AddSingleton<IConfiguration>(new ConfigurationBuilder().AddInMemoryCollection(inMemory).Build());
-            services.AddSingleton<IHttpClientFactory>(new FuncHttpClientFactory(client));
+            var inMemorySettings = new Dictionary<string, string?> { { "LlamaServer:Archivist:LibrarianModel", "test-librarian-model" } };
+
+            services.AddSingleton(SharedMocks.CreateConfiguration(inMemorySettings));
+            services.AddSingleton(SharedMocks.CreateHttpClientFactoryMock(body).Object);
             services.AddSingleton<ILogger<LibrarianDecisionService>>(new NullLogger<LibrarianDecisionService>());
-            services.AddSingleton<ILogger<LibrarianRepository>>(new NullLogger<LibrarianRepository>());
             services.AddSingleton<LibrarianRepository>(sp => new LibrarianRepository(db));
             services.AddSingleton<IEmbeddingProvider, FakeEmbeddingProvider>();
-            services.AddSingleton<ChromaClient>(sp => new FakeChroma());
+            services.AddSingleton<IChromaClient, FakeChromaClient>();
             services.AddSingleton<IVectorStore, FakeVectorStore>();
-            services.AddSingleton<IHostEnvironment>(new HostEnvironment { ContentRootPath = Directory.GetCurrentDirectory() });
-            
+            services.AddSingleton(SharedMocks.CreateHostEnvironmentMock().Object);
+
             var provider = services.BuildServiceProvider();
             var httpFactory = provider.GetRequiredService<IHttpClientFactory>();
             var cfg = provider.GetRequiredService<IConfiguration>();
             var logger = provider.GetRequiredService<ILogger<LibrarianDecisionService>>();
             var repo = provider.GetRequiredService<LibrarianRepository>();
             var emb = provider.GetRequiredService<IEmbeddingProvider>();
-            var chroma = provider.GetRequiredService<ChromaClient>();
+            var chroma = provider.GetRequiredService<IChromaClient>();
             var vectorStore = provider.GetRequiredService<IVectorStore>();
             var env = provider.GetRequiredService<IHostEnvironment>();
             
             var svc = new LibrarianDecisionService(httpFactory, cfg, logger, repo, db, emb, chroma, vectorStore, env);
 
-            // Call EvaluateAsync without chunkId (null)
+            // Act
             var res = await svc.EvaluateAsync(revId, "candidate context no chunk", CancellationToken.None);
 
-            // Check result mapping
+            // Assert
             Assert.Equal(DecisionAction.Accept, res.Action);
             Assert.Equal("Reason without chunk", res.Reasoning);
-
-            // Verify an ArchivalDecision row was persisted
+            
             var persisted = await db.ArchivalDecisions.FirstOrDefaultAsync();
             Assert.NotNull(persisted);
             Assert.Equal(res.Action.ToString(), persisted.Decision);
@@ -254,28 +181,6 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             Assert.Contains("Layer2:Librarian", persisted.DetailsJson);
             Assert.Contains("test-librarian-model", persisted.DetailsJson);
             Assert.Equal(revId, persisted.RevelationItemId);
-        }
-
-        // tiny IHttpClientFactory adapter for the fake HttpClient
-        class FuncHttpClientFactory : IHttpClientFactory
-        {
-            private readonly HttpClient _client;
-
-            public FuncHttpClientFactory(HttpClient client)
-            {
-                _client = client;
-            }
-
-            public HttpClient CreateClient(string name) => _client;
-        }
-
-        // Minimal IHostEnvironment implementation used by tests
-        private class HostEnvironment : IHostEnvironment
-        {
-            public string EnvironmentName { get; set; } = Environments.Development;
-            public string ApplicationName { get; set; } = "TestApp";
-            public IFileProvider ContentRootFileProvider { get; set; } = null!;
-            public string ContentRootPath { get; set; } = string.Empty;
         }
     }
 }

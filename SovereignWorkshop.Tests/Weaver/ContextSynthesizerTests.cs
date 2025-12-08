@@ -1,14 +1,9 @@
-using System;
-using System.Collections.Generic;
-using System.Threading;
-using System.Threading.Tasks;
-using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
-using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.LLM;
+using SovereignWorkshop.Tests.Helpers;
 using SovereignWorkshop.Weaver.Services;
 using Xunit;
 
@@ -23,23 +18,17 @@ namespace SovereignWorkshop.Tests.Weaver
             var smallChunks = new List<string> { "chunk A", "chunk B" };
             var userQuery = "What is important?";
             var currentConversation = new List<ServerMessage>
-            {
-                new ServerMessage { SemanticRole = "user", Contents = new List<ServerMessageContentPart>{ new("hi") } }
-            };
-
-            // Mock ILibrarianClient not used in this test because we will pass rawContextChunks directly,
-            // but create a mock for DI completeness
-            var librarianMock = new Mock<ILibrarianClient>(MockBehavior.Loose);
-
-            // Mock ILLMClient to return a deterministic synthesized string
-            var llmMock = new Mock<ILLMClient>(MockBehavior.Strict);
+                { new() { SemanticRole = "user", Contents = new List<ServerMessageContentPart> { new("hi") } } };
+            
             var expectedSynth = "SYNTHESIZED CONTEXT BLOCK";
-
-            llmMock.Setup(c => c.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new LLMResponse { Content = expectedSynth });
-
-            // Build ContextSynthesizer with mocks
-            var cfg = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>()).Build();
+            var llmMock = SharedMocks.CreateLlmClientMock(mock =>
+            {
+                mock.Setup(c => c.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(new LLMResponse { Content = expectedSynth });
+            });
+            
+            var librarianMock = SharedMocks.CreateLibrarianClientMock();
+            var cfg = SharedMocks.CreateConfiguration();
             var logger = new NullLogger<ContextSynthesizer>();
             var synthesizer = new ContextSynthesizer(llmMock.Object, logger, cfg, librarianMock.Object);
 
@@ -54,7 +43,6 @@ namespace SovereignWorkshop.Tests.Weaver
             // Assert
             Assert.NotNull(result);
             Assert.Equal(expectedSynth, result);
-
             llmMock.Verify(c => c.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()), Times.Once);
         }
     }

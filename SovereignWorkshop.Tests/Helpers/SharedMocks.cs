@@ -1,5 +1,9 @@
 using SovereignWorkshop.Core.Models.Domain;
+using SovereignWorkshop.Tests.Fakes;
 using SovereignWorkshopServer.Models;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
+using SovereignWorkshop.Weaver.Interfaces;
 
 namespace SovereignWorkshop.Tests.Helpers;
 
@@ -30,7 +34,9 @@ public static class SharedMocks
         return mock;
     }
 
-    public static Mock<IBackgroundTaskQueue> CreateImmediateBackgroundQueueMock(Action<Mock<IBackgroundTaskQueue>>? customize = null)
+    public static Mock<IBackgroundTaskQueue> CreateImmediateBackgroundQueueMock(
+        Action<Mock<IBackgroundTaskQueue>>? customize = null, 
+        IServiceProvider? scopedServiceProvider = null)
     {
         var bgMock = new Mock<IBackgroundTaskQueue>(MockBehavior.Loose);
 
@@ -42,11 +48,12 @@ public static class SharedMocks
                 {
                     try
                     {
-                        // Default scoped provider resolves nothing; tests can pass a different provider if needed.
-                        await work(new Mock<IServiceProvider>().Object, CancellationToken.None);
+                        // Use the provided provider, or a default empty one.
+                        await work(scopedServiceProvider ?? new Mock<IServiceProvider>().Object, CancellationToken.None);
                     }
                     catch
                     {
+                        // ignored for tests
                     }
                 });
                 return Task.CompletedTask;
@@ -78,9 +85,9 @@ public static class SharedMocks
         return bgMock;
     }
 
-    public static Mock<Core.Clients.ILibrarianClient> CreateLibrarianClientMock(Action<Mock<Core.Clients.ILibrarianClient>>? customize = null)
+    public static Mock<ILibrarianClient> CreateLibrarianClientMock(Action<Mock<ILibrarianClient>>? customize = null)
     {
-        var mock = new Mock<Core.Clients.ILibrarianClient>(MockBehavior.Loose);
+        var mock = new Mock<ILibrarianClient>(MockBehavior.Loose);
 
         // default: return a simple non-null RetrieveResponse (many tests expect synth path)
         mock.Setup(m => m.RetrieveAsync(It.IsAny<Core.Models.Librarian.RetrieveRequest>(), It.IsAny<CancellationToken>()))
@@ -92,6 +99,9 @@ public static class SharedMocks
 
         mock.Setup(m => m.HealthCheckAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK));
+        
+        mock.Setup(m => m.IntakeAsync(It.IsAny<Core.Models.Librarian.IntakeRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.Accepted));
 
         customize?.Invoke(mock);
         return mock;
@@ -105,5 +115,49 @@ public static class SharedMocks
         spMock.Setup(sp => sp.GetService(It.IsAny<Type>()))
             .Returns((Type t) => services.TryGetValue(t, out var obj) ? obj : null);
         return spMock;
+    }
+    
+    public static Mock<ILLMClient> CreateLlmClientMock(Action<Mock<ILLMClient>>? customize = null)
+    {
+        var mock = new Mock<ILLMClient>(MockBehavior.Loose);
+        mock.Setup(c => c.GetResponseAsync(It.IsAny<Core.Models.LLM.LLMRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Core.Models.LLM.LLMResponse { Content = "assistant reply" });
+        customize?.Invoke(mock);
+        return mock;
+    }
+
+    public static Mock<IHttpClientFactory> CreateHttpClientFactoryMock(string responseBody = "{}", System.Net.HttpStatusCode code = System.Net.HttpStatusCode.OK)
+    {
+        var factoryMock = new Mock<IHttpClientFactory>(MockBehavior.Loose);
+        var handler = new FakeHttpMessageHandler(responseBody, code);
+        var client = new HttpClient(handler) { BaseAddress = new Uri("http://localhost") };
+        factoryMock.Setup(f => f.CreateClient(It.IsAny<string>())).Returns(client);
+        return factoryMock;
+    }
+
+    public static IConfiguration CreateConfiguration(Dictionary<string, string?>? settings = null)
+    {
+        settings ??= new Dictionary<string, string?>();
+        return new ConfigurationBuilder().AddInMemoryCollection(settings).Build();
+    }
+    
+    public static Mock<IHostEnvironment> CreateHostEnvironmentMock(string contentRoot = "")
+    {
+        var mock = new Mock<IHostEnvironment>();
+        mock.Setup(e => e.ContentRootPath).Returns(string.IsNullOrEmpty(contentRoot) ? Directory.GetCurrentDirectory() : contentRoot);
+        return mock;
+    }
+    
+    public static Mock<IContextSynthesizer> CreateSynthesizerMock(string synthesizedContext = "[Synthesized Context]")
+    {
+        var mock = new Mock<IContextSynthesizer>(MockBehavior.Loose);
+        mock.Setup(s => s.ProcessAndInjectContextAsync(
+                It.IsAny<List<string>>(),
+                It.IsAny<string>(),
+                It.IsAny<IReadOnlyList<ServerMessage>>(),
+                It.IsAny<Core.Models.LLM.ModelSettings?>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(synthesizedContext);
+        return mock;
     }
 }

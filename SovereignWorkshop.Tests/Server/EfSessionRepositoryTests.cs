@@ -3,6 +3,8 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
+using SovereignWorkshop.Tests.Fakes;
+using SovereignWorkshop.Tests.Helpers;
 using SovereignWorkshopServer.Data;
 using SovereignWorkshopServer.Data.Entities;
 using SovereignWorkshopServer.Repositories;
@@ -12,55 +14,16 @@ namespace SovereignWorkshop.Tests.Server
 {
     public class EfSessionRepositoryTests
     {
-        // Helper to create an in-memory Sqlite-backed ApplicationDbContext where constraints are enforced.
-        private static ApplicationDbContext CreateSqliteInMemoryContext(SqliteConnection connection)
-        {
-            var options = new DbContextOptionsBuilder<ApplicationDbContext>()
-                .UseSqlite(connection)
-                .Options;
-
-            var ctx = new ApplicationDbContext(options);
-            ctx.Database.EnsureCreated();
-            return ctx;
-        }
-
-        // A minimal no-op IAttachmentStore for repository construction (implements full interface)
-        private class NoopAttachmentStore : IAttachmentStore
-        {
-            public AttachmentMetadata Add(string id, string fileName, string contentType, string relativePath, long size, Guid? sessionId)
-            {
-                return new AttachmentMetadata(id, fileName, contentType, relativePath, size, sessionId);
-            }
-
-            public Task DeleteAttachmentAsync(string id) => Task.CompletedTask;
-
-            public AttachmentMetadata? Get(string id) => null;
-
-            public IEnumerable<AttachmentMetadata> List() => Enumerable.Empty<AttachmentMetadata>();
-
-            public bool Remove(string id) => false;
-
-            public Task<AttachmentMetadata> SaveAttachmentAsync(string base64Data, string fileName, string contentType, Guid? sessionId)
-            {
-                // Create a deterministic metadata for tests
-                var id = Guid.NewGuid().ToString();
-                var meta = new AttachmentMetadata(id, fileName, contentType, $"attachments/{id}", 0, sessionId);
-                return Task.FromResult(meta);
-            }
-
-            public Task<byte[]?> ReadAllBytesAsync(string id) => Task.FromResult<byte[]?>(null);
-        }
-
         [Fact]
         public async Task AppendMessageAsync_IsIdempotent_WhenSameIdInsertedTwice()
         {
             // Arrange: use a shared in-memory SQLite connection (preserves DB across contexts)
-            var connection = new SqliteConnection("DataSource=:memory:");
+            await using var connection = new SqliteConnection("DataSource=:memory:");
             await connection.OpenAsync();
 
             try
             {
-                using var ctx = CreateSqliteInMemoryContext(connection);
+                await using var ctx = DbTestUtils.CreateApplicationDbContext(connection);
 
                 // Create a session row required by AppendMessageAsync
                 var session = new SessionEntity
@@ -72,7 +35,7 @@ namespace SovereignWorkshop.Tests.Server
                 ctx.Sessions.Add(session);
                 await ctx.SaveChangesAsync();
 
-                var repo = new EfSessionRepository(ctx, new NoopAttachmentStore(), null!, NullLogger<EfSessionRepository>.Instance);
+                var repo = new EfSessionRepository(ctx, new FakeAttachmentStore(), null!, NullLogger<EfSessionRepository>.Instance);
 
                 var msgId = Guid.NewGuid();
 
@@ -110,12 +73,12 @@ namespace SovereignWorkshop.Tests.Server
         [Fact]
         public async Task AppendMessageAsync_AllowsDifferentMessages_WithDifferentIds()
         {
-            var connection = new SqliteConnection("DataSource=:memory:");
+            await using var connection = new SqliteConnection("DataSource=:memory:");
             await connection.OpenAsync();
 
             try
             {
-                using var ctx = CreateSqliteInMemoryContext(connection);
+                await using var ctx = DbTestUtils.CreateApplicationDbContext(connection);
 
                 var session = new SessionEntity
                 {
@@ -126,7 +89,7 @@ namespace SovereignWorkshop.Tests.Server
                 ctx.Sessions.Add(session);
                 await ctx.SaveChangesAsync();
 
-                var repo = new EfSessionRepository(ctx, new NoopAttachmentStore(), null!, NullLogger<EfSessionRepository>.Instance);
+                var repo = new EfSessionRepository(ctx, new FakeAttachmentStore(), null!, NullLogger<EfSessionRepository>.Instance);
 
                 var m1 = new ServerMessage
                 {
