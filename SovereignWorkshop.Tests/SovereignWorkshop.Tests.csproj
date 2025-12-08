@@ -22,4 +22,8 @@
       <ProjectReference Include="..\SovereignWorkshopServer\SovereignWorkshopServer.csproj" />
     </ItemGroup>
 
+    <ItemGroup>
+      <Folder Include="Illuminator\" />
+    </ItemGroup>
+
 </Project>

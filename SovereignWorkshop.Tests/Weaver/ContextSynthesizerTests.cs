@@ -35,6 +35,7 @@ namespace SovereignWorkshop.Tests.Weaver
             // Act
             var result = await synthesizer.ProcessAndInjectContextAsync(
                 rawContextChunks: smallChunks,
+                attachmentDescriptions: new List<string>(), // Add this new parameter
                 userQuery: userQuery,
                 currentConversation: currentConversation,
                 modelSettings: null,
