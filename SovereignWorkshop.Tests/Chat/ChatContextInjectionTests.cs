@@ -33,6 +33,11 @@ public class ChatContextInjectionTests
         var frameworkLogger = new LoggerFactory(new[] { new SerilogLoggerProvider(serilogLogger) })
             .CreateLogger<ChatRequestHandler>();
 
+        // Create an in-memory SQLite connection for the ApplicationDbContext
+        await using var appDbConnection = new Microsoft.Data.Sqlite.SqliteConnection("DataSource=:memory:");
+        appDbConnection.Open();
+        await using var appDbContext = DbTestUtils.CreateApplicationDbContext(appDbConnection);
+
         var clientDto = new ClientRequestDto
         {
             contents = new List<ServerMessageContentPart> { new("hello") },
@@ -92,6 +97,7 @@ public class ChatContextInjectionTests
             synthMock: synthesizerMock,
             attachmentProcessorMock: attachmentProcessorMock,
             attachmentStore: new FakeAttachmentStore(),
+            db: appDbContext, // Pass the in-memory ApplicationDbContext
             logger: frameworkLogger
         );
 

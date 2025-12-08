@@ -7,6 +7,7 @@ using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Tests.Fakes;
 using SovereignWorkshop.Tests.Helpers;
 using SovereignWorkshop.Weaver.Interfaces;
+using SovereignWorkshopServer.Data; // Add this using directive
 using SovereignWorkshopServer.Hubs;
 using SovereignWorkshopServer.Repositories;
 using SovereignWorkshopServer.Services;
@@ -24,6 +25,7 @@ public class HandlerFactory
         Mock<IContextWeaver>? weaverMock = null,
         Mock<IAttachmentProcessor>? attachmentProcessorMock = null,
         IAttachmentStore? attachmentStore = null,
+        ApplicationDbContext? db = null, // Add this parameter
         Microsoft.Extensions.Logging.ILogger<ChatRequestHandler>? logger = null
         )
     {
@@ -49,7 +51,7 @@ public class HandlerFactory
             new SovereignWorkshop.Chat.Configuration.AttachmentsOptions { BasePath = "." },
             bgQueue,
             Mock.Of<IServiceScopeFactory>(),
-            /* db */ null!,
+            db!, // Use the provided db context
             sp,
             weaver,
             synth,
