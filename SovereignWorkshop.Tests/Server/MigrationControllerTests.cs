@@ -29,7 +29,8 @@ namespace SovereignWorkshop.Tests.Server
             };
 
             batchProcessorMock
-                .Setup(b => b.StartMigrationAsync(It.IsAny<string>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .Setup(b => b.StartMigrationAsync(It.IsAny<string>(), It.IsAny<string?>(),
+                    It.IsAny<CancellationToken>()))
                 .ReturnsAsync(op);
 
             var librarianClientMock = SharedMocks.CreateLibrarianClientMock(mock =>
@@ -44,7 +45,8 @@ namespace SovereignWorkshop.Tests.Server
 
             Func<IServiceProvider, CancellationToken, Task>? capturedOuterScoped = null;
             var perCollectionEnqueueCalls = 0;
-            
+            var perCollectionTasks = new List<Task>();
+
             var bgQueueCtorMock = SharedMocks.CreateImmediateBackgroundQueueMock(
                 customize: mock => mock
                     .Setup(q => q.EnqueueScopedAsync(It.IsAny<Func<IServiceProvider, CancellationToken, Task>>()))
@@ -53,22 +55,24 @@ namespace SovereignWorkshop.Tests.Server
                         if (capturedOuterScoped == null)
                         {
                             capturedOuterScoped = f;
+                            return Task.CompletedTask;
                         }
-                        else
-                        {
-                            perCollectionEnqueueCalls++;
-                            _ = Task.Run(() => f(scopedTestServiceProvider, CancellationToken.None));
-                        }
+
+                        perCollectionEnqueueCalls++;
+                        // Start the per-collection work and capture the returned Task so we can await it later.
+                        var t = Task.Run(() => f(scopedTestServiceProvider, CancellationToken.None));
+                        perCollectionTasks.Add(t);
                         return Task.CompletedTask;
                     }),
                 scopedServiceProvider: scopedTestServiceProvider
             );
-            
+
             var controller = new MigrationController(batchProcessorMock.Object, loggerMock.Object,
                 bgQueueCtorMock.Object, librarianClientMock.Object);
 
             var formFile = new FormFile(new MemoryStream("line1\nline2"u8.ToArray()), 0, 12, "file", "test.txt");
-            var req = new MigrationController.MigrationUploadRequest { File = formFile, CollectionNameHint = "test-collection" };
+            var req = new MigrationController.MigrationUploadRequest
+                { File = formFile, CollectionNameHint = "test-collection" };
 
             // Act
             var result = await controller.StartBatchMigration(req, CancellationToken.None);
@@ -76,17 +80,26 @@ namespace SovereignWorkshop.Tests.Server
             // Assert
             Assert.IsType<AcceptedAtActionResult>(result);
             Assert.NotNull(capturedOuterScoped);
-            
+
             await capturedOuterScoped(scopedTestServiceProvider, CancellationToken.None);
 
             Assert.Equal(op.CollectionsTouched.Count, perCollectionEnqueueCalls);
 
+            // Ensure all per-collection background work started by the queue has completed
+            if (perCollectionTasks.Count > 0)
+            {
+                await Task.WhenAll(perCollectionTasks);
+            }
+
             batchProcessorMock.Verify();
-            bgQueueCtorMock.Verify(q => q.EnqueueScopedAsync(It.IsAny<Func<IServiceProvider, CancellationToken, Task>>()), Times.Exactly(1 + op.CollectionsTouched.Count));
-            
+            bgQueueCtorMock.Verify(
+                q => q.EnqueueScopedAsync(It.IsAny<Func<IServiceProvider, CancellationToken, Task>>()),
+                Times.Exactly(1 + op.CollectionsTouched.Count));
+
             foreach (var coll in op.CollectionsTouched)
             {
-                librarianClientMock.Verify(c => c.TriggerEmbedCollectionAsync(coll, It.IsAny<CancellationToken>()), Times.AtLeastOnce);
+                librarianClientMock.Verify(c => c.TriggerEmbedCollectionAsync(coll, It.IsAny<CancellationToken>()),
+                    Times.AtLeastOnce);
             }
         }
     }
