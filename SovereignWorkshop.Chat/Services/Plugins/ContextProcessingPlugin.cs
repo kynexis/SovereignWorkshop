@@ -14,6 +14,6 @@ public class ContextProcessingPlugin
         // The planner will use this to structure the data before calling the LLM.
         // For now, we are just returning a placeholder. The actual LLM call will be orchestrated by the planner
         // using a prompt that leverages this function's output.
-        return $"User Query: {userQuery}\n\n--- Retrieved Chunks ---\n{string.Join("\n---\\n", contextChunks)}";
+        return $"User Query: {userQuery}\n\n--- Retrieved Chunks ---\n{string.Join("\n---\\n", contextChunks ?? new List<string>())}";
     }
 }
