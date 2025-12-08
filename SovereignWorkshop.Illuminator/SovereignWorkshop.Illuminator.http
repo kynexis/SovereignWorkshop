@@ -1,0 +1,6 @@
+@SovereignWorkshop.Illuminator_HostAddress = http://localhost:5293
+
+GET {{SovereignWorkshop.Illuminator_HostAddress}}/weatherforecast/
+Accept: application/json
+
+###
