@@ -187,7 +187,9 @@ namespace SovereignWorkshopServer.Services
                         TopK = topK
                     };
 
+                    _logger.LogInformation("sessionDataDto.CollectionId: {CollectionId}", sessionDataDto.CollectionId);
                     var retrieveResp = await _librarianClient.RetrieveAsync(retrieveReq, ct).ConfigureAwait(false);
+                    _logger.LogInformation("retrieveResp?.Contexts?.Count: {ContextCount}", retrieveResp?.Contexts?.Count);
                     if (retrieveResp?.Contexts != null && retrieveResp.Contexts.Any())
                     {
                         // Map retrieved contexts (plain strings) to the list expected by the synthesizer
@@ -195,6 +197,8 @@ namespace SovereignWorkshopServer.Services
                             .Where(c => !string.IsNullOrWhiteSpace(c))
                             .Select(c => c.Trim())
                             .ToList();
+                        
+                        _logger.LogInformation("rawRetrievedContextChunks.Count: {ChunkCount}", rawRetrievedContextChunks.Count);
 
                         if (rawRetrievedContextChunks.Any())
                         {
@@ -224,6 +228,7 @@ namespace SovereignWorkshopServer.Services
                 }
             }
 
+            _logger.LogInformation("Processed context: {ProcessedContext}", processedContext);
             _diagnosticsService.LogRagOperation(new RagOperationDto
             {
                 UserQuery = userMessageText,
@@ -251,6 +256,7 @@ namespace SovereignWorkshopServer.Services
                         && string.Equals((h.Content ?? string.Empty).Trim(), markerContent,
                             StringComparison.OrdinalIgnoreCase));
 
+                    _logger.LogInformation("injectedInHistory: {InjectedInHistory}", injectedInHistory);
                     if (injectedInHistory)
                     {
                         var alreadyPersisted = sessionDataDto.Messages.Any(m =>

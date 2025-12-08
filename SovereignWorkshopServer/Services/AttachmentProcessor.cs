@@ -78,7 +78,9 @@ public class AttachmentProcessor : IAttachmentProcessor
                             SessionId = sessionId
                         };
                         _db.Attachments.Add(entity);
+                        _logger.LogInformation("Attempting to save attachment {AttachmentId} to the database.", entity.Id);
                         await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+                        _logger.LogInformation("Successfully saved attachment {AttachmentId} to the database.", entity.Id);
 
                         processedContents.Add(new ServerMessageContentPart
                         {
