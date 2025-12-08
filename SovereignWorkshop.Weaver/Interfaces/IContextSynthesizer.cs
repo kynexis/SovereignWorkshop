@@ -11,6 +11,7 @@ namespace SovereignWorkshop.Weaver.Interfaces
         /// </summary>
         Task<string> ProcessAndInjectContextAsync(
             List<string> rawContextChunks,
+            IEnumerable<string> attachmentDescriptions,
             string userQuery,
             IReadOnlyList<ServerMessage> currentConversation,
             ModelSettings? modelSettings = null,

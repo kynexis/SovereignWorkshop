@@ -28,7 +28,7 @@ namespace SovereignWorkshop.Weaver.Services
             _retrieveTimeoutSeconds = configuration?.GetValue<int?>("Librarian:RetrieveTimeoutSeconds") ?? 8;
         }
 
-        public async Task<string> ProcessAndInjectContextAsync(List<string> rawContextChunks, string userQuery, IReadOnlyList<ServerMessage> currentConversation, ModelSettings? modelSettings = null, CancellationToken ct = default)
+        public async Task<string> ProcessAndInjectContextAsync(List<string> rawContextChunks, IEnumerable<string> attachmentDescriptions, string userQuery, IReadOnlyList<ServerMessage> currentConversation, ModelSettings? modelSettings = null, CancellationToken ct = default)
         {
             if (rawContextChunks == null) rawContextChunks = new List<string>();
 
@@ -121,7 +121,14 @@ namespace SovereignWorkshop.Weaver.Services
             try
             {
                 // Fallback function: call the ILLMClient for synthesis
-                var userPayloadFallback = $"Context: {string.Join("\n---\n", normalized)}\n\nUser Query: {userQuery}";
+                var userPayloadFallback = $"Context: {string.Join("\n---\n", normalized)}";
+
+                if (attachmentDescriptions != null && attachmentDescriptions.Any())
+                {
+                    userPayloadFallback += $"\n--- Attachments ---\n{string.Join("\n---\n", attachmentDescriptions)}";
+                }
+
+                userPayloadFallback += $"\n\nUser Query: {userQuery}";
 
                 var historyFallback = new List<LLMMessage>
                 {
