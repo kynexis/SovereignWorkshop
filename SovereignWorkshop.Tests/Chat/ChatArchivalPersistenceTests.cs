@@ -5,7 +5,7 @@ using SovereignWorkshop.Core.Models.Weaver;
 using SovereignWorkshopServer.Data;
 using Xunit;
 
-namespace SovereignWorkshop.Tests.Server
+namespace SovereignWorkshop.Tests.Chat
 {
     public class ChatArchivalPersistenceTests
     {
