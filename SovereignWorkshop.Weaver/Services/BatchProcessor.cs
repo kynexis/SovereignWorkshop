@@ -166,7 +166,7 @@ namespace SovereignWorkshop.Weaver.Services
 
         // Parse JSONL lines into ServerMessage-like objects and normalize content.
         // We only extract the textual parts and honor DoNotSummarize / IsSacred semantics.
-        private static List<ServerMessage> ParseJsonlMessages(string jsonl)
+        internal static List<ServerMessage> ParseJsonlMessages(string jsonl)
         {
             var list = new List<ServerMessage>();
             if (string.IsNullOrWhiteSpace(jsonl)) return list;
@@ -360,7 +360,7 @@ namespace SovereignWorkshop.Weaver.Services
 
         // Splits a very long paragraph text into sub-chunks not exceeding charBudget.
         // Attempts to split at nearest whitespace before the budget; falls back to fixed-size slices.
-        private static List<string> SplitLongParagraph(string paragraph, int charBudget)
+        internal static List<string> SplitLongParagraph(string paragraph, int charBudget)
         {
             var result = new List<string>();
             int idx = 0;
@@ -369,27 +369,38 @@ namespace SovereignWorkshop.Weaver.Services
                 var remaining = paragraph.Length - idx;
                 if (remaining <= charBudget)
                 {
-                    result.Add(paragraph.Substring(idx).Trim());
+                    var lastPiece = paragraph.Substring(idx).Trim();
+                    if (!string.IsNullOrEmpty(lastPiece))
+                        result.Add(lastPiece);
                     break;
                 }
 
-                // Look ahead charBudget and try to find last whitespace within the window
-                int windowEnd = idx + charBudget;
-                if (windowEnd >= paragraph.Length) windowEnd = paragraph.Length - 1;
+                // Determine the end of the current window to search for a split point
+                int searchWindowEnd = Math.Min(idx + charBudget - 1, paragraph.Length - 1); // Last index within budget
+                int effectiveSplitPoint = -1;
 
-                int splitAt = paragraph.LastIndexOfAny(new[] { '\n', '\r', ' ', '\t' }, windowEnd);
-                // If no whitespace found within the window, force split at window end
-                if (splitAt <= idx)
+                // Try to find a whitespace to split before or at searchWindowEnd, but not before idx
+                int lastWhitespaceInWindow = paragraph.LastIndexOfAny(new[] { '\n', '\r', ' ', '\t' }, searchWindowEnd);
+
+                if (lastWhitespaceInWindow >= idx) // Found a whitespace within the current chunk
                 {
-                    splitAt = Math.Min(idx + charBudget, paragraph.Length - 1);
+                    effectiveSplitPoint = lastWhitespaceInWindow;
                 }
+                else // No whitespace in the current budget window, force split at charBudget
+                {
+                    effectiveSplitPoint = idx + charBudget - 1;
+                }
+                
+                // Ensure effectiveSplitPoint doesn't go beyond string length
+                effectiveSplitPoint = Math.Min(effectiveSplitPoint, paragraph.Length - 1);
 
-                var piece = paragraph.Substring(idx, splitAt - idx + 1).Trim();
+
+                var piece = paragraph.Substring(idx, effectiveSplitPoint - idx + 1).Trim();
                 if (!string.IsNullOrEmpty(piece))
                     result.Add(piece);
 
-                // advance index, skip any whitespace at the boundary
-                idx = splitAt + 1;
+                // Advance index, skip any whitespace at the boundary
+                idx = effectiveSplitPoint + 1;
                 while (idx < paragraph.Length && char.IsWhiteSpace(paragraph[idx])) idx++;
             }
 
