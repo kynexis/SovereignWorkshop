@@ -23,13 +23,14 @@ public class HandlerFactory
         Mock<IContextSynthesizer>? synthMock = null,
         Mock<IContextWeaver>? weaverMock = null,
         Mock<IAttachmentProcessor>? attachmentProcessorMock = null,
-        IAttachmentStore? attachmentStore = null
+        IAttachmentStore? attachmentStore = null,
+        Microsoft.Extensions.Logging.ILogger<ChatRequestHandler>? logger = null
         )
     {
         var llm = llmMock?.Object ?? SharedMocks.CreateLlmClientMock().Object;
         var sessionRepo = sessionRepoMock?.Object ?? SharedMocks.CreateSessionRepositoryMock().Object;
         var bgQueue = bgQueueMock?.Object ?? SharedMocks.CreateImmediateBackgroundQueueMock().Object;
-        var sp = serviceProviderMock?.Object ?? SharedMocks.CreateServiceProviderMock(new Dictionary<Type,object>
+        var sp = serviceProviderMock?.Object ?? SharedMocks.CreateServiceProviderMock(new Dictionary<Type, object>
         {
             { typeof(ILibrarianClient), SharedMocks.CreateLibrarianClientMock().Object }
         }).Object;
@@ -37,10 +38,11 @@ public class HandlerFactory
         var synth = synthMock?.Object ?? SharedMocks.CreateSynthesizerMock().Object;
         var attachmentProcessor = attachmentProcessorMock?.Object ?? Mock.Of<IAttachmentProcessor>();
         var attachments = attachmentStore ?? new FakeAttachmentStore();
+        var finalLogger = logger ?? new NullLogger<ChatRequestHandler>();
 
         return new ChatRequestHandler(
             llm,
-            new NullLogger<ChatRequestHandler>(),
+            finalLogger,
             sessionRepo,
             Mock.Of<IHubContext<ChatHub>>(),
             attachments,

@@ -9,6 +9,13 @@ using SovereignWorkshop.Weaver.Interfaces;
 using SovereignWorkshopServer.Models;
 using SovereignWorkshopServer.Repositories;
 using Xunit;
+using Serilog;
+using Serilog.Extensions.Logging;
+using System.IO;
+using Microsoft.Extensions.Logging;
+using SovereignWorkshopServer.Services;
+using Microsoft.Extensions.Logging;
+using SovereignWorkshopServer.Services;
 
 namespace SovereignWorkshop.Tests.Chat;
 
@@ -18,6 +25,14 @@ public class ChatContextInjectionTests
     public async Task ProcessClientRequestAsync_WhenSynthesizerReturnsContext_PersistsSystemMessageWithContext()
     {
         // Arrange
+        var stringWriter = new StringWriter();
+        var serilogLogger = new LoggerConfiguration()
+            .WriteTo.TextWriter(stringWriter)
+            .MinimumLevel.Debug()
+            .CreateLogger();
+        var frameworkLogger = new LoggerFactory(new[] { new SerilogLoggerProvider(serilogLogger) })
+            .CreateLogger<ChatRequestHandler>();
+
         var clientDto = new ClientRequestDto
         {
             contents = new List<ServerMessageContentPart> { new("hello") },
@@ -35,22 +50,22 @@ public class ChatContextInjectionTests
             CollectionId = Guid.NewGuid(), // Ensure RAG path is taken
             CachedCollectionName = "test-collection"
         };
-        
+
         // --- Mocks using SharedMocks and Factories ---
         var appendedMessages = new List<ServerMessage>();
         var sessionRepoMock = SharedMocks.CreateSessionRepositoryMock(mock =>
         {
-            mock.Setup(r => r.GetByIdAsync(It.IsAny<Guid>())).ReturnsAsync((SessionEntityDto?)null);
-            mock.Setup(r => r.CreateAsync(It.IsAny<SessionInternalDto>()))
+            mock.Setup(r => r.GetByIdAsync(sessionId))
                 .ReturnsAsync(new SessionEntityDto(sessionInternal.Id, sessionInternal.Name,
                     sessionInternal.CreatedUtc, sessionInternal.UpdatedUtc, sessionInternal));
             mock.Setup(r => r.AppendMessageAsync(It.IsAny<Guid>(), It.IsAny<ServerMessage>()))
                 .Callback<Guid, ServerMessage>((_, m) => appendedMessages.Add(m))
                 .ReturnsAsync(true);
         });
-        
+
         var attachmentProcessorMock = new Mock<IAttachmentProcessor>(MockBehavior.Loose);
-        attachmentProcessorMock.Setup(a => a.ProcessAsync(It.IsAny<ClientRequestDto>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
+        attachmentProcessorMock.Setup(a =>
+                a.ProcessAsync(It.IsAny<ClientRequestDto>(), It.IsAny<Guid>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new List<ServerMessageContentPart> { new("hello") });
 
         var processedContext = "[Synthesized Context]";
@@ -63,7 +78,7 @@ public class ChatContextInjectionTests
             { typeof(ISessionRepository), sessionRepoMock.Object }
         }).Object;
         var bgQueueMock = SharedMocks.CreateImmediateBackgroundQueueMock(scopedServiceProvider: scopedServiceProvider);
-        
+
         var serviceProviderMock = SharedMocks.CreateServiceProviderMock(new Dictionary<Type, object>
         {
             { typeof(Core.Clients.ILibrarianClient), librarianMock.Object }
@@ -76,15 +91,39 @@ public class ChatContextInjectionTests
             serviceProviderMock: serviceProviderMock,
             synthMock: synthesizerMock,
             attachmentProcessorMock: attachmentProcessorMock,
-            attachmentStore: new FakeAttachmentStore()
+            attachmentStore: new FakeAttachmentStore(),
+            logger: frameworkLogger
         );
 
         // Act
         await chatHandler.ProcessClientRequestAsync(clientDto, CancellationToken.None);
 
         // Assert
-        var systemMessages = appendedMessages.Where(m => string.Equals(m.SemanticRole, "System", StringComparison.OrdinalIgnoreCase)).ToList();
+        var systemMessages = appendedMessages
+            .Where(m => string.Equals(m.SemanticRole, "System", StringComparison.OrdinalIgnoreCase)).ToList();
+
+        var logOutput = stringWriter.ToString();
+        // Ensure the synthesizer mock was actually invoked (diagnostic)
+        synthesizerMock.Verify(s => s.ProcessAndInjectContextAsync(
+            It.IsAny<List<string>>(),
+            It.IsAny<IEnumerable<string>>(),
+            It.IsAny<string>(),
+            It.IsAny<IReadOnlyList<ServerMessage>>(),
+            It.IsAny<Core.Models.LLM.ModelSettings?>(),
+            It.IsAny<CancellationToken>()), Times.AtLeastOnce);
+
+        // Defensive: make assertions include captured logs so failures show full context.
+        Assert.Contains(processedContext, logOutput, StringComparison.OrdinalIgnoreCase);
+        Assert.True(logOutput.Contains("injectedInHistory", StringComparison.OrdinalIgnoreCase),
+            $"Expected 'injectedInHistory' in logs but it was not found. Captured logs:\n{logOutput}");
+        // Diagnostics: prefer checking for the synthesized context value itself (less brittle than full template)
+        Assert.Contains(processedContext, logOutput, StringComparison.OrdinalIgnoreCase);
+        // Also assert the injected indicator is present in the logs if available; include the log output in the failure message to aid debugging.
+        Assert.True(logOutput.Contains("injectedInHistory", StringComparison.OrdinalIgnoreCase),
+            $"Expected 'injectedInHistory' in logs but it was not found. Captured logs:\n{logOutput}");
+
         Assert.NotEmpty(systemMessages);
-        Assert.Contains(systemMessages, m => string.Join(" ", m.Contents.Select(c => c.Text)).Contains(processedContext));
+        Assert.Contains(systemMessages,
+            m => string.Join(" ", m.Contents.Select(c => c.Text)).Contains(processedContext));
     }
 }

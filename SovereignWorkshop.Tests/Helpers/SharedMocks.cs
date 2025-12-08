@@ -4,6 +4,7 @@ using SovereignWorkshopServer.Models;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using SovereignWorkshop.Weaver.Interfaces;
+using SovereignWorkshop.Illuminator.Services;
 
 namespace SovereignWorkshop.Tests.Helpers;
 
@@ -12,8 +13,8 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Moq;
-using SovereignWorkshop.Core.Clients;
-using SovereignWorkshop.Core.Interfaces;
+using Core.Clients;
+using Core.Interfaces;
 using SovereignWorkshopServer.Repositories;
 
 // Small central place for often-used mocks and test doubles.
@@ -80,11 +81,29 @@ public static class SharedMocks
             });
 
         mock.Setup(m => m.HealthCheckAsync(It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.OK));
+            .ReturnsAsync(new HttpResponseMessage(System.Net.HttpStatusCode.OK));
         
         mock.Setup(m => m.IntakeAsync(It.IsAny<Core.Models.Librarian.IntakeRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.Accepted));
+            .ReturnsAsync(new HttpResponseMessage(System.Net.HttpStatusCode.Accepted));
 
+        customize?.Invoke(mock);
+        return mock;
+    }
+    
+    public static Mock<IIlluminatorClient> CreateIlluminatorClientMock(Action<Mock<IIlluminatorClient>>? customize = null)
+    {
+        var mock = new Mock<IIlluminatorClient>(MockBehavior.Loose);
+        mock.Setup(c => c.UploadFileAndDescribeAsync(It.IsAny<Stream>(), It.IsAny<string>()))
+            .ReturnsAsync(new SovereignWorkshop.Core.Models.Illuminator.FileReference("test.jpg", "http://localhost/uploads/test.jpg", "A test image"));
+        customize?.Invoke(mock);
+        return mock;
+    }
+    
+    public static Mock<IIlluminatorService> CreateIlluminatorServiceMock(Action<Mock<IIlluminatorService>>? customize = null)
+    {
+        var mock = new Mock<IIlluminatorService>(MockBehavior.Loose);
+        mock.Setup(s => s.DescribeImageAsync(It.IsAny<string>()))
+            .ReturnsAsync("A test description");
         customize?.Invoke(mock);
         return mock;
     }
