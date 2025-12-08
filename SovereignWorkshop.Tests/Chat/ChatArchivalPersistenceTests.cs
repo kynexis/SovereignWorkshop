@@ -2,6 +2,7 @@ using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.Weaver;
+using SovereignWorkshop.Tests.Helpers;
 using SovereignWorkshopServer.Data;
 using Xunit;
 
@@ -9,23 +10,13 @@ namespace SovereignWorkshop.Tests.Chat
 {
     public class ChatArchivalPersistenceTests
     {
-        private static ApplicationDbContext CreateAppDbContext()
-        {
-            var conn = new SqliteConnection("DataSource=:memory:");
-            conn.Open();
-            var opts = new DbContextOptionsBuilder<ApplicationDbContext>()
-                .UseSqlite(conn)
-                .Options;
-            var db = new ApplicationDbContext(opts);
-            db.Database.EnsureCreated();
-            return db;
-        }
-
         [Fact]
         public async Task PersistArchiveVolumeAndLines_StoresSequentialLines_AndRemovesMessagesFromSessionList()
         {
             // Arrange
-            await using var db = CreateAppDbContext();
+            await using var conn = new SqliteConnection("DataSource=:memory:");
+            await conn.OpenAsync();
+            await using var db = DbTestUtils.CreateApplicationDbContext(conn);
 
             // Prepare a fake session in-memory messages (simulate ServerMessage objects)
             var sessionId = Guid.NewGuid();
