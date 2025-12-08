@@ -118,25 +118,27 @@ namespace SovereignWorkshop.Weaver.Services
                                     SourceId = conversationId
                                 };
 
-                                _ = Task.Run(async () =>
+                                try
                                 {
-                                    try
+                                    var resp = await _librarianClient.IntakeAsync(intakeReq, CancellationToken.None)
+                                        .ConfigureAwait(false);
+                                    if (!resp.IsSuccessStatusCode)
                                     {
-                                        var resp = await _librarianClient.IntakeAsync(intakeReq, CancellationToken.None).ConfigureAwait(false);
-                                        if (!resp.IsSuccessStatusCode)
-                                        {
-                                            _logger.LogWarning("ContextWeaver: Librarian intake returned non-success {StatusCode}", resp.StatusCode);
-                                        }
-                                        else
-                                        {
-                                            _logger.LogInformation("ContextWeaver: Librarian accepted intake for conversation {ConversationId}", conversationId);
-                                        }
+                                        _logger.LogWarning(
+                                            "ContextWeaver: Librarian intake returned non-success {StatusCode}",
+                                            resp.StatusCode);
                                     }
-                                    catch (Exception ex)
+                                    else
                                     {
-                                        _logger.LogError(ex, "ContextWeaver: Librarian intake failed.");
+                                        _logger.LogInformation(
+                                            "ContextWeaver: Librarian accepted intake for conversation {ConversationId}",
+                                            conversationId);
                                     }
-                                });
+                                }
+                                catch (Exception ex)
+                                {
+                                    _logger.LogError(ex, "ContextWeaver: Librarian intake failed.");
+                                }
                             }
                             catch (Exception ex)
                             {

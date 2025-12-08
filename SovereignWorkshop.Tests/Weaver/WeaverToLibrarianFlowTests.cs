@@ -50,28 +50,18 @@ namespace SovereignWorkshop.Tests.Weaver
                 new() { Id = Guid.NewGuid(), SemanticRole = "assistant", Contents = new List<ServerMessageContentPart> { new("hi") } }
             };
 
-            var archivedTcs = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-
             // Act
             await weaver.TriggerWeaveInBackgroundAsync(messages, "conv-1",
                 onArchived: (archived, summary, _) =>
                 {
-                    try
-                    {
-                        Assert.NotNull(summary);
-                        Assert.Contains("\"bookTitle\"", summary);
-                        Assert.NotNull(archived);
-                        archivedTcs.TrySetResult(true);
-                    }
-                    catch (Exception ex) { archivedTcs.TrySetException(ex); }
+                    Assert.NotNull(summary);
+                    Assert.Contains("\"bookTitle\"", summary);
+                    Assert.NotNull(archived);
                     return Task.CompletedTask;
                 },
                 cancellationToken: CancellationToken.None);
 
             // Assert
-            var completed = await Task.WhenAny(archivedTcs.Task, Task.Delay(TimeSpan.FromSeconds(5)));
-            Assert.True(completed == archivedTcs.Task, "Weaver callback did not complete in time.");
-            
             librarianMock.Verify();
             summarizerMock.Verify();
         }

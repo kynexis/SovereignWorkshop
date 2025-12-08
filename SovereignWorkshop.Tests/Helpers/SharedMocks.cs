@@ -44,34 +44,16 @@ public static class SharedMocks
             .Setup(q => q.EnqueueScopedAsync(It.IsAny<Func<IServiceProvider, CancellationToken, Task>>()))
             .Returns<Func<IServiceProvider, CancellationToken, Task>>(work =>
             {
-                _ = Task.Run(async () =>
-                {
-                    try
-                    {
-                        // Use the provided provider, or a default empty one.
-                        await work(scopedServiceProvider ?? new Mock<IServiceProvider>().Object, CancellationToken.None);
-                    }
-                    catch
-                    {
-                        // ignored for tests
-                    }
-                });
-                return Task.CompletedTask;
+                // Immediately execute the work and return the task, making it synchronous in the test context.
+                return work(scopedServiceProvider ?? new Mock<IServiceProvider>().Object, CancellationToken.None);
             });
 
         bgMock
             .Setup(q => q.EnqueueAsync(It.IsAny<Func<CancellationToken, Task>>()))
             .Returns<Func<CancellationToken, Task>>(work =>
             {
-                _ = Task.Run(async () =>
-                {
-                    try
-                    {
-                        await work(CancellationToken.None);
-                    }
-                    catch { }
-                });
-                return Task.CompletedTask;
+                // Immediately execute the work and return the task.
+                return work(CancellationToken.None);
             });
 
         bgMock.Setup(q => q.ReportError(It.IsAny<Exception>())).Verifiable();
