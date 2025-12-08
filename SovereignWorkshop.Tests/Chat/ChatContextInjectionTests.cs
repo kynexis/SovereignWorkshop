@@ -16,7 +16,7 @@ using SovereignWorkshopServer.Repositories;
 using SovereignWorkshopServer.Services;
 using Xunit;
 
-namespace SovereignWorkshop.Tests.Server;
+namespace SovereignWorkshop.Tests.Chat;
 
 public class ChatContextInjectionTests
 {
@@ -43,7 +43,10 @@ public class ChatContextInjectionTests
             Messages = new List<ServerMessage>(),
             CurrentGhostIdentity = "ghost"
         };
-
+        
+        // Ensure the session looks like it belongs to a library/collection so ChatRequestHandler will call Librarian retrieval
+        sessionInternal = sessionInternal with { CollectionId = Guid.NewGuid(), CachedCollectionName = "test-collection" };
+        
         // Mock ISessionRepository
         var sessionRepoMock = new Mock<ISessionRepository>(MockBehavior.Strict);
 
@@ -51,12 +54,12 @@ public class ChatContextInjectionTests
         sessionRepoMock.Setup(r => r.GetByIdAsync(It.IsAny<Guid>()))
             .ReturnsAsync((SessionEntityDto?)null);
 
-        // CreateAsync should return a SessionEntityDto constructed with the record's primary ctor
+        // Return the prepared sessionInternal (with CollectionId) so the handler will attempt RAG retrieval
         sessionRepoMock.Setup(r => r.CreateAsync(It.IsAny<SessionInternalDto>()))
-            .ReturnsAsync((SessionInternalDto dto) =>
+            .ReturnsAsync(() =>
             {
-                // Use the record constructor: SessionEntityDto(Guid Id, string? Name, DateTime CreatedUtc, DateTime? UpdatedUtc, SessionInternalDto SessionData)
-                return new SessionEntityDto(dto.Id, dto.Name, dto.CreatedUtc, dto.UpdatedUtc, dto);
+                return new SessionEntityDto(sessionInternal.Id, sessionInternal.Name, sessionInternal.CreatedUtc,
+                    sessionInternal.UpdatedUtc, sessionInternal);
             });
 
         // Capture appended messages via AppendMessageAsync
@@ -89,6 +92,16 @@ public class ChatContextInjectionTests
         llmMock.Setup(c => c.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new LLMResponse { Content = "assistant reply" });
 
+        // Mock ILibrarianClient so ChatRequestHandler._librarianClient is non-null and RetrieveAsync returns some contexts
+        var librarianMock = new Mock<Core.Clients.ILibrarianClient>(MockBehavior.Loose);
+        librarianMock.Setup(l =>
+                l.RetrieveAsync(It.IsAny<Core.Models.Librarian.RetrieveRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new Core.Models.Librarian.RetrieveResponse
+            {
+                CollectionName = sessionInternal.CachedCollectionName,
+                Contexts = new List<string> { "retrieved chunk 1", "retrieved chunk 2" }
+            });
+
         // Minimal hub mock (not exercised)
         var hubMock = Mock.Of<Microsoft.AspNetCore.SignalR.IHubContext<SovereignWorkshopServer.Hubs.ChatHub>>();
 
@@ -103,7 +116,12 @@ public class ChatContextInjectionTests
                 {
                     try
                     {
-                        await work(Mock.Of<IServiceProvider>(), CancellationToken.None);
+                        // Provide a service provider that can resolve the session repository mock (and any other needed services)
+                        var scopedProvider = new Mock<IServiceProvider>(MockBehavior.Loose);
+                        scopedProvider.Setup(sp => sp.GetService(typeof(ISessionRepository)))
+                            .Returns(sessionRepoMock.Object);
+                        // If the scoped work resolves other services from IServiceProvider, add additional Setup(...) here as needed.
+                        await work(scopedProvider.Object, CancellationToken.None);
                     }
                     catch { /* swallow in test */ }
                 });
@@ -116,6 +134,9 @@ public class ChatContextInjectionTests
         var attachOpts = new SovereignWorkshop.Chat.Configuration.AttachmentsOptions { BasePath = "." };
         var scopeFactoryMock = new Mock<IServiceScopeFactory>(MockBehavior.Loose);
         var serviceProvider = new Mock<IServiceProvider>(MockBehavior.Loose);
+        // ServiceProvider should return the mocked ILibrarianClient when ChatRequestHandler resolves it in ctor
+        serviceProvider.Setup(sp => sp.GetService(typeof(Core.Clients.ILibrarianClient))).Returns(librarianMock.Object);
+
 
         // Create ChatRequestHandler instance (many dependencies mocked)
         var chatHandler = new ChatRequestHandler(
