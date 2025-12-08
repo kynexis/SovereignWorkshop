@@ -14,6 +14,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SovereignWorkshop.Chat", "S
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SovereignWorkshop.Tests", "SovereignWorkshop.Tests\SovereignWorkshop.Tests.csproj", "{8A51D64C-8601-4567-A9DD-C0EC894FAC97}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SovereignWorkshop.Illuminator", "SovereignWorkshop.Illuminator\SovereignWorkshop.Illuminator.csproj", "{AB1B4798-D39F-4F58-AF48-4770DA361F94}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -48,5 +50,9 @@ Global
 		{8A51D64C-8601-4567-A9DD-C0EC894FAC97}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{8A51D64C-8601-4567-A9DD-C0EC894FAC97}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{8A51D64C-8601-4567-A9DD-C0EC894FAC97}.Release|Any CPU.Build.0 = Release|Any CPU
+		{AB1B4798-D39F-4F58-AF48-4770DA361F94}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{AB1B4798-D39F-4F58-AF48-4770DA361F94}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{AB1B4798-D39F-4F58-AF48-4770DA361F94}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{AB1B4798-D39F-4F58-AF48-4770DA361F94}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal
