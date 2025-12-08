@@ -99,16 +99,53 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 - **System A:** `SovereignWorkshop.Server` (Orchestrator) + `SovereignWorkshop.Chat` (LLM Host) + `SovereignWorkshop.Weaver` (Migration Batcher).
 - **System B:** `SovereignWorkshop.Librarian` (Intake + Retrieval) + `LlamaServerEmbeddingProvider` (Embedding Provider).
 - **Tasks:**
-    - Verification of System A <-> System B communication.
-    - Client-side integration.
-    - Architecture Improvements
-    - Main Logic Flow Verification
-    - Code Cleanup and Documentation updates.
-    - Full Migration of history.
-
+    - Verification of System A <-> System B communication. COMPLETE
+    - Client-side integration. COMPLETE
+    - Main Logic Flow Verification COMPLETE
+    - Architecture Improvements ONGOING
+    - Code Cleanup and Documentation updates. ONGOING
+    - Full Migration of history. ONGOING
 ---
 
 ### Phase 4: Local Multi-Modal & Attachment Pipeline (System A - 3080) 🖼️
+
+## Progress: All Phases scaffolded (placeholder logic) and connected with unit tests as well - See Commits Below for Details:
+
+## Commits: 
+Initialize SovereignWorkshop.Illuminator project
+1. Added initial project structure, including `launchSettings.json`, `appsettings.json`, and `Program.cs` with a basic API setup.
+   - Configured Swagger/OpenAPI for API documentation.
+   - Set up `.csproj` with target framework `net8.0` and required package references for ASP.NET Core and Swashbuckle.
+2. Add IIlluminatorClient interface and FileReference model
+   - Introduced `IIlluminatorClient` with `UploadFileAndDescribeAsync` method for handling file uploads and descriptions.
+   - Added `FileReference` record to represent file metadata including name, URL, and description.
+3. Add UploadController and IlluminatorService for file upload and image description
+   - Introduced `UploadController` with a POST endpoint to handle file uploads and generate image descriptions.
+   - Added `IlluminatorService` implementing `IIlluminatorService` for interacting with Vision-Language models.
+   - Configured application to serve static files and handle uploads under `wwwroot/uploads`.
+   - Registered `IIlluminatorService` with `HttpClient` in the DI container.
+4. Integrate Illuminator service for file analysis and add attachment descriptions
+   - Introduced `IlluminatorClient` for interacting with the Illuminator service to upload files and retrieve descriptions.
+   - Updated `AttachmentProcessor` to process file streams using the Illuminator service and store file descriptions in the database.
+   - Added `Description` field to `AttachmentEntity` via migration to store file descriptions.
+   - Extended `ChatRequestHandler` to include attachment descriptions in context synthesis.
+   - Configured Illuminator settings and registered `IIlluminatorClient` in the DI container.
+5. Add attachment descriptions parameter to context synthesizer and update tests
+   - Updated `ProcessAndInjectContextAsync` method in `IContextSynthesizer` to include a new `attachmentDescriptions` parameter.
+   - Refactored `ContextSynthesizerTests` to account for the new parameter in test cases.
+   - Updated project file to include a placeholder folder for future functionality (`Illuminator`).
+6. Add logging to ChatRequestHandler for context injection verification and extend test utilities
+   - Integrated Serilog-based logging into `ChatRequestHandler` for detailed diagnostic information during context injection.
+   - Added new mock utilities for `IIlluminatorClient` and `IIlluminatorService` in `SharedMocks`.
+   - Updated tests to capture and validate log output during execution.
+   - Enhanced project references with Serilog dependencies and `Illuminator` project link.
+7. Add tests for IlluminatorService and UploadController
+   - Added unit tests for `IlluminatorService` to ensure correct image description functionality.
+   - Introduced end-to-end tests for `UploadController` covering file upload and response validation.
+   - Introduced `IlluminatorClientTests` to validate file upload and description functionality.
+   - Added `AttachmentProcessorTests` to verify processing of data URIs, integration with `IlluminatorClient`, and attachment saving.
+
+---
 
 **Objective:** Overhaul the attachment system to support efficient local processing. Instead of passing heavy Base64 strings to the chat model, a dedicated Vision-Language (VL) model converts visual data into descriptive text. This text is then synthesized with RAG data.
 
