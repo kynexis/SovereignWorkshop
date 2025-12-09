@@ -4,22 +4,12 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Librarian.Services;
+using SovereignWorkshop.Tests.Fakes;
 using Xunit;
 
 namespace SovereignWorkshop.Tests.Librarian.Archival
 {
-    // Fake decision service to capture calls
-    class FakeDecisionService : ILibrarianDecisionService
-    {
-        public ConcurrentBag<Guid> CalledIds { get; } = new();
 
-        public Task<DecisionResult> EvaluateAsync(Guid revelationItemId, string contextText,
-            CancellationToken cancellationToken = default)
-        {
-            CalledIds.Add(revelationItemId);
-            return Task.FromResult(new DecisionResult { Action = DecisionAction.Accept, Reasoning = "fake", RawModelResponse = "{}" });
-        }
-    }
 
     public class DecisionBackgroundWorkerTests
     {

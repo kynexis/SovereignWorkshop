@@ -115,7 +115,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             var svc = new LibrarianDecisionService(httpFactory, cfg, logger, repo, db, emb, chroma, vectorStore, env);
 
             // Act
-            var res = await svc.EvaluateAsync(revId, "candidate context", CancellationToken.None);
+            var res = await svc.EvaluateAsync(revId, "candidate context", null, CancellationToken.None);
 
             // Assert
             Assert.Equal(DecisionAction.Merge, res.Action);
@@ -168,7 +168,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             var svc = new LibrarianDecisionService(httpFactory, cfg, logger, repo, db, emb, chroma, vectorStore, env);
 
             // Act
-            var res = await svc.EvaluateAsync(revId, "candidate context no chunk", CancellationToken.None);
+            var res = await svc.EvaluateAsync(revId, "candidate context no chunk", null, CancellationToken.None);
 
             // Assert
             Assert.Equal(DecisionAction.Accept, res.Action);
