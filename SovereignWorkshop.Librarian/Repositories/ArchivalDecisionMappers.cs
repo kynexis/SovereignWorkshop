@@ -19,6 +19,7 @@ namespace SovereignWorkshop.Librarian.Repositories
                 Reason = src.Reason,
                 DetailsJson = src.DetailsJson,
                 CreatedUtc = src.CreatedUtc,
+                UpdatedUtc = src.UpdatedUtc,
                 ReviewedBy = src.ReviewedBy
             };
 

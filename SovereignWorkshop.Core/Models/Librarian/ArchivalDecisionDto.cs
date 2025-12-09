@@ -11,6 +11,8 @@ public class ArchivalDecisionDto
     // Parsed, typed details (optional - populated by mapper when possible)
     public DecisionDetails? ParsedDetails { get; set; }
     public DateTime CreatedUtc { get; set; }
+    
+    public DateTime? UpdatedUtc { get; set; }
     public string? ReviewedBy { get; set; }
 
     // Optional presentation helpers
