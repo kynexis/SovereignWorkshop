@@ -1,3 +1,4 @@
+using System.Text.RegularExpressions;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -26,6 +27,7 @@ namespace SovereignWorkshop.Chat.Adapters
         private readonly ILogger<LlamaServerAdapter> _logger;
         private readonly IConfiguration _config;
         private readonly string _clientName;
+        private static readonly Regex ImageMarkerRegex = new(@"\[image:(?<base64>[^\]]+)\]", RegexOptions.Compiled);
 
         public LlamaServerAdapter(IHttpClientFactory httpFactory, ILogger<LlamaServerAdapter> logger,
             IConfiguration config, string clientName = "LlamaServer.Local")
@@ -67,13 +69,31 @@ namespace SovereignWorkshop.Chat.Adapters
             {
                 // Normalize roles: server expects "system", "user", "assistant", etc.
                 var role = (m.Role ?? "user").ToLowerInvariant();
+                var content = m.Content ?? string.Empty;
 
-                // Use a plain string for content (llama-server accepts a string or an array).
-                // Sending a nested object caused "Expected 'content' to be a string or an array" errors.
+                var imageMatch = ImageMarkerRegex.Match(content);
+
+                object contentPayload;
+                if (imageMatch.Success)
+                {
+                    var base64Image = imageMatch.Groups["base64"].Value;
+                    var textContent = ImageMarkerRegex.Replace(content, "").Trim();
+
+                    contentPayload = new List<object>
+                    {
+                        new { type = "text", text = textContent },
+                        new { type = "image_url", image_url = new { url = $"data:image/jpeg;base64,{base64Image}" } }
+                    };
+                }
+                else
+                {
+                    contentPayload = content;
+                }
+
                 messages.Add(new Dictionary<string, object?>
                 {
                     { "role", role },
-                    { "content", m.Content ?? string.Empty }
+                    { "content", contentPayload }
                 });
             }
 
