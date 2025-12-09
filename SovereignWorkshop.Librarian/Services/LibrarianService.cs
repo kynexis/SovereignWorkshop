@@ -1071,7 +1071,7 @@ namespace SovereignWorkshop.Librarian.Services
             }
         }
         
-        // NEW Private Method: Handles Layer1 decision logic in one place to avoid duplication.
+        // Private Method: Handles Layer1 decision logic in one place to avoid duplication.
         private async Task PerformLayer1DecisionAsync(Guid revId, string canonicalText, string collectionName,
             List<Data.Chunk>? chunksToUpsert, CancellationToken cancellationToken)
         {
