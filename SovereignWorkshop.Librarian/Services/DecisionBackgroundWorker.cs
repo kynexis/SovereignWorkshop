@@ -82,9 +82,11 @@ namespace SovereignWorkshop.Librarian.Services
 
                     // Call the DecisionService (this persists an ArchivalDecision row)
                     // Note: DecisionRequests no longer include a preferred chunk id; pass null for chunk parameter.
+                    // Pass through ArchivalDecisionId when available so the DecisionService can update the same DB row.
                     var result = await decisionService
-                        .EvaluateAsync(req.RevelationItemId, req.ContextText, stoppingToken)
+                        .EvaluateAsync(req.RevelationItemId, req.ContextText, req.ArchivalDecisionId, stoppingToken)
                         .ConfigureAwait(false);
+
                     _logger.LogInformation("DecisionBackgroundWorker: decision for {Id} => {Action}",
                         req.RevelationItemId, result.Action);
 

@@ -64,16 +64,12 @@ namespace SovereignWorkshop.Librarian.Repositories
             return template;
         }
         
-        public async Task UpdateChunkArchivalDecisionIdAsync(Guid chunkId, Guid archivalDecisionId, CancellationToken ct = default)
+        public async Task<ArchivalDecision?> GetArchivalDecisionEntityAsync(Guid id, CancellationToken ct = default)
         {
-            var chunk = await _db.Chunks.FirstOrDefaultAsync(c => c.Id == chunkId, ct).ConfigureAwait(false);
-            if (chunk == null) return;
-            chunk.ArchivalDecisionId = archivalDecisionId;
-            _db.Chunks.Update(chunk);
-            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return await _db.ArchivalDecisions.FirstOrDefaultAsync(a => a.Id == id, ct).ConfigureAwait(false);
         }
         
-        // NEW: Update all Chunks related to a RevelationItem with the ArchivalDecisionId
+        // Update all Chunks related to a RevelationItem with the ArchivalDecisionId
         public async Task UpdateChunksArchivalDecisionIdAsync(Guid revelationItemId, Guid archivalDecisionId, CancellationToken ct = default)
         {
             var chunks = await _db.Chunks
@@ -87,6 +83,15 @@ namespace SovereignWorkshop.Librarian.Repositories
             }
 
             _db.Chunks.UpdateRange(chunks); // Mark all for update
+            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+        }
+        
+        public async Task UpdateChunkArchivalDecisionIdAsync(Guid chunkId, Guid archivalDecisionId, CancellationToken ct = default)
+        {
+            var chunk = await _db.Chunks.FirstOrDefaultAsync(c => c.Id == chunkId, ct).ConfigureAwait(false);
+            if (chunk == null) return;
+            chunk.ArchivalDecisionId = archivalDecisionId;
+            _db.Chunks.Update(chunk);
             await _db.SaveChangesAsync(ct).ConfigureAwait(false);
         }
         

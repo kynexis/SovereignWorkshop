@@ -29,6 +29,8 @@ namespace SovereignWorkshop.Librarian.Services
         /// This method persists an ArchivalDecision row and returns the decision.
         /// It is safe to call asynchronously from the background worker.
         /// </summary>
-        Task<DecisionResult> EvaluateAsync(Guid revelationItemId, string contextText, CancellationToken cancellationToken = default);
+        /// // Optional archivalDecisionId: when provided the service should update that existing row instead of inserting a new one.
+        Task<DecisionResult> EvaluateAsync(Guid revelationItemId, string contextText, Guid? archivalDecisionId = null,
+            CancellationToken cancellationToken = default);
     }
 }

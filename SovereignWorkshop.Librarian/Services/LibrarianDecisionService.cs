@@ -31,7 +31,7 @@ namespace SovereignWorkshop.Librarian.Services
         private readonly IChromaClient _chroma;
         private readonly IVectorStore _vectorStore;
         private readonly IHostEnvironment _env;
-        
+
         // Locks to make prompt/grammar lazy-loading thread-safe
         private readonly object _promptLoadLock = new();
         private readonly object _grammarLoadLock = new();
@@ -140,6 +140,7 @@ namespace SovereignWorkshop.Librarian.Services
         }
 
         public async Task<DecisionResult> EvaluateAsync(Guid revelationItemId, string contextText,
+            Guid? archivalDecisionId = null,
             CancellationToken cancellationToken = default)
         {
             var result = new DecisionResult
@@ -276,6 +277,7 @@ namespace SovereignWorkshop.Librarian.Services
                                 }
                             }
                         }
+
                         // Also compute max relevance from returned distances (if provided) to include in DetailsJson later.
                         try
                         {
@@ -359,18 +361,19 @@ namespace SovereignWorkshop.Librarian.Services
             {
                 var respBody = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
                 result.RawModelResponse = respBody;
-                
+
                 // If the model returned only whitespace/newlines (common when the model or endpoint returns an empty choice),
-                                // treat that as an empty model response and mark for human review with a small, trimmed reason.
-                                    if (string.IsNullOrWhiteSpace(respBody) || respBody.Trim().Length == 0)
-                                    {
-                                        _logger.LogWarning("LibrarianDecisionService: model returned empty/whitespace response for {Id}", revelationItemId);
-                                        result.Action = DecisionAction.NeedsHumanReview;
-                                        result.Reasoning = "Empty model response";
-                                        result.RawModelResponse = respBody; // keep raw for debugging but don't copy into Reason
-                                        // skip further parsing
-                                            goto PersistDecision;
-                                    }
+                // treat that as an empty model response and mark for human review with a small, trimmed reason.
+                if (string.IsNullOrWhiteSpace(respBody) || respBody.Trim().Length == 0)
+                {
+                    _logger.LogWarning("LibrarianDecisionService: model returned empty/whitespace response for {Id}",
+                        revelationItemId);
+                    result.Action = DecisionAction.NeedsHumanReview;
+                    result.Reasoning = "Empty model response";
+                    result.RawModelResponse = respBody; // keep raw for debugging but don't copy into Reason
+                    // skip further parsing
+                    goto PersistDecision;
+                }
 
                 try
                 {
@@ -417,43 +420,109 @@ namespace SovereignWorkshop.Librarian.Services
                 }
             }
 
-            // Persist an ArchivalDecision row for traceability (create new row).
+            // Persist or update an ArchivalDecision row for traceability.
             PersistDecision:
             try
             {
-                var decision = new ArchivalDecision
+                if (archivalDecisionId.HasValue)
                 {
-                    Id = Guid.NewGuid(),
-                    RevelationItemId = revelationItemId,
-                    Decision = result.Action.ToString(), // map to ArchivalDecision.Decision
-                    Reason = string.IsNullOrWhiteSpace(result.Reasoning)
-                        ? "No concise reasoning produced."
-                        : result.Reasoning,
-                    // Store a small structured details object indicating which layer produced the decision,
-                    // the model used and the raw model output for traceability.
-                    DetailsJson = JsonSerializer.Serialize(new
+                    // Update existing row rather than inserting a new one.
+                    var existing = await _repo.GetArchivalDecisionEntityAsync(archivalDecisionId.Value, cancellationToken).ConfigureAwait(false);
+                    if (existing != null)
                     {
-                        decided_by = "Layer2:Librarian",
-                        model = model
-                    }),
-                    CreatedUtc = DateTime.UtcNow,
-                    ReviewedBy = null
-                };
+                        existing.Decision = result.Action.ToString();
+                        existing.Reason = string.IsNullOrWhiteSpace(result.Reasoning) ? "No concise reasoning produced." : result.Reasoning;
+                        // Merge or replace DetailsJson with Layer2 info; preserve existing DetailsJson if you want to merge.
+                        // Here we create/overwrite with layer2 metadata while keeping previous DetailsJson accessible via other tooling if needed.
+                        var layer2Details = new
+                        {
+                            decided_by = "Layer2:Librarian",
+                            model = model,
+                            layer2DecisionUtc = DateTime.UtcNow
+                        };
+                        existing.DetailsJson = JsonSerializer.Serialize(layer2Details);
+                        // Do NOT overwrite Layer1MaxRelevance; preserve the value inserted by Layer1.
+                        existing.ReviewedBy = "Layer2";
+                        _db.ArchivalDecisions.Update(existing);
+                        await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
-                _db.ArchivalDecisions.Add(decision);
-                await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-                // Link the decision to ALL chunks belonging to this revelation (use repository helper).
-                try
-                {
-                    await _repo.UpdateChunksArchivalDecisionIdAsync(revelationItemId, decision.Id, cancellationToken)
-                        .ConfigureAwait(false);
+                        // Ensure chunks link remains set (idempotent)
+                        try
+                        {
+                            await _repo.UpdateChunksArchivalDecisionIdAsync(revelationItemId, existing.Id, cancellationToken)
+                                .ConfigureAwait(false);
+                        }
+                        catch (Exception exLink)
+                        {
+                            _logger.LogError(exLink,
+                                "LibrarianDecisionService: failed to update Chunk.ArchivalDecisionId for RevelationItem {RevId} with existing Decision {DecisionId}",
+                                revelationItemId, existing.Id);
+                        }
+                    }
+                    else
+                    {
+                        // Fallback: archivalDecisionId was provided but not found — fall back to insert new
+                        _logger.LogWarning("LibrarianDecisionService: archivalDecisionId {AdId} not found; will insert new decision row.", archivalDecisionId.Value);
+                        var decision = new ArchivalDecision
+                        {
+                            Id = Guid.NewGuid(),
+                            RevelationItemId = revelationItemId,
+                            Decision = result.Action.ToString(),
+                            Reason = string.IsNullOrWhiteSpace(result.Reasoning) ? "No concise reasoning produced." : result.Reasoning,
+                            DetailsJson = JsonSerializer.Serialize(new { decided_by = "Layer2:Librarian", model = model }),
+                            CreatedUtc = DateTime.UtcNow,
+                            ReviewedBy = "Layer2"
+                        };
+                        _db.ArchivalDecisions.Add(decision);
+                        await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+                        try
+                        {
+                            await _repo.UpdateChunksArchivalDecisionIdAsync(revelationItemId, decision.Id, cancellationToken)
+                                .ConfigureAwait(false);
+                        }
+                        catch (Exception exLink)
+                        {
+                            _logger.LogError(exLink,
+                                "LibrarianDecisionService: failed to update Chunk.ArchivalDecisionId for RevelationItem {RevId} with Decision {DecisionId}",
+                                revelationItemId, decision.Id);
+                        }
+                    }
                 }
-                catch (Exception exLink)
+                else
                 {
-                    _logger.LogError(exLink,
-                        "LibrarianDecisionService: failed to update Chunk.ArchivalDecisionId for RevelationItem {RevId} with Decision {DecisionId}",
-                        revelationItemId, decision.Id);
+                    // No existing archivalDecisionId provided — insert new row (existing behavior).
+                    var decision = new ArchivalDecision
+                    {
+                        Id = Guid.NewGuid(),
+                        RevelationItemId = revelationItemId,
+                        Decision = result.Action.ToString(), // map to ArchivalDecision.Decision
+                        Reason = string.IsNullOrWhiteSpace(result.Reasoning)
+                            ? "No concise reasoning produced."
+                            : result.Reasoning,
+                        DetailsJson = JsonSerializer.Serialize(new
+                        {
+                            decided_by = "Layer2:Librarian",
+                            model = model
+                        }),
+                        CreatedUtc = DateTime.UtcNow,
+                        ReviewedBy = "Layer2"
+                    };
+
+                    _db.ArchivalDecisions.Add(decision);
+                    await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+
+                    // Link the decision to ALL chunks belonging to this revelation (use repository helper).
+                    try
+                    {
+                        await _repo.UpdateChunksArchivalDecisionIdAsync(revelationItemId, decision.Id, cancellationToken)
+                            .ConfigureAwait(false);
+                    }
+                    catch (Exception exLink)
+                    {
+                        _logger.LogError(exLink,
+                            "LibrarianDecisionService: failed to update Chunk.ArchivalDecisionId for RevelationItem {RevId} with Decision {DecisionId}",
+                            revelationItemId, decision.Id);
+                    }
                 }
             }
             catch (Exception ex)
