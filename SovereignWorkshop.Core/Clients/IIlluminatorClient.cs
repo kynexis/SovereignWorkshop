@@ -1,8 +1,14 @@
-using SovereignWorkshop.Core.Models.Illuminator;
-
 namespace SovereignWorkshop.Core.Clients;
 
+/// <summary>
+/// Client for interacting with the SovereignWorkshop.Illuminator service.
+/// </summary>
 public interface IIlluminatorClient
 {
-    Task<FileReference> UploadFileAndDescribeAsync(Stream fileStream, string fileName);
+    /// <summary>
+    /// Requests the Illuminator service to download and describe an image from the given URL.
+    /// </summary>
+    /// <param name="fileUrl">The publicly accessible URL of the file to describe.</param>
+    /// <returns>The textual description of the image, or null if the operation fails.</returns>
+    Task<string?> DescribeUrlAsync(string fileUrl);
 }
