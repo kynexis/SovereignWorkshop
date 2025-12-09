@@ -24,4 +24,7 @@ public class CollectionEntity
     // Timestamps for bookkeeping
     public DateTime ImportedUtc { get; set; } = DateTime.UtcNow;
     public DateTime UpdatedUtc { get; set; } = DateTime.UtcNow;
+    
+    // Backref: Books that belong to this Collection (optional, helpful for queries/admin UI)
+    public virtual ICollection<Book>? Books { get; set; } = new List<Book>();
 }

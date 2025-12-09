@@ -1,3 +1,5 @@
+using SovereignWorkshop.Librarian.Data.Entities;
+
 namespace SovereignWorkshop.Librarian.Data;
 
 public class Book
@@ -8,4 +10,9 @@ public class Book
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
 
     public virtual ICollection<Part> Parts { get; set; } = new List<Part>();
+
+    // Optional FK linking this Book to a CollectionEntity (the logical Chroma collection / top-level parent)
+    // Nullable so existing books without an assigned collection remain valid.
+    public Guid? CollectionEntityId { get; set; }
+    public CollectionEntity? Collection { get; set; }
 }

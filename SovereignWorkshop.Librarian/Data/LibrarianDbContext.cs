@@ -40,6 +40,13 @@ namespace SovereignWorkshop.Librarian.Data
                 b.HasKey(x => x.Id);
                 b.Property(x => x.Title).IsRequired().HasMaxLength(1000);
                 b.Property(x => x.Preamble).HasColumnType("TEXT");
+                // Books belong optionally to a CollectionEntity. When a Collection is deleted we choose Cascade
+                // or SetNull depending on semantics; use SetNull here to avoid deleting Books accidentally.
+                b.HasOne(x => x.Collection)
+                    .WithMany(c => c.Books)
+                    .HasForeignKey(x => x.CollectionEntityId)
+                    .OnDelete(DeleteBehavior.SetNull);
+
                 b.HasMany(x => x.Parts).WithOne(p => p.Book!).HasForeignKey(p => p.BookId)
                     .OnDelete(DeleteBehavior.Cascade);
             });

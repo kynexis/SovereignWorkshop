@@ -62,6 +62,9 @@ namespace SovereignWorkshop.Librarian.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
+                    b.Property<Guid?>("CollectionEntityId")
+                        .HasColumnType("TEXT");
+
                     b.Property<DateTime>("CreatedUtc")
                         .HasColumnType("TEXT");
 
@@ -74,6 +77,8 @@ namespace SovereignWorkshop.Librarian.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("CollectionEntityId");
 
                     b.ToTable("Books");
                 });
@@ -248,6 +253,16 @@ namespace SovereignWorkshop.Librarian.Migrations
                     b.Navigation("RevelationItem");
                 });
 
+            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Book", b =>
+                {
+                    b.HasOne("SovereignWorkshop.Librarian.Data.Entities.CollectionEntity", "Collection")
+                        .WithMany("Books")
+                        .HasForeignKey("CollectionEntityId")
+                        .OnDelete(DeleteBehavior.SetNull);
+
+                    b.Navigation("Collection");
+                });
+
             modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Chunk", b =>
                 {
                     b.HasOne("SovereignWorkshop.Librarian.Data.ArchivalDecision", "ArchivalDecision")
@@ -309,6 +324,11 @@ namespace SovereignWorkshop.Librarian.Migrations
             modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Book", b =>
                 {
                     b.Navigation("Parts");
+                });
+
+            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Entities.CollectionEntity", b =>
+                {
+                    b.Navigation("Books");
                 });
 
             modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Part", b =>
