@@ -11,8 +11,8 @@ using SovereignWorkshopServer.Data;
 namespace SovereignWorkshopServer.Migrations
 {
     [DbContext(typeof(ApplicationDbContext))]
-    [Migration("20251208040032_AddDescriptionToAttachmentEntity")]
-    partial class AddDescriptionToAttachmentEntity
+    [Migration("20251209025326_InitialCreate")]
+    partial class InitialCreate
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
