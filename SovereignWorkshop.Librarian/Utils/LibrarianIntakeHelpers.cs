@@ -85,6 +85,47 @@ public class LibrarianIntakeHelpers
                 db.Books.Update(book);
             }
 
+            // If the structured intake provided an explicit CollectionId, or we have a collection name hint,
+            // attach the Book to the corresponding CollectionEntity so Books are children of Collections.
+            try
+            {
+                if (data is { } && data.GetType().GetProperty("CollectionId") != null)
+                {
+                    // Use the DTO supplied CollectionId when present (preferred)
+                    var collIdProp = (Guid?)data.GetType().GetProperty("CollectionId")?.GetValue(data);
+                    if (collIdProp.HasValue)
+                    {
+                        book.CollectionEntityId = collIdProp.Value;
+                        db.Books.Update(book);
+                        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        // Fallback: ensure a Collections row exists for the collectionNameFinal and attach it
+                        var collRow = await repo.GetOrCreateCollectionRowAsync(collectionNameFinal, null, ct)
+                            .ConfigureAwait(false);
+                        if (collRow != null)
+                        {
+                            book.CollectionEntityId = collRow.Id;
+                            db.Books.Update(book);
+                            await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                        }
+                    }
+                }
+            }
+            catch (Exception exAssignColl)
+            {
+                // Non-fatal: log and continue (attaching collection is best-effort)
+                try
+                {
+                    (logger ?? throw new InvalidOperationException()).LogDebug(exAssignColl,
+                        "Failed to attach CollectionEntity to Book during structured intake.");
+                }
+                catch
+                {
+                }
+            }
+
             var createdIds = new List<Guid>();
 
             // B. Iterate Parts
@@ -257,6 +298,30 @@ public class LibrarianIntakeHelpers
             : request.CollectionName!.Trim();
 
         var book = await repo.GetOrCreateBookByTitleAsync(bookTitle, cancellationToken).ConfigureAwait(false);
+        // Attempt to attach the Book to a CollectionEntity based on the provided collectionName (best-effort).
+        try
+        {
+            var collRow = await repo.GetOrCreateCollectionRowAsync(collectionNameFinal, null, cancellationToken)
+                .ConfigureAwait(false);
+            if (collRow != null)
+            {
+                book.CollectionEntityId = collRow.Id;
+                db.Books.Update(book);
+                await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            }
+        }
+        catch (Exception exAttach)
+        {
+            try
+            {
+                logger.LogDebug(exAttach, "Failed to attach CollectionEntity to Book during flat intake.");
+            }
+            catch
+            {
+                // Ignore
+            }
+        }
+        
         var part = await repo.GetOrCreatePartAsync(book.Id, "Imported", cancellationToken).ConfigureAwait(false);
 
         RevelationItem? existing = null;
