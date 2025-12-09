@@ -23,7 +23,7 @@ public class IlluminatorServiceTests
         var config = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string>
             {
-                ["IlluminatorSettings:VLModelEndpoint"] = "http://localhost:8080"
+                ["LlamaServer:Illuminator:Endpoint"] = "http://localhost:8081"
             })
             .Build();
 
