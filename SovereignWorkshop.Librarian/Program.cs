@@ -118,4 +118,45 @@ if (app.Environment.IsDevelopment() || enableSwaggerInNonDev)
 
 app.MapControllers();
 
+// --- Startup recovery: re-process any pending ArchivalDecisions via Layer1 pipeline ---
+// Create a scope and try to find pending decisions; re-run Layer1 evaluation for associated revelations.
+// This is intentionally best-effort: failures are logged but do not stop app startup.
+using (var scope = app.Services.CreateScope())
+{
+    try
+    {
+        var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
+        logger.LogInformation("Startup recovery: scanning for pending ArchivalDecisions...");
+
+        var db = scope.ServiceProvider.GetRequiredService<LibrarianDbContext>();
+        var librarianService = scope.ServiceProvider.GetRequiredService<ILibrarianService>();
+
+        // Query distinct RevelationItemIds for pending decisions
+        var pendingIds = await db.Set<ArchivalDecision>()
+            .Where(ad => ad.Decision == "Pending" && ad.RevelationItemId != null)
+            .Select(ad => ad.RevelationItemId!.Value)
+            .Distinct()
+            .ToListAsync()
+            .ConfigureAwait(false);
+
+        if (pendingIds != null && pendingIds.Count > 0)
+        {
+            logger.LogInformation("Startup recovery: found {Count} pending ArchivalDecision(s); invoking Layer1 evaluation.", pendingIds.Count);
+            // EvaluateLayer1ForRevelationsAsync is public on LibrarianService and will call PerformLayer1DecisionAsync for each id.
+            await librarianService.EvaluateLayer1ForRevelationsAsync(pendingIds, collectionName: null, CancellationToken.None).ConfigureAwait(false);
+            logger.LogInformation("Startup recovery: queued/evaluated pending decisions (Layer1) for {Count} revelations.", pendingIds.Count);
+        }
+        else
+        {
+            logger.LogInformation("Startup recovery: no pending ArchivalDecisions found.");
+        }
+    }
+    catch (Exception ex)
+    {
+        // Log and continue startup — recovery is best-effort and must not prevent the app from running.
+        var fallbackLogger = scope.ServiceProvider.GetService<ILogger<Program>>();
+        fallbackLogger?.LogWarning(ex, "Startup recovery: failed to scan/process pending ArchivalDecisions (continuing startup).");
+    }
+}
+
 app.Run();
