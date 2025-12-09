@@ -23,6 +23,10 @@ namespace SovereignWorkshop.Librarian.Data
 
         // Extra details, possibly JSON with scores, neighbours etc.
         public string? DetailsJson { get; set; }
+        
+        // Typed column to record the Layer1 max relevance that triggered escalation/accept/reject.
+        // Nullable so older rows without this value remain valid.
+        public double? Layer1MaxRelevance { get; set; }
 
         public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
 

@@ -1148,6 +1148,7 @@ namespace SovereignWorkshop.Librarian.Services
                             DecidedBy = "Layer1:Reject",
                             MaxRelevance = Math.Round(maxRel, 4)
                         }),
+                        Layer1MaxRelevance = Math.Round(maxRel, 4),
                         CreatedUtc = DateTime.UtcNow,
                         ReviewedBy = "Layer1"
                     };
@@ -1187,6 +1188,7 @@ namespace SovereignWorkshop.Librarian.Services
                             DecidedBy = "Layer1:Accept",
                             MaxRelevance = Math.Round(maxRel, 4)
                         }),
+                        Layer1MaxRelevance = Math.Round(maxRel, 4),
                         CreatedUtc = DateTime.UtcNow,
                         ReviewedBy = "Layer1"
                     };
@@ -1235,9 +1237,48 @@ namespace SovereignWorkshop.Librarian.Services
                     var alreadyHasDecision = revWithDecisions?.Decisions != null && revWithDecisions.Decisions.Any();
                     if (!alreadyHasDecision)
                     {
-                        var dr = new DecisionRequest(revId, canonicalText ?? string.Empty, targetCollectionName);
-                        await _decisionQueue.Writer.WriteAsync(dr, cancellationToken).ConfigureAwait(false);
-                        RecordIntakeDecision($"Layer1 enqueued Layer2 decision for RevelationItem {revId} (maxRel={maxRel:F3})");
+                        // Persist a pending/escalation decision so we record the Layer1 maxRelevance that triggered escalation.
+                        try
+                        {
+                            var template = new ArchivalDecision
+                            {
+                                Id = Guid.NewGuid(),
+                                Decision = "Pending",
+                                Reason = $"Layer1 escalation (maxRelevance={maxRel:F3})",
+                                DetailsJson = ArchivalDecisionHelpers.SerializeDetails(new DecisionDetails
+                                {
+                                    DecidedBy = "Layer1:Escalate",
+                                    MaxRelevance = Math.Round(maxRel, 4)
+                                }),
+                                Layer1MaxRelevance = Math.Round(maxRel, 4),
+                                CreatedUtc = DateTime.UtcNow,
+                                ReviewedBy = "Layer1"
+                            };
+
+                            // Get-or-create pending decision (returns persisted entity including Id)
+                            var persisted = await _repo.GetOrCreatePendingDecisionAsync(revId, template, cancellationToken).ConfigureAwait(false);
+
+                            // Link decision to all chunks for this revelation (if chunk rows exist)
+                            try
+                            {
+                                await _repo.UpdateChunksArchivalDecisionIdAsync(revId, persisted.Id, cancellationToken).ConfigureAwait(false);
+                            }
+                            catch (Exception exUpdate)
+                            {
+                                _logger.LogDebug(exUpdate, "PerformLayer1DecisionAsync: failed to update Chunk.ArchivalDecisionId for Revelation {RevId}", revId);
+                            }
+
+                            // Enqueue the Layer2 DecisionRequest and include the persisted ArchivalDecision.Id
+                            var dr = new DecisionRequest(revId, canonicalText ?? string.Empty, targetCollectionName, null, persisted.Id);
+                            await _decisionQueue.Writer.WriteAsync(dr, cancellationToken).ConfigureAwait(false);
+                            RecordIntakeDecision($"Layer1 enqueued Layer2 decision for RevelationItem {revId} (maxRel={maxRel:F3}) -> ArchivalDecisionId={persisted.Id}");
+                            // skip additional processing in this helper since we already persisted and enqueued
+                            return;
+                        }
+                        catch (Exception exAd)
+                        {
+                            _logger.LogDebug(exAd, "PerformLayer1DecisionAsync: failed to persist Layer1 escalation ArchivalDecision for {Id}", revId);
+                        }
                     }
                     else
                     {

@@ -34,6 +34,9 @@ namespace SovereignWorkshop.Librarian.Migrations
                     b.Property<string>("DetailsJson")
                         .HasColumnType("TEXT");
 
+                    b.Property<double?>("Layer1MaxRelevance")
+                        .HasColumnType("REAL");
+
                     b.Property<string>("Reason")
                         .HasColumnType("TEXT");
 
@@ -44,6 +47,9 @@ namespace SovereignWorkshop.Librarian.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("Layer1MaxRelevance")
+                        .HasDatabaseName("IX_ArchivalDecision_Layer1MaxRelevance");
 
                     b.HasIndex("RevelationItemId");
 

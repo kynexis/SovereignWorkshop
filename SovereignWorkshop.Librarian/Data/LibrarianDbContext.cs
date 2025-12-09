@@ -83,6 +83,13 @@ namespace SovereignWorkshop.Librarian.Data
                     .OnDelete(DeleteBehavior.SetNull);
             });
 
+            // Ensure the typed Layer1MaxRelevance column is mapped (nullable double)
+            modelBuilder.Entity<ArchivalDecision>(eb =>
+            {
+                eb.Property(d => d.Layer1MaxRelevance).IsRequired(false);
+                eb.HasIndex(d => d.Layer1MaxRelevance).HasDatabaseName("IX_ArchivalDecision_Layer1MaxRelevance");
+            });
+
             modelBuilder.Entity<Chunk>(eb =>
             {
                 eb.HasKey(c => c.Id);

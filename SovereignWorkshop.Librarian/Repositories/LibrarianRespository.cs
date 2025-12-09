@@ -34,6 +34,35 @@ namespace SovereignWorkshop.Librarian.Repositories
             _db.ArchivalDecisions.Add(decision);
             await _db.SaveChangesAsync(ct).ConfigureAwait(false);
         }
+
+        // Try to find an existing pending escalation ArchivalDecision for a given RevelationItemId,
+        // otherwise create one. Returns the persisted ArchivalDecision (including Id).
+        // This centralizes get-or-create semantics to reduce duplicate escalation rows.
+        public async Task<ArchivalDecision> GetOrCreatePendingDecisionAsync(Guid revelationItemId,
+            ArchivalDecision template, CancellationToken ct = default)
+        {
+            // Validate input
+            if (template == null) throw new ArgumentNullException(nameof(template));
+
+            // Try to find an existing undecided/pending decision for this revelation.
+            // We treat Decision == "Pending" as the sentinel for an escalation-under-review.
+            var existing = await _db.ArchivalDecisions
+                .FirstOrDefaultAsync(a => a.RevelationItemId == revelationItemId && a.Decision == "Pending", ct)
+                .ConfigureAwait(false);
+
+            if (existing != null)
+            {
+                // Optionally update details if template has extra diagnostics we want to persist/merge
+                // e.g., we might want to update DetailsJson with additional keys — for now we keep existing.
+                return existing;
+            }
+
+            // Insert a new row using the provided template (ensure RevelationItemId set)
+            template.RevelationItemId = revelationItemId;
+            _db.ArchivalDecisions.Add(template);
+            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return template;
+        }
         
         public async Task UpdateChunkArchivalDecisionIdAsync(Guid chunkId, Guid archivalDecisionId, CancellationToken ct = default)
         {

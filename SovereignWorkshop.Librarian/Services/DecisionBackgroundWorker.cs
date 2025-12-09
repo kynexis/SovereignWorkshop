@@ -46,16 +46,29 @@ namespace SovereignWorkshop.Librarian.Services
                     try
                     {
                         var repo = scope.ServiceProvider.GetRequiredService<LibrarianRepository>();
-                        var rev = await repo.GetRevelationItemAsync(req.RevelationItemId, stoppingToken)
-                            .ConfigureAwait(false);
-                        if (rev != null && rev.Decisions != null && rev.Decisions.Count > 0)
+                        // If DecisionRequest provided an ArchivalDecisionId, assume Layer1 already created the pending row;
+                        // we will not skip processing (Decision worker will update that row). Otherwise check by revelation.
+                        if (req.ArchivalDecisionId.HasValue)
                         {
-                            // If any decision exists for the revelation, skip to avoid duplicate LLM work.
-                            // (Decision/Chunk-level association is no longer used here.)
-                            _logger.LogInformation(
-                                "DecisionBackgroundWorker: skipping EvaluateAsync for {Id} because an ArchivalDecision already exists",
-                                req.RevelationItemId);
-                            continue;
+                            // Optional: load the decision row to ensure it exists; log if missing but continue
+                            var adDto = await repo.GetArchivalDecisionDtoAsync(req.ArchivalDecisionId.Value, stoppingToken).ConfigureAwait(false);
+                            if (adDto != null)
+                            {
+                                _logger.LogInformation("DecisionBackgroundWorker: processing existing ArchivalDecision {AdId} for RevelationItem {Id}", req.ArchivalDecisionId.Value, req.RevelationItemId);
+                            }
+                        }
+                        else
+                        {
+                            var rev = await repo.GetRevelationItemAsync(req.RevelationItemId, stoppingToken)
+                                .ConfigureAwait(false);
+                            if (rev != null && rev.Decisions != null && rev.Decisions.Count > 0)
+                            {
+                                // If any decision exists for the revelation, skip to avoid duplicate LLM work.
+                                _logger.LogInformation(
+                                    "DecisionBackgroundWorker: skipping EvaluateAsync for {Id} because an ArchivalDecision already exists",
+                                    req.RevelationItemId);
+                                continue;
+                            }
                         }
                     }
                     catch (Exception checkEx)
