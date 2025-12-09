@@ -15,7 +15,7 @@ public class IlluminatorService : IIlluminatorService
     {
         _httpClient = httpClient;
         _logger = logger;
-        _vlModelEndpoint = configuration["IlluminatorSettings:VLModelEndpoint"] ?? throw new ArgumentNullException("VLModelEndpoint is not configured.");
+        _vlModelEndpoint = configuration["LlamaServer:Illuminator:Endpoint"] ?? throw new ArgumentNullException("Illuminator Model Endpoint is not configured.");
         _httpClient.BaseAddress = new Uri(_vlModelEndpoint);
         _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
     }
