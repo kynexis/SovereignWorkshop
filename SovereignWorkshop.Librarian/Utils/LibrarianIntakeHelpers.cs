@@ -98,6 +98,8 @@ public class LibrarianIntakeHelpers
                 }
 
                 // C. Iterate Sections (Revelations)
+                // Ensure we record the sequence of sections inside the part so SequenceInParent is preserved
+                var sectionIndex = 0;
                 foreach (var sect in partDto.Sections)
                 {
                     var canonicalText =
@@ -123,6 +125,8 @@ public class LibrarianIntakeHelpers
                         BookId = book.Id,
                         CollectionName = collectionNameFinal,
                         ChunkType = "Revelation",
+                        // Preserve ordering inside the parent (section index). Increment before assigning so sequences start at 1.
+                        SequenceInParent = ++sectionIndex,
                         Text = canonicalText,
                         Title = sect.Title,
                         SourceHash = LibrarianGeneralHelpers.CreateSha256HashString(canonicalText),
