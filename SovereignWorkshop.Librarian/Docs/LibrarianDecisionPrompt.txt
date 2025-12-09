@@ -14,14 +14,13 @@ Instructions:
    - Accept: Novel information not present in neighbors.
    - Reject: Exact duplicate or semantically identical to neighbors.
    - Merge: Same topic but offers a new perspective or corrected detail.
-   - Append: A distinct continuation of an existing topic.
    - NeedsHumanReview: Content is ambiguous, malicious, or confusing.
 3. Output: After your analysis, generate the specific JSON object below.
 
 Output Format (Strict JSON):
 {
     "decision_output": {
-        "decision": "Accept|Reject|Merge|Append|NeedsHumanReview",
+        "decision": "Accept|Reject|Merge|NeedsHumanReview",
         "reasoning": "Final justification (1-3 sentences)."
     }
 }

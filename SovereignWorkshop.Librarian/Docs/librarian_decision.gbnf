@@ -3,7 +3,7 @@ root ::= ws decision-root
 decision-root ::= "{" ws "\"" "decision_output" "\"" ":" ws output-obj "}" ws
 
 output-obj ::= "{" ws "\"" "decision" "\"" ":" ws decision-enum "," ws "\"" "reasoning" "\"" ":" ws string "}" ws
-decision-enum ::= "\"" ("Accept" | "Reject" | "Merge" | "Append" | "NeedsHumanReview") "\"" ws
+decision-enum ::= "\"" ("Accept" | "Reject" | "Merge" | "NeedsHumanReview") "\"" ws
 
 # Standard Definitions
 string ::= "\"" ([^"\\\x7F\x00-\x1F] | "\\" (["\\bfnrt] | "u" [0-9a-fA-F]{4}))* "\"" ws
