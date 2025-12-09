@@ -1,6 +1,6 @@
 ﻿
 Microsoft Visual Studio Solution File, Format Version 12.00
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SovereignWorkshopServer", "SovereignWorkshopServer\SovereignWorkshopServer.csproj", "{59A09351-4BFF-491B-82FF-00881D8F2F07}"
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SovereignWorkshop.Server", "SovereignWorkshop.Server\SovereignWorkshop.Server.csproj", "{59A09351-4BFF-491B-82FF-00881D8F2F07}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SovereignMCPServer", "..\SovereignMCPServer\SovereignMCPServer.csproj", "{30006107-72C1-44E0-8D69-DB86CE569124}"
 EndProject
