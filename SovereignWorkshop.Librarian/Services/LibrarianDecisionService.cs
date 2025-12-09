@@ -754,7 +754,6 @@ namespace SovereignWorkshop.Librarian.Services
                 "accept" => DecisionAction.Accept,
                 "reject" => DecisionAction.Reject,
                 "merge" => DecisionAction.Merge,
-                "append" => DecisionAction.Append,
                 "human" or "needs_human" or "needs_human_review" => DecisionAction.NeedsHumanReview,
                 _ => DecisionAction.NeedsHumanReview
             };

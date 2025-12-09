@@ -94,8 +94,7 @@ namespace SovereignWorkshop.Librarian.Services
                     // Accept/Merge/Append will all trigger the same upsert behavior for now.
                     // TODO: Refine Merge/Append logic to not be identical to Accept.
                     if (result.Action == DecisionAction.Accept ||
-                        result.Action == DecisionAction.Merge ||
-                        result.Action == DecisionAction.Append)
+                        result.Action == DecisionAction.Merge )
                     {
                         try
                         {

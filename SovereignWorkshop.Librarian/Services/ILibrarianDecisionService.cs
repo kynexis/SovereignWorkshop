@@ -10,7 +10,6 @@ namespace SovereignWorkshop.Librarian.Services
         Accept,
         Reject,
         Merge,
-        Append,
         NeedsHumanReview
     }
 
