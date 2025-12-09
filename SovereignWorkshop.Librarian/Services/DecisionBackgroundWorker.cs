@@ -63,11 +63,22 @@ namespace SovereignWorkshop.Librarian.Services
                                 .ConfigureAwait(false);
                             if (rev != null && rev.Decisions != null && rev.Decisions.Count > 0)
                             {
-                                // If any decision exists for the revelation, skip to avoid duplicate LLM work.
-                                _logger.LogInformation(
-                                    "DecisionBackgroundWorker: skipping EvaluateAsync for {Id} because an ArchivalDecision already exists",
+                                // Only skip processing if there is at least one FINAL decision present.
+                                // Treat "Pending" (Layer1 escalation) as non-final and allow processing.
+                                bool hasFinalDecision = rev.Decisions.Any(d =>
+                                    !string.Equals(d.Decision, "Pending", StringComparison.OrdinalIgnoreCase));
+
+                                if (hasFinalDecision)
+                                {
+                                    _logger.LogInformation(
+                                        "DecisionBackgroundWorker: skipping EvaluateAsync for {Id} because a final ArchivalDecision already exists",
+                                        req.RevelationItemId);
+                                    continue;
+                                }
+
+                                _logger.LogDebug(
+                                    "DecisionBackgroundWorker: found only pending/ephemeral ArchivalDecision(s) for {Id}; proceeding to EvaluateAsync",
                                     req.RevelationItemId);
-                                continue;
                             }
                         }
                     }
