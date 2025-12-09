@@ -15,7 +15,7 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 ### Core Architectural & Hardware Assumptions
 
 1.  **System A (Primary / "Hot") - NVIDIA 3090 + 3080:**
-    * This system runs `SovereignWorkshopServer`, `SovereignWorkshop.Chat`, `SovereignWorkshop.Weaver`, `SovereignWorkshop.Illuminator`, and `SovereignMCPServer`.
+    * This system runs `SovereignWorkshop.Server`, `SovereignWorkshop.Chat`, `SovereignWorkshop.Weaver`, `SovereignWorkshop.Illuminator`, and `SovereignMCPServer`.
     * **Attachment Processing:** (3080) Qwen3-VL-4B (Illuminator) is used for local image processing. The description is then sent to the `ContextSynthesizer` for retrieval.
     * **Mode 1 (Strategy/Chat):** (3090) Runs a single, large LLM instance. This *one* instance is used synchronously by both the **Primary LLM** (for chat) and **The Weaver** (for real-time summarization and context synthesis) and **The Synthesizer** (for retrieval).
     * **Mode 2 (Implementation):** (3090) The Mode 1 LLM is unloaded. Two new models are loaded: **The Artificer** (a specialized coding agent) and **The Observer** (a reasoning/translation agent).
@@ -32,12 +32,12 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 
 **Objective:** Establish the two-service architecture and the asynchronous communication pattern.
 
-| Task ID | Task Description | Key Components | Acceptance Criteria |
-| :--- | :--- | :--- | :--- |
-| **0.1** | **Create Librarian Service** | New `.NET` Project: `SovereignWorkshop.Librarian` | A new, runnable ASP.NET Core Web API project is created in the solution. |
-| **0.2** | **Define API Contract** | `LibrarianController.cs`, `WeaverClient.cs` | Define two core endpoints on the Librarian: <br> 1. `POST /api/v1/retrieve` (High-Priority/Sync) <br> 2. `POST /api/v1/intake` (Low-Priority/Async) |
-| **0.3** | **Implement Service-to-Service Client** | `SovereignWorkshopServer` (`Program.cs`) | In the main `SovereignWorkshopServer` (System A), register a typed `HttpClient` (`ILibrarianClient`) to communicate with the Librarian API (System B). |
-| **0.4** | **Configure Deployment** | `appsettings.json`, Docker (optional) | The Weaver (System A) and Librarian (System B) services are deployed to their respective machines and can communicate over the network. |
+| Task ID | Task Description | Key Components                                    | Acceptance Criteria                                                                                                                                     |
+| :--- | :--- |:--------------------------------------------------|:--------------------------------------------------------------------------------------------------------------------------------------------------------|
+| **0.1** | **Create Librarian Service** | New `.NET` Project: `SovereignWorkshop.Librarian` | A new, runnable ASP.NET Core Web API project is created in the solution.                                                                                |
+| **0.2** | **Define API Contract** | `LibrarianController.cs`, `WeaverClient.cs`       | Define two core endpoints on the Librarian: <br> 1. `POST /api/v1/retrieve` (High-Priority/Sync) <br> 2. `POST /api/v1/intake` (Low-Priority/Async)     |
+| **0.3** | **Implement Service-to-Service Client** | `SovereignWorkshop.Server` (`Program.cs`)         | In the main `SovereignWorkshop.Server` (System A), register a typed `HttpClient` (`ILibrarianClient`) to communicate with the Librarian API (System B). |
+| **0.4** | **Configure Deployment** | `appsettings.json`, Docker (optional)             | The Weaver (System A) and Librarian (System B) services are deployed to their respective machines and can communicate over the network.                 |
 
 ---
 
