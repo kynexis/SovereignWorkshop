@@ -1,55 +1,73 @@
-using System.Net.Http.Headers;
-using System.Text;
-using System.Text.Json;
-using SovereignWorkshop.Core.Models.Illuminator;
+using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Core.Models.LLM;
 
 namespace SovereignWorkshop.Illuminator.Services;
 
 public class IlluminatorService : IIlluminatorService
 {
-    private readonly HttpClient _httpClient;
+    private readonly IHttpClientFactory _httpClientFactory;
+    private readonly ILLMClient _llmClient;
     private readonly ILogger<IlluminatorService> _logger;
-    private readonly string _vlModelEndpoint;
+    private readonly string? _visionModelName;
 
-    public IlluminatorService(HttpClient httpClient, IConfiguration configuration, ILogger<IlluminatorService> logger)
+    public IlluminatorService(IHttpClientFactory httpClientFactory, ILLMClient llmClient, IConfiguration configuration, ILogger<IlluminatorService> logger)
     {
-        _httpClient = httpClient;
+        _httpClientFactory = httpClientFactory;
+        _llmClient = llmClient;
         _logger = logger;
-        _vlModelEndpoint = configuration["LlamaServer:Illuminator:Endpoint"] ?? throw new ArgumentNullException("Illuminator Model Endpoint is not configured.");
-        _httpClient.BaseAddress = new Uri(_vlModelEndpoint);
-        _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
+        _visionModelName = configuration["LlamaServer:Illuminator:VisionModel"];
     }
 
-    public async Task<string> DescribeImageAsync(string filePath)
+    public async Task<string> DescribeImageFromUrlAsync(string fileUrl)
     {
-        _logger.LogInformation("Attempting to describe image at: {FilePath}", filePath);
+        _logger.LogInformation("Attempting to describe image from URL: {FileUrl}", fileUrl);
 
-        // In a real scenario, you would read the image from filePath,
-        // convert it to a format suitable for the VL model (e.g., base64),
-        // and send it to the VL model endpoint.
-        // For now, returning a dummy description.
-
-        // Example of what a real API call might look like:
-        /*
-        var imageBytes = await File.ReadAllBytesAsync(filePath);
-        var base64Image = Convert.ToBase64String(imageBytes);
-
-        var requestBody = new
+        try
         {
-            model = "llava", // or qwen-vl, etc.
-            prompt = "Describe this image in detail.",
-            image = base64Image
-        };
+            using var httpClient = _httpClientFactory.CreateClient();
+            var imageBytes = await httpClient.GetByteArrayAsync(fileUrl);
+            var base64Image = Convert.ToBase64String(imageBytes);
 
-        var content = new StringContent(JsonSerializer.Serialize(requestBody), Encoding.UTF8, "application/json");
-        var response = await _httpClient.PostAsync("v1/chat/completions", content); // Adjust endpoint as per VL model API
+            var request = new LLMRequest
+            {
+                History = new List<LLMMessage>
+                {
+                    new LLMMessage
+                    {
+                        Role = "user",
+                        Content = $"Describe this image in detail.\n[image:{base64Image}]"
+                    }
+                },
+                ModelSettings = new ModelSettings
+                {
+                    Prompt = new PromptSettings
+                    {
+                        Stream = false,
+                        MaxTokens = 2048, // Generous token limit for description
+                        Metadata = new Dictionary<string, string>
+                        {
+                            // Ensure we use the configured vision model
+                            { "model", _visionModelName ?? "Qwen3-VL-4B-Q5_K_M.gguf" }
+                        }
+                    }
+                }
+            };
 
-        response.EnsureSuccessStatusCode();
-        var responseString = await response.Content.ReadAsStringAsync();
-        // Parse responseString to extract the description
-        */
+            var response = await _llmClient.GetResponseAsync(request);
 
-        await Task.Delay(500); // Simulate API call latency
-        return $"This is a dummy description for the image located at {filePath}. It appears to be a placeholder image awaiting detailed analysis by a Vision-Language Model (e.g., Qwen3-VL-4B).";
+            if (string.IsNullOrWhiteSpace(response.Content))
+            {
+                _logger.LogWarning("Vision model returned an empty or null description for {FileUrl}", fileUrl);
+                return string.Empty;
+            }
+
+            _logger.LogInformation("Successfully generated description for {FileUrl}", fileUrl);
+            return response.Content;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to describe image from URL: {FileUrl}", fileUrl);
+            throw;
+        }
     }
 }
