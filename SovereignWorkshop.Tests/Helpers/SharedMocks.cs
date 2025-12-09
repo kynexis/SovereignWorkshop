@@ -93,11 +93,12 @@ public static class SharedMocks
         return mock;
     }
     
+    // FIX MOCKS FOR ILLUMINATOR CLIENT AND SERVICE HERE.
     public static Mock<IIlluminatorClient> CreateIlluminatorClientMock(Action<Mock<IIlluminatorClient>>? customize = null)
     {
         var mock = new Mock<IIlluminatorClient>(MockBehavior.Loose);
-        mock.Setup(c => c.UploadFileAndDescribeAsync(It.IsAny<Stream>(), It.IsAny<string>()))
-            .ReturnsAsync(new SovereignWorkshop.Core.Models.Illuminator.FileReference("test.jpg", "http://localhost/uploads/test.jpg", "A test image"));
+        mock.Setup(c => c.DescribeUrlAsync(It.IsAny<string>()))
+            .ReturnsAsync("A test description from Illuminator.");
         customize?.Invoke(mock);
         return mock;
     }
@@ -105,8 +106,8 @@ public static class SharedMocks
     public static Mock<IIlluminatorService> CreateIlluminatorServiceMock(Action<Mock<IIlluminatorService>>? customize = null)
     {
         var mock = new Mock<IIlluminatorService>(MockBehavior.Loose);
-        mock.Setup(s => s.DescribeImageAsync(It.IsAny<string>()))
-            .ReturnsAsync("A test description");
+        mock.Setup(s => s.DescribeImageFromUrlAsync(It.IsAny<string>()))
+            .ReturnsAsync("A test description from IlluminatorService.");
         customize?.Invoke(mock);
         return mock;
     }
