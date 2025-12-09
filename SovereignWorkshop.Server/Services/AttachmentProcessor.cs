@@ -1,10 +1,10 @@
+using Microsoft.Extensions.Options;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Chat;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Server.Storage;
 using SovereignWorkshop.Core.Clients;
-using SovereignWorkshop.Core.Models.Illuminator;
-using MimeTypeCore;
+using SovereignWorkshop.Chat.Configuration;
 using SovereignWorkshop.Server.Data;
 using SovereignWorkshop.Server.Data.Entities;
 
@@ -12,17 +12,21 @@ namespace SovereignWorkshop.Server.Services;
 
 public class AttachmentProcessor : IAttachmentProcessor
 {
-    private readonly IAttachmentStore _attachmentStore; // This is for local storage - will likely be removed or refactored later
+    private readonly IAttachmentStore _attachmentStore;
     private readonly ILogger<AttachmentProcessor> _logger;
     private readonly ApplicationDbContext _db;
     private readonly IIlluminatorClient _illuminatorClient;
+    private readonly AttachmentsOptions _attachmentOptions;
+    private readonly IConfiguration _configuration;
 
-    public AttachmentProcessor(IAttachmentStore attachmentStore, ILogger<AttachmentProcessor> logger, ApplicationDbContext db, IIlluminatorClient illuminatorClient)
+    public AttachmentProcessor(IAttachmentStore attachmentStore, ILogger<AttachmentProcessor> logger, ApplicationDbContext db, IIlluminatorClient illuminatorClient, IOptions<AttachmentsOptions> attachmentOptions, IConfiguration configuration)
     {
         _attachmentStore = attachmentStore ?? throw new ArgumentNullException(nameof(attachmentStore));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _db = db ?? throw new ArgumentNullException(nameof(db));
         _illuminatorClient = illuminatorClient ?? throw new ArgumentNullException(nameof(illuminatorClient));
+        _attachmentOptions = attachmentOptions.Value ?? throw new ArgumentNullException(nameof(attachmentOptions));
+        _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
     }
 
     public async Task<List<ServerMessageContentPart>> ProcessAsync(
@@ -41,69 +45,68 @@ public class AttachmentProcessor : IAttachmentProcessor
             {
                 try
                 {
-                    // Extract base64 data and media type
-                    var dataUriParts = contentPart.DataUri.Split(',', 2);
-                    if (dataUriParts.Length != 2)
-                    {
-                        _logger.LogWarning("Invalid DataUri format for session {SessionId}. Skipping attachment.", sessionId);
-                        continue;
-                    }
-                    var base64Data = dataUriParts[1];
+                    var base64Data = contentPart.DataUri; // SaveAttachmentAsync expects full DataUri
                     var mediaType = contentPart.MediaType ?? "application/octet-stream";
-
-                    byte[] fileBytes = Convert.FromBase64String(base64Data);
-                    await using var memoryStream = new MemoryStream(fileBytes);
-
-                    // Filename fallback if not provided
                     var filename = !string.IsNullOrWhiteSpace(contentPart.Text) ? contentPart.Text : Guid.NewGuid().ToString();
-                    // Add appropriate file extension based on media type
                     filename = Path.ChangeExtension(filename, GetFileExtensionFromMediaType(mediaType));
 
-                    var fileReference = await _illuminatorClient.UploadFileAndDescribeAsync(memoryStream, filename);
-
-                    if (fileReference != null)
+                    // 1. Save attachment to file system and DB
+                    var metadata = await _attachmentStore.SaveAttachmentAsync(base64Data, filename, mediaType, sessionId);
+                    
+                    // 2. Construct public URL
+                    string? publicBaseUrl = _configuration["Illuminator:BaseUrl"];
+                    if (string.IsNullOrWhiteSpace(publicBaseUrl))
                     {
-                        // Persist AttachmentEntity into DB (single source of truth)
-                        // Note: The Illuminator service is now responsible for saving the file,
-                        // we only record the reference and description.
-                        var entity = new AttachmentEntity
-                        {
-                            Id = Guid.NewGuid().ToString("N"), // Generate a new ID for consistency, or use fileReference.Id if Illuminator returns it
-                            FileName = fileReference.FileName,
-                            ContentType = mediaType,
-                            RelativePath = fileReference.FileUrl, // Store the URL from Illuminator
-                            Size = fileBytes.Length, // Use original size from base64
-                            UploadedUtc = DateTime.UtcNow,
-                            Description = fileReference.Description, // Store the description
-                            SessionId = sessionId
-                        };
-                        _db.Attachments.Add(entity);
-                        _logger.LogInformation("Attempting to save attachment {AttachmentId} to the database.", entity.Id);
-                        await _db.SaveChangesAsync(ct).ConfigureAwait(false);
-                        _logger.LogInformation("Successfully saved attachment {AttachmentId} to the database.", entity.Id);
+                        // Fallback or error if not configured
+                        _logger.LogError("Illuminator:BaseUrl is not configured in appsettings. Cannot construct public URL for attachments.");
+                        throw new InvalidOperationException("Illuminator:BaseUrl is not configured.");
+                    }
+                    var fileUrl = $"{publicBaseUrl}/Attachments/{Uri.EscapeDataString(metadata.RelativePath)}";
+                    _logger.LogInformation("Attachment saved to {FileUrl} for session {SessionId}.", fileUrl, sessionId);
 
-                        processedContents.Add(new ServerMessageContentPart
-                        {
-                            AttachmentId = entity.Id, // Use the AttachmentEntity's ID
-                            MediaType = contentPart.MediaType,
-                            Text = contentPart.Text, // Keep original text if any
-                            DataUri = null // DataUri is no longer passed to the LLM context
-                        });
+                    // 3. Call Illuminator service
+                    var description = await _illuminatorClient.DescribeUrlAsync(fileUrl);
+
+                    // 4. Update AttachmentEntity with description
+                    var attachmentEntity = await _db.Attachments.FindAsync(metadata.Id);
+                    if (attachmentEntity != null)
+                    {
+                        attachmentEntity.Description = description;
+                        await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+                        _logger.LogInformation("Attachment {AttachmentId} description updated: {Description}", metadata.Id, description);
                     }
                     else
                     {
-                        _logger.LogWarning("Illuminator service returned null file reference for session {SessionId}. Attaching as raw text.", sessionId);
-                        processedContents.Add(new ServerMessageContentPart
+                        _logger.LogWarning("Could not find AttachmentEntity with ID {AttachmentId} to update description.", metadata.Id);
+
+                        // If the attachment entity doesn't exist in the DB, create it so we persist metadata and description.
+                        var newEntity = new AttachmentEntity
                         {
-                            Text = contentPart.Text,
-                            DataUri = contentPart.DataUri,
-                            MediaType = contentPart.MediaType
-                        });
+                            Id = metadata.Id,
+                            FileName = metadata.FileName,
+                            ContentType = metadata.ContentType,
+                            RelativePath = metadata.RelativePath,
+                            Size = metadata.Size,
+                            UploadedUtc = DateTime.UtcNow,
+                            Description = description,
+                            SessionId = sessionId
+                        };
+                        _db.Attachments.Add(newEntity);
+                        await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+                        _logger.LogInformation("Created AttachmentEntity {AttachmentId} with description.", metadata.Id);
                     }
+
+                    processedContents.Add(new ServerMessageContentPart
+                    {
+                        AttachmentId = metadata.Id,
+                        MediaType = mediaType,
+                        Text = contentPart.Text,
+                        DataUri = null // DataUri is no longer passed to the LLM context
+                    });
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "Failed to process attachment via Illuminator service for session {SessionId}. Attaching as raw text.", sessionId);
+                    _logger.LogError(ex, "Failed to process attachment for session {SessionId}. Attaching as raw text.", sessionId);
                     processedContents.Add(new ServerMessageContentPart
                     {
                         Text = contentPart.Text,

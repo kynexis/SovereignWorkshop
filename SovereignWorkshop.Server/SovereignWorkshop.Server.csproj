@@ -44,10 +44,6 @@
     </ItemGroup>
 
     <ItemGroup>
-      <Folder Include="Attachments\" />
-    </ItemGroup>
-
-    <ItemGroup>
       <Compile Remove="Utils\AbstractionMapper.cs" />
       <Compile Remove="Utils\RefreshingAuthHandler.cs" />
       <Compile Remove="Utils\ServerContentPartsBuilder.cs" />
@@ -64,6 +60,10 @@
       <ProjectReference Include="..\SovereignWorkshop.Core\SovereignWorkshop.Core.csproj" />
       <ProjectReference Include="..\SovereignWorkshop.Librarian\SovereignWorkshop.Librarian.csproj" />
       <ProjectReference Include="..\SovereignWorkshop.Weaver\SovereignWorkshop.Weaver.csproj" />
+    </ItemGroup>
+
+    <ItemGroup>
+      <Folder Include="Attachments\" />
     </ItemGroup>
 
 </Project>
