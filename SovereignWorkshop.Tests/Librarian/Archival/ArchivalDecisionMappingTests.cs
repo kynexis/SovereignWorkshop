@@ -30,6 +30,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
                 Reason = parsedReasoning,
                 DetailsJson = ArchivalDecisionHelpers.SerializeDetails(new DecisionDetails { DecidedBy = "Layer2:Librarian", Model = "qwen-test", TimestampUtc = DateTime.UtcNow }),
                 CreatedUtc = DateTime.UtcNow,
+                UpdatedUtc = DateTime.UtcNow,
                 ReviewedBy = null
             };
 
@@ -52,6 +53,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
                 Reason = "Combines two similar ideas",
                 DetailsJson = ArchivalDecisionHelpers.SerializeDetails(new DecisionDetails { DecidedBy = "Layer1:Merge", MaxRelevance = 0.1234 }),
                 CreatedUtc = DateTime.UtcNow,
+                UpdatedUtc = DateTime.UtcNow,
                 ReviewedBy = "tester"
             };
             

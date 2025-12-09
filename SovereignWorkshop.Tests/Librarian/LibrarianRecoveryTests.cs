@@ -81,7 +81,8 @@ namespace SovereignWorkshop.Tests.Librarian
                 Id = Guid.NewGuid(),
                 RevelationItemId = revId,
                 Decision = "Pending",
-                CreatedUtc = DateTime.UtcNow
+                CreatedUtc = DateTime.UtcNow,
+                UpdatedUtc = DateTime.UtcNow
             };
             await _db.ArchivalDecisions.AddAsync(ad);
             await _db.SaveChangesAsync();

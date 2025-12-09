@@ -111,6 +111,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
                 DetailsJson = "{}",
                 Layer1MaxRelevance = 0.5,
                 CreatedUtc = DateTime.UtcNow,
+                UpdatedUtc = DateTime.UtcNow,
                 ReviewedBy = "Layer1"
             };
             db.ArchivalDecisions.Add(ad);
