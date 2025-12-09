@@ -37,6 +37,7 @@ Following your established plan, here is how you would likely implement this:
 
 3.  **Update Agent Logic (Primarily Phase 6):**
     The agents in your "Plan/Act" mode would be the primary consumers of this new capability:
+    *   **The Strategist (Planner/Main Chat Model):** When deciding on the next step, it would use the `web_search` tool to find relevant articles.
     *   **The Observer (Architect):** When decomposing the `ExecutionBlueprint`, if it determines that external information is needed (e.g., "Find the latest documentation for the Polly NuGet package"), it would create a `TechnicalStep` that involves calling the `web_search` tool.
     *   **The Artificer (Builder):** It would receive the step, execute the `web_search` tool call via the `MCPServer`, and get the results back.
     *   **The Observer (Inspector):** It would then analyze the search results and decide the next step, such as browsing a specific URL from the search results or using the information to modify a file.
