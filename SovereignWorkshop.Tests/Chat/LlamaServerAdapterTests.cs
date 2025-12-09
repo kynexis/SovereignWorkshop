@@ -590,5 +590,43 @@ namespace SovereignWorkshop.Tests.Chat
             // Only attachment messages or empty text messages result in 0 length for token counting
             Assert.Equal(0, result); 
         }
+        
+        [Fact]
+        public async Task GetResponseAsync_UnescapesOuterQuotedJsonAndExtractsInnerText()
+        {
+            // Arrange
+            // Inner JSON: {"choices":[{"text":"hello"}]}
+            // Outer: quoted JSON string containing escaped inner JSON
+            var doubleSerialized = "\"{\\\"choices\\\":[{\\\"text\\\":\\\"hello\\\"}]}\"";
+
+            var httpFactoryMock = SharedMocks.CreateHttpClientFactoryMock(responseBody: doubleSerialized);
+            var loggerMock = new Mock<ILogger<LlamaServerAdapter>>();
+            var config = SharedMocks.CreateConfiguration(new System.Collections.Generic.Dictionary<string, string?>
+            {
+                // ensure model fallback exists
+                { "LlamaServer:Local:ChatModel", "test-model" }
+            });
+
+            var adapter = new LlamaServerAdapter(httpFactoryMock.Object, loggerMock.Object, config, clientName: "any");
+
+            var request = new LLMRequest
+            {
+                History = new System.Collections.Generic.List<LLMMessage>
+                {
+                    new LLMMessage { Role = "user", Content = "Please respond" }
+                },
+                ModelSettings = new ModelSettings
+                {
+                    Prompt = new PromptSettings()
+                }
+            };
+
+            // Act
+            var resp = await adapter.GetResponseAsync(request, CancellationToken.None);
+
+            // Assert
+            Assert.NotNull(resp);
+            Assert.Equal("hello", resp.Content);
+        }
     }
 }

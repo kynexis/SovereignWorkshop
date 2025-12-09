@@ -192,7 +192,7 @@ namespace SovereignWorkshop.Chat.Adapters
                 try
                 {
                     // Try to read grammar file if metadata points to a path
-                    var text = await System.IO.File.ReadAllTextAsync(gp, cancellationToken).ConfigureAwait(false);
+                    var text = await File.ReadAllTextAsync(gp, cancellationToken).ConfigureAwait(false);
                     if (!string.IsNullOrWhiteSpace(text)) body["grammar"] = text;
                 }
                 catch (Exception ex)
@@ -232,6 +232,26 @@ namespace SovereignWorkshop.Chat.Adapters
 
                 // Best-effort: strip common fences and try to extract generated string from JSON shapes
                 var cleaned = StripMarkdownFences(raw);
+
+                // Defensive: if the cleaned string is itself a quoted JSON string (double-serialized),
+                // unescape it so sequences like "\n" become actual newlines before further processing.
+                var trimmed = cleaned?.Trim() ?? string.Empty;
+                if (trimmed.Length >= 2 && trimmed[0] == '"' && trimmed[^1] == '"')
+                {
+                    try
+                    {
+                        // Deserialize the outer JSON string to unescape sequences
+                        trimmed = JsonSerializer.Deserialize<string>(trimmed) ?? string.Empty;
+                    }
+                    catch
+                    {
+                        // ignore - leave trimmed as-is if it can't be deserialized to a string
+                    }
+                }
+
+                // Collapse excessive blank lines to avoid massive newline-only payloads.
+                trimmed = Regex.Replace(trimmed, @"(\r?\n){3,}", "\n\n");
+                cleaned = trimmed;
                 try
                 {
                     using var doc = JsonDocument.Parse(cleaned);
@@ -441,7 +461,7 @@ namespace SovereignWorkshop.Chat.Adapters
 
             // Read SSE stream lines
             using var stream = await resp.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
-            using var reader = new System.IO.StreamReader(stream);
+            using var reader = new StreamReader(stream);
 
             var accumulated = new System.Text.StringBuilder();
             // SSE frames: lines that start with "data: " contain JSON payloads. Final sentinel may be "[DONE]".
