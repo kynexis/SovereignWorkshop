@@ -874,6 +874,7 @@ namespace SovereignWorkshop.Librarian.Services
                                             MaxRelevance = Math.Round(maxRelevance, 4)
                                         }),
                                         CreatedUtc = DateTime.UtcNow,
+                                        UpdatedUtc = DateTime.UtcNow,
                                         ReviewedBy = "Layer1"
                                     };
                                     await _repo.AddArchivalDecisionAsync(ad, cancellationToken).ConfigureAwait(false);
@@ -1151,6 +1152,7 @@ namespace SovereignWorkshop.Librarian.Services
                         }),
                         Layer1MaxRelevance = Math.Round(maxRel, 4),
                         CreatedUtc = DateTime.UtcNow,
+                        UpdatedUtc = DateTime.UtcNow,
                         ReviewedBy = "Layer1"
                     };
                     await _repo.AddArchivalDecisionAsync(ad, cancellationToken).ConfigureAwait(false);
@@ -1191,6 +1193,7 @@ namespace SovereignWorkshop.Librarian.Services
                         }),
                         Layer1MaxRelevance = Math.Round(maxRel, 4),
                         CreatedUtc = DateTime.UtcNow,
+                        UpdatedUtc = DateTime.UtcNow,
                         ReviewedBy = "Layer1"
                     };
                     await _repo.AddArchivalDecisionAsync(ad, cancellationToken).ConfigureAwait(false);
@@ -1255,6 +1258,7 @@ namespace SovereignWorkshop.Librarian.Services
                                 }),
                                 Layer1MaxRelevance = Math.Round(maxRel, 4),
                                 CreatedUtc = DateTime.UtcNow,
+                                UpdatedUtc = DateTime.UtcNow,
                                 ReviewedBy = "Layer1"
                             };
                             

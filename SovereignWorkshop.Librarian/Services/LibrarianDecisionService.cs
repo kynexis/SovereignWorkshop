@@ -441,6 +441,7 @@ namespace SovereignWorkshop.Librarian.Services
                             layer2DecisionUtc = DateTime.UtcNow
                         };
                         existing.DetailsJson = JsonSerializer.Serialize(layer2Details);
+                        existing.UpdatedUtc = DateTime.UtcNow;
                         // Do NOT overwrite Layer1MaxRelevance; preserve the value inserted by Layer1.
                         existing.ReviewedBy = "Layer2";
                         _db.ArchivalDecisions.Update(existing);
@@ -471,6 +472,7 @@ namespace SovereignWorkshop.Librarian.Services
                             Reason = string.IsNullOrWhiteSpace(result.Reasoning) ? "No concise reasoning produced." : result.Reasoning,
                             DetailsJson = JsonSerializer.Serialize(new { decided_by = "Layer2:Librarian", model = model }),
                             CreatedUtc = DateTime.UtcNow,
+                            UpdatedUtc = DateTime.UtcNow,
                             ReviewedBy = "Layer2"
                         };
                         _db.ArchivalDecisions.Add(decision);
