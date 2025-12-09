@@ -78,6 +78,7 @@ namespace SovereignWorkshop.Librarian.Data
                 d.HasKey(x => x.Id);
                 d.Property(x => x.Decision).IsRequired();
                 d.Property(x => x.Reason).HasColumnType("TEXT");
+                d.Property(x => x.UpdatedUtc).IsRequired(false).HasColumnType("TEXT");
                 d.HasOne(x => x.RevelationItem)
                     .WithMany(r => r.Decisions)
                     .HasForeignKey(x => x.RevelationItemId)
@@ -121,6 +122,7 @@ namespace SovereignWorkshop.Librarian.Data
             {
                 eb.HasKey(d => d.Id);
                 eb.Property(d => d.Decision).HasMaxLength(64);
+                eb.Property(d => d.UpdatedUtc).IsRequired(false);
             });
 
             // Ensure RevelationItem has navigation to Chunks (if the class exists in your model)

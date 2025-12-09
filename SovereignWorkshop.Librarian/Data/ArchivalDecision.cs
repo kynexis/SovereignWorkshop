@@ -29,6 +29,8 @@ namespace SovereignWorkshop.Librarian.Data
         public double? Layer1MaxRelevance { get; set; }
 
         public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
+        
+        public DateTime? UpdatedUtc { get; set; }
 
         // Optional link to the user/human reviewer id if you add that later
         public string? ReviewedBy { get; set; }
