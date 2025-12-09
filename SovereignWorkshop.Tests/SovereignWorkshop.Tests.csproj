@@ -22,7 +22,7 @@
       <ProjectReference Include="..\SovereignWorkshop.Core\SovereignWorkshop.Core.csproj" />
       <ProjectReference Include="..\SovereignWorkshop.Illuminator\SovereignWorkshop.Illuminator.csproj" />
       <ProjectReference Include="..\SovereignWorkshop.Weaver\SovereignWorkshop.Weaver.csproj" />
-      <ProjectReference Include="..\SovereignWorkshopServer\SovereignWorkshopServer.csproj" />
+      <ProjectReference Include="..\SovereignWorkshop.Server\SovereignWorkshop.Server.csproj" />
     </ItemGroup>
 
     <ItemGroup>

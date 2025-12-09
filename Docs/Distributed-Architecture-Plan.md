@@ -15,13 +15,13 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 ### Core Architectural & Hardware Assumptions
 
 1.  **System A (Primary / "Hot") - NVIDIA 3090 + 3080:**
-    * This system runs the front-line LLMs and the main `SovereignWorkshopServer`.
+    * This system runs `SovereignWorkshopServer`, `SovereignWorkshop.Chat`, `SovereignWorkshop.Weaver`, `SovereignWorkshop.Illuminator`, and `SovereignMCPServer`.
     * **Attachment Processing:** (3080) Qwen3-VL-4B (Illuminator) is used for local image processing. The description is then sent to the `ContextSynthesizer` for retrieval.
     * **Mode 1 (Strategy/Chat):** (3090) Runs a single, large LLM instance. This *one* instance is used synchronously by both the **Primary LLM** (for chat) and **The Weaver** (for real-time summarization and context synthesis) and **The Synthesizer** (for retrieval).
     * **Mode 2 (Implementation):** (3090) The Mode 1 LLM is unloaded. Two new models are loaded: **The Artificer** (a specialized coding agent) and **The Observer** (a reasoning/translation agent).
 
 2.  **System B (Secondary / "Steward") - NVIDIA 1080TI :**
-    * This system runs a new, dedicated `Librarian` service.
+    * This system runs the `SovereignWorkshop.Librarian` service.
     * It manages all long-term memory and archival processes.
     * It hosts the **Embedding Model** and the **Librarian Model** (a smaller model sufficient for context comparison).
     * It manages the persistent data stores (`LibrarianDbContext` for metadata and `ChromaDB` for vectors).

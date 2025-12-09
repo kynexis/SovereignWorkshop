@@ -13,7 +13,7 @@ using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Weaver;
 using SovereignWorkshop.Tests.Helpers;
 using SovereignWorkshop.Weaver.Interfaces;
-using SovereignWorkshopServer.Controllers;
+using SovereignWorkshop.Server.Controllers;
 using Xunit;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
@@ -23,7 +23,6 @@ using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Weaver;
 using SovereignWorkshop.Tests.Helpers;
 using SovereignWorkshop.Weaver.Interfaces;
-using SovereignWorkshopServer.Controllers;
 using Xunit;
 
 namespace SovereignWorkshop.Tests.Server

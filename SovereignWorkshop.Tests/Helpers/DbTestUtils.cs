@@ -1,6 +1,6 @@
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
-using SovereignWorkshopServer.Data;
+using SovereignWorkshop.Server.Data;
 using SovereignWorkshop.Librarian.Data;
 
 namespace SovereignWorkshop.Tests.Helpers;

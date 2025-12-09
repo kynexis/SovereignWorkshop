@@ -14,8 +14,8 @@ using SovereignWorkshop.Core.Models.Illuminator;
 using SovereignWorkshop.Tests.Fakes;
 using SovereignWorkshop.Tests.Helpers;
 using Xunit;
-using SovereignWorkshopServer.Data.Entities;
-using SovereignWorkshopServer.Services;
+using SovereignWorkshop.Server.Data.Entities;
+using SovereignWorkshop.Server.Services;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -27,8 +27,6 @@ using SovereignWorkshop.Core.Models.Illuminator;
 using SovereignWorkshop.Tests.Fakes;
 using SovereignWorkshop.Tests.Helpers;
 using Xunit;
-using SovereignWorkshopServer.Data.Entities;
-using SovereignWorkshopServer.Services;
 
 namespace SovereignWorkshop.Tests.Server.Services;
 

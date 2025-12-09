@@ -17,8 +17,8 @@ using SovereignWorkshop.Core.Models.LLM;
 using SovereignWorkshop.Illuminator.Services;
 using SovereignWorkshop.Tests.Fakes;
 using SovereignWorkshop.Weaver.Interfaces;
-using SovereignWorkshopServer.Models;
-using SovereignWorkshopServer.Repositories;
+using SovereignWorkshop.Server.Models;
+using SovereignWorkshop.Server.Repositories;
 
 // Small central place for often-used mocks and test doubles.
 public static class SharedMocks

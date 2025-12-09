@@ -8,9 +8,9 @@ using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Tests.Fakes;
 using SovereignWorkshop.Tests.Helpers;
-using SovereignWorkshopServer.Data;
-using SovereignWorkshopServer.Data.Entities;
-using SovereignWorkshopServer.Repositories;
+using SovereignWorkshop.Server.Data;
+using SovereignWorkshop.Server.Data.Entities;
+using SovereignWorkshop.Server.Repositories;
 using Xunit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -18,9 +18,6 @@ using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Tests.Fakes;
 using SovereignWorkshop.Tests.Helpers;
-using SovereignWorkshopServer.Data;
-using SovereignWorkshopServer.Data.Entities;
-using SovereignWorkshopServer.Repositories;
 using Xunit;
 
 namespace SovereignWorkshop.Tests.Server

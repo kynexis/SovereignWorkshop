@@ -8,13 +8,12 @@ using Microsoft.EntityFrameworkCore;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.Weaver;
 using SovereignWorkshop.Tests.Helpers;
-using SovereignWorkshopServer.Data;
+using SovereignWorkshop.Server.Data;
 using Xunit;
 using Microsoft.EntityFrameworkCore;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.Weaver;
 using SovereignWorkshop.Tests.Helpers;
-using SovereignWorkshopServer.Data;
 using Xunit;
 
 namespace SovereignWorkshop.Tests.Chat

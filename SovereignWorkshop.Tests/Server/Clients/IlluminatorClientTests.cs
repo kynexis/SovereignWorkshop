@@ -7,13 +7,12 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
 using SovereignWorkshop.Core.Models.Illuminator;
 using SovereignWorkshop.Tests.Fakes;
-using SovereignWorkshopServer.Clients;
+using SovereignWorkshop.Server.Clients;
 using Xunit;
 using System.Text.Json;
 using Microsoft.Extensions.Logging.Abstractions;
 using SovereignWorkshop.Core.Models.Illuminator;
 using SovereignWorkshop.Tests.Fakes;
-using SovereignWorkshopServer.Clients;
 using Xunit;
 
 namespace SovereignWorkshop.Tests.Server.Clients;

@@ -20,9 +20,9 @@ using SovereignWorkshop.Tests.Factories;
 using SovereignWorkshop.Tests.Fakes;
 using SovereignWorkshop.Tests.Helpers;
 using SovereignWorkshop.Weaver.Interfaces;
-using SovereignWorkshopServer.Models;
-using SovereignWorkshopServer.Repositories;
-using SovereignWorkshopServer.Services;
+using SovereignWorkshop.Server.Models;
+using SovereignWorkshop.Server.Repositories;
+using SovereignWorkshop.Server.Services;
 using Xunit;
 
 namespace SovereignWorkshop.Tests.Chat;
