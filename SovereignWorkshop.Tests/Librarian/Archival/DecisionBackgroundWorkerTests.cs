@@ -1,4 +1,9 @@
+using System;
 using System.Collections.Concurrent;
+using System.Diagnostics;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -43,7 +48,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             var found = false;
             while (sw.ElapsedMilliseconds < 3000)
             {
-                if (fake.CalledIds.Contains(id))
+                if (fake.CalledIds.ToList().Contains(id))
                 {
                     found = true;
                     break;

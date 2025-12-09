@@ -1,4 +1,8 @@
+using System;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
+using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Librarian.Data;
 using SovereignWorkshop.Tests.Factories;
 using Xunit;
@@ -45,7 +49,7 @@ namespace SovereignWorkshop.Tests.Librarian
             await db.Chunks.AddAsync(chunk);
             await db.SaveChangesAsync();
             
-            var intake = new Core.Models.Librarian.IntakeRequest { SummaryCandidate = string.Empty, CollectionName = "TestCollection", SourceId = rev.Id.ToString() };
+            var intake = new IntakeRequest { SummaryCandidate = string.Empty, CollectionName = "TestCollection", SourceId = rev.Id.ToString() };
             await queue.Writer.WriteAsync(intake);
 
             // Act

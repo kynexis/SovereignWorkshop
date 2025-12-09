@@ -4,6 +4,8 @@ SovereignWorkshopServer/Attachments
 # Build output
 bin/
 obj/
+SovereignWorkshop.Librarian-Release-0.1/
+SovereignWorkshop.Librarian-Release-0.2/
 
 # Rider / IntelliJ
 .idea/

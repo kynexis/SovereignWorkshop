@@ -1,3 +1,7 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using SovereignWorkshop.Core.Interfaces;
@@ -19,7 +23,7 @@ public static class LibrarianControllerFactory
         IChromaClient? chromaClient = null)
     {
         serviceMock = new Mock<ILibrarianService>(MockBehavior.Strict);
-        serviceMock.Setup(s => s.EnqueueIntakeAsync(It.IsAny<Core.Models.Librarian.IntakeRequest>(), It.IsAny<CancellationToken>()))
+        serviceMock.Setup(s => s.EnqueueIntakeAsync(It.IsAny<SovereignWorkshop.Core.Models.Librarian.IntakeRequest>(), It.IsAny<CancellationToken>()))
             .Returns(Task.CompletedTask);
         
         var conn = new Microsoft.Data.Sqlite.SqliteConnection("DataSource=:memory:");

@@ -1,3 +1,8 @@
+using System;
+using System.Collections.Generic;
+using System.Net.Http;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using SovereignWorkshop.Core.Interfaces;
@@ -24,7 +29,7 @@ namespace SovereignWorkshop.Tests.Weaver
                 .Setup(s => s.SummarizeBatchAsync(It.IsAny<IReadOnlyList<ServerMessage>>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync((GenesisJson, 10000));
 
-            var librarianMock = new Mock<Core.Clients.ILibrarianClient>(MockBehavior.Strict);
+            var librarianMock = new Mock<SovereignWorkshop.Core.Clients.ILibrarianClient>(MockBehavior.Strict);
             librarianMock
                 .Setup(c => c.IntakeAsync(It.Is<IntakeRequest>(r => r.SummaryCandidate != null && r.SummaryCandidate.Contains("\"bookTitle\":\"AutoBook\"")), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.Accepted))

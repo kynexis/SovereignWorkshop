@@ -1,20 +1,23 @@
-using SovereignWorkshop.Core.Models.Domain;
-using SovereignWorkshop.Tests.Fakes;
-using SovereignWorkshopServer.Models;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Hosting;
-using SovereignWorkshop.Weaver.Interfaces;
-using SovereignWorkshop.Illuminator.Services;
-
-namespace SovereignWorkshop.Tests.Helpers;
-
 using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Net;
+using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
 using Moq;
-using Core.Clients;
-using Core.Interfaces;
+using SovereignWorkshop.Core.Clients;
+using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Core.Models.Domain;
+using SovereignWorkshop.Core.Models.Librarian;
+using SovereignWorkshop.Core.Models.LLM;
+using SovereignWorkshop.Illuminator.Services;
+using SovereignWorkshop.Tests.Fakes;
+using SovereignWorkshop.Weaver.Interfaces;
+using SovereignWorkshopServer.Models;
 using SovereignWorkshopServer.Repositories;
 
 // Small central place for often-used mocks and test doubles.
@@ -73,8 +76,8 @@ public static class SharedMocks
         var mock = new Mock<ILibrarianClient>(MockBehavior.Loose);
 
         // default: return a simple non-null RetrieveResponse (many tests expect synth path)
-        mock.Setup(m => m.RetrieveAsync(It.IsAny<Core.Models.Librarian.RetrieveRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Core.Models.Librarian.RetrieveResponse
+        mock.Setup(m => m.RetrieveAsync(It.IsAny<RetrieveRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new RetrieveResponse
             {
                 CollectionName = "test-collection",
                 Contexts = new List<string> { "context1" }
@@ -83,7 +86,7 @@ public static class SharedMocks
         mock.Setup(m => m.HealthCheckAsync(It.IsAny<CancellationToken>()))
             .ReturnsAsync(new HttpResponseMessage(System.Net.HttpStatusCode.OK));
         
-        mock.Setup(m => m.IntakeAsync(It.IsAny<Core.Models.Librarian.IntakeRequest>(), It.IsAny<CancellationToken>()))
+        mock.Setup(m => m.IntakeAsync(It.IsAny<IntakeRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new HttpResponseMessage(System.Net.HttpStatusCode.Accepted));
 
         customize?.Invoke(mock);
@@ -121,8 +124,8 @@ public static class SharedMocks
     public static Mock<ILLMClient> CreateLlmClientMock(Action<Mock<ILLMClient>>? customize = null)
     {
         var mock = new Mock<ILLMClient>(MockBehavior.Loose);
-        mock.Setup(c => c.GetResponseAsync(It.IsAny<Core.Models.LLM.LLMRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new Core.Models.LLM.LLMResponse { Content = "assistant reply" });
+        mock.Setup(c => c.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LLMResponse { Content = "assistant reply" });
         customize?.Invoke(mock);
         return mock;
     }
@@ -157,7 +160,7 @@ public static class SharedMocks
                 It.IsAny<IEnumerable<string>>(), // Add this new parameter
                 It.IsAny<string>(),
                 It.IsAny<IReadOnlyList<ServerMessage>>(),
-                It.IsAny<Core.Models.LLM.ModelSettings?>(),
+                It.IsAny<ModelSettings?>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(synthesizedContext);
         return mock;

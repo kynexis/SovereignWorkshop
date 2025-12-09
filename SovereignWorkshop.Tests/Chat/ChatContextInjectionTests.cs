@@ -1,21 +1,29 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Linq; // Added for .Where and .Select
+using System.Net; // For HttpStatusCode if needed (via SharedMocks)
+using System.Net.Http; // For HttpClient if needed (via SharedMocks)
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection; // For IServiceProvider
+using Microsoft.Extensions.Logging;
 using Moq;
+using Serilog;
+using Serilog.Extensions.Logging;
+using SovereignWorkshop.Core.Clients; // For ILibrarianClient
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Chat;
 using SovereignWorkshop.Core.Models.Domain;
+using SovereignWorkshop.Core.Models.LLM; // For ModelSettings
 using SovereignWorkshop.Tests.Factories;
 using SovereignWorkshop.Tests.Fakes;
 using SovereignWorkshop.Tests.Helpers;
 using SovereignWorkshop.Weaver.Interfaces;
 using SovereignWorkshopServer.Models;
 using SovereignWorkshopServer.Repositories;
+using SovereignWorkshopServer.Services;
 using Xunit;
-using Serilog;
-using Serilog.Extensions.Logging;
-using System.IO;
-using Microsoft.Extensions.Logging;
-using SovereignWorkshopServer.Services;
-using Microsoft.Extensions.Logging;
-using SovereignWorkshopServer.Services;
 
 namespace SovereignWorkshop.Tests.Chat;
 
@@ -86,7 +94,7 @@ public class ChatContextInjectionTests
 
         var serviceProviderMock = SharedMocks.CreateServiceProviderMock(new Dictionary<Type, object>
         {
-            { typeof(Core.Clients.ILibrarianClient), librarianMock.Object }
+            { typeof(ILibrarianClient), librarianMock.Object }
         });
 
         var chatHandler = ChatHandlerFactory.CreateDefaultChatHandler(
@@ -115,7 +123,7 @@ public class ChatContextInjectionTests
             It.IsAny<IEnumerable<string>>(),
             It.IsAny<string>(),
             It.IsAny<IReadOnlyList<ServerMessage>>(),
-            It.IsAny<Core.Models.LLM.ModelSettings?>(),
+            It.IsAny<ModelSettings?>(),
             It.IsAny<CancellationToken>()), Times.AtLeastOnce);
 
         // Defensive: make assertions include captured logs so failures show full context.
