@@ -427,30 +427,76 @@ namespace SovereignWorkshop.Librarian.Services
                 if (archivalDecisionId.HasValue)
                 {
                     // Update existing row rather than inserting a new one.
-                    var existing = await _repo.GetArchivalDecisionEntityAsync(archivalDecisionId.Value, cancellationToken).ConfigureAwait(false);
+                    var existing = await _repo
+                        .GetArchivalDecisionEntityAsync(archivalDecisionId.Value, cancellationToken)
+                        .ConfigureAwait(false);
                     if (existing != null)
                     {
                         existing.Decision = result.Action.ToString();
-                        existing.Reason = string.IsNullOrWhiteSpace(result.Reasoning) ? "No concise reasoning produced." : result.Reasoning;
-                        // Merge or replace DetailsJson with Layer2 info; preserve existing DetailsJson if you want to merge.
-                        // Here we create/overwrite with layer2 metadata while keeping previous DetailsJson accessible via other tooling if needed.
-                        var layer2Details = new
+                        existing.Reason = string.IsNullOrWhiteSpace(result.Reasoning)
+                            ? "No concise reasoning produced."
+                            : result.Reasoning;
+
+                        // Merge Layer2 metadata into existing DetailsJson (preserve prior Layer1 details if present).
+                        try
                         {
-                            decided_by = "Layer2:Librarian",
-                            model = model,
-                            layer2DecisionUtc = DateTime.UtcNow
-                        };
-                        existing.DetailsJson = JsonSerializer.Serialize(layer2Details);
+                            var layer2Meta = new Dictionary<string, object?>
+                            {
+                                ["decided_by"] = "Layer2:Librarian",
+                                ["model"] = model,
+                                ["layer2DecisionUtc"] = DateTime.UtcNow
+                            };
+
+                            if (!string.IsNullOrWhiteSpace(existing.DetailsJson))
+                            {
+                                try
+                                {
+                                    using var doc = JsonDocument.Parse(existing.DetailsJson);
+                                    if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                                    {
+                                        // copy existing properties into dictionary
+                                        foreach (var prop in doc.RootElement.EnumerateObject())
+                                        {
+                                            if (!layer2Meta.ContainsKey(prop.Name))
+                                                layer2Meta[prop.Name] = prop.Value.ValueKind == JsonValueKind.Null
+                                                    ? null
+                                                    : prop.Value.GetRawText();
+                                        }
+                                    }
+                                    else
+                                    {
+                                        // non-object prior details: store raw under priorDetailsRaw
+                                        layer2Meta["priorDetailsRaw"] = existing.DetailsJson;
+                                    }
+                                }
+                                catch
+                                {
+                                    // parse failed — preserve raw under priorDetailsRaw
+                                    layer2Meta["priorDetailsRaw"] = existing.DetailsJson;
+                                }
+                            }
+
+                            existing.DetailsJson = JsonSerializer.Serialize(layer2Meta);
+                        }
+                        catch
+                        {
+                            // In case merge fails for any reason, fall back to a minimal Layer2-only details blob
+                            existing.DetailsJson = JsonSerializer.Serialize(new
+                                { decided_by = "Layer2:Librarian", model, layer2DecisionUtc = DateTime.UtcNow });
+                        }
+
                         existing.UpdatedUtc = DateTime.UtcNow;
                         // Do NOT overwrite Layer1MaxRelevance; preserve the value inserted by Layer1.
                         existing.ReviewedBy = "Layer2";
+
                         _db.ArchivalDecisions.Update(existing);
                         await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
                         // Ensure chunks link remains set (idempotent)
                         try
                         {
-                            await _repo.UpdateChunksArchivalDecisionIdAsync(revelationItemId, existing.Id, cancellationToken)
+                            await _repo.UpdateChunksArchivalDecisionIdAsync(revelationItemId, existing.Id,
+                                    cancellationToken)
                                 .ConfigureAwait(false);
                         }
                         catch (Exception exLink)
@@ -463,14 +509,19 @@ namespace SovereignWorkshop.Librarian.Services
                     else
                     {
                         // Fallback: archivalDecisionId was provided but not found — fall back to insert new
-                        _logger.LogWarning("LibrarianDecisionService: archivalDecisionId {AdId} not found; will insert new decision row.", archivalDecisionId.Value);
+                        _logger.LogWarning(
+                            "LibrarianDecisionService: archivalDecisionId {AdId} not found; will insert new decision row.",
+                            archivalDecisionId.Value);
                         var decision = new ArchivalDecision
                         {
                             Id = Guid.NewGuid(),
                             RevelationItemId = revelationItemId,
                             Decision = result.Action.ToString(),
-                            Reason = string.IsNullOrWhiteSpace(result.Reasoning) ? "No concise reasoning produced." : result.Reasoning,
-                            DetailsJson = JsonSerializer.Serialize(new { decided_by = "Layer2:Librarian", model = model }),
+                            Reason = string.IsNullOrWhiteSpace(result.Reasoning)
+                                ? "No concise reasoning produced."
+                                : result.Reasoning,
+                            DetailsJson = JsonSerializer.Serialize(new
+                                { decided_by = "Layer2:Librarian", model = model }),
                             CreatedUtc = DateTime.UtcNow,
                             UpdatedUtc = DateTime.UtcNow,
                             ReviewedBy = "Layer2"
@@ -479,7 +530,8 @@ namespace SovereignWorkshop.Librarian.Services
                         await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
                         try
                         {
-                            await _repo.UpdateChunksArchivalDecisionIdAsync(revelationItemId, decision.Id, cancellationToken)
+                            await _repo.UpdateChunksArchivalDecisionIdAsync(revelationItemId, decision.Id,
+                                    cancellationToken)
                                 .ConfigureAwait(false);
                         }
                         catch (Exception exLink)
@@ -516,7 +568,8 @@ namespace SovereignWorkshop.Librarian.Services
                     // Link the decision to ALL chunks belonging to this revelation (use repository helper).
                     try
                     {
-                        await _repo.UpdateChunksArchivalDecisionIdAsync(revelationItemId, decision.Id, cancellationToken)
+                        await _repo.UpdateChunksArchivalDecisionIdAsync(revelationItemId, decision.Id,
+                                cancellationToken)
                             .ConfigureAwait(false);
                     }
                     catch (Exception exLink)
