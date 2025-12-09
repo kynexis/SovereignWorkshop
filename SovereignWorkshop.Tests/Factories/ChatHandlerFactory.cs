@@ -14,7 +14,7 @@ using SovereignWorkshopServer.Services;
 
 namespace SovereignWorkshop.Tests.Factories;
 
-public class HandlerFactory
+public class ChatHandlerFactory
 {
     public static ChatRequestHandler CreateDefaultChatHandler(
         Mock<ILLMClient>? llmMock = null,

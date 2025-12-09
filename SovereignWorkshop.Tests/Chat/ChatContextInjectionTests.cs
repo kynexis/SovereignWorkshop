@@ -89,7 +89,7 @@ public class ChatContextInjectionTests
             { typeof(Core.Clients.ILibrarianClient), librarianMock.Object }
         });
 
-        var chatHandler = HandlerFactory.CreateDefaultChatHandler(
+        var chatHandler = ChatHandlerFactory.CreateDefaultChatHandler(
             llmMock: llmMock,
             sessionRepoMock: sessionRepoMock,
             bgQueueMock: bgQueueMock,

@@ -28,7 +28,8 @@ public static class LibrarianServiceFactory
         out Channel<IntakeRequest> queue,
         IChromaClient? chromaClient = null,
         IEmbeddingProvider? embeddingProvider = null,
-        IConfiguration? config = null)
+        IConfiguration? config = null,
+        ILibrarianDecisionService? decisionServiceOverride = null) // <-- optional injection
     {
         var conn = new Microsoft.Data.Sqlite.SqliteConnection("DataSource=:memory:");
         conn.Open();
@@ -52,6 +53,8 @@ public static class LibrarianServiceFactory
         queue = intakeChannel;
         
         var chunkerMock = new Mock<IChunker>(MockBehavior.Loose);
+
+        // Use provided decisionServiceOverride or default fake/mock as needed in tests.
         var decisionQueueMock = new Mock<IDecisionQueue>(MockBehavior.Loose);
 
         var service = new LibrarianService(chroma, emb, logger, cfg, repo, new ChannelWrapper(intakeChannel), chunkerMock.Object, decisionQueueMock.Object);
