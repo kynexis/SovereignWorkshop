@@ -11,7 +11,6 @@ public class LibrarianGeneralHelpers
             "accept" => true,
             "reject" => true,
             "merge" => true,
-            "append" => true,
             // add other final states if you have them
             _ => false
         };

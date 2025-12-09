@@ -11,7 +11,6 @@ namespace SovereignWorkshop.Tests.Librarian
         [InlineData("  ACCEPT  ", true)]
         [InlineData("reject", true)]
         [InlineData("merge", true)]
-        [InlineData("append", true)]
         [InlineData("pending", false)]
         [InlineData("needs_human_review", false)]
         [InlineData("", false)]
