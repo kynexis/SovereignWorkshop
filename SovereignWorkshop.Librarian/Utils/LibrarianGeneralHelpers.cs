@@ -2,6 +2,21 @@ namespace SovereignWorkshop.Librarian.Utils;
 
 public class LibrarianGeneralHelpers
 {
+    // Helper: returns true when a decision string should be considered final (i.e. no further LLM processing needed)
+    public static bool IsFinalDecision(string? decision)
+    {
+        if (string.IsNullOrWhiteSpace(decision)) return false;
+        return decision.Trim().ToLowerInvariant() switch
+        {
+            "accept" => true,
+            "reject" => true,
+            "merge" => true,
+            "append" => true,
+            // add other final states if you have them
+            _ => false
+        };
+    }
+    
     // Helper: create a deterministic GUID from a string input (use SHA256 and first 16 bytes).
     // This makes Chunk.Id stable for the same canonical text, improving idempotency across re-sends.
     public static Guid CreateDeterministicGuid(string input)

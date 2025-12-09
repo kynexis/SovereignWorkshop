@@ -5,6 +5,7 @@ using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Librarian.Chroma;
 using SovereignWorkshop.Librarian.Data;
 using SovereignWorkshop.Librarian.Repositories;
+using SovereignWorkshop.Librarian.Utils;
 
 namespace SovereignWorkshop.Librarian.Services
 {
@@ -1234,8 +1235,10 @@ namespace SovereignWorkshop.Librarian.Services
                 try
                 {
                     var revWithDecisions = await _repo.GetRevelationItemAsync(revId, cancellationToken).ConfigureAwait(false);
-                    var alreadyHasDecision = revWithDecisions?.Decisions != null && revWithDecisions.Decisions.Any();
-                    if (!alreadyHasDecision)
+                    // Only treat a decision as blocking if it is a FINAL decision (Accept/Reject/Merge etc).
+                    var hasFinalDecision = revWithDecisions?.Decisions != null &&
+                                           revWithDecisions.Decisions.Any(d => LibrarianGeneralHelpers.IsFinalDecision(d.Decision));
+                    if (!hasFinalDecision)
                     {
                         // Persist a pending/escalation decision so we record the Layer1 maxRelevance that triggered escalation.
                         try
@@ -1254,10 +1257,10 @@ namespace SovereignWorkshop.Librarian.Services
                                 CreatedUtc = DateTime.UtcNow,
                                 ReviewedBy = "Layer1"
                             };
-
+                            
                             // Get-or-create pending decision (returns persisted entity including Id)
                             var persisted = await _repo.GetOrCreatePendingDecisionAsync(revId, template, cancellationToken).ConfigureAwait(false);
-
+                            
                             // Link decision to all chunks for this revelation (if chunk rows exist)
                             try
                             {
@@ -1267,7 +1270,7 @@ namespace SovereignWorkshop.Librarian.Services
                             {
                                 _logger.LogDebug(exUpdate, "PerformLayer1DecisionAsync: failed to update Chunk.ArchivalDecisionId for Revelation {RevId}", revId);
                             }
-
+                            
                             // Enqueue the Layer2 DecisionRequest and include the persisted ArchivalDecision.Id
                             var dr = new DecisionRequest(revId, canonicalText ?? string.Empty, targetCollectionName, null, persisted.Id);
                             await _decisionQueue.Writer.WriteAsync(dr, cancellationToken).ConfigureAwait(false);
@@ -1282,7 +1285,7 @@ namespace SovereignWorkshop.Librarian.Services
                     }
                     else
                     {
-                        _logger.LogInformation("PerformLayer1DecisionAsync: skipping enqueue for {Id} because decision already exists", revId);
+                        _logger.LogInformation("PerformLayer1DecisionAsync: skipping enqueue for {Id} because a final decision already exists", revId);
                     }
                 }
                 catch (Exception exEnq)

@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.DependencyInjection;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Librarian.Repositories;
+using SovereignWorkshop.Librarian.Utils;
 
 namespace SovereignWorkshop.Librarian.Services
 {
@@ -66,7 +67,7 @@ namespace SovereignWorkshop.Librarian.Services
                                 // Only skip processing if there is at least one FINAL decision present.
                                 // Treat "Pending" (Layer1 escalation) as non-final and allow processing.
                                 bool hasFinalDecision = rev.Decisions.Any(d =>
-                                    !string.Equals(d.Decision, "Pending", StringComparison.OrdinalIgnoreCase));
+                                    LibrarianGeneralHelpers.IsFinalDecision(d.Decision));
 
                                 if (hasFinalDecision)
                                 {
@@ -102,8 +103,8 @@ namespace SovereignWorkshop.Librarian.Services
                         req.RevelationItemId, result.Action);
 
                     // If the decision is one that indicates we should make the chunk searchable, perform the vector upsert now.
-                    // Accept/Merge/Append will all trigger the same upsert behavior for now.
-                    // TODO: Refine Merge/Append logic to not be identical to Accept.
+                    // Accept/Merge will all trigger the same upsert behavior for now.
+                    // TODO: Refine Merge logic to not be identical to Accept.
                     if (result.Action == DecisionAction.Accept ||
                         result.Action == DecisionAction.Merge )
                     {
