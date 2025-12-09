@@ -1,7 +1,5 @@
-using System.Net.Http.Headers;
-using System.Net.Http.Json;
+using System.Text.Json;
 using SovereignWorkshop.Core.Clients;
-using SovereignWorkshop.Core.Models.Illuminator;
 
 namespace SovereignWorkshop.Server.Clients;
 
@@ -14,29 +12,34 @@ public class IlluminatorClient : IIlluminatorClient
     {
         _httpClient = httpClient;
         _logger = logger;
-        _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
     }
 
-    public async Task<FileReference> UploadFileAndDescribeAsync(Stream fileStream, string fileName)
+    public async Task<string?> DescribeUrlAsync(string fileUrl)
     {
-        _logger.LogInformation("Uploading file {FileName} to Illuminator service for description.", fileName);
-
-        using var content = new MultipartFormDataContent();
-        content.Add(new StreamContent(fileStream), "file", fileName);
-
-        var response = await _httpClient.PostAsync("api/Upload", content);
-        response.EnsureSuccessStatusCode();
-
-        var fileReference = await response.Content.ReadFromJsonAsync<FileReference>();
-
-        if (fileReference == null)
+        try
         {
-            var responseBody = await response.Content.ReadAsStringAsync();
-            _logger.LogError("Illuminator service returned null or invalid FileReference for {FileName}. Response: {ResponseBody}", fileName, responseBody);
-            throw new InvalidOperationException($"Illuminator service failed to return a valid file reference for {fileName}.");
-        }
+            var requestBody = new { fileUrl };
+            var response = await _httpClient.PostAsJsonAsync("api/v1/describe", requestBody);
 
-        _logger.LogInformation("File {FileName} uploaded and described. Description: {Description}", fileName, fileReference.Description);
-        return fileReference;
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("Illuminator service returned a non-success status code {StatusCode} for URL {FileUrl}", response.StatusCode, fileUrl);
+                return null;
+            }
+
+            var responseBody = await response.Content.ReadFromJsonAsync<JsonElement>();
+            if (responseBody.TryGetProperty("description", out var descriptionElement))
+            {
+                return descriptionElement.GetString();
+            }
+
+            _logger.LogWarning("Illuminator service response did not contain a 'description' field for URL {FileUrl}", fileUrl);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to call Illuminator service for URL: {FileUrl}", fileUrl);
+            return null;
+        }
     }
 }

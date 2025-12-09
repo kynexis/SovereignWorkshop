@@ -127,7 +127,7 @@ builder.Services.AddHttpClient("Librarian.Intake", client =>
     .AddPolicyHandler((sp, request) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
 
 // Register Illuminator client
-var illuminatorBaseUrl = builder.Configuration["IlluminatorClientSettings:BaseUrl"] ?? "http://localhost:5293";
+var illuminatorBaseUrl = builder.Configuration["Illuminator:BaseUrl"] ?? "http://localhost:5293";
 builder.Services.AddHttpClient<IIlluminatorClient, IlluminatorClient>(client =>
     {
         client.BaseAddress = new Uri(illuminatorBaseUrl);
