@@ -23,7 +23,7 @@ namespace SovereignWorkshop.Librarian.Services
     /// </summary>
     public class LibrarianDecisionService : ILibrarianDecisionService
     {
-        private readonly IHttpClientFactory _httpFactory;
+        private readonly ILLMClient _llmClient;
         private readonly IConfiguration _cfg;
         private readonly ILogger<LibrarianDecisionService> _logger;
         private readonly LibrarianRepository _repo;
@@ -45,11 +45,11 @@ namespace SovereignWorkshop.Librarian.Services
         // Use Interlocked to update so it's safe across threads.
         private static long _decisionAbortMissingCollectionCount = 0;
 
-        public LibrarianDecisionService(IHttpClientFactory httpFactory, IConfiguration cfg,
-            ILogger<LibrarianDecisionService> logger, LibrarianRepository repo, LibrarianDbContext db,
-            IEmbeddingProvider embeddingProvider, IChromaClient chroma, IVectorStore vectorStore, IHostEnvironment env)
+        public LibrarianDecisionService(ILLMClient llmClient, IConfiguration cfg,
+                        ILogger<LibrarianDecisionService> logger, LibrarianRepository repo, LibrarianDbContext db,
+                        IEmbeddingProvider embeddingProvider, IChromaClient chroma, IVectorStore vectorStore, IHostEnvironment env)
         {
-            _httpFactory = httpFactory ?? throw new ArgumentNullException(nameof(httpFactory));
+            _llmClient = llmClient ?? throw new ArgumentNullException(nameof(llmClient));
             _cfg = cfg ?? throw new ArgumentNullException(nameof(cfg));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _repo = repo ?? throw new ArgumentNullException(nameof(repo));
@@ -178,8 +178,6 @@ namespace SovereignWorkshop.Librarian.Services
                 _logger.LogDebug("LibrarianDecisionService: using LibrarianModel from config key {Key} => {Model}",
                     modelKeyUsed, model);
             }
-
-            var client = _httpFactory.CreateClient("LlamaServer.Archivist.Librarian");
 
             // Resolve the canonical item and (optionally) gather nearby context from Chroma to inject into the prompt.
             string canonical = contextText ?? string.Empty;
@@ -359,71 +357,50 @@ namespace SovereignWorkshop.Librarian.Services
                 "LibrarianDecisionService: sending EvaluateAsync LLMRequest (model={Model}, promptLen={Len}, grammarLoaded={HasGrammar})",
                 model, finalPrompt?.Length ?? 0, !string.IsNullOrWhiteSpace(_cachedGrammarText));
 
-            var json = JsonSerializer.Serialize(llmRequest);
-            using var content = new StringContent(json, Encoding.UTF8, "application/json");
-
-            // Call the LlamaServer HTTP endpoint path for generation. Keep existing endpoint for compatibility.
-            var resp = await client.PostAsync("/v1/completions", content, cancellationToken).ConfigureAwait(false);
-
-            if (!resp.IsSuccessStatusCode)
+            // Single model-call + parsing flow (keep helpers and PersistDecision label intact)
+            try
             {
-                var err = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                _logger.LogWarning("LibrarianDecisionService: LlamaServer returned {Status}: {Body}", resp.StatusCode,
-                    err);
-                result.Reasoning = "Model call failed: " + resp.StatusCode;
-                result.RawModelResponse = err;
-            }
-            else
-            {
-                var respBody = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                var llmResp = await _llmClient.GetResponseAsync(llmRequest, cancellationToken).ConfigureAwait(false);
+                var respBody = llmResp?.Content ?? string.Empty;
                 result.RawModelResponse = respBody;
 
-                // If the model returned only whitespace/newlines (common when the model or endpoint returns an empty choice),
-                // treat that as an empty model response and mark for human review with a small, trimmed reason.
-                if (string.IsNullOrWhiteSpace(respBody) || respBody.Trim().Length == 0)
+                // Empty/whitespace response -> human review
+                if (string.IsNullOrWhiteSpace(respBody))
                 {
                     _logger.LogWarning("LibrarianDecisionService: model returned empty/whitespace response for {Id}",
                         revelationItemId);
                     result.Action = DecisionAction.NeedsHumanReview;
                     result.Reasoning = "Empty model response";
-                    result.RawModelResponse = respBody; // keep raw for debugging but don't copy into Reason
-                    // skip further parsing
                     goto PersistDecision;
                 }
 
-                try
+                // Try structured JSON parse first, then fallback to line heuristics
+                var parsed = TryParseFinalJsonObject(respBody);
+                if (parsed.found)
                 {
-                    // Try to parse structured JSON from the final model output (the model may stream multiple JSON fragments).
-                    var parsed = TryParseFinalJsonObject(respBody);
-                    if (parsed.found)
-                    {
-                        // Map fields: prefer structured parse
-                        if (!string.IsNullOrWhiteSpace(parsed.decision))
-                            result.Action = MapToAction(parsed.decision);
-                        if (!string.IsNullOrWhiteSpace(parsed.reasoning))
-                            result.Reasoning = parsed.reasoning.Trim();
-                    }
-                    else
-                    {
-                        // fallback: line-based heuristics
-                        var fallback = ParseModelResponseFallback(respBody);
-                        result.Action = fallback.action;
-                        result.Reasoning = fallback.reasoning;
-                        // keep full raw body
-                        result.RawModelResponse = respBody;
-                    }
+                    if (!string.IsNullOrWhiteSpace(parsed.decision))
+                        result.Action = MapToAction(parsed.decision);
+                    if (!string.IsNullOrWhiteSpace(parsed.reasoning))
+                        result.Reasoning = parsed.reasoning.Trim();
                 }
-                catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+                else
                 {
-                    _logger.LogInformation("LibrarianDecisionService: evaluation canceled for {Id}", revelationItemId);
-                    throw;
+                    var fallback = ParseModelResponseFallback(respBody);
+                    result.Action = fallback.action;
+                    result.Reasoning = fallback.reasoning;
+                    result.RawModelResponse = respBody;
                 }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "LibrarianDecisionService: EvaluateAsync failed for {Id}", revelationItemId);
-                    result.Action = DecisionAction.NeedsHumanReview;
-                    result.Reasoning = "Exception during decision: " + ex.Message;
-                }
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                _logger.LogInformation("LibrarianDecisionService: evaluation canceled for {Id}", revelationItemId);
+                throw;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "LibrarianDecisionService: model call failed");
+                result.Reasoning = "Model call failed: " + ex.Message;
+                result.RawModelResponse = ex.ToString();
             }
 
             // Persist or update an ArchivalDecision row for traceability.

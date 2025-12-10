@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using SovereignWorkshop.Adapters.Adapters;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Librarian.Chroma;
 using SovereignWorkshop.Librarian.Data;
@@ -42,6 +43,18 @@ builder.Services.AddHttpClient("LlamaServer.Archivist.Librarian", client =>
 {
     client.BaseAddress = new Uri(llamaServerLibrarianEndpoint);
     client.Timeout = TimeSpan.FromSeconds(builder.Configuration.GetValue<int?>("LlamaServer:Archivist:TimeoutSeconds") ?? 300);
+});
+
+// Register the LlamaServerAdapter as the application's ILLMClient and point it at the Archivist named client.
+// We use a factory so we can inject the named client name the adapter expects.
+builder.Services.AddScoped<ILLMClient>(sp =>
+{
+    var factory = sp.GetRequiredService<IHttpClientFactory>();
+    var logger = sp.GetRequiredService<ILogger<LlamaServerAdapter>>();
+    var cfg = sp.GetRequiredService<IConfiguration>();
+    // Pass the named client the adapter should use (this must match the AddHttpClient name above)
+    var clientName = "LlamaServer.Archivist.Librarian";
+    return new LlamaServerAdapter(factory, logger, cfg, clientName);
 });
 
 // Register a named embedding client that matches the name used by LlamaServerEmbeddingProvider ("LlamaServer.Embedding")
