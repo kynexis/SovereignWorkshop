@@ -173,8 +173,10 @@ namespace SovereignWorkshop.Chat.Adapters
             body["stream"] = p?.Stream;
             body["seed"] = p?.Seed;
             body["stop"] = p?.Stop;
-            body["cache_prompt"] = false;
-            body["slot_id"] = 0;
+            // Map CachePrompt/SlotId from PromptSettings if provided; otherwise omit defaults so payload stays compact.
+            // cache_prompt defaults to false, slot_id defaults to 0 when caller doesn't set them.
+            body["cache_prompt"] = p?.CachePrompt ?? false;
+            body["slot_id"] = p?.SlotId ?? 0;
 
 
             // Include grammar if provided

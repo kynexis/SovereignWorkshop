@@ -211,7 +211,6 @@ public class WeaverSummarizer : ISummarizer
         // Force stream = false for deterministic summarization (we want single-body responses)
         stream = false;
 
-
         // Build LLMRequest using the system prompt + the history text as user content
         var llmRequest = new LLMRequest();
         llmRequest.History.Add(new LLMMessage { Role = "system", Content = systemPrompt });
@@ -228,7 +227,10 @@ public class WeaverSummarizer : ISummarizer
             Seed = configuredSeed ??
                    Math.Abs(ComputeDeterministicSeed((conversationId ?? string.Empty) + "|" + historyText)),
             NumPredict = numPredict ?? maxTokens,
-            FrequencyPenalty = 1.08f,
+            FrequencyPenalty = 1.10f,
+            Thinking = true,
+            SlotId = 1, // Weaver uses slot 1 for the summary
+            CachePrompt = false // Weaver doesn't need to cache the prompt
         };
         
         // Merge grammar from configuration (lazy-read & cache)
