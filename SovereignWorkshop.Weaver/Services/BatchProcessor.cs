@@ -5,7 +5,6 @@ using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Core.Models.Weaver;
-using SovereignWorkshop.Librarian.Services;
 using SovereignWorkshop.Weaver.Interfaces;
 
 namespace SovereignWorkshop.Weaver.Services
@@ -19,18 +18,16 @@ namespace SovereignWorkshop.Weaver.Services
     public class BatchProcessor : IBatchProcessor
     {
         private readonly ISummarizer _summarizer;
-        private readonly ILLMClient _llmClient;
         private readonly ILibrarianClient _librarianClient;
         private readonly ILogger<BatchProcessor> _logger;
 
         // tuneable per-instance or via configuration (10k tokens default -> chars heuristic)
-        private const int DefaultTokenChunkSize = 10_000;
+        private const int DefaultTokenChunkSize = 15_000;
 
         public BatchProcessor(ISummarizer summarizer, ILLMClient llmClient, ILibrarianClient librarianClient,
             ILogger<BatchProcessor> logger)
         {
             _summarizer = summarizer ?? throw new ArgumentNullException(nameof(summarizer));
-            _llmClient = llmClient ?? throw new ArgumentNullException(nameof(llmClient));
             _librarianClient = librarianClient ?? throw new ArgumentNullException(nameof(librarianClient));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         }
