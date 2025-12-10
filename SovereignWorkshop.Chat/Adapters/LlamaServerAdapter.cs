@@ -127,22 +127,18 @@ namespace SovereignWorkshop.Chat.Adapters
             // Priority:
             // 1) If explicit Thinking flag provided by client, use it.
             // 2) Else if ReasoningEffort provided, include it (do not override thinking).
-            // 3) Else (no reasoning effort and no explicit thinking) — user selected "None" in UI — send thinking=false
             if (p?.Thinking != null)
             {
+                // Explicit client request to enable/disable thinking -> forward it.
                 templateKwargs["thinking"] = p.Thinking.Value;
             }
             else if (!string.IsNullOrWhiteSpace(p?.ReasoningEffort))
             {
-                // include reasoning effort but do not set thinking flag — server will decide behavior
+                // Client requested an explicit reasoning effort string (e.g. "high"/"low") -> forward it.
                 templateKwargs["reasoning_effort"] = p!.ReasoningEffort;
             }
-            else if (p != null)
-            {
-                // No reasoningEffort and no explicit Thinking value -> user likely picked "None".
-                // Explicitly instruct model/backend to disable thinking (server defaults to enabled).
-                templateKwargs["thinking"] = false;
-            }
+            // Do not inject a default thinking=false. If callers want to explicitly disable thinking,
+            // they should set PromptSettings.Thinking = false so the intention is explicit.
 
             if (templateKwargs.Count > 0) body["chat_template_kwargs"] = templateKwargs;
 

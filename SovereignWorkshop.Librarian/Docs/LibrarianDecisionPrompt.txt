@@ -24,3 +24,5 @@ Output Format (Strict JSON):
         "reasoning": "Final justification (1-3 sentences)."
     }
 }
+
+/think
