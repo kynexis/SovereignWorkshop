@@ -19,6 +19,13 @@ public sealed record PromptSettings
     // Optional, provider-agnostic flag to request a "thinking" mode. Adapters may map this
     // to provider-specific flags (for example, toggling "no_think" on qwen models).
     public bool? Thinking { get; init; }
+    
+    // New: provider-agnostic flags that some adapters (llama-server) support:
+    // Request that the server not cache prompt-derived state for this call (snake-case: cache_prompt).
+    public bool? CachePrompt { get; init; }
+
+    // New: slot id for adapters that support parallel slots (snake-case: slot_id).
+    public int? SlotId { get; init; }
 }
 
 public sealed record ToolSettings
