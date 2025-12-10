@@ -107,9 +107,9 @@ public class WeaverSummarizer : ISummarizer
         return approxTokens;
     }
 
-    public async Task<(string? summary, int? tokens)> SummarizeBatchAsync(IReadOnlyList<ServerMessage> batch, string? conversationId, CancellationToken cancellationToken = default)
+    public async Task<(string? summary, int? tokens)> SummarizeBatchAsync(IReadOnlyList<ServerMessage>? batch, string? conversationId, CancellationToken cancellationToken = default)
     {
-        if (batch.Count == 0) return (null, null);
+        if (batch == null || batch.Count == 0) return (null, null);
 
         var historyText = string.Join(
             Environment.NewLine + Environment.NewLine,
