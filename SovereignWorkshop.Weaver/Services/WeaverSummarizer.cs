@@ -3,13 +3,13 @@ using System.Text;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Mscc.GenerativeAI;
-using SovereignWorkshop.Chat.Interfaces;
-using SovereignWorkshop.Chat.Utils;
+using SovereignWorkshop.Adapters.Helpers;
+using SovereignWorkshop.Adapters.Interfaces;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.LLM;
 
-namespace SovereignWorkshop.Chat.Services;
+namespace SovereignWorkshop.Weaver.Services;
 
 /// <summary>
 /// A vendor-agnostic summarizer that uses the generic ILLMClient to produce
