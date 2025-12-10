@@ -19,6 +19,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using SovereignWorkshop.Core.Clients;
+using SovereignWorkshop.Core.Configuration;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Tests.Fakes;
 using SovereignWorkshop.Tests.Helpers;
@@ -61,7 +62,7 @@ public class ChatHandlerFactory
             sessionRepo,
             Mock.Of<IHubContext<ChatHub>>(),
             attachments,
-            new SovereignWorkshop.Chat.Configuration.AttachmentsOptions { BasePath = "." },
+            new AttachmentsOptions { BasePath = "." },
             bgQueue,
             Mock.Of<IServiceScopeFactory>(),
             db!, // Use the provided db context

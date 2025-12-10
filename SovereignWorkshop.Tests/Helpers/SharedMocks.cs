@@ -1,12 +1,10 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Net;
 using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Moq;
 using SovereignWorkshop.Core.Clients;
@@ -15,12 +13,14 @@ using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Core.Models.LLM;
 using SovereignWorkshop.Illuminator.Services;
-using SovereignWorkshop.Tests.Fakes;
-using SovereignWorkshop.Weaver.Interfaces;
 using SovereignWorkshop.Server.Models;
 using SovereignWorkshop.Server.Repositories;
+using SovereignWorkshop.Tests.Fakes;
+using SovereignWorkshop.Weaver.Interfaces;
 
 // Small central place for often-used mocks and test doubles.
+namespace SovereignWorkshop.Tests.Helpers;
+
 public static class SharedMocks
 {
     public static Mock<ISessionRepository> CreateSessionRepositoryMock(Action<Mock<ISessionRepository>>? customize = null)

@@ -56,7 +56,7 @@ End.";
 
             var services = new ServiceCollection();
             services.AddSingleton(SharedMocks.CreateConfiguration());
-            services.AddSingleton(SharedMocks.CreateHttpClientFactoryMock().Object);
+            services.AddSingleton(SharedMocks.CreateLlmClientMock().Object);            
             services.AddSingleton<ILogger<LibrarianDecisionService>>(new NullLogger<LibrarianDecisionService>());
             services.AddSingleton(sp => new LibrarianRepository(db));
             services.AddSingleton<IEmbeddingProvider, FakeEmbeddingProvider>();
@@ -64,7 +64,7 @@ End.";
             services.AddSingleton<IVectorStore, FakeVectorStore>();
             
             var provider = services.BuildServiceProvider();
-            var httpFactory = provider.GetRequiredService<IHttpClientFactory>();
+            var llmClient = provider.GetRequiredService<ILLMClient>();
             var cfg = provider.GetRequiredService<IConfiguration>();
             var logger = provider.GetRequiredService<ILogger<LibrarianDecisionService>>();
             var repo = provider.GetRequiredService<LibrarianRepository>();
@@ -73,7 +73,7 @@ End.";
             var vectorStore = provider.GetRequiredService<IVectorStore>();
             var env = SharedMocks.CreateHostEnvironmentMock(tempRoot).Object;
 
-            var svc = new LibrarianDecisionService(httpFactory, cfg, logger, repo, db, emb, chroma, vectorStore, env);
+            var svc = new LibrarianDecisionService(llmClient, cfg, logger, repo, db, emb, chroma, vectorStore, env);
             
             var method = typeof(LibrarianDecisionService).GetMethod("BuildPrompt", BindingFlags.Instance | BindingFlags.NonPublic, null, new[] { typeof(string), typeof(string) }, null);
             Assert.NotNull(method);

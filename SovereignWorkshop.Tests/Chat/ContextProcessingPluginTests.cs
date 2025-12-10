@@ -1,6 +1,6 @@
 using System.Collections.Generic;
 using System;
-using SovereignWorkshop.Chat.Plugins;
+using SovereignWorkshop.Adapters.Plugins;
 using Xunit;
 
 namespace SovereignWorkshop.Tests.Chat

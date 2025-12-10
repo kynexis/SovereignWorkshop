@@ -17,7 +17,7 @@ using SovereignWorkshop.Server.Data.Entities;
 using SovereignWorkshop.Server.Services;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
-using SovereignWorkshop.Chat.Configuration;
+using SovereignWorkshop.Core.Configuration;
 using SovereignWorkshop.Core.Models.Domain;
 
 namespace SovereignWorkshop.Tests.Server.Services;

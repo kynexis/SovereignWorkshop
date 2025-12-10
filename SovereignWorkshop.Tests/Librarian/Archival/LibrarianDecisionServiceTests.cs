@@ -29,6 +29,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Core.Models.LLM;
 using SovereignWorkshop.Librarian.Chroma;
 using SovereignWorkshop.Librarian.Data;
 using SovereignWorkshop.Librarian.Repositories;
@@ -134,9 +135,12 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
 
             var services = new ServiceCollection();
             var inMemorySettings = new Dictionary<string, string?> { { "LlamaServer:Archivist:LibrarianModel", "test-librarian-model" } };
-            
+
             services.AddSingleton(SharedMocks.CreateConfiguration(inMemorySettings));
-            services.AddSingleton(SharedMocks.CreateHttpClientFactoryMock(body).Object);
+            services.AddSingleton(SharedMocks.CreateLlmClientMock(m =>
+                m.Setup(c => c.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(new LLMResponse { Content = body })
+            ).Object);
             services.AddSingleton<ILogger<LibrarianDecisionService>>(new NullLogger<LibrarianDecisionService>());
             services.AddSingleton<LibrarianRepository>(sp => new LibrarianRepository(db));
             services.AddSingleton<IEmbeddingProvider, FakeEmbeddingProvider>();
@@ -145,7 +149,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             services.AddSingleton(SharedMocks.CreateHostEnvironmentMock().Object);
             
             var provider = services.BuildServiceProvider();
-            var httpFactory = provider.GetRequiredService<IHttpClientFactory>();
+            var llmClient = provider.GetRequiredService<ILLMClient>();
             var cfg = provider.GetRequiredService<IConfiguration>();
             var logger = provider.GetRequiredService<ILogger<LibrarianDecisionService>>();
             var repo = provider.GetRequiredService<LibrarianRepository>();
@@ -154,7 +158,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             var vectorStore = provider.GetRequiredService<IVectorStore>();
             var env = provider.GetRequiredService<IHostEnvironment>();
             
-            var svc = new LibrarianDecisionService(httpFactory, cfg, logger, repo, db, emb, chroma, vectorStore, env);
+            var svc = new LibrarianDecisionService(llmClient, cfg, logger, repo, db, emb, chroma, vectorStore, env);
 
             // Act
             var res = await svc.EvaluateAsync(revId, "candidate context", null, CancellationToken.None);
@@ -181,15 +185,26 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             await using var db = DbTestUtils.CreateLibrarianDbContext(conn);
 
             var (revId, _) = await CreateRevelationWithOptionalChunkAsync(db, includeChunk: false);
-            
-            var responseObject = new { decision = "Accept", reasoning = "Reason without chunk" };
+
+            // Match the LibrarianDecisionPrompt Output Format: wrap under "decision_output"
+            var responseObject = new
+            {
+                decision_output = new
+                {
+                    decision = "Accept",
+                    reasoning = "Reason without chunk"
+                }
+            };
             var body = JsonSerializer.Serialize(responseObject);
             
             var services = new ServiceCollection();
             var inMemorySettings = new Dictionary<string, string?> { { "LlamaServer:Archivist:LibrarianModel", "test-librarian-model" } };
 
             services.AddSingleton(SharedMocks.CreateConfiguration(inMemorySettings));
-            services.AddSingleton(SharedMocks.CreateHttpClientFactoryMock(body).Object);
+            services.AddSingleton(SharedMocks.CreateLlmClientMock(m => m
+                .Setup(c => c.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new LLMResponse { Content = "" })
+            ).Object);
             services.AddSingleton<ILogger<LibrarianDecisionService>>(new NullLogger<LibrarianDecisionService>());
             services.AddSingleton<LibrarianRepository>(sp => new LibrarianRepository(db));
             services.AddSingleton<IEmbeddingProvider, FakeEmbeddingProvider>();
@@ -198,7 +213,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             services.AddSingleton(SharedMocks.CreateHostEnvironmentMock().Object);
 
             var provider = services.BuildServiceProvider();
-            var httpFactory = provider.GetRequiredService<IHttpClientFactory>();
+            var llmClient = provider.GetRequiredService<ILLMClient>();
             var cfg = provider.GetRequiredService<IConfiguration>();
             var logger = provider.GetRequiredService<ILogger<LibrarianDecisionService>>();
             var repo = provider.GetRequiredService<LibrarianRepository>();
@@ -207,7 +222,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             var vectorStore = provider.GetRequiredService<IVectorStore>();
             var env = provider.GetRequiredService<IHostEnvironment>();
             
-            var svc = new LibrarianDecisionService(httpFactory, cfg, logger, repo, db, emb, chroma, vectorStore, env);
+            var svc = new LibrarianDecisionService(llmClient, cfg, logger, repo, db, emb, chroma, vectorStore, env);
 
             // Act
             var res = await svc.EvaluateAsync(revId, "candidate context no chunk", null, CancellationToken.None);
@@ -238,8 +253,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             var services = new ServiceCollection();
             // No LibrarianModel config
             services.AddSingleton(SharedMocks.CreateConfiguration(new Dictionary<string, string?>()));
-            services.AddSingleton(SharedMocks.CreateHttpClientFactoryMock().Object);
-            // Use a test logger to capture logs
+            services.AddSingleton(SharedMocks.CreateLlmClientMock().Object);            // Use a test logger to capture logs
             var logger = new ListLogger<LibrarianDecisionService>();
             services.AddSingleton<ILogger<LibrarianDecisionService>>(logger);
             services.AddSingleton<LibrarianRepository>(sp => new LibrarianRepository(db));
@@ -250,7 +264,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
 
             var provider = services.BuildServiceProvider();
             var svc = new LibrarianDecisionService(
-                provider.GetRequiredService<IHttpClientFactory>(),
+                provider.GetRequiredService<ILLMClient>(),
                 provider.GetRequiredService<IConfiguration>(),
                 logger,
                 provider.GetRequiredService<LibrarianRepository>(),
@@ -287,8 +301,10 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             var inMemorySettings = new Dictionary<string, string?> { { "LlamaServer:Archivist:LibrarianModel", "test-model" } };
 
             services.AddSingleton(SharedMocks.CreateConfiguration(inMemorySettings));
-            // Mock empty HTTP response body
-            services.AddSingleton(SharedMocks.CreateHttpClientFactoryMock("").Object);
+            services.AddSingleton(SharedMocks.CreateLlmClientMock(m => m
+                .Setup(c => c.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new LLMResponse { Content = "" })
+            ).Object);
             var logger = new ListLogger<LibrarianDecisionService>();
             services.AddSingleton<ILogger<LibrarianDecisionService>>(logger);
             services.AddSingleton<LibrarianRepository>(sp => new LibrarianRepository(db));
@@ -299,7 +315,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
 
             var provider = services.BuildServiceProvider();
             var svc = new LibrarianDecisionService(
-                provider.GetRequiredService<IHttpClientFactory>(),
+                provider.GetRequiredService<ILLMClient>(),
                 provider.GetRequiredService<IConfiguration>(),
                 logger,
                 provider.GetRequiredService<LibrarianRepository>(),
@@ -344,8 +360,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             };
 
             services.AddSingleton(SharedMocks.CreateConfiguration(inMemorySettings));
-            services.AddSingleton(SharedMocks.CreateHttpClientFactoryMock().Object);
-            var logger = new ListLogger<LibrarianDecisionService>();
+            services.AddSingleton(SharedMocks.CreateLlmClientMock().Object);            var logger = new ListLogger<LibrarianDecisionService>();
             services.AddSingleton<ILogger<LibrarianDecisionService>>(logger);
             services.AddSingleton<LibrarianRepository>(sp => new LibrarianRepository(db));
             services.AddSingleton<IEmbeddingProvider, FakeEmbeddingProvider>();
@@ -358,7 +373,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
 
             var provider = services.BuildServiceProvider();
             var svc = new LibrarianDecisionService(
-                provider.GetRequiredService<IHttpClientFactory>(),
+                provider.GetRequiredService<ILLMClient>(),
                 provider.GetRequiredService<IConfiguration>(),
                 logger,
                 provider.GetRequiredService<LibrarianRepository>(),
@@ -405,7 +420,10 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             var inMemorySettings = new Dictionary<string, string?> { { "LlamaServer:Archivist:LibrarianModel", "test-model-layer2" } };
 
             services.AddSingleton(SharedMocks.CreateConfiguration(inMemorySettings));
-            services.AddSingleton(SharedMocks.CreateHttpClientFactoryMock(body).Object);
+            services.AddSingleton(SharedMocks.CreateLlmClientMock(m => m
+                .Setup(c => c.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new LLMResponse { Content = "" })
+            ).Object);
             services.AddSingleton<ILogger<LibrarianDecisionService>>(new NullLogger<LibrarianDecisionService>());
             services.AddSingleton<LibrarianRepository>(sp => new LibrarianRepository(db));
             services.AddSingleton<IEmbeddingProvider, FakeEmbeddingProvider>();
@@ -425,7 +443,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
 
             var provider = services.BuildServiceProvider();
             var svc = new LibrarianDecisionService(
-                provider.GetRequiredService<IHttpClientFactory>(),
+                provider.GetRequiredService<ILLMClient>(),
                 provider.GetRequiredService<IConfiguration>(),
                 provider.GetRequiredService<ILogger<LibrarianDecisionService>>(),
                 provider.GetRequiredService<LibrarianRepository>(),
@@ -473,8 +491,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             var inMemorySettings = new Dictionary<string, string?> { { "Librarian:PromptPath", "NonExistentPrompt.txt" } };
             
             services.AddSingleton(SharedMocks.CreateConfiguration(inMemorySettings));
-            services.AddSingleton(SharedMocks.CreateHttpClientFactoryMock().Object);
-            var logger = new ListLogger<LibrarianDecisionService>();
+            services.AddSingleton(SharedMocks.CreateLlmClientMock().Object);            var logger = new ListLogger<LibrarianDecisionService>();
             services.AddSingleton<ILogger<LibrarianDecisionService>>(logger);
             services.AddSingleton<LibrarianRepository>(sp => new LibrarianRepository(db));
             services.AddSingleton<IEmbeddingProvider, FakeEmbeddingProvider>();
@@ -487,7 +504,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
 
             var provider = services.BuildServiceProvider();
             var svc = new LibrarianDecisionService(
-                provider.GetRequiredService<IHttpClientFactory>(),
+                provider.GetRequiredService<ILLMClient>(),
                 provider.GetRequiredService<IConfiguration>(),
                 logger,
                 provider.GetRequiredService<LibrarianRepository>(),
@@ -520,8 +537,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             var inMemorySettings = new Dictionary<string, string?> { { "Librarian:GrammarPath", "NonExistentGrammar.gbnf" } };
             
             services.AddSingleton(SharedMocks.CreateConfiguration(inMemorySettings));
-            services.AddSingleton(SharedMocks.CreateHttpClientFactoryMock().Object);
-            var logger = new ListLogger<LibrarianDecisionService>();
+            services.AddSingleton(SharedMocks.CreateLlmClientMock().Object);            var logger = new ListLogger<LibrarianDecisionService>();
             services.AddSingleton<ILogger<LibrarianDecisionService>>(logger);
             services.AddSingleton<LibrarianRepository>(sp => new LibrarianRepository(db));
             services.AddSingleton<IEmbeddingProvider, FakeEmbeddingProvider>();
@@ -534,7 +550,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
 
             var provider = services.BuildServiceProvider();
             var svc = new LibrarianDecisionService(
-                provider.GetRequiredService<IHttpClientFactory>(),
+                provider.GetRequiredService<ILLMClient>(),
                 provider.GetRequiredService<IConfiguration>(),
                 logger,
                 provider.GetRequiredService<LibrarianRepository>(),
@@ -566,8 +582,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             var services = new ServiceCollection();
             // Do NOT configure Librarian:PromptPath, so it falls back to Docs/LibrarianDecisionPrompt.txt (which won't exist)
             services.AddSingleton(SharedMocks.CreateConfiguration(new Dictionary<string, string?>()));
-            services.AddSingleton(SharedMocks.CreateHttpClientFactoryMock().Object);
-            services.AddSingleton<ILogger<LibrarianDecisionService>>(new NullLogger<LibrarianDecisionService>());
+            services.AddSingleton(SharedMocks.CreateLlmClientMock().Object);            services.AddSingleton<ILogger<LibrarianDecisionService>>(new NullLogger<LibrarianDecisionService>());
             services.AddSingleton<LibrarianRepository>(sp => new LibrarianRepository(db));
             services.AddSingleton<IEmbeddingProvider, FakeEmbeddingProvider>();
             services.AddSingleton<IChromaClient, FakeChromaClient>();
@@ -579,7 +594,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
 
             var provider = services.BuildServiceProvider();
             var svc = new LibrarianDecisionService(
-                provider.GetRequiredService<IHttpClientFactory>(),
+                provider.GetRequiredService<ILLMClient>(),
                 provider.GetRequiredService<IConfiguration>(),
                 provider.GetRequiredService<ILogger<LibrarianDecisionService>>(),
                 provider.GetRequiredService<LibrarianRepository>(),
