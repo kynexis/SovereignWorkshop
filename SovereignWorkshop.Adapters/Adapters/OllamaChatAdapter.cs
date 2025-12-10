@@ -1,13 +1,12 @@
-using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text.Json;
-using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Configuration;
-using SovereignWorkshop.Core.Models.LLM;
-using SovereignWorkshop.Core.Models.Domain;
+using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Core.Models.Domain;
+using SovereignWorkshop.Core.Models.LLM;
 
-namespace SovereignWorkshop.Chat.Adapters;
+namespace SovereignWorkshop.Adapters.Adapters;
 
 /// <summary>
 /// Minimal Ollama HTTP chat adapter. Posts a simple JSON body to /api/chat (or /api/v1/chat depending on Ollama)

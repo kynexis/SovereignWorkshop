@@ -1,19 +1,13 @@
-using System.Text.RegularExpressions;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Net.Http;
 using System.Net.Http.Json;
 using System.Text.Json;
-using System.Threading;
-using System.Threading.Tasks;
+using System.Text.RegularExpressions;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.LLM;
 
-namespace SovereignWorkshop.Chat.Adapters
+namespace SovereignWorkshop.Adapters.Adapters
 {
     /// <summary>
     /// Adapter for llama-server HTTP API (non-streaming /v1/chat/completions usage).

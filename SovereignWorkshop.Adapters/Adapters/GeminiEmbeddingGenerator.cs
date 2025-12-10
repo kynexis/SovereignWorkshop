@@ -4,7 +4,7 @@ using System.Text.RegularExpressions;
 using Mscc.GenerativeAI;
 using MEA = Microsoft.Extensions.AI;
 
-namespace SovereignWorkshop.Chat.Adapters;
+namespace SovereignWorkshop.Adapters.Adapters;
 
 public sealed class GeminiEmbeddingGenerator : MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>, IDisposable
 {

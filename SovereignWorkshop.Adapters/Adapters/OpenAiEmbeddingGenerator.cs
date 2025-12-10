@@ -1,7 +1,7 @@
 using Microsoft.Extensions.AI;
 using SovereignWorkshop.Core.Interfaces;
 
-namespace SovereignWorkshop.Chat.Adapters;
+namespace SovereignWorkshop.Adapters.Adapters;
 
 public class OpenAiEmbeddingGenerator : IEmbeddingGenerator<string, Embedding<float>>
 {

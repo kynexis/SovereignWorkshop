@@ -1,8 +1,7 @@
 using Microsoft.Extensions.Logging;
-using SovereignWorkshop.Core.Models.Chat;
 using SovereignWorkshop.Core.Models.LLM;
 
-namespace SovereignWorkshop.Chat.Utils;
+namespace SovereignWorkshop.Adapters.Helpers;
 
 public static class AdapterMappingHelper
 {

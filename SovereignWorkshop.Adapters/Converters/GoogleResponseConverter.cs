@@ -1,8 +1,7 @@
 using Mscc.GenerativeAI;
-using SovereignWorkshop.Core.Models.Chat;
 using SovereignWorkshop.Core.Models.LLM;
 
-namespace SovereignWorkshop.Chat.Utils.Converters;
+namespace SovereignWorkshop.Adapters.Converters;
 
 public static class GoogleResponseConverter
 {

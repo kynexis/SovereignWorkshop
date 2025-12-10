@@ -3,7 +3,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using MEA = Microsoft.Extensions.AI;
 
-namespace SovereignWorkshop.Chat.Adapters;
+namespace SovereignWorkshop.Adapters.Adapters;
 
 /// <summary>
 /// Vertex AI / Vertex Generative-compatible embedding generator adapter.

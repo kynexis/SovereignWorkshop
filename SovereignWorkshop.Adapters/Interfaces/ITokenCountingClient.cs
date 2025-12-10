@@ -1,6 +1,6 @@
 using Mscc.GenerativeAI;
 
-namespace SovereignWorkshop.Chat.Interfaces;
+namespace SovereignWorkshop.Adapters.Interfaces;
 
 /// <summary>
 /// Abstraction for clients that can produce an accurate token count for a vendor-specific

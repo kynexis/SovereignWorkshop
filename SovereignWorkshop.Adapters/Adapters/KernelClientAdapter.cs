@@ -2,14 +2,13 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.SemanticKernel;
 using Microsoft.SemanticKernel.ChatCompletion;
-using SovereignWorkshop.Chat.Utils;
+using SovereignWorkshop.Adapters.Helpers;
 using SovereignWorkshop.Core.Interfaces;
-using SovereignWorkshop.Core.Models.Chat;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.LLM;
 using MEA = Microsoft.Extensions.AI;
 
-namespace SovereignWorkshop.Chat.Adapters;
+namespace SovereignWorkshop.Adapters.Adapters;
 
 public class KernelClientAdapter : ILLMClient, IEmbeddingProvider
 {

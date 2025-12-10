@@ -3,7 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using Mscc.GenerativeAI;
 
-namespace SovereignWorkshop.Chat.Utils.Converters;
+namespace SovereignWorkshop.Adapters.Converters;
 
 public static class GoogleTokenCounter
 {
