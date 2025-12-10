@@ -336,7 +336,12 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             var (revId, _) = await CreateRevelationWithOptionalChunkAsync(db, includeChunk: false);
 
             var services = new ServiceCollection();
-            var inMemorySettings = new Dictionary<string, string?> { { "LlamaServer:Archivist:LibrarianModel", "test-model" } };
+            var inMemorySettings = new Dictionary<string, string?>
+            {
+                { "LlamaServer:Archivist:LibrarianModel", "test-model" },
+                // Force service to treat collection name as missing so it takes the abort path.
+                { "Librarian:DefaultCollectionName", "" }
+            };
 
             services.AddSingleton(SharedMocks.CreateConfiguration(inMemorySettings));
             services.AddSingleton(SharedMocks.CreateHttpClientFactoryMock().Object);
@@ -443,7 +448,12 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             Assert.Equal("Updated reason from Layer2", updatedDecision.Reason);
             Assert.Contains("Layer2:Librarian", updatedDecision.DetailsJson);
             Assert.Contains("test-model-layer2", updatedDecision.DetailsJson);
-            Assert.NotEqual(existingDecision.CreatedUtc, updatedDecision.CreatedUtc); // Should be updated
+            // We intentionally update UpdatedUtc on modifications; CreatedUtc remains the original creation time.
+            Assert.NotNull(updatedDecision.UpdatedUtc);
+            Assert.True(
+                updatedDecision.UpdatedUtc > existingDecision.CreatedUtc ||
+                updatedDecision.UpdatedUtc > existingDecision.UpdatedUtc,
+                "UpdatedUtc should be set and later than the original timestamps.");
             Assert.Equal("Layer2", updatedDecision.ReviewedBy);
 
             // Verify no new decision was added
