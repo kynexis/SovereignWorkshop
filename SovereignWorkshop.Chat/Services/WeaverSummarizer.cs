@@ -39,7 +39,7 @@ public class WeaverSummarizer : ISummarizer
         _weaverGrammarPath = configuration1.GetValue<string?>("Weaver:GrammarPath");
 
         // Read adapter defaults from config or use reasonable defaults
-        var defaultTemp = configuration1.GetValue<float?>("Weaver:DefaultTemperature") ?? 0.6f;
+        var defaultTemp = configuration1.GetValue<float?>("Weaver:DefaultTemperature") ?? 0.5f;
         var defaultTopP = configuration1.GetValue<float?>("Weaver:DefaultTopP") ?? 0.9f;
         var defaultMaxTokens = configuration1.GetValue<int?>("Weaver:DefaultMaxTokens") ?? 10000;
         var defaultTopK = configuration1.GetValue<int?>("Weaver:DefaultTopK") ?? 20;
@@ -109,7 +109,7 @@ public class WeaverSummarizer : ISummarizer
 
     public async Task<(string? summary, int? tokens)> SummarizeBatchAsync(IReadOnlyList<ServerMessage> batch, string? conversationId, CancellationToken cancellationToken = default)
     {
-        if (batch == null || batch.Count == 0) return (null, null);
+        if (batch.Count == 0) return (null, null);
 
         var historyText = string.Join(
             Environment.NewLine + Environment.NewLine,
@@ -205,9 +205,6 @@ public class WeaverSummarizer : ISummarizer
                 defaults: _adapterDefaults,
                 openAiPicker: _ => null);
 
-        // Force stream = false for deterministic summarization (we want single-body responses)
-        stream = false;
-
         // Build LLMRequest using the system prompt + the history text as user content
         var llmRequest = new LLMRequest();
         llmRequest.History.Add(new LLMMessage { Role = "system", Content = systemPrompt });
@@ -220,7 +217,7 @@ public class WeaverSummarizer : ISummarizer
             TopP = topP,
             MaxTokens = maxTokens,
             TopK = topK,
-            Stream = stream,
+            Stream = false, // We want a single response
             Seed = configuredSeed ??
                    Math.Abs(ComputeDeterministicSeed((conversationId ?? string.Empty) + "|" + historyText)),
             NumPredict = numPredict ?? maxTokens,
