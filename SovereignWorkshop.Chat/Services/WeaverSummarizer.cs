@@ -22,7 +22,6 @@ public class WeaverSummarizer : ISummarizer
     private readonly ITokenCountingClient? _tokenCountingClient;
     private readonly ILLMClient _llmClient;
     private readonly ILogger<WeaverSummarizer> _logger;
-    private readonly IConfiguration _configuration;
     private readonly AdapterMappingHelper.AdapterDefaults _adapterDefaults;
     private readonly string? _weaverPromptPath;
     private readonly string? _weaverGrammarPath;
@@ -34,44 +33,42 @@ public class WeaverSummarizer : ISummarizer
         _tokenCountingClient = tokenCountingClient; // optional
         _llmClient = llmClient ?? throw new ArgumentNullException(nameof(llmClient));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
+        var configuration1 = configuration ?? throw new ArgumentNullException(nameof(configuration));
         
-        _weaverPromptPath = _configuration.GetValue<string?>("Weaver:PromptPath");
-        _weaverGrammarPath = _configuration.GetValue<string?>("Weaver:GrammarPath");
+        _weaverPromptPath = configuration1.GetValue<string?>("Weaver:PromptPath");
+        _weaverGrammarPath = configuration1.GetValue<string?>("Weaver:GrammarPath");
 
         // Read adapter defaults from config or use reasonable defaults
-        var defaultTemp = _configuration.GetValue<float?>("Weaver:DefaultTemperature") ?? 0.6f;
-        var defaultTopP = _configuration.GetValue<float?>("Weaver:DefaultTopP") ?? 0.9f;
-        var defaultMaxTokens = _configuration.GetValue<int?>("Weaver:DefaultMaxTokens") ?? 40000;
-        var defaultTopK = _configuration.GetValue<int?>("Weaver:DefaultTopK") ?? 20;
+        var defaultTemp = configuration1.GetValue<float?>("Weaver:DefaultTemperature") ?? 0.6f;
+        var defaultTopP = configuration1.GetValue<float?>("Weaver:DefaultTopP") ?? 0.9f;
+        var defaultMaxTokens = configuration1.GetValue<int?>("Weaver:DefaultMaxTokens") ?? 10000;
+        var defaultTopK = configuration1.GetValue<int?>("Weaver:DefaultTopK") ?? 20;
         _adapterDefaults = new AdapterMappingHelper.AdapterDefaults(defaultTemp, defaultTopP, defaultMaxTokens, defaultTopK);
     }
 
-    public async Task<int> CountTokensForMessagesAsync(IEnumerable<ServerMessage> messages, string? conversationId, CancellationToken cancellationToken = default)
+    public async Task<int> CountTokensForMessagesAsync(IEnumerable<ServerMessage>? messages, string? conversationId, CancellationToken cancellationToken = default)
     {
         if (messages == null) return 0;
 
         // 1) If a vendor-specific token counter is available, prefer it for accuracy.
+        var serverMessages = messages.ToList();
         if (_tokenCountingClient != null)
         {
             try
             {
-                var contents = messages.Select(dto =>
+                var contents = serverMessages.Select(dto =>
                 {
                     var parts = new List<IPart>();
-                    if (dto.Contents != null)
+                    foreach (var p in dto.Contents)
                     {
-                        foreach (var p in dto.Contents)
+                        if (!string.IsNullOrWhiteSpace(p.Text))
                         {
-                            if (!string.IsNullOrWhiteSpace(p.Text))
-                            {
-                                parts.Add(new TextData { Text = p.Text });
-                            }
-                            else if (!string.IsNullOrWhiteSpace(p.AttachmentId) || !string.IsNullOrWhiteSpace(p.DataUri) || !string.IsNullOrWhiteSpace(p.MediaType))
-                            {
-                                var placeholder = $"[attachment:{(p.AttachmentId ?? p.MediaType ?? "file")}]";
-                                parts.Add(new TextData { Text = placeholder });
-                            }
+                            parts.Add(new TextData { Text = p.Text });
+                        }
+                        else if (!string.IsNullOrWhiteSpace(p.AttachmentId) || !string.IsNullOrWhiteSpace(p.DataUri) || !string.IsNullOrWhiteSpace(p.MediaType))
+                        {
+                            var placeholder = $"[attachment:{(p.AttachmentId ?? p.MediaType ?? "file")}]";
+                            parts.Add(new TextData { Text = placeholder });
                         }
                     }
                     if (parts.Count == 0) parts.Add(new TextData { Text = string.Empty });
@@ -96,7 +93,7 @@ public class WeaverSummarizer : ISummarizer
         // 2) Ask the generic LLM client if it can provide a count (adapters may implement heuristic)
         try
         {
-            return await _llmClient.CountTokensForMessagesAsync(messages, conversationId, cancellationToken).ConfigureAwait(false);
+            return await _llmClient.CountTokensForMessagesAsync(serverMessages, conversationId, cancellationToken).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -104,7 +101,7 @@ public class WeaverSummarizer : ISummarizer
         }
 
         // 3) Heuristic fallback: approximate tokens by characters / 4
-        var approx = string.Join("\n", messages.SelectMany(m => m.Contents.Select(c => c.Text ?? string.Empty)));
+        var approx = string.Join("\n", serverMessages.SelectMany(m => m.Contents.Select(c => c.Text ?? string.Empty)));
         var approxTokens = Math.Max(1, approx.Length / 4);
         _logger.LogDebug("WeaverSummarizer: using heuristic token estimate = {Estimate}", approxTokens);
         return approxTokens;
