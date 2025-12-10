@@ -46,6 +46,9 @@ namespace SovereignWorkshop.Librarian.Migrations
                     b.Property<string>("ReviewedBy")
                         .HasColumnType("TEXT");
 
+                    b.Property<DateTime?>("UpdatedUtc")
+                        .HasColumnType("TEXT");
+
                     b.HasKey("Id");
 
                     b.HasIndex("Layer1MaxRelevance")
