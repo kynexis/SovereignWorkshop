@@ -740,6 +740,7 @@ namespace SovereignWorkshop.Librarian.Services
                             }
 
                             var threshold = _minRelevance;
+                            
                             // Option A: Layer2 is triggered for any item with relevance strictly between
                             // AutoAcceptThreshold and MinRelevanceScore.
                             if (maxRelevance >= threshold)
@@ -1078,8 +1079,34 @@ namespace SovereignWorkshop.Librarian.Services
             List<Data.Chunk>? chunksToUpsert, CancellationToken cancellationToken)
         {
             // Normalize inputs/fallbacks
-            var targetCollectionName = string.IsNullOrWhiteSpace(collectionName) ? _defaultCollectionName : collectionName;
+            var targetCollectionName =
+                string.IsNullOrWhiteSpace(collectionName) ? _defaultCollectionName : collectionName;
             var embedInput = canonicalText ?? string.Empty;
+
+            // Guard: if a final decision already exists for this RevelationItem, skip creating another.
+            // This ensures we only create one ArchivalDecision per RevelationItem and later update it.
+            try
+            {
+                var revWithDecisions =
+                    await _repo.GetRevelationItemAsync(revId, cancellationToken).ConfigureAwait(false);
+                var hasFinalDecision = revWithDecisions?.Decisions != null &&
+                                       revWithDecisions.Decisions.Any(d =>
+                                           LibrarianGeneralHelpers.IsFinalDecision(d.Decision));
+                if (hasFinalDecision)
+                {
+                    _logger.LogInformation(
+                        "PerformLayer1DecisionAsync: RevelationItem {Id} already has a final decision; skipping Layer1 decision creation.",
+                        revId);
+                    return;
+                }
+            }
+            catch (Exception exLoadDec)
+            {
+                // Non-fatal: if we can't load decisions for some reason, proceed with the logic (we'll attempt to persist).
+                _logger.LogDebug(exLoadDec,
+                    "PerformLayer1DecisionAsync: failed to load RevelationItem {Id} for decision-check; proceeding.",
+                    revId);
+            }
 
             // Generate query embedding
             double maxRel = 0.0;
