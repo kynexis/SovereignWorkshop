@@ -7,7 +7,7 @@ namespace SovereignWorkshop.Chat.Utils;
 public static class AdapterMappingHelper
 {
     // Defaults container you can extend for adapter-specific defaults
-    public sealed record AdapterDefaults(float Temperature = 0.7f, float TopP = 0.9f, int MaxTokens = 50000, int TopK = 100);
+    public sealed record AdapterDefaults(float Temperature = 0.5f, float TopP = 0.95f, int MaxTokens = 10000, int TopK = 40);
 
     // Extract core values for adapters with simple precedence:
     // Provider override (if present) -> generic prompt settings -> adapter defaults

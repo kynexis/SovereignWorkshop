@@ -22,7 +22,7 @@ namespace SovereignWorkshop.Weaver.Services
         private readonly ILogger<BatchProcessor> _logger;
 
         // tuneable per-instance or via configuration (10k tokens default -> chars heuristic)
-        private const int DefaultTokenChunkSize = 15_000;
+        private const int DefaultTokenChunkSize = 10_000;
 
         public BatchProcessor(ISummarizer summarizer, ILibrarianClient librarianClient,
             ILogger<BatchProcessor> logger)
