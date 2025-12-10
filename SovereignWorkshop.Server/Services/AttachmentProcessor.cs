@@ -4,7 +4,7 @@ using SovereignWorkshop.Core.Models.Chat;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Server.Storage;
 using SovereignWorkshop.Core.Clients;
-using SovereignWorkshop.Chat.Configuration;
+using SovereignWorkshop.Core.Configuration;
 using SovereignWorkshop.Server.Data;
 using SovereignWorkshop.Server.Data.Entities;
 

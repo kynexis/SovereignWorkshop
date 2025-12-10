@@ -51,8 +51,6 @@ global using Microsoft.CodeAnalysis.Operations; // operation analysis
 // --- Microsoft Semantic Kernel ---
 global using Microsoft.SemanticKernel; // Kernel and related classes
 global using Microsoft.SemanticKernel.ChatCompletion; // chat completion
-global using Microsoft.SemanticKernel.Plugins; // plugin-related classes
-global using Microsoft.SemanticKernel.Plugins.Document; // document-related classes
 global using Microsoft.SemanticKernel.TextGeneration; // text generation
 global using Microsoft.SemanticKernel.Agents; // agent-related classes
 global using Microsoft.SemanticKernel.Data; // data-related classes

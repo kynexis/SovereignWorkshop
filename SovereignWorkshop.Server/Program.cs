@@ -8,14 +8,12 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Polly;
 using Scalar.AspNetCore;
-using SovereignWorkshop.Chat.Adapters;
-using SovereignWorkshop.Chat.Configuration;
-using SovereignWorkshop.Chat.Interfaces;
-using SovereignWorkshop.Chat.Plugins;
-using SovereignWorkshop.Chat.Services;
-using SovereignWorkshop.Chat.Utils;
-using SovereignWorkshop.Chat.Utils.Converters;
+using SovereignWorkshop.Adapters.Adapters;
+using SovereignWorkshop.Adapters.Converters;
+using SovereignWorkshop.Adapters.Helpers;
+using SovereignWorkshop.Adapters.Interfaces;
 using SovereignWorkshop.Core.Clients;
+using SovereignWorkshop.Core.Configuration;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Librarian.Services;
 using SovereignWorkshop.Weaver.Interfaces;
@@ -302,15 +300,15 @@ builder.Services.AddSingleton<Kernel>(sp =>
     var cfg = sp.GetRequiredService<IConfiguration>();
     var kernelBuilder = Kernel.CreateBuilder();
 
-    if (currentLlmSettings.UseGemini)
-    {
-        kernelBuilder.AddGoogleAIGeminiChatCompletion(currentLlmSettings.GeminiModelName ?? "gemini-2.5-flash",
-            currentLlmSettings.GeminiApiKey ?? string.Empty);
-    }
+    // TODO: Remove Semantic Kernel dependencies.
+    // if (currentLlmSettings.UseGemini)
+    // {
+    //     kernelBuilder.AddGoogleAIGeminiChatCompletion(currentLlmSettings.GeminiModelName ?? "gemini-2.5-flash",
+    //         currentLlmSettings.GeminiApiKey ?? string.Empty);
+    // }
 
     // Only build/import plugins; avoid registering OpenAI/embedding connectors for local LLM.
     var kernel = kernelBuilder.Build();
-    kernel.ImportPluginFromObject(new ContextProcessingPlugin(), "ContextProcessing");
     return kernel;
 });
 

@@ -1,10 +1,10 @@
 using System.Text;
 using System.Globalization;
 using Microsoft.AspNetCore.SignalR;
-using SovereignWorkshop.Chat.Adapters;
-using SovereignWorkshop.Chat.Configuration;
-using SovereignWorkshop.Chat.Utils.Converters;
+using SovereignWorkshop.Adapters.Adapters;
+using SovereignWorkshop.Adapters.Converters;
 using SovereignWorkshop.Core.Clients;
+using SovereignWorkshop.Core.Configuration;
 using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models;

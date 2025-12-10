@@ -1,4 +1,4 @@
-using SovereignWorkshop.Chat.Configuration;
+using SovereignWorkshop.Core.Configuration;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Server.Models;
 using SovereignWorkshop.Server.Repositories;
