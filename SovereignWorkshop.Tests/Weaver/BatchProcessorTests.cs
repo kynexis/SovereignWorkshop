@@ -127,7 +127,7 @@ namespace SovereignWorkshop.Tests.Weaver
             });
 
             var loggerMock = new Mock<ILogger<BatchProcessor>>();
-            var processor = new BatchProcessor(summarizerMock.Object, llmClientMock.Object, librarianMock.Object, loggerMock.Object);
+            var processor = new BatchProcessor(summarizerMock.Object, librarianMock.Object, loggerMock.Object);
 
             // Act
             var result = await processor.StartMigrationAsync(SmallVolume, collectionNameHint: "test-collection", ct: CancellationToken.None);
@@ -158,7 +158,7 @@ namespace SovereignWorkshop.Tests.Weaver
             });
             
             var loggerMock = new Mock<ILogger<BatchProcessor>>();
-            var processor = new BatchProcessor(summarizerMock.Object, llmClientMock.Object, librarianMock.Object, loggerMock.Object);
+            var processor = new BatchProcessor(summarizerMock.Object, librarianMock.Object, loggerMock.Object);
 
             // Act
             var result = await processor.StartMigrationAsync(SmallVolume, collectionNameHint: null, ct: CancellationToken.None);

@@ -24,7 +24,7 @@ namespace SovereignWorkshop.Weaver.Services
         // tuneable per-instance or via configuration (10k tokens default -> chars heuristic)
         private const int DefaultTokenChunkSize = 15_000;
 
-        public BatchProcessor(ISummarizer summarizer, ILLMClient llmClient, ILibrarianClient librarianClient,
+        public BatchProcessor(ISummarizer summarizer, ILibrarianClient librarianClient,
             ILogger<BatchProcessor> logger)
         {
             _summarizer = summarizer ?? throw new ArgumentNullException(nameof(summarizer));
@@ -234,14 +234,17 @@ namespace SovereignWorkshop.Weaver.Services
                     if (contentTextPieces.Count == 0) continue;
 
                     // Build a ServerMessage with only the normalized fields we need
-                    var msg = new ServerMessage
+                    if (semanticRole != null)
                     {
-                        SemanticRole = semanticRole,
-                        Contents = contentTextPieces.Select(t => new ServerMessageContentPart
-                            { Text = t, AttachmentId = null, DataUri = null }).ToList()
-                    };
+                        var msg = new ServerMessage
+                        {
+                            SemanticRole = semanticRole,
+                            Contents = contentTextPieces.Select(t => new ServerMessageContentPart
+                                { Text = t, AttachmentId = null, DataUri = null }).ToList()
+                        };
 
-                    list.Add(msg);
+                        list.Add(msg);
+                    }
                 }
                 catch (JsonException)
                 {
@@ -260,11 +263,11 @@ namespace SovereignWorkshop.Weaver.Services
         // Create chunk strings from parsed messages using a token/char heuristic.
         // We accumulate messages until charBudget (~tokens*4) is reached. For more accuracy we can call CountTokensForMessagesAsync,
         // but that is async—so we offer an async method here that can use the summarizer token counter if available.
-        private async Task<List<string>> CreateChunksFromMessagesAsync(List<ServerMessage> messages, int tokenBudget,
+        private Task<List<string>> CreateChunksFromMessagesAsync(List<ServerMessage> messages, int tokenBudget,
             CancellationToken ct)
         {
             var chunks = new List<string>();
-            if (messages == null || messages.Count == 0) return chunks;
+            if (messages.Count == 0) return Task.FromResult(chunks);
 
             var currentMsgs = new List<ServerMessage>();
             int currentChars = 0;
@@ -278,7 +281,7 @@ namespace SovereignWorkshop.Weaver.Services
                 if (msg.DoNotSummarize) continue;
 
                 // Compose message text by joining its contents, and strip attachment/bookmark placeholders
-                var text = string.Join(" ", msg.Contents?.Select(c => c.Text ?? string.Empty) ?? Array.Empty<string>());
+                var text = string.Join(" ", msg.Contents.Select(c => c.Text ?? string.Empty));
                 if (string.IsNullOrWhiteSpace(text)) continue;
 
                 // If a single message is extremely long (longer than charBudget), split it into smaller messages
@@ -335,7 +338,7 @@ namespace SovereignWorkshop.Weaver.Services
             _logger.LogInformation("BatchProcessor: created {ChunkCount} chunks (tokenBudget={TokenBudget})",
                 chunks.Count, tokenBudget);
 
-            return chunks;
+            return Task.FromResult(chunks);
         }
 
         // Serialize a list of ServerMessage into a single chunk string.
@@ -347,8 +350,8 @@ namespace SovereignWorkshop.Weaver.Services
             var messages = msgs.Select(m =>
             {
                 var role = string.IsNullOrWhiteSpace(m.SemanticRole) ? "user" : m.SemanticRole.ToLowerInvariant();
-                var text = string.Join(" ", m.Contents?.Select(c => c.Text ?? string.Empty) ?? Array.Empty<string>());
-                return new { role = role, content = text };
+                var text = string.Join(" ", m.Contents.Select(c => c.Text ?? string.Empty));
+                return new { role, content = text };
             }).ToList();
 
             // Serialize to compact JSON (one string) so adapter can detect it's JSON messages
@@ -374,7 +377,7 @@ namespace SovereignWorkshop.Weaver.Services
 
                 // Determine the end of the current window to search for a split point
                 int searchWindowEnd = Math.Min(idx + charBudget - 1, paragraph.Length - 1); // Last index within budget
-                int effectiveSplitPoint = -1;
+                int effectiveSplitPoint;
 
                 // Try to find a whitespace to split before or at searchWindowEnd, but not before idx
                 int lastWhitespaceInWindow = paragraph.LastIndexOfAny(new[] { '\n', '\r', ' ', '\t' }, searchWindowEnd);

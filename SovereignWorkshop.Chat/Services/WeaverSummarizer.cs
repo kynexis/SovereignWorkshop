@@ -113,7 +113,7 @@ public class WeaverSummarizer : ISummarizer
 
         var historyText = string.Join(
             Environment.NewLine + Environment.NewLine,
-            batch.Select(m => $"{m.SemanticRole}: {string.Join(" ", m.Contents?.Select(p => p.Text).Where(t => !string.IsNullOrWhiteSpace(t)) ?? Array.Empty<string>())}")
+            batch.Select(m => $"{m.SemanticRole}: {string.Join(" ", m.Contents.Select(p => p.Text).Where(t => !string.IsNullOrWhiteSpace(t)))}")
         );
 
         if (string.IsNullOrWhiteSpace(historyText)) return (null, null);
@@ -145,7 +145,7 @@ public class WeaverSummarizer : ISummarizer
             // If not loaded yet, try app base Docs location (useful when running from build/output)
             if (string.IsNullOrWhiteSpace(_cachedPromptText))
             {
-                var baseDir = AppContext.BaseDirectory ?? Directory.GetCurrentDirectory();
+                var baseDir = AppContext.BaseDirectory;
                 var promptPathCandidate = Path.Combine(baseDir, "Docs", "WeaverPrompt.md");
                 if (!File.Exists(promptPathCandidate))
                 {
@@ -198,7 +198,7 @@ public class WeaverSummarizer : ISummarizer
 
         // Resolve model settings using AdapterMappingHelper defaults so we can set temperature/topP/topK/stream
         // Build a minimal ModelSettings object to pass into the ILLM client if supported by adapter
-        var (temperature, topP, maxTokens, topK, stream, configuredSeed, numPredict) =
+        var (temperature, topP, maxTokens, topK, _, configuredSeed, numPredict) =
             AdapterMappingHelper.MapCorePromptSettings(
                 modelSettings: null,
                 logger: _logger,
