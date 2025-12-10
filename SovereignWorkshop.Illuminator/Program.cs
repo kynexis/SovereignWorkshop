@@ -1,5 +1,5 @@
+using SovereignWorkshop.Adapters.Adapters;
 using SovereignWorkshop.Core.Interfaces;
-using SovereignWorkshop.Chat.Adapters;
 using SovereignWorkshop.Illuminator.Services;
 
 var builder = WebApplication.CreateBuilder(args);

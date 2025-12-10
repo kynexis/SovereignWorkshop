@@ -13,8 +13,8 @@
     </ItemGroup>
 
     <ItemGroup>
+      <ProjectReference Include="..\SovereignWorkshop.Adapters\SovereignWorkshop.Adapters.csproj" />
       <ProjectReference Include="..\SovereignWorkshop.Core\SovereignWorkshop.Core.csproj" />
-      <ProjectReference Include="..\SovereignWorkshop.Chat\SovereignWorkshop.Chat.csproj" />
     </ItemGroup>
 
     <ItemGroup>
