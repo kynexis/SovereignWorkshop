@@ -1,4 +1,4 @@
-namespace SovereignWorkshop.Chat.Configuration;
+namespace SovereignWorkshop.Core.Configuration;
 
 public class AttachmentsOptions
 {
