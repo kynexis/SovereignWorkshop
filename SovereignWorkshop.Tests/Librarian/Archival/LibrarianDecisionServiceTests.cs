@@ -203,7 +203,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             services.AddSingleton(SharedMocks.CreateConfiguration(inMemorySettings));
             services.AddSingleton(SharedMocks.CreateLlmClientMock(m => m
                 .Setup(c => c.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new LLMResponse { Content = "" })
+                .ReturnsAsync(new LLMResponse { Content = body })
             ).Object);
             services.AddSingleton<ILogger<LibrarianDecisionService>>(new NullLogger<LibrarianDecisionService>());
             services.AddSingleton<LibrarianRepository>(sp => new LibrarianRepository(db));
@@ -422,7 +422,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             services.AddSingleton(SharedMocks.CreateConfiguration(inMemorySettings));
             services.AddSingleton(SharedMocks.CreateLlmClientMock(m => m
                 .Setup(c => c.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(new LLMResponse { Content = "" })
+                .ReturnsAsync(new LLMResponse { Content = body })
             ).Object);
             services.AddSingleton<ILogger<LibrarianDecisionService>>(new NullLogger<LibrarianDecisionService>());
             services.AddSingleton<LibrarianRepository>(sp => new LibrarianRepository(db));
