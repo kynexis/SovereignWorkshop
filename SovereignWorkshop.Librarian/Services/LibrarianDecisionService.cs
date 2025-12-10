@@ -10,6 +10,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Core.Models.LLM;
 using SovereignWorkshop.Librarian.Chroma;
 using SovereignWorkshop.Librarian.Data;
 using SovereignWorkshop.Librarian.Repositories;
@@ -325,28 +326,43 @@ namespace SovereignWorkshop.Librarian.Services
                     .Replace("{{NEIGHBORS}}", neighborsText ?? string.Empty)
                 : BuildPrompt(canonical ?? string.Empty, neighborsText ?? string.Empty);
 
-            var requestPayload = new
+            // Build a typed LLMRequest so adapters (LlamaServerAdapter) can map PromptSettings -> request body consistently.
+            var llmRequest = new LLMRequest
             {
-                model = model,
-                prompt = finalPrompt,
-                // Force synchronous single response (no streaming) for easier parsing and storage.
-                stream = false,
-                // Keep the call short: we only need reasoning + structured decision
-                max_tokens = 512,
-                temperature = 0.2,
-                grammar = _cachedGrammarText,
-                slot_id = 0,
-                cache_prompt = false
+                History = new List<LLMMessage>
+                {
+                    new() { Role = "system", Content = finalPrompt },
+                    new() { Role = "user", Content = canonical ?? string.Empty }
+                },
+                ModelSettings = new ModelSettings
+                {
+                    Prompt = new PromptSettings
+                    {
+                        Stream = false,
+                        MaxTokens = 512,
+                        Temperature = 0.25f,
+                        Grammar = _cachedGrammarText,
+                        Thinking = true,
+                        SlotId = 0,
+                        // Explicitly request no prompt caching by default.
+                        CachePrompt = false,
+                        // Optionally attach model override in metadata so adapters can choose model field
+                        Metadata = new Dictionary<string,string>
+                        {
+                            ["model"] = model
+                        }
+                    }
+                }
             };
+
             _logger.LogDebug(
-                "LibrarianDecisionService: sending EvaluateAsync request (model={Model}, promptLen={Len}, grammarLoaded={HasGrammar})",
+                "LibrarianDecisionService: sending EvaluateAsync LLMRequest (model={Model}, promptLen={Len}, grammarLoaded={HasGrammar})",
                 model, finalPrompt?.Length ?? 0, !string.IsNullOrWhiteSpace(_cachedGrammarText));
 
-            var json = JsonSerializer.Serialize(requestPayload);
+            var json = JsonSerializer.Serialize(llmRequest);
             using var content = new StringContent(json, Encoding.UTF8, "application/json");
 
-            // Call the LlamaServer HTTP endpoint path for generation.
-            // If your local LlamaServer endpoint expects a different route, adjust here.
+            // Call the LlamaServer HTTP endpoint path for generation. Keep existing endpoint for compatibility.
             var resp = await client.PostAsync("/v1/completions", content, cancellationToken).ConfigureAwait(false);
 
             if (!resp.IsSuccessStatusCode)
@@ -386,16 +402,6 @@ namespace SovereignWorkshop.Librarian.Services
                             result.Action = MapToAction(parsed.decision);
                         if (!string.IsNullOrWhiteSpace(parsed.reasoning))
                             result.Reasoning = parsed.reasoning.Trim();
-                        // When available, store the thought_process into DetailsJson (more structured trace)
-                        if (!string.IsNullOrWhiteSpace(parsed.thoughtProcess))
-                        {
-                            result.RawModelResponse = parsed.thoughtProcess;
-                        }
-                        else
-                        {
-                            // keep full raw body as fallback
-                            result.RawModelResponse = respBody;
-                        }
                     }
                     else
                     {
