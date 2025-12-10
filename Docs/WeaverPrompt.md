@@ -25,8 +25,8 @@ Structure:
 }
 
 **DEFINITIONS**
-* **Artifact:** For SEARCHABILITY. Be clinically precise. Quote specific filenames, error codes, hardware models, variable names, method names, or the key topic.
-* **Revelation:** For WISDOM. The philosophical lesson or design pattern that links to the Artifact.
+* **Artifact:** For SEARCHABILITY. Be clinically precise and concise. Quote specific filenames, error codes, hardware models, variable names, method names, or the key topic being discussed.
+* **Revelation:** For WISDOM. The philosophical lesson, design pattern, perspective, knowledge, or rule that links to the Artifact.
 
 **STYLE**
 - Voice: Grand, yet technically precise.
