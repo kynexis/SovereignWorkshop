@@ -147,8 +147,8 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 
 **Objective:** Implement the "Plan/Act" workflow. The Primary LLM (Strategist) defines the work, and an asymmetric "Observer/Artificer" agent loop executes it using the tools built in Phase 5.
 
-**Hardware Strategy (NVIDIA 3090 - 24GB VRAM):**
-* **Plan Mode:** Qwen 14B (Strategist).
+**Hardware Strategy (NVIDIA 3090 + 3080 - 34GB VRAM (24GB + 10GB):**
+* **Plan Mode:** Qwen 14B (Strategist) + Qwen 4B/8B VL (Illuminator).
 * **Act Mode:** Qwen 14B (Observer/Reasoning) + Qwen 7B Coder (Artificer).
 
 | Task ID | Task Description | Key Components | Acceptance Criteria |

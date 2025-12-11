@@ -29,7 +29,7 @@ BEGIN_DECISION
 {
     "decision_output": {
         "decision": "Accept",
-        "reasoning": "Final justification (1-2 sentences)."
+        "reasoning": "Final justification (1-3 sentences)."
     }
 }
 END_DECISION
