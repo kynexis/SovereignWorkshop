@@ -337,11 +337,15 @@ namespace SovereignWorkshop.Librarian.Services
                     Prompt = new PromptSettings
                     {
                         Stream = false,
-                        MaxTokens = 512,
-                        Temperature = 0.25f,
+                        MaxTokens = 1024,
+                        Temperature = 0.2f,
+                        TopP = 0.95f,
+                        TopK = 25,
                         Grammar = _cachedGrammarText,
                         Thinking = true,
                         SlotId = 0,
+                        // Ask the model to stop after END_DECISION marker to avoid long trailing filler
+                        Stop = new[] { "END_DECISION" },
                         // Explicitly request no prompt caching by default.
                         CachePrompt = false,
                         // Optionally attach model override in metadata so adapters can choose model field
@@ -586,63 +590,92 @@ namespace SovereignWorkshop.Librarian.Services
         {
             if (string.IsNullOrWhiteSpace(raw)) return (false, null, null, null, null);
 
-            // If the model returned an envelope like {"choices":[{"text":"{...}"}], ...} try to extract choices[0].text first
+            // QUICK-PATH: If the model was instructed to wrap output between BEGIN_DECISION and END_DECISION,
+            // prefer the first occurrence of that wrapped JSON block. This makes parsing robust when the model
+            // emits other preamble/noise or long filler after the JSON.
             try
             {
-                // Quick attempt: look for a "choices" array and extract its first "text" value (if present).
-                var envelopeMatches = System.Text.RegularExpressions.Regex.Matches(raw, @"""choices""\s*:\s*\[",
-                    System.Text.RegularExpressions.RegexOptions.Singleline);
-                if (envelopeMatches.Count > 0)
+                var startMarker = "BEGIN_DECISION";
+                var endMarker = "END_DECISION";
+                var startIdx = raw.IndexOf(startMarker, StringComparison.Ordinal);
+                if (startIdx >= 0)
                 {
-                    // Try to parse as JsonDocument and read choices[0].text (defensive)
-                    using var doc = JsonDocument.Parse(raw);
-                    if (doc.RootElement.ValueKind == JsonValueKind.Object &&
-                        doc.RootElement.TryGetProperty("choices", out var choices) &&
-                        choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() > 0)
+                    var afterStart = startIdx + startMarker.Length;
+                    var endIdx = raw.IndexOf(endMarker, afterStart, StringComparison.Ordinal);
+                    if (endIdx > afterStart)
                     {
-                        var first = choices[0];
-                        if (first.ValueKind == JsonValueKind.Object && first.TryGetProperty("text", out var textElem))
+                        // Extract between markers and trim whitespace/newlines
+                        var between = raw.Substring(afterStart, endIdx - afterStart).Trim();
+                        if (!string.IsNullOrWhiteSpace(between))
                         {
-                            if (textElem.ValueKind == JsonValueKind.String)
-                            {
-                                // Use the inner text as the candidate raw JSON/body to parse below
-                                raw = textElem.GetString() ?? raw;
-                                // Normalize common artefacts: trim, unescape quoted JSON string, and reduce to {...} span if necessary.
-                                raw = raw.Trim();
-                                // If model wrapped JSON in additional quotes (e.g. "\"{...}\""), try to unescape once
-                                if (raw.Length > 0 && raw[0] == '"' && raw[^1] == '"')
-                                {
-                                    try
-                                    {
-                                        raw = JsonSerializer.Deserialize<string>(raw) ?? raw;
-                                    }
-                                    catch
-                                    {
-                                        // ignore - leave raw as-is
-                                    }
-                                }
-
-                                // If there are characters before the first '{' or after the last '}', trim to that JSON span.
-                                var firstBrace = raw.IndexOf('{');
-                                var lastBrace = raw.LastIndexOf('}');
-                                if (firstBrace >= 0 && lastBrace > firstBrace)
-                                {
-                                    raw = raw.Substring(firstBrace, lastBrace - firstBrace + 1);
-                                }
-                            }
-                            else
-                            {
-                                // If text is an object/array, take its raw text
-                                raw = textElem.GetRawText();
-                            }
+                            // Replace raw with the candidate JSON span to continue normal parsing below
+                            raw = between;
                         }
                     }
                 }
             }
             catch
             {
-                // ignore — fall back to generic extraction below
+                // Non-fatal — fall through to the existing extraction logic below.
             }
+
+            // If the model returned an envelope like {"choices":[{"text":"{...}"}], ...} try to extract choices[0].text first
+             try
+             {
+                 // Quick attempt: look for a "choices" array and extract its first "text" value (if present).
+                 var envelopeMatches = System.Text.RegularExpressions.Regex.Matches(raw, @"""choices""\s*:\s*\[",
+                     System.Text.RegularExpressions.RegexOptions.Singleline);
+                 if (envelopeMatches.Count > 0)
+                 {
+                     // Try to parse as JsonDocument and read choices[0].text (defensive)
+                     using var doc = JsonDocument.Parse(raw);
+                     if (doc.RootElement.ValueKind == JsonValueKind.Object &&
+                         doc.RootElement.TryGetProperty("choices", out var choices) &&
+                         choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() > 0)
+                     {
+                         var first = choices[0];
+                         if (first.ValueKind == JsonValueKind.Object && first.TryGetProperty("text", out var textElem))
+                         {
+                             if (textElem.ValueKind == JsonValueKind.String)
+                             {
+                                 // Use the inner text as the candidate raw JSON/body to parse below
+                                 raw = textElem.GetString() ?? raw;
+                                 // Normalize common artefacts: trim, unescape quoted JSON string, and reduce to {...} span if necessary.
+                                 raw = raw.Trim();
+                                 // If model wrapped JSON in additional quotes (e.g. "\"{...}\""), try to unescape once
+                                 if (raw.Length > 0 && raw[0] == '"' && raw[^1] == '"')
+                                 {
+                                     try
+                                     {
+                                         raw = JsonSerializer.Deserialize<string>(raw) ?? raw;
+                                     }
+                                     catch
+                                     {
+                                         // ignore - leave raw as-is
+                                     }
+                                 }
+
+                                 // If there are characters before the first '{' or after the last '}', trim to that JSON span.
+                                 var firstBrace = raw.IndexOf('{');
+                                 var lastBrace = raw.LastIndexOf('}');
+                                 if (firstBrace >= 0 && lastBrace > firstBrace)
+                                 {
+                                     raw = raw.Substring(firstBrace, lastBrace - firstBrace + 1);
+                                 }
+                             }
+                             else
+                             {
+                                 // If text is an object/array, take its raw text
+                                 raw = textElem.GetRawText();
+                             }
+                         }
+                     }
+                 }
+             }
+             catch
+             {
+                 // ignore — fall back to generic extraction below
+             }
 
             // Look for JSON objects in the raw string. Try candidate matches from last->first and pick the first
             // one that parses successfully and contains expected keys (decision or decision_output).
