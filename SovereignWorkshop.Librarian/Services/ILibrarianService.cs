@@ -1,4 +1,6 @@
+using System;
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using SovereignWorkshop.Core.Models.Librarian;
 
@@ -20,6 +22,6 @@ namespace SovereignWorkshop.Librarian.Services
         List<string> GetRecentIntakeDecisions();
         
         // Evaluate Layer1 logic for a list of created RevelationItem IDs after their chunks have been embedded.
-        Task EvaluateLayer1ForRevelationsAsync(IEnumerable<Guid> revelationIds, string collectionName, CancellationToken cancellationToken = default);
+        Task EvaluateLayer1ForRevelationsAsync(IEnumerable<Guid> revelationIds, string? collectionName, CancellationToken cancellationToken = default);
     }
 }

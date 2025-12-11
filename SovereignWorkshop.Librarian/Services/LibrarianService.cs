@@ -1,5 +1,12 @@
+using System;
 using System.Collections.Concurrent;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Librarian.Chroma;
@@ -323,7 +330,7 @@ namespace SovereignWorkshop.Librarian.Services
                     var count = docs?.Count ?? metas?.Count ?? 0;
                     for (int i = 0; i < count; i++)
                     {
-                        string outText = string.Empty;
+                        string outText;
 
                         // Try Documents first
                         if (docs != null && i < docs.Count && !string.IsNullOrWhiteSpace(docs[i]))
@@ -334,7 +341,7 @@ namespace SovereignWorkshop.Librarian.Services
                                  metas[i] is IDictionary<string, object> metaDict)
                         {
                             // Attempt to extract "text" key from metadata dictionary
-                            if (metaDict.TryGetValue("text", out var txtObj) && txtObj != null)
+                            if (metaDict.TryGetValue("text", out var txtObj))
                             {
                                 outText = txtObj.ToString() ?? string.Empty;
                             }
@@ -1034,7 +1041,7 @@ namespace SovereignWorkshop.Librarian.Services
 
         // Evaluate Layer1 logic for a list of created RevelationItem IDs after their chunks have been embedded.
         // This mirrors the Layer1 checks performed in ProcessQueueAsync so decisions remain consistent.
-        public async Task EvaluateLayer1ForRevelationsAsync(IEnumerable<Guid> revelationIds, string collectionName,
+        public async Task EvaluateLayer1ForRevelationsAsync(IEnumerable<Guid>? revelationIds, string collectionName,
             CancellationToken cancellationToken = default)
         {
             if (revelationIds == null) return;

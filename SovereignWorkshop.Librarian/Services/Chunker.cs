@@ -89,7 +89,9 @@ namespace SovereignWorkshop.Librarian.Services
                         var sectionTitle = sectionSlice.Title;
                         var sectionBlocks = sectionSlice.Blocks;
                         var sectionDetectedType = sectionSlice.DetectedType;
+                        
                         // For each section, produce a chunk text that includes a header + the section content
+                        if (bookTitle == null) continue;
                         var header = MakeHeader(bookTitle, partTitle, sectionTitle);
                         var body = RenderBlocksToText(sectionBlocks);
 
@@ -116,19 +118,22 @@ namespace SovereignWorkshop.Librarian.Services
                         {
                             var normalizedSectionTitle = sectionTitle.Trim();
                             // take first non-empty line of body
-                            var bodyLines = body.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None)
-                                .Select(l => l.Trim()).ToList();
-                            if (bodyLines.Count > 0)
+                            if (body != null)
                             {
-                                var firstLine = bodyLines[0];
-                                // consider matches like "The Title:" or "The Title"
-                                if (string.Equals(firstLine, normalizedSectionTitle, StringComparison.OrdinalIgnoreCase)
-                                    || string.Equals(firstLine.TrimEnd(':'), normalizedSectionTitle,
-                                        StringComparison.OrdinalIgnoreCase))
+                                var bodyLines = body.Split(new[] { "\r\n", "\n" }, StringSplitOptions.None)
+                                    .Select(l => l.Trim()).ToList();
+                                if (bodyLines.Count > 0)
                                 {
-                                    // drop the first line from the body
-                                    body = string.Join("\n",
-                                        bodyLines.Skip(1).Where(l => !string.IsNullOrWhiteSpace(l)));
+                                    var firstLine = bodyLines[0];
+                                    // consider matches like "The Title:" or "The Title"
+                                    if (string.Equals(firstLine, normalizedSectionTitle, StringComparison.OrdinalIgnoreCase)
+                                        || string.Equals(firstLine.TrimEnd(':'), normalizedSectionTitle,
+                                            StringComparison.OrdinalIgnoreCase))
+                                    {
+                                        // drop the first line from the body
+                                        body = string.Join("\n",
+                                            bodyLines.Skip(1).Where(l => !string.IsNullOrWhiteSpace(l)));
+                                    }
                                 }
                             }
                         }

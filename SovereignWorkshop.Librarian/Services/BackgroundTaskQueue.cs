@@ -4,6 +4,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Channels;
 using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
 using SovereignWorkshop.Core.Interfaces;
 
 namespace SovereignWorkshop.Librarian.Services
@@ -141,7 +142,11 @@ namespace SovereignWorkshop.Librarian.Services
         {
             if (_disposed) return;
             _disposed = true;
-            try { _channel.Writer.TryComplete(); } catch { }
+            try { _channel.Writer.TryComplete(); }
+            catch
+            {
+                // ignored
+            }
         }
     }
 }

@@ -1,5 +1,11 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Text.RegularExpressions;
-using Microsoft.AspNetCore.Mvc;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Librarian.Controllers;
@@ -123,86 +129,89 @@ public class LibrarianIntakeHelpers
                 }
                 catch
                 {
+                    // ignored
                 }
             }
 
             var createdIds = new List<Guid>();
 
             // B. Iterate Parts
-            foreach (var partDto in data.Parts)
-            {
-                var part = await repo.GetOrCreatePartAsync(book.Id, partDto.PartTitle, ct);
-                if (!string.IsNullOrWhiteSpace(partDto.PartPreamble))
+            if (data != null)
+                foreach (var partDto in data.Parts)
                 {
-                    part.Preamble = partDto.PartPreamble;
-                    db.Parts.Update(part);
+                    var part = await repo.GetOrCreatePartAsync(book.Id, partDto.PartTitle, ct);
+                    if (!string.IsNullOrWhiteSpace(partDto.PartPreamble))
+                    {
+                        part.Preamble = partDto.PartPreamble;
+                        db.Parts.Update(part);
+                    }
+
+                    // C. Iterate Sections (Revelations)
+                    // Ensure we record the sequence of sections inside the part so SequenceInParent is preserved
+                    var sectionIndex = 0;
+                    foreach (var sect in partDto.Sections)
+                    {
+                        var canonicalText =
+                            $"Book: {book.Title}\nPart: {part.Title}\n\n## {sect.Title}\n* **Artifact:** {sect.Artifact}\n* **Revelation:** {sect.Revelation}";
+
+                        var rev = new RevelationItem
+                        {
+                            PartId = part.Id,
+                            Title = sect.Title,
+                            RoleHint = "Weaver-JSON",
+                            CanonicalText = canonicalText
+                        };
+
+                        db.RevelationItems.Add(rev);
+                        await db.SaveChangesAsync(ct); // Save to get ID
+
+                        var chunk = new Chunk
+                        {
+                            Id = LibrarianGeneralHelpers.CreateDeterministicGuid(collectionNameFinal + canonicalText +
+                                $"|book:{book.Id}|part:{part.Id}"),
+                            RevelationItemId = rev.Id,
+                            PartId = part.Id,
+                            BookId = book.Id,
+                            CollectionName = collectionNameFinal,
+                            ChunkType = "Revelation",
+                            // Preserve ordering inside the parent (section index). Increment before assigning so sequences start at 1.
+                            SequenceInParent = ++sectionIndex,
+                            Text = canonicalText,
+                            Title = sect.Title,
+                            SourceHash = LibrarianGeneralHelpers.CreateSha256HashString(canonicalText),
+                            CreatedUtc = DateTime.UtcNow,
+                            UpdatedUtc = DateTime.UtcNow
+                        };
+
+                        var existingChunk =
+                            await db.Chunks.FindAsync(new object[] { chunk.Id }, ct).ConfigureAwait(false);
+                        if (existingChunk == null)
+                        {
+                            db.Chunks.Add(chunk);
+                        }
+                        else
+                        {
+                            existingChunk.RevelationItemId = chunk.RevelationItemId;
+                            existingChunk.PartId = chunk.PartId;
+                            existingChunk.BookId = chunk.BookId;
+                            existingChunk.CollectionName = chunk.CollectionName;
+                            existingChunk.ChunkType = chunk.ChunkType;
+                            existingChunk.SequenceInParent = chunk.SequenceInParent;
+                            existingChunk.Text = chunk.Text;
+                            existingChunk.Title = chunk.Title;
+                            existingChunk.SourceHash = chunk.SourceHash;
+                            existingChunk.Version = chunk.Version;
+                            existingChunk.UpdatedUtc = DateTime.UtcNow;
+                        }
+
+                        await db.SaveChangesAsync(ct).ConfigureAwait(false);
+
+                        if (!createdIds.Contains(rev.Id))
+                        {
+                            createdIds.Add(rev.Id);
+                        }
+                    }
                 }
-
-                // C. Iterate Sections (Revelations)
-                // Ensure we record the sequence of sections inside the part so SequenceInParent is preserved
-                var sectionIndex = 0;
-                foreach (var sect in partDto.Sections)
-                {
-                    var canonicalText =
-                        $"Book: {book.Title}\nPart: {part.Title}\n\n## {sect.Title}\n* **Artifact:** {sect.Artifact}\n* **Revelation:** {sect.Revelation}";
-
-                    var rev = new RevelationItem
-                    {
-                        PartId = part.Id,
-                        Title = sect.Title,
-                        RoleHint = "Weaver-JSON",
-                        CanonicalText = canonicalText
-                    };
-
-                    db.RevelationItems.Add(rev);
-                    await db.SaveChangesAsync(ct); // Save to get ID
-
-                    var chunk = new Chunk
-                    {
-                        Id = LibrarianGeneralHelpers.CreateDeterministicGuid(collectionNameFinal + canonicalText +
-                                                     $"|book:{book.Id}|part:{part.Id}"),
-                        RevelationItemId = rev.Id,
-                        PartId = part.Id,
-                        BookId = book.Id,
-                        CollectionName = collectionNameFinal,
-                        ChunkType = "Revelation",
-                        // Preserve ordering inside the parent (section index). Increment before assigning so sequences start at 1.
-                        SequenceInParent = ++sectionIndex,
-                        Text = canonicalText,
-                        Title = sect.Title,
-                        SourceHash = LibrarianGeneralHelpers.CreateSha256HashString(canonicalText),
-                        CreatedUtc = DateTime.UtcNow,
-                        UpdatedUtc = DateTime.UtcNow
-                    };
-
-                    var existingChunk = await db.Chunks.FindAsync(new object[] { chunk.Id }, ct).ConfigureAwait(false);
-                    if (existingChunk == null)
-                    {
-                        db.Chunks.Add(chunk);
-                    }
-                    else
-                    {
-                        existingChunk.RevelationItemId = chunk.RevelationItemId;
-                        existingChunk.PartId = chunk.PartId;
-                        existingChunk.BookId = chunk.BookId;
-                        existingChunk.CollectionName = chunk.CollectionName;
-                        existingChunk.ChunkType = chunk.ChunkType;
-                        existingChunk.SequenceInParent = chunk.SequenceInParent;
-                        existingChunk.Text = chunk.Text;
-                        existingChunk.Title = chunk.Title;
-                        existingChunk.SourceHash = chunk.SourceHash;
-                        existingChunk.Version = chunk.Version;
-                        existingChunk.UpdatedUtc = DateTime.UtcNow;
-                    }
-
-                    await db.SaveChangesAsync(ct).ConfigureAwait(false);
-
-                    if (!createdIds.Contains(rev.Id))
-                    {
-                        createdIds.Add(rev.Id);
-                    }
-                }
-            }
 
             try
             {

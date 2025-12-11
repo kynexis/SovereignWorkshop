@@ -1,3 +1,5 @@
+using System;
+
 namespace SovereignWorkshop.Librarian.Utils;
 
 public class LibrarianGeneralHelpers

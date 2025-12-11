@@ -1,6 +1,8 @@
 using Microsoft.EntityFrameworkCore;
 using SovereignWorkshop.Librarian.Data;
 using System;
+using System.Collections.Generic;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using SovereignWorkshop.Core.Models.Librarian;
@@ -28,7 +30,7 @@ namespace SovereignWorkshop.Librarian.Repositories
             await _db.RevelationItems.Include(r => r.Part).ThenInclude(p => p.Book).Include(r => r.Decisions).Include(r => r.Chunks).FirstOrDefaultAsync(r => r.Id == id, ct);
 
         // Persist an ArchivalDecision entity (small helper).
-        public async Task AddArchivalDecisionAsync(ArchivalDecision decision, CancellationToken ct = default)
+        public async Task AddArchivalDecisionAsync(ArchivalDecision? decision, CancellationToken ct = default)
         {
             if (decision == null) return;
             _db.ArchivalDecisions.Add(decision);
