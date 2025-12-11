@@ -28,7 +28,7 @@ public class WeaverSummarizer : ISummarizer
     private string? _cachedPromptText;
     private string? _cachedGrammarText;
 
-    public WeaverSummarizer(ITokenCountingClient? tokenCountingClient, ILLMClient llmClient, ILogger<WeaverSummarizer> logger, IConfiguration configuration)
+    public WeaverSummarizer(ITokenCountingClient? tokenCountingClient, ILLMClient? llmClient, ILogger<WeaverSummarizer>? logger, IConfiguration configuration)
     {
         _tokenCountingClient = tokenCountingClient; // optional
         _llmClient = llmClient ?? throw new ArgumentNullException(nameof(llmClient));

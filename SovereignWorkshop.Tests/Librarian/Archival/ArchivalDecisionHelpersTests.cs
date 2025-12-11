@@ -2,8 +2,6 @@ using System;
 using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Librarian.Repositories;
 using Xunit;
-using SovereignWorkshop.Librarian.Repositories;
-using Xunit;
 
 namespace SovereignWorkshop.Tests.Librarian.Archival
 {

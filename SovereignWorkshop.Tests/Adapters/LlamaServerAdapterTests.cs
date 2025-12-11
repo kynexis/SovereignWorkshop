@@ -1,10 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Linq;
 using System.Net;
 using System.Net.Http;
-using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
@@ -17,7 +15,7 @@ using SovereignWorkshop.Tests.Fakes;
 using SovereignWorkshop.Tests.Helpers;
 using Xunit;
 
-namespace SovereignWorkshop.Tests.Chat
+namespace SovereignWorkshop.Tests.Adapters
 {
     public class LlamaServerAdapterTests : IDisposable
     {

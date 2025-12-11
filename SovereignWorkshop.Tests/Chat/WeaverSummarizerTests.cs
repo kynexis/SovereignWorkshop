@@ -195,7 +195,7 @@ namespace SovereignWorkshop.Tests.Chat
             Assert.Equal(10, result);
             _mockTokenCountingClient.Verify(x => x.CountTokensAsync(
                 It.Is<GenerateContentRequest>(req => 
-                    req.Contents.Any(c => c.Parts.OfType<TextData>().Any(td => td.Text != null && td.Text.Contains("[attachment:att1]")))),
+                    req.Contents.Any(c => c.Parts != null && c.Parts.OfType<TextData>().Any(td => td.Text != null && td.Text.Contains("[attachment:att1]")))),
                 It.IsAny<CancellationToken>()), Times.Once);
         }
 
@@ -344,7 +344,7 @@ namespace SovereignWorkshop.Tests.Chat
             await summarizerWithConfig.SummarizeBatchAsync(batch, "convId");
 
             _mockLlmClient.Verify(x => x.GetResponseAsync(It.Is<LLMRequest>(req => 
-                req.ModelSettings.Prompt.Grammar == "root ::= \"grammar test\""), 
+                req.ModelSettings != null && req.ModelSettings.Prompt != null && req.ModelSettings.Prompt.Grammar == "root ::= \"grammar test\""), 
                 It.IsAny<CancellationToken>()), Times.Once);
         }
 

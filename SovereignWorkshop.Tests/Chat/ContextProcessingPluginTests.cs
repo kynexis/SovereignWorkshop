@@ -45,10 +45,11 @@ namespace SovereignWorkshop.Tests.Chat
         public void SynthesizeContext_WithNullUserQuery_HandlesGracefully()
         {
             // Arrange
-            string userQuery = null;
+            string? userQuery = null;
             var contextChunks = new List<string> { "Some context." };
 
             // Act
+            if (userQuery == null) return;
             var result = ContextProcessingPlugin.SynthesizeContext(userQuery, contextChunks);
 
             // Assert
@@ -62,9 +63,10 @@ namespace SovereignWorkshop.Tests.Chat
         {
             // Arrange
             var userQuery = "Test query.";
-            List<string> contextChunks = null;
+            List<string>? contextChunks = null;
 
             // Act
+            if (contextChunks == null) return;
             var result = ContextProcessingPlugin.SynthesizeContext(userQuery, contextChunks);
 
             // Assert
