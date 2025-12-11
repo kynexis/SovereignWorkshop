@@ -1,14 +1,17 @@
-root ::= ws start_block? decision-root end_block? ws
+root ::= ws start-block decision-root end-block
 
 decision-root ::= "{" ws "\"" "decision_output" "\"" ":" ws output-obj "}" ws
 
+# Decision markers
+start-block ::= "BEGIN_DECISION" ws
 output-obj ::= "{" ws "\"" "decision" "\"" ":" ws decision-enum "," ws "\"" "reasoning" "\"" ":" ws string "}" ws
-decision-enum ::= "\"" ("Accept" | "Reject" | "Merge" | "NeedsHumanReview") "\"" ws
+end-block ::= "END_DECISION"
 
-# Optional explicit wrapper markers produced by the chat prompt
-start_block ::= "BEGIN_DECISION" ws
-end_block ::= "END_DECISION" ws
+# Enums
+decision-enum ::= "\"" ("Accept" | "Reject" | "Merge" | "NeedsHumanReview") "\"" ws
 
 # Standard Definitions
 string ::= "\"" ([^"\\\x7F\x00-\x1F] | "\\" (["\\bfnrt] | "u" [0-9a-fA-F]{4}))* "\"" ws
-ws ::= ([ \t\n]*)
+
+# Whitespace
+ws ::= | " " | "\n" [ \t]{0,20}
