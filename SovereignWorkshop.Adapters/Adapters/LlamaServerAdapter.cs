@@ -221,6 +221,18 @@ namespace SovereignWorkshop.Adapters.Adapters
                 }
 
                 var raw = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                
+                // LOGGING ADDITION: surface the raw response so we can debug empty/whitespace outcomes.
+                try
+                {
+                    var preview = raw?.Length > 200 ? raw.Substring(0, 200) + "..." : raw;
+                    _logger.LogDebug("LlamaServerAdapter: raw response status={Status}, length={Len}, preview={Preview}",
+                        resp.StatusCode, raw?.Length ?? 0, preview);
+                }
+                catch (Exception logEx)
+                {
+                    _logger.LogDebug(logEx, "LlamaServerAdapter: failed to log raw response preview");
+                }
 
                 // Best-effort: strip common fences and try to extract generated string from JSON shapes
                 var cleaned = StripMarkdownFences(raw);
@@ -244,15 +256,66 @@ namespace SovereignWorkshop.Adapters.Adapters
                 // Collapse excessive blank lines to avoid massive newline-only payloads.
                 trimmed = Regex.Replace(trimmed, @"(\r?\n){3,}", "\n\n");
                 cleaned = trimmed;
+
+                // DIAGNOSTIC/FALLBACK: if cleaned is empty (e.g. fence stripping removed content or trimming left nothing),
+                // log both raw and cleaned previews and return the raw body as a fallback so callers can inspect it.
+                if (string.IsNullOrWhiteSpace(cleaned))
+                {
+                    try
+                    {
+                        var rawPreview = raw?.Length > 500 ? raw.Substring(0, 500) + "..." : raw;
+                        _logger.LogWarning("LlamaServerAdapter: cleaned response is empty after stripping/trim. Returning raw body as fallback. rawLen={LenRaw}, cleanedLen={LenClean}, rawPreview={Preview}",
+                            raw?.Length ?? 0, cleaned?.Length ?? 0, rawPreview);
+                    }
+                    catch (Exception logEx)
+                    {
+                        _logger.LogDebug(logEx, "LlamaServerAdapter: failed to log raw/cleaned fallback preview");
+                    }
+
+                    // Return raw (trimmed) to give callers something to parse / persist for debugging.
+                    return new LLMResponse { Content = raw?.Trim() ?? string.Empty };
+                }
+
                 try
                 {
                     using var doc = JsonDocument.Parse(cleaned);
+                    
+                    // Attempt to capture finish_reason + usage metadata for diagnostics
+                    var meta = new Dictionary<string, string?>();
+                    try
+                    {
+                        if (doc.RootElement.TryGetProperty("choices", out var choices) &&
+                            choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() > 0)
+                        {
+                            var firstChoice = choices[0];
+                            if (firstChoice.ValueKind == JsonValueKind.Object &&
+                                firstChoice.TryGetProperty("finish_reason", out var finishReasonElem) &&
+                                finishReasonElem.ValueKind == JsonValueKind.String)
+                            {
+                                meta["finish_reason"] = finishReasonElem.GetString();
+                            }
+                        }
+
+                        if (doc.RootElement.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
+                        {
+                            if (usage.TryGetProperty("completion_tokens", out var ct) && ct.ValueKind == JsonValueKind.Number)
+                                meta["usage_completion_tokens"] = ct.GetRawText();
+                            if (usage.TryGetProperty("prompt_tokens", out var pt) && pt.ValueKind == JsonValueKind.Number)
+                                meta["usage_prompt_tokens"] = pt.GetRawText();
+                            if (usage.TryGetProperty("total_tokens", out var tt) && tt.ValueKind == JsonValueKind.Number)
+                                meta["usage_total_tokens"] = tt.GetRawText();
+                        }
+                    }
+                    catch
+                    {
+                        // non-fatal: if extraction fails, continue without metadata
+                    }
 
                     // 1) chat-completions style: choices[0].message.content or choices[0].message.content.text
-                    if (doc.RootElement.TryGetProperty("choices", out var choices) &&
-                        choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() > 0)
+                    if (doc.RootElement.TryGetProperty("choices", out var choicesElem) &&
+                        choicesElem.ValueKind == JsonValueKind.Array && choicesElem.GetArrayLength() > 0)
                     {
-                        var firstChoice = choices[0];
+                        var firstChoice = choicesElem[0];
                         // choices[0].message.content (string)
                         if (firstChoice.TryGetProperty("message", out var message) &&
                             message.ValueKind == JsonValueKind.Object)
@@ -261,10 +324,10 @@ namespace SovereignWorkshop.Adapters.Adapters
                             {
                                 // content could be string or object with text
                                 if (contentElem.ValueKind == JsonValueKind.String)
-                                    return new LLMResponse { Content = contentElem.GetString() ?? cleaned };
+                                    return new LLMResponse { Content = contentElem.GetString() ?? cleaned, Metadata = meta.Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty) };
                                 if (contentElem.ValueKind == JsonValueKind.Object &&
                                     contentElem.TryGetProperty("text", out var txt))
-                                    return new LLMResponse { Content = txt.GetString() ?? cleaned };
+                                    return new LLMResponse { Content = txt.GetString() ?? cleaned, Metadata = meta.Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty) };
                             }
                         }
 
@@ -274,14 +337,14 @@ namespace SovereignWorkshop.Adapters.Adapters
                             delta.TryGetProperty("content", out var deltaContent))
                         {
                             if (deltaContent.ValueKind == JsonValueKind.String)
-                                return new LLMResponse { Content = deltaContent.GetString() ?? cleaned };
+                                return new LLMResponse { Content = deltaContent.GetString() ?? cleaned, Metadata = meta.Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty) };
                         }
 
                         // choices[0].text (fallback)
                         if (firstChoice.TryGetProperty("text", out var textFallback) &&
                             textFallback.ValueKind == JsonValueKind.String)
                         {
-                            return new LLMResponse { Content = textFallback.GetString() ?? cleaned };
+                            return new LLMResponse { Content = textFallback.GetString() ?? cleaned, Metadata = meta.Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty) };
                         }
                     }
 
@@ -336,7 +399,7 @@ namespace SovereignWorkshop.Adapters.Adapters
                     if (doc.RootElement.TryGetProperty("generated", out var generatedElem))
                         return new LLMResponse { Content = generatedElem.GetString() ?? cleaned };
                     if (doc.RootElement.TryGetProperty("generated_text", out var genTextElem))
-                        return new LLMResponse { Content = genTextElem.GetString() ?? cleaned };
+                        return new LLMResponse { Content = genTextElem.GetString() ?? cleaned, Metadata = meta.Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty) };
 
                     // Fallback: return cleaned raw body
                     return new LLMResponse { Content = cleaned };
