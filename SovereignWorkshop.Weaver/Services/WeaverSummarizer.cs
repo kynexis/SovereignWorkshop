@@ -40,7 +40,7 @@ public class WeaverSummarizer : ISummarizer
 
         // Read adapter defaults from config or use reasonable defaults
         var defaultTemp = configuration1.GetValue<float?>("Weaver:DefaultTemperature") ?? 0.5f;
-        var defaultTopP = configuration1.GetValue<float?>("Weaver:DefaultTopP") ?? 0.9f;
+        var defaultTopP = configuration1.GetValue<float?>("Weaver:DefaultTopP") ?? 0.95f;
         var defaultMaxTokens = configuration1.GetValue<int?>("Weaver:DefaultMaxTokens") ?? 10000;
         var defaultTopK = configuration1.GetValue<int?>("Weaver:DefaultTopK") ?? 20;
         _adapterDefaults = new AdapterMappingHelper.AdapterDefaults(defaultTemp, defaultTopP, defaultMaxTokens, defaultTopK);
@@ -221,8 +221,7 @@ public class WeaverSummarizer : ISummarizer
             Seed = configuredSeed ??
                    Math.Abs(ComputeDeterministicSeed((conversationId ?? string.Empty) + "|" + historyText)),
             NumPredict = numPredict ?? maxTokens,
-            FrequencyPenalty = 1.10f,
-            PresencePenalty = 0.30f,
+            FrequencyPenalty = 1.2f,
             Thinking = true,
             SlotId = 1, // Weaver uses slot 1 for the summary
             CachePrompt = false // Weaver doesn't need to cache the prompt
