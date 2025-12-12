@@ -340,7 +340,7 @@ namespace SovereignWorkshop.Librarian.Services
                     {
                         Stream = false,
                         MaxTokens = 1024,
-                        Temperature = 0.2f,
+                        Temperature = 0.3f,
                         TopP = 0.95f,
                         TopK = 25,
                         Grammar = _cachedGrammarText,
