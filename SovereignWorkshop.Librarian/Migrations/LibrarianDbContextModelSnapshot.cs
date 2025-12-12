@@ -71,6 +71,11 @@ namespace SovereignWorkshop.Librarian.Migrations
                     b.Property<DateTime>("CreatedUtc")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("MergeCandidate")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(false);
+
                     b.Property<string>("Preamble")
                         .HasColumnType("TEXT");
 

@@ -40,6 +40,10 @@ namespace SovereignWorkshop.Librarian.Data
                 b.HasKey(x => x.Id);
                 b.Property(x => x.Title).IsRequired().HasMaxLength(1000);
                 b.Property(x => x.Preamble).HasColumnType("TEXT");
+
+                // Map the MergeCandidate flag so EF creates the column
+                b.Property(x => x.MergeCandidate).IsRequired().HasDefaultValue(false);
+
                 // Books belong optionally to a CollectionEntity. When a Collection is deleted we choose Cascade
                 // or SetNull depending on semantics; use SetNull here to avoid deleting Books accidentally.
                 b.HasOne(x => x.Collection)
