@@ -16,7 +16,11 @@ public class CollectionEntity
 
     // Chroma / external DB assigned id for the collection (string id returned by Chroma)
     public string? ExternalCollectionId { get; set; }
-
+    
+    // Optional book/chunk counts for admin/UI
+    public int? BookCount { get; set; }
+    public int? ChunkCount { get; set; }
+    
     // Embedding dimension if known (nullable for older collections)
     public int? Dimension { get; set; }
 

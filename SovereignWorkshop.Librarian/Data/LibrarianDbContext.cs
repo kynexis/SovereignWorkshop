@@ -32,6 +32,14 @@ namespace SovereignWorkshop.Librarian.Data
                 c.Property(x => x.UpdatedUtc).IsRequired();
                 c.HasIndex(x => x.CollectionName);
                 c.HasIndex(x => x.ExternalCollectionId).IsUnique(false);
+
+                // Map concrete BookCount/ChunkCount properties (optional ints on the entity).
+                // Use INTEGER default so DB migrations create a non-null default if needed.
+                c.Property<int?>(x => x.BookCount).HasDefaultValue(0).HasColumnType("INTEGER").IsRequired(false);
+                c.Property<int?>(x => x.ChunkCount).HasDefaultValue(0).HasColumnType("INTEGER").IsRequired(false);
+                // Index the counts to make admin queries faster
+                c.HasIndex(x => x.BookCount);
+                c.HasIndex(x => x.ChunkCount);
             });
 
             // Books

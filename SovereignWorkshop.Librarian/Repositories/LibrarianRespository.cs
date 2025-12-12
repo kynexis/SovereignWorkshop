@@ -238,7 +238,7 @@ namespace SovereignWorkshop.Librarian.Repositories
             return result;
         }
 
-         // Find or create book by title (case-insensitive, normalized)
+        // Find or create book by title (case-insensitive, normalized)
         public async Task<Book> GetOrCreateBookByTitleAsync(string title, CancellationToken ct = default)
         {
             if (string.IsNullOrWhiteSpace(title)) title = "Untitled";
@@ -252,10 +252,10 @@ namespace SovereignWorkshop.Librarian.Repositories
             if (existing != null) return existing;
             // Persist the canonical (normalized-looking) title but preserve original capitalization as provided
             var book = new Book { Title = title.Trim(), Preamble = null, CreatedUtc = DateTime.UtcNow };
-             _db.Books.Add(book);
-             await _db.SaveChangesAsync(ct).ConfigureAwait(false);
-             return book;
-         }
+            _db.Books.Add(book);
+            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+            return book;
+        }
 
          // Find or create part by title under book
          public async Task<Part> GetOrCreatePartAsync(Guid bookId, string partTitle, CancellationToken ct = default)
@@ -294,6 +294,70 @@ namespace SovereignWorkshop.Librarian.Repositories
              if (string.IsNullOrWhiteSpace(collectionName)) return 0;
              return await _db.Chunks.Where(c => c.CollectionName == collectionName).CountAsync(ct).ConfigureAwait(false);
          }
+         
+         // NEW: compute and persist BookCount and ChunkCount for a given CollectionEntity (by collectionName).
+         public async Task UpdateCollectionCountsAsync(string collectionName, CancellationToken ct = default)
+         {
+             if (string.IsNullOrWhiteSpace(collectionName)) return;
+
+             // compute counts
+             var bookCount = await _db.Books.Where(b => b.CollectionEntityId != null && b.Collection != null && b.Collection.CollectionName == collectionName)
+                 .CountAsync(ct).ConfigureAwait(false);
+
+             var chunkCount = await _db.Chunks.Where(c => c.CollectionName == collectionName)
+                 .CountAsync(ct).ConfigureAwait(false);
+
+             // find collection row (best-effort)
+             var coll = await _db.Collections.FirstOrDefaultAsync(c => c.CollectionName == collectionName, ct).ConfigureAwait(false);
+             if (coll != null)
+             {
+                 // set concrete properties on the entity
+                 coll.BookCount = bookCount;
+                 coll.ChunkCount = chunkCount;
+                 coll.UpdatedUtc = DateTime.UtcNow;
+                 _db.Collections.Update(coll);
+                 await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+             }
+             else
+             {
+                 // create collection row if not present and set counts
+                 var row = new CollectionEntity
+                 {
+                     CollectionName = collectionName,
+                     ExternalCollectionId = null,
+                     BookCount = bookCount,
+                     ChunkCount = chunkCount,
+                     ImportedUtc = DateTime.UtcNow,
+                     UpdatedUtc = DateTime.UtcNow
+                 };
+                 _db.Collections.Add(row);
+                 await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+             }
+         }
+
+        // NEW: returns collisions where multiple Book rows normalize to the same title.
+        // Useful for diagnostics to observe when title merge/duplication occurs.
+        public async Task<List<(string NormalizedTitle, List<Guid> BookIds, List<string> Titles)>> GetBookTitleCollisionsAsync(CancellationToken ct = default)
+        {
+            // Normalize titles consistently with GetOrCreateBookByTitleAsync normalization
+            string Normalize(string s) => string.Join(" ", s.Trim().Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries)).ToLowerInvariant();
+
+            // Load books from DB first, then normalize in-memory (avoids ContinueWith and keeps async/await simple)
+            var rows = await _db.Books
+                .AsNoTracking()
+                .Select(b => new { b.Id, b.Title })
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+
+            var allBooks = rows.Select(x => (Id: x.Id, Normalized: Normalize(x.Title ?? string.Empty), Original: x.Title ?? string.Empty));
+
+            var grouped = allBooks.GroupBy(x => x.Normalized)
+                .Where(g => g.Count() > 1)
+                .Select(g => (NormalizedTitle: g.Key, BookIds: g.Select(x => x.Id).ToList(), Titles: g.Select(x => x.Original).Distinct().ToList()))
+                .ToList();
+
+            return grouped;
+        }
 
         // Retrieve all chunks for a given revelation item (ordered by SequenceInParent)
         public async Task<List<Chunk>> GetChunksForRevelationAsync(Guid revelationItemId,

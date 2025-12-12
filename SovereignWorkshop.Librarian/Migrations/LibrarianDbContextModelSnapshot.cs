@@ -71,11 +71,6 @@ namespace SovereignWorkshop.Librarian.Migrations
                     b.Property<DateTime>("CreatedUtc")
                         .HasColumnType("TEXT");
 
-                    b.Property<bool>("MergeCandidate")
-                        .ValueGeneratedOnAdd()
-                        .HasColumnType("INTEGER")
-                        .HasDefaultValue(false);
-
                     b.Property<string>("Preamble")
                         .HasColumnType("TEXT");
 
@@ -160,6 +155,16 @@ namespace SovereignWorkshop.Librarian.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
+                    b.Property<int?>("BookCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(0);
+
+                    b.Property<int?>("ChunkCount")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("INTEGER")
+                        .HasDefaultValue(0);
+
                     b.Property<string>("CollectionName")
                         .IsRequired()
                         .HasColumnType("TEXT");
@@ -180,6 +185,10 @@ namespace SovereignWorkshop.Librarian.Migrations
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("BookCount");
+
+                    b.HasIndex("ChunkCount");
 
                     b.HasIndex("CollectionName");
 

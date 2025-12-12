@@ -4,9 +4,12 @@ using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Librarian.Chroma;
+using SovereignWorkshop.Librarian.Data;
+using SovereignWorkshop.Librarian.Repositories;
 using SovereignWorkshop.Librarian.Services;
 
 namespace SovereignWorkshop.Librarian.Controllers
@@ -39,14 +42,98 @@ namespace SovereignWorkshop.Librarian.Controllers
             return Ok(new { recentIntakeDecisions = list });
         }
         
-        // NEW: expose a simple diagnostic endpoint that returns the number of LibrarianDecisionService aborts
+        // expose a simple diagnostic endpoint that returns the number of LibrarianDecisionService aborts
         // due to missing Chroma collection/chunk context.
         [HttpGet("decision-failures")]
         public IActionResult GetDecisionFailureCount()
         {
             // Read the static counter from the service class
-            long count = SovereignWorkshop.Librarian.Services.LibrarianDecisionService.GetMissingCollectionAbortCount();
+            long count = LibrarianDecisionService.GetMissingCollectionAbortCount();
             return Ok(new { missingCollectionAbortCount = count });
+        }
+        
+        // NEW DIAGNOSTIC: report book title collisions (normalized title => list of book ids & display titles)
+        [HttpGet("book-collisions")]
+        public async Task<IActionResult> GetBookCollisions(CancellationToken ct)
+        {
+            var repo = HttpContext.RequestServices.GetService(typeof(LibrarianRepository)) as LibrarianRepository;
+            if (repo == null)
+            {
+                return StatusCode(500, new { error = "Diagnostics not available: LibrarianRepository not resolvable." });
+            }
+
+            try
+            {
+                var coll = await repo.GetBookTitleCollisionsAsync(ct).ConfigureAwait(false);
+                var outList = coll.Select(c => new
+                {
+                    normalized = c.NormalizedTitle,
+                    bookIds = c.BookIds,
+                    titles = c.Titles
+                }).ToList();
+                return Ok(new { collisions = outList, count = outList.Count });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "DiagnosticsController: GetBookCollisions failed.");
+                return StatusCode(500, new { error = ex.Message });
+            }
+        }
+
+        // NEW DIAGNOSTIC: compute and return BookCount/ChunkCount for collections.
+        // If collectionName omitted, returns counts for all collections (tries to compute missing counts where necessary).
+        [HttpGet("collection-counts")]
+        public async Task<IActionResult> GetCollectionCounts([FromQuery] string? collectionName, CancellationToken ct)
+        {
+            var repo = HttpContext.RequestServices.GetService(typeof(LibrarianRepository)) as LibrarianRepository;
+            var db = HttpContext.RequestServices.GetService(typeof(LibrarianDbContext)) as LibrarianDbContext;
+            if (repo == null || db == null)
+            {
+                return StatusCode(500, new { error = "Diagnostics not available: LibrarianRepository or DbContext not resolvable." });
+            }
+
+            try
+            {
+                // If specific collection requested, attempt to update counts then read the collection row including concrete props.
+                if (!string.IsNullOrWhiteSpace(collectionName))
+                {
+                    await repo.UpdateCollectionCountsAsync(collectionName, ct).ConfigureAwait(false);
+                    var row = await db.Collections.AsNoTracking().FirstOrDefaultAsync(c => c.CollectionName == collectionName, ct).ConfigureAwait(false);
+                    if (row == null) return NotFound(new { error = "collection not found" });
+
+                    var bookCount = row.BookCount ?? 0;
+                    var chunkCount = row.ChunkCount ?? 0;
+                    return Ok(new { collection = row.CollectionName, bookCount, chunkCount, externalCollectionId = row.ExternalCollectionId });
+                }
+
+                // Otherwise enumerate all Collections and ensure their counts are up-to-date (best effort).
+                var collections = await db.Collections.AsNoTracking().ToListAsync(ct).ConfigureAwait(false);
+                var result = new List<object>();
+                foreach (var coll in collections)
+                {
+                    try
+                    {
+                        await repo.UpdateCollectionCountsAsync(coll.CollectionName, ct).ConfigureAwait(false);
+                        var fresh = await db.Collections.AsNoTracking().FirstOrDefaultAsync(c => c.Id == coll.Id, ct).ConfigureAwait(false);
+                        if (fresh == null) continue;
+                        var bookCount = fresh.BookCount ?? 0;
+                        var chunkCount = fresh.ChunkCount ?? 0;
+                        result.Add(new { collection = fresh.CollectionName, bookCount, chunkCount, externalCollectionId = fresh.ExternalCollectionId });
+                    }
+                    catch (Exception exInner)
+                    {
+                        _logger.LogDebug(exInner, "DiagnosticsController: failed to refresh counts for collection {Collection}", coll.CollectionName);
+                        result.Add(new { collection = coll.CollectionName, error = "failed to compute counts" });
+                    }
+                }
+
+                return Ok(new { collections = result, count = result.Count });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "DiagnosticsController: GetCollectionCounts failed.");
+                return StatusCode(500, new { error = ex.Message });
+            }
         }
 
         // POST /api/v1/debug/compare
