@@ -10,9 +10,6 @@ public class Book
     public string Title { get; set; } = string.Empty;
     public string? Preamble { get; set; }
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
-    
-    // mark this Book as a merge candidate when other Books exist with the same Title
-    public bool MergeCandidate { get; set; } = false;
 
     public virtual ICollection<Part> Parts { get; set; } = new List<Part>();
 

@@ -257,39 +257,6 @@ namespace SovereignWorkshop.Librarian.Repositories
              return book;
          }
 
-        // Create a Book while allowing duplicate Titles in the DB.
-        // If any existing Book rows share the normalized title, create a new Book marked as MergeCandidate = true.
-        // Otherwise create a canonical (non-merge) Book.
-        public async Task<Book> CreateBookAllowDuplicateMarkedIfCollisionAsync(string title,
-            CancellationToken ct = default)
-        {
-            if (string.IsNullOrWhiteSpace(title)) title = "Untitled";
-
-            // Normalization for comparison should match GetOrCreateBookByTitleAsync behavior.
-            string Normalize(string s) => string.Join(" ",
-                    s.Trim().Split(new[] { ' ', '\t', '\r', '\n' }, StringSplitOptions.RemoveEmptyEntries))
-                .ToLowerInvariant();
-
-            var normalized = Normalize(title);
-
-            // Look for any existing book that would be considered the same canonical title.
-            // Use a case-insensitive comparison on stored Title (fall back to simple ToLower as existing code does).
-            var anyMatch = await _db.Books.AsQueryable().AnyAsync(b => b.Title.ToLower() == normalized, ct)
-                .ConfigureAwait(false);
-
-            var newBook = new Book
-            {
-                Title = title.Trim(),
-                Preamble = null,
-                CreatedUtc = DateTime.UtcNow,
-                MergeCandidate = anyMatch // mark merge candidate if collision detected
-            };
-
-            _db.Books.Add(newBook);
-            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
-            return newBook;
-        }
-
          // Find or create part by title under book
          public async Task<Part> GetOrCreatePartAsync(Guid bookId, string partTitle, CancellationToken ct = default)
          {
