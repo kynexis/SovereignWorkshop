@@ -84,6 +84,11 @@ public class LibrarianIntakeHelpers
                 : collectionName.Trim();
 
             // A. Find/Create Book
+            
+            // TODO: Track Book Title collisions and chunk counts with a diagnostics endpoint for logging and monitoring.
+            //       Create Unit Test in Tests project to verify when book titles are merged (collisions) that the chunks are preserved and updated/added correctly.
+            //       Create Book and Chunk count tracker columns on the Collections table and logic to update them.
+            
             var book = await repo.GetOrCreateBookByTitleAsync(data.BookTitle, ct);
             if (!string.IsNullOrWhiteSpace(data.BookPreamble))
             {
