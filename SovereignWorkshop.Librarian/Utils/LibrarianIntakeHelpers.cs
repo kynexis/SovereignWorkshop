@@ -4,6 +4,7 @@ using System.Linq;
 using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Interfaces;
@@ -84,7 +85,31 @@ public class LibrarianIntakeHelpers
                 : collectionName.Trim();
 
             // A. Find/Create Book
-            var book = await repo.GetOrCreateBookByTitleAsync(data.BookTitle, ct);
+            // We must allow multiple Books to have the same Title in the DB.
+            // If any existing Book rows already share this Title, create a new Book but mark it as MergeCandidate = true.
+            // Otherwise, use the repository helper to get-or-create the single canonical Book.
+            Book book;
+            var normalizedTitle = (data.BookTitle ?? string.Empty).Trim();
+            var matchingBooks =
+                await db.Books.Where(b => b.Title == normalizedTitle).ToListAsync(ct).ConfigureAwait(false);
+            if (matchingBooks.Count == 0)
+            {
+                // No conflicts: let repository create or return the canonical Book row (existing behaviour).
+                book = await repo.GetOrCreateBookByTitleAsync(normalizedTitle, ct);
+            }
+            else
+            {
+                // Conflict: create a new Book row but mark as MergeCandidate so the system can reconcile later.
+                book = new Book
+                {
+                    Title = normalizedTitle,
+                    MergeCandidate = true,
+                    CreatedUtc = DateTime.UtcNow
+                };
+                db.Books.Add(book);
+                await db.SaveChangesAsync(ct).ConfigureAwait(false);
+            }
+
             if (!string.IsNullOrWhiteSpace(data.BookPreamble))
             {
                 book.Preamble = data.BookPreamble;
@@ -307,6 +332,30 @@ public class LibrarianIntakeHelpers
             : request.CollectionName!.Trim();
 
         var book = await repo.GetOrCreateBookByTitleAsync(bookTitle, cancellationToken).ConfigureAwait(false);
+
+        // Ensure duplicated Titles are allowed: if existing rows share the Title, create a MergeCandidate book row.
+        {
+            var normalizedBookTitle = (bookTitle ?? string.Empty).Trim();
+            var existingSameTitle = await db.Books.Where(b => b.Title == normalizedBookTitle)
+                .ToListAsync(cancellationToken).ConfigureAwait(false);
+            if (existingSameTitle.Count > 0)
+            {
+                // Create a new book row marked as merge candidate
+                book = new Book
+                {
+                    Title = normalizedBookTitle,
+                    MergeCandidate = true,
+                    CreatedUtc = DateTime.UtcNow
+                };
+                db.Books.Add(book);
+                await db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                // no conflict — keep repository result (already assigned to book variable)
+            }
+        }
+        
         // Attempt to attach the Book to a CollectionEntity based on the provided collectionName (best-effort).
         try
         {
