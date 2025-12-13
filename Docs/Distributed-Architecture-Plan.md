@@ -107,7 +107,7 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
     - Full Migration of history. COMPLETE
 ---
 
-### Phase 4: Local Multi-Modal & Attachment Pipeline (System A - 3080) 🖼️ - COMPLETED
+### Phase 4: Local Multi-Modal & Attachment Pipeline (System B - 1080TI) 🖼️ - Move to System B (Currently In Progress)
 
 ---
 
