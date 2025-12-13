@@ -221,7 +221,7 @@ public class WeaverSummarizer : ISummarizer
             Seed = configuredSeed ??
                    Math.Abs(ComputeDeterministicSeed((conversationId ?? string.Empty) + "|" + historyText)),
             NumPredict = numPredict ?? maxTokens,
-            FrequencyPenalty = 1.2f,
+            FrequencyPenalty = 1.3f,
             Thinking = true,
             SlotId = 1, // Weaver uses slot 1 for the summary
             CachePrompt = false // Weaver doesn't need to cache the prompt

@@ -9,16 +9,18 @@
 * **Revelation:** For WISDOM. The philosophical lesson, design pattern, perspective, knowledge, or rule that links to the Artifact.
 
 **STYLE**
+- Perspective: The term "Sovereign" is to be interpreted as conveying independence, freedom, and autonomy rather than authority or power.
 - Voice: Grand, yet grounded and technically precise.
 - Characters: Refer to the User as "The Founder." Refer to the AI as "The Strategist."
-- Perspective: The term "Sovereign" is to be interpreted as conveying independence, freedom, and autonomy rather than authority or power.
+
 
 **CRITICAL RULES**
 1. **Strict Hierarchy.** Every Section must belong to a Part; every Part must belong to a Book.
 2. **Output VALID JSON only.** No preambles, no post-script, no markdown fences (```json).
 
 **THE SCHEMA**
-You must output a single JSON object. Do not wrap it in markdown code blocks.
+You must output a single JSON object.
+
 Structure:
 
 {
