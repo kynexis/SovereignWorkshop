@@ -73,4 +73,75 @@ public class IlluminatorClientTests
         // Assert
         Assert.Null(result);
     }
+ [Fact]
+    public async Task UploadAttachmentAsync_Success_ReturnsFileUrl()
+    {
+        // Arrange
+        var jsonResponse = "{\"fileUrl\":\"http://localhost:5293/uploads/abc.jpg\"}";
+        var fakeHttpMessageHandler = new FakeHttpMessageHandler(jsonResponse, System.Net.HttpStatusCode.OK);
+        var httpClient = new HttpClient(fakeHttpMessageHandler)
+        {
+            BaseAddress = new Uri("http://localhost:5293")
+        };
+
+        // Create a small temp file to act as the local file
+        var tempFile = System.IO.Path.GetTempFileName();
+        await System.IO.File.WriteAllTextAsync(tempFile, "dummy");
+
+        var client = new IlluminatorClient(httpClient, new NullLogger<IlluminatorClient>());
+
+        // Act
+        var result = await client.UploadAttachmentAsync(tempFile);
+
+        // Cleanup temp file
+        System.IO.File.Delete(tempFile);
+
+        // Assert
+        Assert.Equal("http://localhost:5293/uploads/abc.jpg", result);
+    }
+
+    [Fact]
+    public async Task UploadAttachmentAsync_FileMissing_ReturnsNull()
+    {
+        // Arrange
+        var fakeHttpMessageHandler = new FakeHttpMessageHandler("{}", System.Net.HttpStatusCode.OK);
+        var httpClient = new HttpClient(fakeHttpMessageHandler)
+        {
+            BaseAddress = new Uri("http://localhost:5293")
+        };
+
+        var client = new IlluminatorClient(httpClient, new NullLogger<IlluminatorClient>());
+
+        // Act
+        var result = await client.UploadAttachmentAsync("/path/does/not/exist.file");
+
+        // Assert
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public async Task UploadAttachmentAsync_IlluminatorReturnsNoFileUrl_ReturnsNull()
+    {
+        // Arrange
+        var fakeHttpMessageHandler = new FakeHttpMessageHandler("{}", System.Net.HttpStatusCode.OK);
+        var httpClient = new HttpClient(fakeHttpMessageHandler)
+        {
+            BaseAddress = new Uri("http://localhost:5293")
+        };
+
+        var tempFile = System.IO.Path.GetTempFileName();
+        await System.IO.File.WriteAllTextAsync(tempFile, "dummy");
+
+        var client = new IlluminatorClient(httpClient, new NullLogger<IlluminatorClient>());
+
+        // Act
+        var result = await client.UploadAttachmentAsync(tempFile);
+
+        // Cleanup
+        System.IO.File.Delete(tempFile);
+
+        // Assert
+        Assert.Null(result);
+    }
 }
+

@@ -1,7 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Net.Http; // Ensure this is present and correct
+using System.Net.Http;
+using System.Threading; // Ensure this is present and correct
 using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
@@ -92,11 +93,18 @@ public class AttachmentProcessorTests
                 It.IsAny<string>(), 
                 It.IsAny<Guid?>()), Times.Once);
 
-        mockIlluminatorClient.Verify(c => c.DescribeUrlAsync(It.Is<string>(url => url.Contains("http://localhost:5293/Attachments/"))), Times.Once);
+        // Ensure we uploaded the local file to the Illuminator (UploadAttachmentAsync) and then described the returned hosted URL.
+        mockIlluminatorClient.Verify(c => c.UploadAttachmentAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
+            Times.Once);
+        mockIlluminatorClient.Verify(
+            c => c.DescribeUrlAsync(It.Is<string>(url => url.StartsWith("http://localhost:5293/uploads/"))),
+            Times.Once);
 
         var attachmentEntity = await dbContext.Attachments.FirstOrDefaultAsync(e => e.Id == testAttachmentId);
         Assert.NotNull(attachmentEntity);
         Assert.Equal("A beautiful test image description.", attachmentEntity.Description);
+        Assert.NotNull(attachmentEntity.RemoteUrl);
+        Assert.StartsWith("http://localhost:5293/uploads/", attachmentEntity.RemoteUrl);
         // The DB stores the relative path; the public URL is constructed when calling the Illuminator.
         Assert.Contains(testRelativePath, attachmentEntity.RelativePath);
 
@@ -224,5 +232,79 @@ public class AttachmentProcessorTests
         Assert.Single(result);
         Assert.Null(result[0].AttachmentId); // Should not have attachment ID if Illuminator failed
         Assert.NotNull(result[0].DataUri); // DataUri should be preserved
+    }
+    
+    [Fact]
+    public async Task ProcessAsync_UploadReturnsNull_UsesFallbackUrlAndSavesDescription()
+    {
+        // Arrange
+        var mockIlluminatorClient = new Mock<IIlluminatorClient>(MockBehavior.Strict);
+        // Upload returns null to simulate upload failure
+        mockIlluminatorClient.Setup(c => c.UploadAttachmentAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync((string?)null);
+        // Describe will still be called with fallback URL; return a description
+        mockIlluminatorClient.Setup(c => c.DescribeUrlAsync(It.IsAny<string>()))
+            .ReturnsAsync("Fallback description");
+
+        var mockAttachmentStore = new Mock<IAttachmentStore>();
+        var testAttachmentId = "test_attachment_id2";
+        var testFilename = "test2.jpg";
+        var testMediaType = "image/jpeg";
+        var testRelativePath = "test_session_id/test_attachment_id2-test2.jpg";
+        var testSize = 1234;
+
+        mockAttachmentStore.Setup(s => s.SaveAttachmentAsync(
+                It.IsAny<string>(), // DataUri
+                It.IsAny<string>(), // FileName
+                It.IsAny<string>(), // MediaType
+                It.IsAny<Guid?>())) // SessionId
+            .ReturnsAsync(new AttachmentMetadata(testAttachmentId, testFilename, testMediaType, testRelativePath, testSize, null));
+
+        var connection = new SqliteConnection("DataSource=:memory:");
+        connection.Open();
+        var dbContext = DbTestUtils.CreateApplicationDbContext(connection);
+        
+        var sessionId = Guid.NewGuid();
+        var session = new SessionEntity { Id = sessionId, Name = "Test Session 2" };
+        dbContext.Sessions.Add(session);
+        await dbContext.SaveChangesAsync();
+
+        var mockAttachmentOptions = Options.Create(new AttachmentsOptions { ServeFilesFromStatic = true, BasePath = "/tmp/attachments" });
+        var mockConfiguration = new Mock<IConfiguration>();
+        mockConfiguration.Setup(c => c["Illuminator:BaseUrl"]).Returns("http://localhost:5293");
+
+        var processor = new AttachmentProcessor(
+            mockAttachmentStore.Object,
+            new NullLogger<AttachmentProcessor>(),
+            dbContext,
+            mockIlluminatorClient.Object,
+            mockAttachmentOptions,
+            mockConfiguration.Object);
+
+        var clientRequest = new ClientRequestDto
+        {
+            contents = new List<ServerMessageContentPart>
+            {
+                new()
+                {
+                    DataUri = "data:image/jpeg;base64,AAAA",
+                    MediaType = testMediaType,
+                    Text = testFilename
+                }
+            }
+        };
+
+        // Act
+        var result = await processor.ProcessAsync(clientRequest, sessionId);
+
+        // Assert
+        mockAttachmentStore.Verify(s => s.SaveAttachmentAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<Guid?>()), Times.Once);
+        mockIlluminatorClient.Verify(c => c.UploadAttachmentAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+        mockIlluminatorClient.Verify(c => c.DescribeUrlAsync(It.Is<string>(url => url.Contains("/Attachments/"))), Times.Once);
+
+        var entity = await dbContext.Attachments.FirstOrDefaultAsync(a => a.Id == testAttachmentId);
+        Assert.NotNull(entity);
+        Assert.Equal("Fallback description", entity.Description);
+        Assert.NotNull(entity.RelativePath);
     }
 }

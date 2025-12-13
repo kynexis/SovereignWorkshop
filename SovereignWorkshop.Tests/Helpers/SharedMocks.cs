@@ -92,13 +92,21 @@ public static class SharedMocks
         customize?.Invoke(mock);
         return mock;
     }
-    
-    // FIX MOCKS FOR ILLUMINATOR CLIENT AND SERVICE HERE.
-    public static Mock<IIlluminatorClient> CreateIlluminatorClientMock(Action<Mock<IIlluminatorClient>>? customize = null)
+
+    public static Mock<IIlluminatorClient> CreateIlluminatorClientMock(
+        Action<Mock<IIlluminatorClient>>? customize = null)
     {
         var mock = new Mock<IIlluminatorClient>(MockBehavior.Loose);
         mock.Setup(c => c.DescribeUrlAsync(It.IsAny<string>()))
             .ReturnsAsync("A test description from Illuminator.");
+        // Default UploadAttachmentAsync returns a hosted URL to simulate successful upload.
+        mock.Setup(c => c.UploadAttachmentAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .Returns((string localPath, CancellationToken ct) =>
+            {
+                // emulate mapping local path -> hosted url
+                var fileName = System.IO.Path.GetFileName(localPath);
+                return Task.FromResult<string?>($"http://localhost:5293/uploads/{Uri.EscapeDataString(fileName)}");
+            });
         customize?.Invoke(mock);
         return mock;
     }
