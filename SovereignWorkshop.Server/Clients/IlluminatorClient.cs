@@ -42,4 +42,48 @@ public class IlluminatorClient : IIlluminatorClient
             return null;
         }
     }
+    
+    /// <summary>
+    /// Uploads a file (stream) to the Illuminator service and returns the public file URL on success.
+    /// Expects Illuminator to expose POST api/v1/upload that accepts multipart/form-data with "file".
+    /// </summary>
+    public async Task<string?> UploadAttachmentAsync(string localFilePath, CancellationToken ct = default)
+    {
+        try
+        {
+            // Guard
+            if (!File.Exists(localFilePath))
+            {
+                _logger.LogWarning("Local file {LocalFilePath} not found when attempting upload to illuminator.", localFilePath);
+                return null;
+            }
+
+            using var content = new MultipartFormDataContent();
+            using var fs = File.OpenRead(localFilePath);
+            var fileName = Path.GetFileName(localFilePath);
+            content.Add(new StreamContent(fs), "file", fileName);
+
+            var response = await _httpClient.PostAsync("api/v1/upload", content, ct).ConfigureAwait(false);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("Illuminator upload failed with status {StatusCode} for file {FileName}", response.StatusCode, fileName);
+                return null;
+            }
+
+            var json = await response.Content.ReadFromJsonAsync<JsonElement>(cancellationToken: ct).ConfigureAwait(false);
+            if (json.TryGetProperty("fileUrl", out var urlElement))
+            {
+                return urlElement.GetString();
+            }
+
+            _logger.LogWarning("Illuminator upload response did not contain 'fileUrl' for file {FileName}", fileName);
+            return null;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to upload attachment to Illuminator for file {LocalFilePath}", localFilePath);
+            return null;
+        }
+    }
 }

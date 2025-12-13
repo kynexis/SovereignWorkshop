@@ -54,24 +54,52 @@ public class AttachmentProcessor : IAttachmentProcessor
                     var metadata = await _attachmentStore.SaveAttachmentAsync(base64Data, filename, mediaType, sessionId);
                     
                     // 2. Construct public URL
-                    string? publicBaseUrl = _configuration["Illuminator:BaseUrl"];
-                    if (string.IsNullOrWhiteSpace(publicBaseUrl))
+                    // 2A. Attempt to upload saved file to the Illuminator service so System B will host it.
+                    //    IlluminatorClient.UploadAttachmentAsync will return a public URL (hosted on System B) if successful.
+                    string? fileUrl = null;
+                    try
                     {
-                        // Fallback or error if not configured
-                        _logger.LogError("Illuminator:BaseUrl is not configured in appsettings. Cannot construct public URL for attachments.");
-                        throw new InvalidOperationException("Illuminator:BaseUrl is not configured.");
+                        // metadata.RelativePath should be the relative path created by IAttachmentStore; compose full local path
+                        var localFullPath = Path.Combine(_attachmentOptions.BasePath ?? "Attachments", metadata.RelativePath);
+                        fileUrl = await _illuminatorClient.UploadAttachmentAsync(localFullPath, ct);
+                        if (!string.IsNullOrWhiteSpace(fileUrl))
+                        {
+                            _logger.LogInformation("Attachment uploaded to Illuminator at {FileUrl} for session {SessionId}.", fileUrl, sessionId);
+                        }
+                        else
+                        {
+                            _logger.LogWarning("Illuminator upload returned no file URL. Falling back to server-hosted path for session {SessionId}.", sessionId);
+                        }
                     }
-                    var fileUrl = $"{publicBaseUrl}/Attachments/{Uri.EscapeDataString(metadata.RelativePath)}";
-                    _logger.LogInformation("Attachment saved to {FileUrl} for session {SessionId}.", fileUrl, sessionId);
+                    catch (Exception exUpload)
+                    {
+                        _logger.LogError(exUpload, "Upload to Illuminator failed for attachment {AttachmentId}. Falling back to server-hosted path.", metadata.Id);
+                        fileUrl = null;
+                    }
 
-                    // 3. Call Illuminator service
+                    // 2B. If upload failed, fall back to constructing a server-hosted URL so Describe can still run locally.
+                    if (string.IsNullOrWhiteSpace(fileUrl))
+                    {
+                        string? publicBaseUrl = _configuration["Illuminator:BaseUrl"];
+                        if (string.IsNullOrWhiteSpace(publicBaseUrl))
+                        {
+                            _logger.LogError("Illuminator:BaseUrl is not configured in appsettings. Cannot construct fallback public URL for attachments.");
+                            throw new InvalidOperationException("Illuminator:BaseUrl is not configured.");
+                        }
+                        fileUrl = $"{publicBaseUrl}/Attachments/{Uri.EscapeDataString(metadata.RelativePath)}";
+                        _logger.LogInformation("Attachment fallback URL (server-hosted) used: {FileUrl} for session {SessionId}.", fileUrl, sessionId);
+                    }
+
+                    // 3. Call Illuminator service to describe the (hosted) file URL
                     var description = await _illuminatorClient.DescribeUrlAsync(fileUrl);
+
 
                     // 4. Update AttachmentEntity with description
                     var attachmentEntity = await _db.Attachments.FindAsync(metadata.Id);
                     if (attachmentEntity != null)
                     {
-                        attachmentEntity.Description = description;
+                        // Save the remote URL (Illuminator-hosted) if different from local relative path
+                        attachmentEntity.RemoteUrl = fileUrl;
                         await _db.SaveChangesAsync(ct).ConfigureAwait(false);
                         _logger.LogInformation("Attachment {AttachmentId} description updated: {Description}", metadata.Id, description);
                     }
@@ -86,6 +114,7 @@ public class AttachmentProcessor : IAttachmentProcessor
                             FileName = metadata.FileName,
                             ContentType = metadata.ContentType,
                             RelativePath = metadata.RelativePath,
+                            RemoteUrl = fileUrl,
                             Size = metadata.Size,
                             UploadedUtc = DateTime.UtcNow,
                             Description = description,
