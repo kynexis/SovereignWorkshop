@@ -117,6 +117,9 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             b.Property(a => a.UploadedUtc).IsRequired();
             b.Property(a => a.SessionId).IsRequired(false);
             b.Property(a => a.Description).HasColumnType("TEXT").IsRequired(false);
+            // RemoteUrl is optional: it will be populated when the attachment is uploaded to the Illuminator (System B).
+            // Store as TEXT and allow nulls.
+            b.Property(a => a.RemoteUrl).HasColumnType("TEXT").IsRequired(false);
         });
 
         // Ignore DTOs that should not be mapped to tables
