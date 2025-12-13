@@ -158,6 +158,25 @@ namespace SovereignWorkshop.Server.Services
                 string.Join(" ", clientDto.contents?.Select(c => c.Text) ?? Enumerable.Empty<string>());
             List<string>? rawRetrievedContextChunks = null;
             string processedContext = string.Empty;
+
+            // Gather attachment descriptions early (inline from recent in-memory messages + persisted DB descriptions).
+            // This ensures attachment descriptions are available to the synthesizer even when RAG retrieval returns no chunks.
+            var inlineAttachmentDescriptions = sessionDataDto.Messages
+                .SelectMany(m => m.Contents ?? Enumerable.Empty<ServerMessageContentPart>())
+                .Where(p => !string.IsNullOrWhiteSpace(p.Description))
+                .Select(p => p.Description!.Trim())
+                .ToList();
+
+            var persistedAttachmentDescriptions = _db.Attachments
+                .Where(a => a.SessionId == sessionDataDto.Id && !string.IsNullOrWhiteSpace(a.Description))
+                .Select(a => a.Description!.Trim())
+                .ToList();
+
+            var combinedAttachmentDescriptions = inlineAttachmentDescriptions
+                .Concat(persistedAttachmentDescriptions)
+                .Where(d => !string.IsNullOrWhiteSpace(d))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
             
             if (sessionDataDto.CollectionId.HasValue && _librarianClient != null)
             {
@@ -202,18 +221,12 @@ namespace SovereignWorkshop.Server.Services
 
                         if (rawRetrievedContextChunks.Any())
                         {
-                            // Retrieve attachment descriptions for the current session
-                            var attachmentDescriptions = _db.Attachments
-                                .Where(a => a.SessionId == sessionDataDto.Id && !string.IsNullOrWhiteSpace(a.Description))
-                                .Select(a => a.Description!)
-                                .ToList();
-
                             var mappedModelSettings = ModelSettingsMapper.Map(clientDto.modelSettings);
                             processedContext = await _contextSynthesizer.ProcessAndInjectContextAsync(
-                                rawRetrievedContextChunks,
-                                attachmentDescriptions, // Pass the extracted descriptions
-                                userMessageText,
-                                sessionDataDto.Messages, mappedModelSettings, ct)
+                                    rawRetrievedContextChunks,
+                                    combinedAttachmentDescriptions, // use earlier combined list
+                                    userMessageText,
+                                    sessionDataDto.Messages, mappedModelSettings, ct)
                                 .ConfigureAwait(false);
                         }
                     }
@@ -225,6 +238,29 @@ namespace SovereignWorkshop.Server.Services
                 catch (Exception ex)
                 {
                     _logger.LogWarning(ex, "Librarian retrieval failed for session {SessionId}. Continuing without retrieved context.", sessionDataDto.Id);
+                }
+            }
+
+            // If no raw retrieved chunks were found but we do have attachment descriptions, synthesize context from attachments alone.
+            if ((rawRetrievedContextChunks == null || !rawRetrievedContextChunks.Any()) &&
+                combinedAttachmentDescriptions.Any())
+            {
+                try
+                {
+                    var mappedModelSettings = ModelSettingsMapper.Map(clientDto.modelSettings);
+                    processedContext = await _contextSynthesizer.ProcessAndInjectContextAsync(
+                        new List<string>(), // no retrieved chunks
+                        combinedAttachmentDescriptions,
+                        userMessageText,
+                        sessionDataDto.Messages, mappedModelSettings, ct).ConfigureAwait(false);
+                    _logger.LogInformation("ContextSynthesizer produced context from attachments-only: {Length} chars",
+                        processedContext?.Length ?? 0);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex,
+                        "Attachment-only synthesis failed for session {SessionId}; continuing without synthesized context.",
+                        sessionDataDto.Id);
                 }
             }
 

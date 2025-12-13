@@ -15,4 +15,9 @@ public sealed record ServerMessageContentPart
     public string? DataUri { get; init; }
     public string? MediaType { get; init; }
     public string? AttachmentId { get; init; }
+
+    // Optional textual description produced by the Illuminator for attachments.
+    // Populated by AttachmentProcessor when available so downstream components
+    // (e.g., ContextSynthesizer) can include attachment descriptions in context.
+    public string? Description { get; set; }
 }

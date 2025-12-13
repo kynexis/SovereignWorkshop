@@ -128,6 +128,7 @@ public class AttachmentProcessor : IAttachmentProcessor
                     processedContents.Add(new ServerMessageContentPart
                     {
                         AttachmentId = metadata.Id,
+                        Description = description,
                         MediaType = mediaType,
                         Text = contentPart.Text,
                         DataUri = null // DataUri is no longer passed to the LLM context
