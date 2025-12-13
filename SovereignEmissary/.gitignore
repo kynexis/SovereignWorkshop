@@ -1,0 +1,77 @@
+# User / Project Specific
+
+# Ignore plugin secrets (do NOT commit)
+src/main/resources/secrets.properties
+# Also ignore any secrets anywhere in resources
+**/src/main/resources/**/secrets.properties
+
+# Gradle / build output
+.gradle
+build/
+!gradle/wrapper/gradle-wrapper.jar
+gradle/wrapper/gradle-wrapper.jar
+
+# IDE / platform artifacts
+.idea/
+*.iml
+/.run
+/.gradle
+/.kotlin
+/.intellijPlatform
+/.intellijPlatform/**
+
+
+### IntelliJ IDEA ###
+.idea/modules.xml
+.idea/jarRepositories.xml
+.idea/compiler.xml
+.idea/libraries/
+*.iws
+*.ipr
+!**/src/main/**/out/
+!**/src/test/**/out/
+
+# Rider / IntelliJ platform artifacts (local platform jars, xmls)
+.intellijPlatform/localPlatformArtifacts/
+.intellijPlatform/localPlatformArtifacts/**
+
+# Java / JVM dumps and profilers (large files)
+*.hprof
+java_pid*.hprof
+
+### Eclipse ###
+.apt_generated
+.classpath
+.factorypath
+.project
+.settings
+.springBeans
+.sts4-cache
+!**/src/main/**/bin/
+!**/src/test/**/bin/
+
+### NetBeans ###
+/nbproject/private/
+/nbbuild/
+/dist/
+/nbdist/
+/.nb-gradle/
+
+### VS Code ###
+.vscode/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Logs
+*.log
+
+# Gradle wrapper properties and jar are tracked above; ignore other wrapper generated files
+gradle-wrapper.properties
+
+# Misc common exclusions
+bin/
+obj/
+out/
+/.intellijPlatform/localPlatformArtifacts/

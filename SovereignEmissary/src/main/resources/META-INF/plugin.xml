@@ -1,0 +1,38 @@
+<!-- Plugin Configuration File. Read more: https://plugins.jetbrains.com/docs/intellij/plugin-configuration-file.html -->
+<idea-plugin>
+    <!-- Unique identifier of the plugin. It should be FQN. It cannot be changed between the plugin versions. -->
+    <id>com.sovereign.emissary.SovereignEmissary</id>
+
+    <name>SovereignEmissary</name>
+
+    <vendor>SovereignKingdom</vendor>
+
+    <!-- Description of the plugin displayed on the IDE Plugin Manager.
+         Guidelines: https://plugins.jetbrains.com/docs/marketplace/best-practices-for-listing.html#plugin-description -->
+    <description><![CDATA[
+    SovereignEmissary. The courier. Forty minimum character count blah blah blah
+]]>
+    </description>
+
+    <!-- Product and plugin compatibility requirements.
+         Read more: https://plugins.jetbrains.com/docs/intellij/plugin-compatibility.html -->
+    <depends>com.intellij.modules.platform</depends>
+
+    <!-- This is our new docking port for all future actions
+         Read more: https://plugins.jetbrains.com/docs/intellij/plugin-extension-points.html -->
+    <extensions defaultExtensionNs="com.intellij">
+        <toolWindow
+                id="Sovereign Emissary"
+                anchor="right"
+                factoryClass="com.sovereign.emissary.sovereignemissary.EmissaryToolWindowFactory"/>
+    </extensions>
+
+    <actions>
+        <action id="SovereignEmissary.HelloWorld"
+                class="com.sovereign.emissary.sovereignemissary.HelloWorldAction"
+                text="Proclaim Sovereignty"
+                description="The first proclamation from the SovereignEmissary.">
+            <add-to-group group-id="ToolsMenu" anchor="first"/>
+        </action>
+    </actions>
+</idea-plugin>
