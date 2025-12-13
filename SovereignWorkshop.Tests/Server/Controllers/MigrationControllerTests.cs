@@ -10,12 +10,12 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Moq;
 using SovereignWorkshop.Core.Models.Weaver;
+using SovereignWorkshop.Server.Controllers;
 using SovereignWorkshop.Tests.Helpers;
 using SovereignWorkshop.Weaver.Interfaces;
-using SovereignWorkshop.Server.Controllers;
 using Xunit;
 
-namespace SovereignWorkshop.Tests.Server
+namespace SovereignWorkshop.Tests.Server.Controllers
 {
     public class MigrationControllerTests
     {
