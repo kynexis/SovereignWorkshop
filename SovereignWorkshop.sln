@@ -2,8 +2,6 @@
 Microsoft Visual Studio Solution File, Format Version 12.00
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SovereignWorkshop.Server", "SovereignWorkshop.Server\SovereignWorkshop.Server.csproj", "{59A09351-4BFF-491B-82FF-00881D8F2F07}"
 EndProject
-Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SovereignMCPServer", "..\SovereignMCPServer\SovereignMCPServer.csproj", "{30006107-72C1-44E0-8D69-DB86CE569124}"
-EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SovereignWorkshop.Librarian", "SovereignWorkshop.Librarian\SovereignWorkshop.Librarian.csproj", "{42C4EADC-54A9-4CCB-BB42-B22DA89DB073}"
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SovereignWorkshop.Weaver", "SovereignWorkshop.Weaver\SovereignWorkshop.Weaver.csproj", "{E45B90A5-48AC-4CEE-AEFC-A9C08AF09255}"
@@ -16,6 +14,8 @@ Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SovereignWorkshop.Illuminat
 EndProject
 Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SovereignWorkshop.Adapters", "SovereignWorkshop.Adapters\SovereignWorkshop.Adapters.csproj", "{54D3539F-8DE3-40C2-8DC5-436C068B4710}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SovereignMCPServer", "SovereignMCPServer\SovereignMCPServer.csproj", "{6E6C2503-336F-45BF-B5D2-BAE85A5B6040}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -26,10 +26,6 @@ Global
 		{59A09351-4BFF-491B-82FF-00881D8F2F07}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{59A09351-4BFF-491B-82FF-00881D8F2F07}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{59A09351-4BFF-491B-82FF-00881D8F2F07}.Release|Any CPU.Build.0 = Release|Any CPU
-		{30006107-72C1-44E0-8D69-DB86CE569124}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
-		{30006107-72C1-44E0-8D69-DB86CE569124}.Debug|Any CPU.Build.0 = Debug|Any CPU
-		{30006107-72C1-44E0-8D69-DB86CE569124}.Release|Any CPU.ActiveCfg = Release|Any CPU
-		{30006107-72C1-44E0-8D69-DB86CE569124}.Release|Any CPU.Build.0 = Release|Any CPU
 		{42C4EADC-54A9-4CCB-BB42-B22DA89DB073}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
 		{42C4EADC-54A9-4CCB-BB42-B22DA89DB073}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{42C4EADC-54A9-4CCB-BB42-B22DA89DB073}.Release|Any CPU.ActiveCfg = Release|Any CPU
@@ -54,5 +50,9 @@ Global
 		{54D3539F-8DE3-40C2-8DC5-436C068B4710}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{54D3539F-8DE3-40C2-8DC5-436C068B4710}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{54D3539F-8DE3-40C2-8DC5-436C068B4710}.Release|Any CPU.Build.0 = Release|Any CPU
+		{6E6C2503-336F-45BF-B5D2-BAE85A5B6040}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{6E6C2503-336F-45BF-B5D2-BAE85A5B6040}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{6E6C2503-336F-45BF-B5D2-BAE85A5B6040}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{6E6C2503-336F-45BF-B5D2-BAE85A5B6040}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 EndGlobal
