@@ -166,10 +166,10 @@ export async function listCodexCollections(): Promise<CollectionDto[]> {
 }
 
 // Link a session to a Librarian collection by collection id (GUID)
-// Accept optional collectionName to allow server to cache a human-friendly name.
-export async function linkSessionToCollectionById(sessionId: string, collectionId: string, collectionName?: string): Promise<void> {
+// Accept optional cached collection name so server can persist a human-friendly display name.
+export async function linkSessionToCollectionById(sessionId: string, collectionId: string, cachedCollectionName?: string): Promise<void> {
     // Use the new Librarian bridge endpoint which persists the logical CollectionId and optional cached name.
-    await api.put(`/api/librarian/sessions/${sessionId}/collection`, { collectionId, collectionName });
+    await api.put(`/api/librarian/sessions/${sessionId}/collection`, { collectionId, cachedCollectionName });
 }
 
 // Admin seed/upload helper — posts multipart/form-data to Librarian seed endpoint via server proxy

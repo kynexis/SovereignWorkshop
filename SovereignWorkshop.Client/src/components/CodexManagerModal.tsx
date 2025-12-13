@@ -21,6 +21,8 @@ export const CodexManagerModal: React.FC<CodexManagerModalProps> = ({ show, onCl
     const [selectedFile, setSelectedFile] = useState<File | null>(null);
     const [newCollectionName, setNewCollectionName] = useState('');
     const [dimension, setDimension] = useState<number>(1024);
+    const [linkedCollectionId, setLinkedCollectionId] = useState<string | null>(null);
+    const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
 
     const fetchCollections = async () => {
         setIsLoading(true);
@@ -49,11 +51,18 @@ export const CodexManagerModal: React.FC<CodexManagerModalProps> = ({ show, onCl
             // Link by collection id (GUID) on the server; server will keep the authoritative mapping.
             // Send the collection name too so the server can cache a human-friendly display name.
             await api.linkSessionToCollectionById(currentSessionId, collectionId, collectionName);
-            alert(`Session linked to ${collectionName ?? collectionId}`);
-            onClose(); // Close modal on success
+            // Provide minimal inline UI feedback instead of just closing immediately.
+            setLinkedCollectionId(collectionId);
+            setFeedbackMessage(`Session linked to ${collectionName ?? collectionId}`);
+            // Optionally auto-close after short delay
+            setTimeout(() => {
+                setFeedbackMessage(null);
+                onClose();
+            }, 1200);
         } catch (error) {
             console.error("Failed to link collection:", error);
-            alert('Failed to link collection.');
+            setFeedbackMessage('Failed to link collection.');
+            setTimeout(() => setFeedbackMessage(null), 2500);
         }
     };
 
@@ -110,7 +119,12 @@ export const CodexManagerModal: React.FC<CodexManagerModalProps> = ({ show, onCl
                                         <strong>{c.name}</strong>
                                         {c.dimension ? <span style={{ marginLeft: 8, color: '#666' }}>dim:{c.dimension}</span> : null}
                                     </div>
-                                    <button onClick={() => handleLink(c.id, c.name)} disabled={!currentSessionId}>Link</button>
+                                    <button
+                                        onClick={() => handleLink(c.id, c.name)}
+                                        disabled={!currentSessionId || linkedCollectionId === c.id}
+                                    >
+                                        {linkedCollectionId === c.id ? 'Linked' : 'Link'}
+                                    </button>
                                 </li>
                             ))}
                         </ul>
@@ -122,6 +136,7 @@ export const CodexManagerModal: React.FC<CodexManagerModalProps> = ({ show, onCl
                 <div className="upload-section">
                     <h4>Upload to New Collection</h4>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
+                        {feedbackMessage && <div style={{ marginTop: 8, color: '#086', fontWeight: 600 }}>{feedbackMessage}</div>}
                         <input
                             type="text"
                             placeholder="New collection name..."
