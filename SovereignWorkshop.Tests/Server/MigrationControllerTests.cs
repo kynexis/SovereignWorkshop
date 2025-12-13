@@ -73,7 +73,8 @@ namespace SovereignWorkshop.Tests.Server
             );
 
             var controller = new MigrationController(batchProcessorMock.Object, loggerMock.Object,
-                bgQueueCtorMock.Object, librarianClientMock.Object);
+                bgQueueCtorMock.Object, librarianClientMock.Object,
+                SharedMocks.CreateConfiguration(new Dictionary<string, string?> { { "Migration:TriggerRemoteEmbed", "true" } }));
 
             var formFile = new FormFile(new MemoryStream("line1\nline2"u8.ToArray()), 0, 12, "file", "test.txt");
             var req = new MigrationController.MigrationUploadRequest

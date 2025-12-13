@@ -14,17 +14,20 @@ namespace SovereignWorkshop.Server.Controllers
         private readonly IBatchProcessor _batchProcessor;
         private readonly ILogger<MigrationController> _logger;
         private readonly IBackgroundTaskQueue _bgQueue;
+        private readonly IConfiguration _configuration;
         private readonly SovereignWorkshop.Core.Clients.ILibrarianClient _librarianClient;
         private static readonly ConcurrentDictionary<string, OperationStatusDto> _operations = new();
 
         public MigrationController(IBatchProcessor batchProcessor, ILogger<MigrationController> logger,
-            IBackgroundTaskQueue backgroundTaskQueue,
-            SovereignWorkshop.Core.Clients.ILibrarianClient librarianClient)
+                        IBackgroundTaskQueue backgroundTaskQueue,
+                        SovereignWorkshop.Core.Clients.ILibrarianClient librarianClient,
+                        IConfiguration configuration)
         {
             _batchProcessor = batchProcessor ?? throw new ArgumentNullException(nameof(batchProcessor));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _bgQueue = backgroundTaskQueue ?? throw new ArgumentNullException(nameof(backgroundTaskQueue));
             _librarianClient = librarianClient ?? throw new ArgumentNullException(nameof(librarianClient));
+            _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         }
 
         // Accept multipart/form-data with a file upload. Use [FromForm] to bind.
@@ -94,13 +97,59 @@ namespace SovereignWorkshop.Server.Controllers
                             .ConfigureAwait(false);
                         _operations[opId] = result;
 
-                        // NOTE: Migration previously enqueued a remote "batch embed" admin call per collection here.
-                        // That behaviour is now intentionally omitted because the Librarian decision pipeline
-                        // (LibrarianIntakeHelpers -> DecisionBackgroundWorker -> LibrarianDecisionService)
-                        // performs per-revelation evaluation and vector upsert when appropriate. Re-running a
-                        // collection-level bulk embed here can be redundant and may overwrite Layer1/Layer2 decisions.
-                        _logger.LogInformation(
-                            "MigrationController: not requesting remote batch embed for this migration run; embedding is handled by the Librarian pipeline.");
+                        // Optionally request remote batch embed per collection — controlled by config flag so tests
+                        // and operators can opt-in when a full collection re-embed is desired.
+                        var triggerRemote = _configuration.GetValue<bool>("Migration:TriggerRemoteEmbed", false);
+                        if (triggerRemote &&
+                            string.Equals(result.State, "Succeeded", StringComparison.OrdinalIgnoreCase)
+                            && result.CollectionsTouched != null && result.CollectionsTouched.Count > 0)
+                        {
+                            foreach (var coll in result.CollectionsTouched.Distinct(StringComparer.OrdinalIgnoreCase))
+                            {
+                                var collectionToEmbed = coll;
+                                await _bgQueue.EnqueueScopedAsync(async (sp2, token2) =>
+                                {
+                                    try
+                                    {
+                                        var librarianClient = sp2.GetRequiredService<SovereignWorkshop.Core.Clients.ILibrarianClient>();
+                                        _logger.LogInformation(
+                                            "MigrationController: requesting remote batch embed for collection {Collection}",
+                                            collectionToEmbed);
+                                        var resp = await librarianClient.TriggerEmbedCollectionAsync(collectionToEmbed, token2).ConfigureAwait(false);
+                                        if (!resp.IsSuccessStatusCode)
+                                        {
+                                            _logger.LogWarning(
+                                                "MigrationController: remote embed request for {Collection} returned {Status}",
+                                                collectionToEmbed, resp.StatusCode);
+                                            _bgQueue.ReportError(new InvalidOperationException($"Remote embed request failed: {resp.StatusCode}"));
+                                        }
+                                        else
+                                        {
+                                            _logger.LogInformation(
+                                                "MigrationController: remote embed requested for collection {Collection}",
+                                                collectionToEmbed);
+                                        }
+                                    }
+                                    catch (OperationCanceledException)
+                                    {
+                                        _logger.LogInformation(
+                                            "MigrationController: remote batch embed cancelled for collection {Collection}",
+                                            collectionToEmbed);
+                                    }
+                                    catch (Exception exBg)
+                                    {
+                                        _logger.LogError(exBg,
+                                            "MigrationController: failed to request remote batch embed for collection {Collection}",
+                                            collectionToEmbed);
+                                        _bgQueue.ReportError(exBg);
+                                    }
+                                }).ConfigureAwait(false);
+                            }
+                        }
+                        else
+                        {
+                            _logger.LogDebug("MigrationController: remote batch embed not triggered (config or no collections).");
+                        }
                     }
                     catch (OperationCanceledException)
                     {
