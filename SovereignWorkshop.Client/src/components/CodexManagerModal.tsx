@@ -47,7 +47,8 @@ export const CodexManagerModal: React.FC<CodexManagerModalProps> = ({ show, onCl
         }
         try {
             // Link by collection id (GUID) on the server; server will keep the authoritative mapping.
-            await api.linkSessionToCollectionById(currentSessionId, collectionId);
+            // Send the collection name too so the server can cache a human-friendly display name.
+            await api.linkSessionToCollectionById(currentSessionId, collectionId, collectionName);
             alert(`Session linked to ${collectionName ?? collectionId}`);
             onClose(); // Close modal on success
         } catch (error) {

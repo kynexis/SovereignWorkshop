@@ -16,7 +16,7 @@ public class SessionEntity
     public double TopP { get; set; }
     public string? SystemInstructions { get; set; }
     
-    // NEW: Logical link to the Librarian-owned Collection (store Librarian.CollectionEntity.Id)
+    // Logical link to the Librarian-owned Collection (store Librarian.CollectionEntity.Id)
     // This is a cross-service application-level reference (no DB FK enforced across databases).
     public Guid? CollectionId { get; set; }
 
