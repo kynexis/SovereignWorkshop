@@ -14,6 +14,8 @@ namespace SovereignWorkshop.Weaver.Interfaces
             IEnumerable<string> attachmentDescriptions,
             string userQuery,
             IReadOnlyList<ServerMessage> currentConversation,
+            Guid sessionId,
+            List<string> linkedCollectionNames,
             ModelSettings? modelSettings = null,
             CancellationToken ct = default);
     }

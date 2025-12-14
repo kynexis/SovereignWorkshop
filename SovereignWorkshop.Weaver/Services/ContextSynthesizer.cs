@@ -28,9 +28,15 @@ namespace SovereignWorkshop.Weaver.Services
             _retrieveTimeoutSeconds = configuration?.GetValue<int?>("Librarian:RetrieveTimeoutSeconds") ?? 8;
         }
 
-        public async Task<string> ProcessAndInjectContextAsync(List<string> rawContextChunks, IEnumerable<string> attachmentDescriptions, string userQuery, IReadOnlyList<ServerMessage> currentConversation, ModelSettings? modelSettings = null, CancellationToken ct = default)
+        public async Task<string> ProcessAndInjectContextAsync(List<string> rawContextChunks, IEnumerable<string> attachmentDescriptions, string userQuery, IReadOnlyList<ServerMessage> currentConversation, Guid sessionId, List<string> linkedCollectionNames, ModelSettings? modelSettings = null, CancellationToken ct = default)
         {
             if (rawContextChunks == null) rawContextChunks = new List<string>();
+            if (linkedCollectionNames == null) linkedCollectionNames = new List<string>();
+
+            // Ensure the current session's own collection is always prioritized at the very beginning of the list.
+            var prioritizedCollectionNames = new List<string>();
+            prioritizedCollectionNames.Add($"session/{sessionId}"); // Highest priority
+            prioritizedCollectionNames.AddRange(linkedCollectionNames.Where(name => !name.Equals($"session/{sessionId}", StringComparison.OrdinalIgnoreCase)));
 
             if (_useExternalLibrarian && (rawContextChunks == null || !rawContextChunks.Any()))
             {
@@ -48,7 +54,8 @@ namespace SovereignWorkshop.Weaver.Services
                         {
                             Query = userQuery ?? string.Empty,
                             TopK = modelSettings?.ContextSynthesis is null ? 5 : (modelSettings.ContextSynthesis?.MaxOutputTokens is int mt ? Math.Min(10, Math.Max(1, mt / 100)) : 5),
-                            MinRelevanceScore = minRelevance
+                            MinRelevanceScore = minRelevance,
+                            CollectionNames = prioritizedCollectionNames // Use the prioritized list
                         };
 
                         var resp = await _librarianClient.RetrieveAsync(rr, cts.Token).ConfigureAwait(false);
