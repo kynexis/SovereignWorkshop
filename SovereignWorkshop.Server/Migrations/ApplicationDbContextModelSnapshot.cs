@@ -204,6 +204,22 @@ namespace SovereignWorkshop.Server.Migrations
                     b.ToTable("MessageParts");
                 });
 
+            modelBuilder.Entity("SovereignWorkshop.Server.Data.Entities.SessionCollectionLink", b =>
+                {
+                    b.Property<Guid>("SessionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<Guid>("CollectionId")
+                        .HasColumnType("TEXT");
+
+                    b.Property<bool>("IsWarm")
+                        .HasColumnType("INTEGER");
+
+                    b.HasKey("SessionId", "CollectionId");
+
+                    b.ToTable("SessionCollectionLinks");
+                });
+
             modelBuilder.Entity("SovereignWorkshop.Server.Data.Entities.SessionEntity", b =>
                 {
                     b.Property<Guid>("Id")
@@ -288,6 +304,17 @@ namespace SovereignWorkshop.Server.Migrations
                     b.Navigation("Message");
                 });
 
+            modelBuilder.Entity("SovereignWorkshop.Server.Data.Entities.SessionCollectionLink", b =>
+                {
+                    b.HasOne("SovereignWorkshop.Server.Data.Entities.SessionEntity", "Session")
+                        .WithMany("CollectionLinks")
+                        .HasForeignKey("SessionId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Session");
+                });
+
             modelBuilder.Entity("SovereignWorkshop.Core.Models.Weaver.ArchiveVolumeDto", b =>
                 {
                     b.Navigation("Lines");
@@ -301,6 +328,8 @@ namespace SovereignWorkshop.Server.Migrations
             modelBuilder.Entity("SovereignWorkshop.Server.Data.Entities.SessionEntity", b =>
                 {
                     b.Navigation("Attachments");
+
+                    b.Navigation("CollectionLinks");
                 });
 #pragma warning restore 612, 618
         }

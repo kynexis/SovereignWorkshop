@@ -23,6 +23,7 @@ using SovereignWorkshop.Weaver.Interfaces;
 using SovereignWorkshop.Server.Configuration;
 using SovereignWorkshop.Server.Storage;
 using System.Text.RegularExpressions;
+using Microsoft.EntityFrameworkCore;
 using Newtonsoft.Json.Linq;
 using SovereignWorkshop.Core.Models.LLM; // Added back
 
@@ -60,6 +61,7 @@ namespace SovereignWorkshop.Server.Services
         private readonly IDiagnosticsService _diagnosticsService;
         private readonly IMcpService _mcpService;
         private readonly ToolRegistryService _toolRegistryService;
+        private readonly ISessionSummarizer _sessionSummarizer;
         private static readonly Regex ToolCallRegex = new(@"<tool_code>(.*?)</tool_code>", RegexOptions.Singleline | RegexOptions.Compiled);
 
 
@@ -70,7 +72,8 @@ namespace SovereignWorkshop.Server.Services
             IContextWeaver contextWeaver, IContextSynthesizer contextSynthesizer, IDiagnosticsService diagnosticsService,
             IAttachmentProcessor attachmentProcessor,
             IMcpService mcpService,
-            ToolRegistryService toolRegistryService)
+            ToolRegistryService toolRegistryService,
+            ISessionSummarizer sessionSummarizer)
         {
             _chatClient = chatClient;
             _logger = logger;
@@ -88,6 +91,7 @@ namespace SovereignWorkshop.Server.Services
             _diagnosticsService = diagnosticsService;
             _mcpService = mcpService;
             _toolRegistryService = toolRegistryService;
+            _sessionSummarizer = sessionSummarizer;
         }
 
         /// <summary>
@@ -189,7 +193,27 @@ namespace SovereignWorkshop.Server.Services
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
             
-            if (sessionDataDto.CollectionId.HasValue && _librarianClient != null)
+            // The contextSynthesizer needs to know the sessionId and all linked collection names.
+            // Retrieve linked collections from DB.
+            var session = await _db.Sessions.Include(s => s.CollectionLinks).FirstOrDefaultAsync(s => s.Id == sessionDataDto.Id, ct);
+            var linkedCollectionNames = new List<string>();
+            if (session != null)
+            {
+                // Add explicit session collection for current chat
+                linkedCollectionNames.Add($"session/{sessionDataDto.Id}");
+
+                // Add all explicitly linked collections
+                foreach (var link in session.CollectionLinks)
+                {
+                    // Ensure unique and prefer 'warm' collections later in prioritization if applicable.
+                    if (!linkedCollectionNames.Contains(link.CollectionId.ToString()))
+                    {
+                        linkedCollectionNames.Add(link.CollectionId.ToString());
+                    }
+                }
+            }
+            
+            if (_librarianClient != null)
             {
                 try
                 {
@@ -206,20 +230,20 @@ namespace SovereignWorkshop.Server.Services
                     // Determine min relevance: prefer clientModelSettings.minRelevanceScore (top-level client field),
                     // fall back to contextSynthesis.minRelevanceScore if present.
                     double? minRelevance = clientDto.modelSettings?.minRelevanceScore;
-                    // ?? clientDto.modelSettings?.contextSynthesis?.minRelevanceScore; //TODO: uncomment when we have a default value for this
+                    // TODO: uncomment when we have a default value for this
+                    // ?? clientDto.modelSettings?.contextSynthesis?.minRelevanceScore;
 
                     var retrieveReq = new RetrieveRequest
                     {
-                        // Use CollectionName when calling Librarian; Librarian maps names or ids internally.
-                        CollectionName = sessionDataDto.CachedCollectionName ?? sessionDataDto.CollectionId?.ToString(),
                         Query = userMessageText,
                         MinRelevanceScore = minRelevance,
-                        TopK = topK
+                        TopK = topK,
+                        CollectionNames = linkedCollectionNames // Pass the prioritized list
                     };
 
-                    _logger.LogInformation("sessionDataDto.CollectionId: {CollectionId}", sessionDataDto.CollectionId);
+                    _logger.LogInformation("Retrieving context from Librarian for {CollectionCount} collections for session {SessionId}.", linkedCollectionNames.Count, sessionDataDto.Id);
                     var retrieveResp = await _librarianClient.RetrieveAsync(retrieveReq, ct).ConfigureAwait(false);
-                    _logger.LogInformation("retrieveResp?.Contexts?.Count: {ContextCount}", retrieveResp?.Contexts?.Count);
+                    _logger.LogInformation("Librarian retrieval response contexts count: {ContextCount}", retrieveResp?.Contexts?.Count);
                     if (retrieveResp?.Contexts != null && retrieveResp.Contexts.Any())
                     {
                         // Map retrieved contexts (plain strings) to the list expected by the synthesizer
@@ -237,7 +261,10 @@ namespace SovereignWorkshop.Server.Services
                                     rawRetrievedContextChunks,
                                     combinedAttachmentDescriptions, // use earlier combined list
                                     userMessageText,
-                                    sessionDataDto.Messages, mappedModelSettings, ct)
+                                    sessionDataDto.Messages,
+                                    sessionDataDto.Id, // Pass sessionId
+                                    linkedCollectionNames, // Pass linkedCollectionNames
+                                    mappedModelSettings, ct)
                                 .ConfigureAwait(false);
                         }
                     }
@@ -263,7 +290,10 @@ namespace SovereignWorkshop.Server.Services
                         new List<string>(), // no retrieved chunks
                         combinedAttachmentDescriptions,
                         userMessageText,
-                        sessionDataDto.Messages, mappedModelSettings, ct).ConfigureAwait(false);
+                        sessionDataDto.Messages,
+                        sessionDataDto.Id, // Pass sessionId
+                        linkedCollectionNames, // Pass linkedCollectionNames
+                        mappedModelSettings, ct).ConfigureAwait(false);
                     _logger.LogInformation("ContextSynthesizer produced context from attachments-only: {Length} chars",
                         processedContext?.Length ?? 0);
                 }
@@ -283,6 +313,40 @@ namespace SovereignWorkshop.Server.Services
                 ProcessedContext = processedContext
             });
 
+            
+            // If we synthesized context, inject it into the in-memory session history and persist it so tests and clients can observe it.
+            if (!string.IsNullOrWhiteSpace(processedContext))
+            {
+                try
+                {
+                    var systemInjection = new ServerMessage
+                    {
+                        Id = Guid.NewGuid(),
+                        SessionId = sessionDataDto.Id,
+                        SemanticRole = "System",
+                        Contents = new List<ServerMessageContentPart> { new(processedContext) },
+                        GhostIdentity = sessionDataDto.CurrentGhostIdentity,
+                        CreatedUtc = DateTime.UtcNow,
+                        DoNotSummarize = true,
+                        IsTransient = false,
+                        ClientMessageId = null
+                    };
+
+                    // Add to in-memory history and persist asynchronously (same enqueuing mechanism).
+                    sessionDataDto.Messages.Add(systemInjection);
+                    await EnqueuePersistMessageAsync(sessionDataDto.Id, systemInjection).ConfigureAwait(false);
+
+                    _logger.LogInformation("injectedInHistory: injected synthesized context into session {SessionId}.",
+                        sessionDataDto.Id);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex,
+                        "Failed to inject synthesized context into history for session {SessionId}. Continuing without injection.",
+                        sessionDataDto.Id);
+                }
+            }            
+            
             // --- Agentic Loop ---
             ServerMessage? assistantDto = null;
             const int maxTurns = 5;
@@ -469,18 +533,29 @@ namespace SovereignWorkshop.Server.Services
                                         sessionDataDto.Messages.Remove(msg);
                                     }
 
-                                    _logger.LogInformation(
-                                        "ContextWeaver callback: Persisted and removed {Count} messages from active session history for session {SessionId}.",
-                                        archivedMessages.Count, sessionDataDto.Id);
-                                }
-                                catch (Exception ex)
-                                {
-                                    _logger.LogError(ex, "Failed to persist archived messages for session {SessionId}.", sessionDataDto.Id);
-                                }
-
-                                return;
-                            },
-                            targetTokenBudget: 10_000,
+                                                                         _logger.LogInformation(
+                                                                            "ContextWeaver callback: Persisted and removed {Count} messages from active session history for session {SessionId}.",
+                                                                            archivedMessages.Count, sessionDataDto.Id);
+                                    
+                                                                        // Also trigger the session summarizer for short-term memory
+                                                                        if (_librarianClient != null)
+                                                                        {
+                                                                            var (sessionSummary, _) = await _sessionSummarizer.SummarizeBatchAsync(archivedMessages, sessionDataDto.Id.ToString(), ct);
+                                                                            if (!string.IsNullOrWhiteSpace(sessionSummary))
+                                                                            {
+                                                                                _logger.LogInformation("Generated short-term session summary for session {SessionId}, length {Length}. Sending to Librarian.", sessionDataDto.Id, sessionSummary.Length);
+                                                                                var intakeRequest = new SessionSummaryIntakeRequest(sessionDataDto.Id.ToString(), sessionSummary);
+                                                                                await _librarianClient.IntakeSessionSummaryAsync(intakeRequest, ct);
+                                                                            }
+                                                                        }
+                                                                    }
+                                                                    catch (Exception ex)
+                                                                    {
+                                                                        _logger.LogError(ex, "Failed to persist archived messages for session {SessionId}.", sessionDataDto.Id);
+                                                                    }
+                                    
+                                                                    return;
+                                                                },                            targetTokenBudget: 10_000,
                             ct).ConfigureAwait(false);
                     }
                 }

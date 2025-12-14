@@ -21,11 +21,21 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<ArchiveVolumeDto> ArchiveVolumes { get; set; } = null!;
     public DbSet<ArchiveLineDto> ArchiveLines { get; set; } = null!;
     public DbSet<RollingSummaryDto> RollingSummaries { get; set; } = null!;
+    public DbSet<SessionCollectionLink> SessionCollectionLinks { get; set; } = null!;
     
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
         base.OnModelCreating(modelBuilder);
+
+        // Configure SessionCollectionLink
+        modelBuilder.Entity<SessionCollectionLink>(b =>
+        {
+            b.HasKey(l => new { l.SessionId, l.CollectionId });
+            b.HasOne(l => l.Session)
+                .WithMany(s => s.CollectionLinks)
+                .HasForeignKey(l => l.SessionId);
+        });
 
         // Configure MessageEntity
         modelBuilder.Entity<MessageEntity>(b =>

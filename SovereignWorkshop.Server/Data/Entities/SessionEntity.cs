@@ -23,4 +23,5 @@ public class SessionEntity
     // Optional cached collection display name to avoid an extra roundtrip in UI in common cases.
     public string? CachedCollectionName { get; set; }
     public virtual ICollection<AttachmentEntity> Attachments { get; set; } = new List<AttachmentEntity>();
+    public virtual ICollection<SessionCollectionLink> CollectionLinks { get; set; } = new List<SessionCollectionLink>();
 }

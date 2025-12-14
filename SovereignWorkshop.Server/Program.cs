@@ -363,6 +363,15 @@ builder.Services.AddScoped<ISummarizer>(sp =>
     return new WeaverSummarizer(tokenCounter, llmClient, logger, configuration);
 });
 
+builder.Services.AddScoped<ISessionSummarizer>(sp =>
+{
+    var tokenCounter = sp.GetService<ITokenCountingClient>();
+    var llmClient = sp.GetRequiredService<ILLMClient>();
+    var logger = sp.GetRequiredService<ILogger<SessionSummarizer>>();
+    var configuration = sp.GetRequiredService<IConfiguration>();
+    return new SessionSummarizer(tokenCounter, llmClient, logger, configuration);
+});
+
 builder.Services.AddScoped<IContextSynthesizer, ContextSynthesizer>();
 builder.Services.AddScoped<IContextWeaver>(sp =>
 {
@@ -395,8 +404,9 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
     var attachmentProcessor = sp.GetRequiredService<IAttachmentProcessor>();
     var mcpService = sp.GetRequiredService<IMcpService>();
     var toolRegistryService = sp.GetRequiredService<ToolRegistryService>();
+    var sessionSummarizer = sp.GetRequiredService<ISessionSummarizer>();
     
-    return new ChatRequestHandler(chatClient, logger, sessionRepo, hub, attachmentStore, attachOpts, bgQueue, scopeFactory, db, serviceProvider, contextWeaver, contextSynthesizer, diagnosticsService, attachmentProcessor, mcpService, toolRegistryService);
+    return new ChatRequestHandler(chatClient, logger, sessionRepo, hub, attachmentStore, attachOpts, bgQueue, scopeFactory, db, serviceProvider, contextWeaver, contextSynthesizer, diagnosticsService, attachmentProcessor, mcpService, toolRegistryService, sessionSummarizer);
 });
 
 builder.Services.AddScoped<IAttachmentProcessor, AttachmentProcessor>();
@@ -416,7 +426,12 @@ builder.Services.AddToolExecutionPolicies(opts =>
 // Register BatchProcessor in DI so MigrationController can use it
 builder.Services.AddScoped<IBatchProcessor, BatchProcessor>();
 builder.Services.AddScoped<IMcpService, McpService>();
-builder.Services.AddSingleton<ToolRegistryService>(); // Register ToolRegistryService
+builder.Services.AddSingleton<ToolRegistryService>(sp =>
+{
+    var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
+    var logger = sp.GetRequiredService<ILogger<ToolRegistryService>>();
+    return new ToolRegistryService(scopeFactory, logger);
+});
 builder.Services.AddHttpResiliencePolicies();
 
 builder.Services.Configure<ScalarOptions>(options => { options.Title = builder.Configuration["Scalar:Title"] ?? "Sovereign Workshop API"; });

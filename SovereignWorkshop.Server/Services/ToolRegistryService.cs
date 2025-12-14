@@ -1,3 +1,4 @@
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.MCP;
@@ -12,13 +13,13 @@ namespace SovereignWorkshop.Server.Services;
 /// </summary>
 public class ToolRegistryService
 {
-    private readonly IMcpService _mcpService;
+    private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<ToolRegistryService> _logger;
     private readonly ConcurrentDictionary<string, ToolInfo> _toolsCache = new();
 
-    public ToolRegistryService(IMcpService mcpService, ILogger<ToolRegistryService> logger)
+    public ToolRegistryService(IServiceScopeFactory scopeFactory, ILogger<ToolRegistryService> logger)
     {
-        _mcpService = mcpService;
+        _scopeFactory = scopeFactory;
         _logger = logger;
     }
 
@@ -30,7 +31,10 @@ public class ToolRegistryService
         _logger.LogInformation("Initializing ToolRegistryService by fetching tools from MCP Server...");
         try
         {
-            var mcpTools = await _mcpService.GetAvailableToolsAsync(cancellationToken);
+            using var scope = _scopeFactory.CreateScope();
+            var mcpService = scope.ServiceProvider.GetRequiredService<IMcpService>();
+
+            var mcpTools = await mcpService.GetAvailableToolsAsync(cancellationToken);
             _toolsCache.Clear();
             foreach (var mcpTool in mcpTools)
             {

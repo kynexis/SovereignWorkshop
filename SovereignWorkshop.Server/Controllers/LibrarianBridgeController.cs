@@ -1,9 +1,11 @@
 using System.Net.Http;
 using System.Text.Json;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Clients;
+using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Server.Data;
 using SovereignWorkshop.Server.Models;
 
@@ -11,7 +13,8 @@ namespace SovereignWorkshop.Server.Controllers;
 
 [ApiController]
 [Route("api/librarian")]
-public class LibrarianBridgeController : ControllerBase
+public class 
+    LibrarianBridgeController : ControllerBase
 {
     private readonly ILogger<LibrarianBridgeController> _logger;
     private readonly ILibrarianClient _librarian;
@@ -53,6 +56,138 @@ public class LibrarianBridgeController : ControllerBase
         public Guid CollectionId { get; set; }
         public string? CachedCollectionName { get; set; }
     }
+
+    // DTOs for multi-collection linking
+    public record CollectionLinkDto(Guid CollectionId, bool IsWarm, string? CachedCollectionName);
+    public record LinkCollectionsRequest(List<CollectionLinkDto> Collections);
+    public record UpdateIsWarmStatusRequest(bool IsWarm);
+
+    // GET /api/librarian/sessions/{sessionId}/collections
+    // Returns all linked collections for a given session.
+    [HttpGet("sessions/{sessionId:guid}/collections")]
+    public async Task<IActionResult> GetLinkedCollections([FromRoute] Guid sessionId, CancellationToken ct)
+    {
+        var session = await _db.Sessions.Include(s => s.CollectionLinks).FirstOrDefaultAsync(s => s.Id == sessionId, ct);
+        if (session == null) return NotFound($"Session {sessionId} not found");
+
+        var linkedCollections = session.CollectionLinks.Select(link => new
+        {
+            link.CollectionId,
+            link.IsWarm,
+            // In a real app, you might fetch the actual collection name from Librarian or cache it in SessionCollectionLink.
+            // For now, we only return the GUID.
+        }).ToList();
+
+        return Ok(linkedCollections);
+    }
+
+    // POST /api/librarian/sessions/{sessionId}/collections
+    // Links multiple collections to a session, creating or updating SessionCollectionLink entities.
+    [HttpPost("sessions/{sessionId:guid}/collections")]
+    public async Task<IActionResult> LinkMultipleCollections([FromRoute] Guid sessionId, [FromBody] LinkCollectionsRequest request, CancellationToken ct)
+    {
+        if (request?.Collections == null || !request.Collections.Any())
+        {
+            return BadRequest("Request body must contain a list of collections to link.");
+        }
+
+        var session = await _db.Sessions.Include(s => s.CollectionLinks).FirstOrDefaultAsync(s => s.Id == sessionId, ct);
+        if (session == null) return NotFound($"Session {sessionId} not found");
+
+        var responseMessages = new List<string>();
+
+        foreach (var incomingLink in request.Collections)
+        {
+            var existingLink = session.CollectionLinks.FirstOrDefault(l => l.CollectionId == incomingLink.CollectionId);
+
+            // Strict validation: ensure the supplied collectionId exists in Librarian.
+            var collections = await _librarian.ListCollectionsAsync(ct).ConfigureAwait(false);
+            var match = collections.FirstOrDefault(c => c.Id == incomingLink.CollectionId);
+            if (match == null)
+            {
+                responseMessages.Add($"CollectionId {incomingLink.CollectionId} not found in Librarian service; skipping.");
+                continue;
+            }
+
+            if (existingLink != null)
+            {
+                // Update existing link
+                existingLink.IsWarm = incomingLink.IsWarm;
+                _db.SessionCollectionLinks.Update(existingLink);
+                responseMessages.Add($"Updated link for collection {incomingLink.CollectionId} (IsWarm: {incomingLink.IsWarm}).");
+            }
+            else
+            {
+                // Create new link
+                var newLink = new Data.Entities.SessionCollectionLink
+                {
+                    SessionId = sessionId,
+                    CollectionId = incomingLink.CollectionId,
+                    IsWarm = incomingLink.IsWarm
+                };
+                session.CollectionLinks.Add(newLink);
+                responseMessages.Add($"Created link for collection {incomingLink.CollectionId} (IsWarm: {incomingLink.IsWarm}).");
+            }
+        }
+
+        await _db.SaveChangesAsync(ct);
+
+        return Ok(new { message = "Collections linking processed.", details = responseMessages });
+    }
+
+    // PUT /api/librarian/sessions/{sessionId}/collections/{collectionId}/iswarm
+    // Updates the IsWarm status for a specific linked collection.
+    [HttpPut("sessions/{sessionId:guid}/collections/{collectionId:guid}/iswarm")]
+    public async Task<IActionResult> UpdateIsWarmStatus([FromRoute] Guid sessionId, [FromRoute] Guid collectionId, [FromBody] UpdateIsWarmStatusRequest request, CancellationToken ct)
+    {
+        if (request == null) return BadRequest("Request body is required.");
+
+        var link = await _db.SessionCollectionLinks.FindAsync(sessionId, collectionId);
+        if (link == null) return NotFound($"Link for Session {sessionId} and Collection {collectionId} not found.");
+
+        link.IsWarm = request.IsWarm;
+        _db.SessionCollectionLinks.Update(link);
+        await _db.SaveChangesAsync(ct);
+
+        return Ok(new { message = $"Updated IsWarm status for collection {collectionId} to {request.IsWarm}.", link.IsWarm });
+    }
+
+    // DELETE /api/librarian/sessions/{sessionId}/collections/{collectionId}
+    // Unlinks a collection from a session.
+    [HttpDelete("sessions/{sessionId:guid}/collections/{collectionId:guid}")]
+    public async Task<IActionResult> UnlinkCollection([FromRoute] Guid sessionId, [FromRoute] Guid collectionId, CancellationToken ct)
+    {
+        var link = await _db.SessionCollectionLinks.FindAsync(sessionId, collectionId);
+        if (link == null) return NotFound($"Link for Session {sessionId} and Collection {collectionId} not found.");
+
+        _db.SessionCollectionLinks.Remove(link);
+        await _db.SaveChangesAsync(ct);
+
+        return Ok(new { message = $"Collection {collectionId} unlinked from session {sessionId}." });
+    }
+
+
+
+    [HttpPost("intake/session-summary")]
+    public async Task<IActionResult> IntakeSessionSummary([FromBody] SessionSummaryIntakeRequest request, CancellationToken ct)
+    {
+        try
+        {
+            var response = await _librarian.IntakeSessionSummaryAsync(request, ct);
+            if (response.IsSuccessStatusCode)
+            {
+                var body = await response.Content.ReadFromJsonAsync<object>(cancellationToken: ct);
+                return Accepted(body);
+            }
+            return StatusCode((int)response.StatusCode, await response.Content.ReadAsStringAsync(ct));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to proxy session summary intake to Librarian.");
+            return StatusCode(500, new { error = ex.Message });
+        }
+    }
+
 
     // PUT /api/librarian/sessions/{sessionId}/collection
     // Links the given session to a Librarian collection by id (stores CollectionId and optional cached name).
