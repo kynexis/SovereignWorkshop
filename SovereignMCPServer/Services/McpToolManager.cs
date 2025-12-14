@@ -57,8 +57,8 @@ public class McpToolManager
     {
         return new List<IMcpTool>
         {
-            new GetFileTextByPathTool(emissaryClient), // Pass client
-            new FindSymbolInProjectTool(emissaryClient), // Pass client
+            // new GetFileTextByPathTool(emissaryClient), // Pass client
+            // new FindSymbolInProjectTool(emissaryClient), // Pass client
             new ContentBrowseTool(),
             new GoogleWebSearchTool()
         };
