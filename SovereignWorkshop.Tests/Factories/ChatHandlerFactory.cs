@@ -30,6 +30,8 @@ public class ChatHandlerFactory
         Mock<IContextSynthesizer>? synthMock = null,
         Mock<IContextWeaver>? weaverMock = null,
         Mock<IAttachmentProcessor>? attachmentProcessorMock = null,
+        Mock<IMcpService>? mcpServiceMock = null, // Added
+        Mock<ToolRegistryService>? toolRegistryMock = null, // Added
         IAttachmentStore? attachmentStore = null,
         ApplicationDbContext? db = null, // Add this parameter
         Microsoft.Extensions.Logging.ILogger<ChatRequestHandler>? logger = null
@@ -46,6 +48,12 @@ public class ChatHandlerFactory
         var synth = synthMock?.Object ?? SharedMocks.CreateSynthesizerMock().Object;
         var attachmentProcessor = attachmentProcessorMock?.Object ?? Mock.Of<IAttachmentProcessor>();
         var attachments = attachmentStore ?? new FakeAttachmentStore();
+        var mcpService = mcpServiceMock?.Object ?? Mock.Of<IMcpService>(); // Added
+        
+        // ToolRegistryService has dependencies, so we mock them to create an instance
+        var toolRegistryLogger = new NullLogger<ToolRegistryService>();
+        var toolRegistry = toolRegistryMock?.Object ?? new ToolRegistryService(mcpService, toolRegistryLogger); // Added
+        
         var finalLogger = logger ?? new NullLogger<ChatRequestHandler>();
 
         return new ChatRequestHandler(
@@ -62,7 +70,9 @@ public class ChatHandlerFactory
             weaver,
             synth,
             Mock.Of<IDiagnosticsService>(),
-            attachmentProcessor
+            attachmentProcessor,
+            mcpService, // Added
+            toolRegistry // Added
         );
     }
 }
