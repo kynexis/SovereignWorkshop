@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Models.Librarian;
+using SovereignWorkshop.Server.Clients;
 using SovereignWorkshop.Tests.Fakes;
 using Xunit;
 

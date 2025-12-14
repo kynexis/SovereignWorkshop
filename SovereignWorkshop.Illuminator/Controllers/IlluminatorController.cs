@@ -6,7 +6,7 @@ using SovereignWorkshop.Illuminator.Services;
 namespace SovereignWorkshop.Illuminator.Controllers;
 
 [ApiController]
-[Route("api/v1/[controller]")]
+[Route("api/v1")]
 public class IlluminatorController : ControllerBase
 {
     private readonly ILogger<IlluminatorController> _logger;
@@ -28,7 +28,7 @@ public class IlluminatorController : ControllerBase
         _attachmentOptions = attachmentOptions;
     }
 
-    [HttpPost]
+    [HttpPost("describe")]
     public async Task<IActionResult> Post([FromBody] DescribeRequest request)
     {
         if (request?.FileUrl == null || !Uri.TryCreate(request.FileUrl, UriKind.Absolute, out _))

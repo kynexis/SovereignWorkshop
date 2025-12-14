@@ -1,8 +1,7 @@
-using System.Net.Http.Json;
-using Microsoft.Extensions.Logging;
+using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Models.Librarian;
 
-namespace SovereignWorkshop.Core.Clients
+namespace SovereignWorkshop.Server.Clients
 {
     public class LibrarianClient : ILibrarianClient
     {
