@@ -97,19 +97,19 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 
 ---
 
-### Phase 3.5: Intermission & Clean Up 🧹 - COMPLETED
+### Phase 3.6: Intermission & Clean Up 🧹 - COMPLETED
 
 **Objective:** Stabilize the transition from legacy workshop to the distributed client-server architecture.
 
 - **System A:** `SovereignWorkshop.Server` (Orchestrator) + `SovereignWorkshop.Chat` (LLM Host) + `SovereignWorkshop.Weaver` (Migration Batcher).
 - **System B:** `SovereignWorkshop.Librarian` (Intake + Retrieval) + `LlamaServerEmbeddingProvider` (Embedding Provider).
 - **Tasks:**
-    - Verification of System A <-> System B communication. COMPLETE
-    - Client-side integration. COMPLETE
-    - Main Logic Flow Verification COMPLETE
-    - Architecture Improvements COMPLETE
-    - Code Cleanup and Documentation updates. COMPLETE
-    - Full Migration of history. COMPLETE
+    - Verification of System A <-> System B communication. 
+    - Client-side integration. 
+    - Main Logic Flow Verification 
+    - Architecture Improvements 
+    - Code Cleanup and Documentation updates. 
+    - Full Migration of history. 
 ---
 
 ### Phase 4: Local Multi-Modal & Attachment Pipeline (System B - 1080TI) 🖼️ - COMPLETED
@@ -128,7 +128,9 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 
 ---
 
-### Phase 5 (Revised): The Tool-Enabled Agentic Loop - COMPLETED
+### Phase 5 (Revised): The Tool-Enabled Agentic Loop - COMPLETED 
+
+# **Notes on Completion of Phase 5:** Microsoft Agent Framework was not used in this phase. No library was used and instead our own LLM pipeline was modified to support tool calling.
 
 **Objective:** Fully integrate external tooling capabilities for web and IDE interaction by establishing a robust, distributed tool-calling architecture. This phase transitions the system from a simple chat model to a true agentic framework, using `agent-framework` as the foundation for future "Plan/Act" cycles.
 
@@ -173,13 +175,13 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 
 ---
 
-### Phase 6 (Final): Advanced Session Context & Memory
+### Phase 6 (Final): Advanced Session Context & Memory - COMPLETED
 
 **Objective:** Implement a sophisticated session management system capable of linking multiple, prioritized knowledge collections. Simultaneously, introduce a dedicated short-term memory pipeline that summarizes active conversations and archives them in the Librarian for immediate retrieval.
 
 ---
 
-### Phase 6.A: Multi-Collection Linking & Prioritization
+### Phase 6.A: Multi-Collection Linking & Prioritization - COMPLETED
 
 *(Tasks 6.1 - 6.4 remain unchanged as they were correct)*
 
@@ -192,7 +194,7 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 
 ---
 
-### Phase 6.B: Short-Term Memory Archival & Retrieval
+### Phase 6.B: Short-Term Memory Archival & Retrieval - COMPLETED
 
 **Objective:** Implement the end-to-end pipeline for creating, chunking, and storing conversational summaries as a first-class, searchable memory type within the Librarian.
 
@@ -204,6 +206,25 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 | **6.8** | **Create `SessionSummarizer` Service** | `SovereignWorkshop.Weaver` / `Services/` & `Interfaces/` | 1. Create a new `ISessionSummarizer` interface. <br> 2. Create the `SessionSummarizer` class. This class will be an adaptation of `WeaverSummarizer`. <br> 3. The core logic will be the same (formatting a transcript and calling the LLM), but it will use a **new system prompt** designed for open-ended conversational summarization. |
 | **6.9** | **Integrate Server-Side Logic via Bridge** | `SovereignWorkshop.Server` / `Services/ChatRequestHandler.cs`, `Controllers/LibrarianBridgeController.cs` | 1. In `ChatRequestHandler`, inject `ISessionSummarizer`. <br> 2. When the summarization trigger is met, call the `SessionSummarizer` to generate the summary string. <br> 3. The `ChatRequestHandler` will then call a method on the `LibrarianBridgeController`, which in turn makes the final `HttpClient` call to the Librarian's `POST /api/v1/intake/session-summary` endpoint. |
 | **6.10** | **Finalize Retrieval Hierarchy** | `SovereignWorkshop.Weaver` / `Services/ContextSynthesizer.cs` | Ensure the logic from task **6.3** is complete. When constructing the prioritized list of collections, the `ContextSynthesizer` must **always** place the `session/{sessionId}` collection name at the very beginning of the list, making it the highest priority for every retrieval operation. |
+
+---
+
+### Phase 6.11: Intermission & Clean Up 🧹 - (Currently In Progress)
+
+**Objective:** Finalize the implementation of the advanced session context and memory features as well as the illuminator, and clean up the codebase.
+
+- **Verification Status:** - ONGOING
+    - Verification of Illuminator + Attachment Processor Integration and move to System B 
+    - Verification of Web Tool Integration 
+    - Verification of IDE Tool Integration
+
+- **General Improvements:** - ONGOING
+    - Architecture Refinement
+    - Code Cleanup and Documentation updates.
+
+- **Client-Side Improvements:** - NOT STARTED
+    - Multiple Collections to Session link UI Update. 
+    - Session Summary Archival and Retrieval UI Integration. 
 
 ---
 
