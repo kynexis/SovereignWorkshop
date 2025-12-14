@@ -85,7 +85,7 @@ builder.Services.AddScoped<IEmbeddingProvider>(sp =>
 
 // Register chunker for intake/chunking work
 builder.Services.AddSingleton<IChunker>(sp =>
-    new Chunker(
+    new BookChunker(
         new ChunkerOptions
         {
             MinChunkChars = 200,

@@ -41,12 +41,12 @@ namespace SovereignWorkshop.Librarian.Services
         IEnumerable<ChunkCandidate> Chunk(string canonicalText, string collectionName = "Default", Guid? bookId = null, Guid? partId = null);
     }
 
-    public class Chunker : IChunker
+    public class BookChunker : IChunker
     {
         private readonly ChunkerOptions _opts;
         private readonly MarkdownPipeline _pipeline;
 
-        public Chunker(ChunkerOptions? options = null)
+        public BookChunker(ChunkerOptions? options = null)
         {
             _opts = options ?? new ChunkerOptions();
             // Use Markdig pipeline with commonly helpful extensions

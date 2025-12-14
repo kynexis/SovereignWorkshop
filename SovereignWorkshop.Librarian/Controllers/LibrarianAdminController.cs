@@ -163,7 +163,7 @@ public class LibrarianAdminController : ControllerBase
 
                     // Avoid duplicates: if a RevelationItem with the same canonical text and PartId already exists, reuse it instead of inserting.
                     // Normalize candidate canonical text to include Book+Part header for consistent identity.
-                    // NOTE: cand.Text produced by Chunker may already include Book/Part headers (when chunker detected them).
+                    // NOTE: cand.Text produced by BookChunker may already include Book/Part headers (when chunker detected them).
                     // To avoid duplicated headers like:
                     //   Book: X
                     //   Part: Y

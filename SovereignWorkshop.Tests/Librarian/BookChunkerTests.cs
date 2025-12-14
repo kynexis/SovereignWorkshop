@@ -9,7 +9,7 @@ using Xunit;
 
 namespace SovereignWorkshop.Tests.Librarian
 {
-    public class ChunkerTests
+    public class BookChunkerTests
     {
         [Fact]
         public void Chunk_SimpleBookWithFourSections_YieldsFourChunks()
@@ -42,7 +42,7 @@ namespace SovereignWorkshop.Tests.Librarian
 4.  **The Declaration of Independence:**
     *   **Revelation:** The Founder's cynicism provides a moral imperative for our kingdom.
 ";
-            var chunker = new Chunker(new ChunkerOptions { MinChunkChars = 100, MaxChunkChars = 6000 });
+            var chunker = new BookChunker(new ChunkerOptions { MinChunkChars = 100, MaxChunkChars = 6000 });
             var chunks = chunker.Chunk(md, "Genesis Document").ToList();
 
             // Expect one chunk per numbered section (4 sections in this sample)
@@ -71,7 +71,7 @@ Part: Part I: Early Crucibles
     *   **Artifact:** The 448 GB Tarkov modding folder.
     *   **Revelation:** This was not a folder; it was a ""war crime"" of inefficiency.
 ";
-            var chunker = new Chunker(new ChunkerOptions { MinChunkChars = 50, MaxChunkChars = 6000 });
+            var chunker = new BookChunker(new ChunkerOptions { MinChunkChars = 50, MaxChunkChars = 6000 });
             var chunks = chunker.Chunk(md, "Genesis Document").ToList();
 
             // We expect at least one chunk and its text should contain a single set of header lines (not duplicated).
@@ -100,7 +100,7 @@ Part: Part I: Early Crucibles
             }
 
             var content = sb.ToString();
-            var chunker = new Chunker(new ChunkerOptions { MinChunkChars = 200, MaxChunkChars = 6000 });
+            var chunker = new BookChunker(new ChunkerOptions { MinChunkChars = 200, MaxChunkChars = 6000 });
             var chunks = chunker.Chunk(content, "Genesis Document").ToList();
             Assert.True(chunks.Count >= 1);
             Assert.All(chunks, c => Assert.True(c.Text.Length <= 6000));
@@ -110,7 +110,7 @@ Part: Part I: Early Crucibles
         public void Chunk_DeterministicGuids_SameTextSameId()
         {
             var text = "### Book\n1. **Artifact:** one\n   * **Revelation:** two";
-            var c = new Chunker();
+            var c = new BookChunker();
             var a = c.Chunk(text, "C").First();
             var b = c.Chunk(text, "C").First();
             Assert.Equal(a.Id, b.Id);

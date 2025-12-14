@@ -94,7 +94,7 @@ namespace SovereignWorkshop.Tests.Librarian.Services
             configuration ??= SharedMocks.CreateConfiguration(new Dictionary<string, string?>());
             repository ??= new LibrarianRepository(db);
             intakeQueue ??= new IntakeQueue();
-            chunker ??= new Chunker();
+            chunker ??= new BookChunker();
             decisionQueue ??= new DecisionQueue(10);
             chromaClient ??= new FakeChromaClient();
             embeddingProvider ??= new FakeEmbeddingProvider();
@@ -237,7 +237,7 @@ namespace SovereignWorkshop.Tests.Librarian.Services
             var logger = new ListLogger<LibrarianService>();
             var intakeQueue = new IntakeQueue();
             var embeddingProvider = new FakeEmbeddingProvider();
-            var chunker = new Chunker();
+            var chunker = new BookChunker();
             var service = CreateService(db, logger, intakeQueue: intakeQueue, embeddingProvider: embeddingProvider, chunker: chunker);
 
             var (revId, _) = await CreateRevelationWithOptionalChunkAsync(db, includeChunk: false); // Ensure no initial chunks
