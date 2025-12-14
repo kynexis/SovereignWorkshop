@@ -90,5 +90,10 @@ namespace SovereignWorkshop.Core.Clients
                 throw;
             }
         }
+
+        public async Task<HttpResponseMessage> IntakeSessionSummaryAsync(SessionSummaryIntakeRequest request, CancellationToken cancellationToken = default)
+        {
+            return await IntakeClient.PostAsJsonAsync("/api/v1/intake/session-summary", request, cancellationToken);
+        }
     }
 }

@@ -13,5 +13,7 @@ namespace SovereignWorkshop.Core.Clients
         // Request the Librarian service to run a bulk embed for the named collection (admin endpoint proxy).
         Task<HttpResponseMessage> TriggerEmbedCollectionAsync(string collectionName,
             CancellationToken cancellationToken = default);
+        
+        Task<HttpResponseMessage> IntakeSessionSummaryAsync(SessionSummaryIntakeRequest request, CancellationToken cancellationToken = default);
     }
 }
