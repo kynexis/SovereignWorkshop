@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Core.Models;
 using SovereignWorkshop.Librarian.Repositories;
 
 namespace SovereignWorkshop.Librarian.Chroma
@@ -78,6 +79,44 @@ namespace SovereignWorkshop.Librarian.Chroma
             catch (Exception ex)
             {
                 _logger?.LogError(ex, "ChromaVectorStore: Chroma upsert failed for RevelationItem {Id} collection {Collection}", revelationItemId, collectionName);
+            }
+        }
+
+        public async Task UpsertVectorsAsync(string collectionName, IEnumerable<VectorRecord> vectors, CancellationToken ct = default)
+        {
+            if (string.IsNullOrWhiteSpace(collectionName))
+            {
+                _logger?.LogWarning("ChromaVectorStore: empty collectionName, aborting upsert.");
+                return;
+            }
+
+            var vectorList = vectors.ToList();
+            if (!vectorList.Any())
+            {
+                _logger?.LogDebug("ChromaVectorStore: no vectors provided for upsert.");
+                return;
+            }
+
+            try
+            {
+                var chromaColl = await _chroma.GetOrCreateCollectionAsync(collectionName, ct).ConfigureAwait(false);
+                var chromaCollectionId = chromaColl?.Id;
+                if (string.IsNullOrWhiteSpace(chromaCollectionId))
+                {
+                    _logger?.LogWarning("ChromaVectorStore: could not resolve collection {CollectionName}", collectionName);
+                    return;
+                }
+
+                var ids = vectorList.Select(v => v.Id).ToArray();
+                var embeddings = vectorList.Select(v => v.Embedding).ToList();
+                var metadatas = vectorList.Select(v => v.Metadata).ToList();
+
+                await _chroma.UpsertEmbeddingsAsync(chromaCollectionId, ids, embeddings, metadatas, ct).ConfigureAwait(false);
+                _logger?.LogInformation("ChromaVectorStore: upserted {Count} vectors to collection {CollectionName}", vectorList.Count, collectionName);
+            }
+            catch (Exception ex)
+            {
+                _logger?.LogError(ex, "ChromaVectorStore: Chroma upsert failed for collection {CollectionName}", collectionName);
             }
         }
     }

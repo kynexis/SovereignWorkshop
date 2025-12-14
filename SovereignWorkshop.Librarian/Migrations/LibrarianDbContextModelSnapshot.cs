@@ -17,7 +17,7 @@ namespace SovereignWorkshop.Librarian.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "9.0.10");
 
-            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.ArchivalDecision", b =>
+            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Entities.ArchivalDecision", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -59,7 +59,7 @@ namespace SovereignWorkshop.Librarian.Migrations
                     b.ToTable("ArchivalDecisions");
                 });
 
-            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Book", b =>
+            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Entities.Book", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -86,7 +86,7 @@ namespace SovereignWorkshop.Librarian.Migrations
                     b.ToTable("Books");
                 });
 
-            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Chunk", b =>
+            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Entities.Chunk", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -149,7 +149,7 @@ namespace SovereignWorkshop.Librarian.Migrations
                     b.ToTable("Chunks");
                 });
 
-            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Entities.CollectionEntity", b =>
+            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Entities.Collection", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -197,7 +197,7 @@ namespace SovereignWorkshop.Librarian.Migrations
                     b.ToTable("Collections");
                 });
 
-            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Part", b =>
+            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Entities.Part", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -227,7 +227,7 @@ namespace SovereignWorkshop.Librarian.Migrations
                     b.ToTable("Parts");
                 });
 
-            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.RevelationItem", b =>
+            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Entities.RevelationItem", b =>
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
@@ -260,9 +260,33 @@ namespace SovereignWorkshop.Librarian.Migrations
                     b.ToTable("RevelationItems");
                 });
 
-            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.ArchivalDecision", b =>
+            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Entities.SessionSummary", b =>
                 {
-                    b.HasOne("SovereignWorkshop.Librarian.Data.RevelationItem", "RevelationItem")
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("Content")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("SessionId")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("SessionId");
+
+                    b.ToTable("SessionSummaries");
+                });
+
+            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Entities.ArchivalDecision", b =>
+                {
+                    b.HasOne("SovereignWorkshop.Librarian.Data.Entities.RevelationItem", "RevelationItem")
                         .WithMany("Decisions")
                         .HasForeignKey("RevelationItemId")
                         .OnDelete(DeleteBehavior.Cascade);
@@ -270,9 +294,9 @@ namespace SovereignWorkshop.Librarian.Migrations
                     b.Navigation("RevelationItem");
                 });
 
-            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Book", b =>
+            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Entities.Book", b =>
                 {
-                    b.HasOne("SovereignWorkshop.Librarian.Data.Entities.CollectionEntity", "Collection")
+                    b.HasOne("SovereignWorkshop.Librarian.Data.Entities.Collection", "Collection")
                         .WithMany("Books")
                         .HasForeignKey("CollectionEntityId")
                         .OnDelete(DeleteBehavior.SetNull);
@@ -280,24 +304,24 @@ namespace SovereignWorkshop.Librarian.Migrations
                     b.Navigation("Collection");
                 });
 
-            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Chunk", b =>
+            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Entities.Chunk", b =>
                 {
-                    b.HasOne("SovereignWorkshop.Librarian.Data.ArchivalDecision", "ArchivalDecision")
+                    b.HasOne("SovereignWorkshop.Librarian.Data.Entities.ArchivalDecision", "ArchivalDecision")
                         .WithMany("Chunks")
                         .HasForeignKey("ArchivalDecisionId")
                         .OnDelete(DeleteBehavior.SetNull);
 
-                    b.HasOne("SovereignWorkshop.Librarian.Data.Book", "Book")
+                    b.HasOne("SovereignWorkshop.Librarian.Data.Entities.Book", "Book")
                         .WithMany()
                         .HasForeignKey("BookId")
                         .OnDelete(DeleteBehavior.SetNull);
 
-                    b.HasOne("SovereignWorkshop.Librarian.Data.Part", "Part")
+                    b.HasOne("SovereignWorkshop.Librarian.Data.Entities.Part", "Part")
                         .WithMany()
                         .HasForeignKey("PartId")
                         .OnDelete(DeleteBehavior.SetNull);
 
-                    b.HasOne("SovereignWorkshop.Librarian.Data.RevelationItem", "RevelationItem")
+                    b.HasOne("SovereignWorkshop.Librarian.Data.Entities.RevelationItem", "RevelationItem")
                         .WithMany("Chunks")
                         .HasForeignKey("RevelationItemId")
                         .OnDelete(DeleteBehavior.SetNull);
@@ -311,9 +335,9 @@ namespace SovereignWorkshop.Librarian.Migrations
                     b.Navigation("RevelationItem");
                 });
 
-            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Part", b =>
+            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Entities.Part", b =>
                 {
-                    b.HasOne("SovereignWorkshop.Librarian.Data.Book", "Book")
+                    b.HasOne("SovereignWorkshop.Librarian.Data.Entities.Book", "Book")
                         .WithMany("Parts")
                         .HasForeignKey("BookId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -322,9 +346,9 @@ namespace SovereignWorkshop.Librarian.Migrations
                     b.Navigation("Book");
                 });
 
-            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.RevelationItem", b =>
+            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Entities.RevelationItem", b =>
                 {
-                    b.HasOne("SovereignWorkshop.Librarian.Data.Part", "Part")
+                    b.HasOne("SovereignWorkshop.Librarian.Data.Entities.Part", "Part")
                         .WithMany("RevelationItems")
                         .HasForeignKey("PartId")
                         .OnDelete(DeleteBehavior.Cascade)
@@ -333,27 +357,27 @@ namespace SovereignWorkshop.Librarian.Migrations
                     b.Navigation("Part");
                 });
 
-            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.ArchivalDecision", b =>
+            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Entities.ArchivalDecision", b =>
                 {
                     b.Navigation("Chunks");
                 });
 
-            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Book", b =>
+            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Entities.Book", b =>
                 {
                     b.Navigation("Parts");
                 });
 
-            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Entities.CollectionEntity", b =>
+            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Entities.Collection", b =>
                 {
                     b.Navigation("Books");
                 });
 
-            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Part", b =>
+            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Entities.Part", b =>
                 {
                     b.Navigation("RevelationItems");
                 });
 
-            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.RevelationItem", b =>
+            modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Entities.RevelationItem", b =>
                 {
                     b.Navigation("Chunks");
 

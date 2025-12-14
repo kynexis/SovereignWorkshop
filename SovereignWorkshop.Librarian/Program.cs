@@ -115,6 +115,9 @@ builder.Services.AddScoped<ILibrarianService, LibrarianService>();
 // Register Librarian Decision service (Layer 2 LLM)
 builder.Services.AddScoped<ILibrarianDecisionService, LibrarianDecisionService>();
 
+// Register Session Summary Service
+builder.Services.AddScoped<ISessionSummaryService, SessionSummaryService>();
+
 // Register the background worker which will create a scope and run the LibrarianService queue loop.
 // The worker is a singleton hosted service that resolves a scoped ILibrarianService inside a scope.
 builder.Services.AddHostedService<LibrarianBackgroundWorker>();

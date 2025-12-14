@@ -16,10 +16,21 @@ namespace SovereignWorkshop.Librarian.Data
         public DbSet<RevelationItem> RevelationItems { get; set; } = null!;
         public DbSet<ArchivalDecision> ArchivalDecisions { get; set; } = null!;
         public DbSet<Chunk> Chunks { get; set; } = null!;
+        public DbSet<SessionSummary> SessionSummaries { get; set; } = null!;
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
+
+            // SessionSummaries
+            modelBuilder.Entity<SessionSummary>(ss =>
+            {
+                ss.HasKey(x => x.Id);
+                ss.Property(x => x.SessionId).IsRequired();
+                ss.Property(x => x.Content).IsRequired();
+                ss.Property(x => x.CreatedUtc).IsRequired();
+                ss.HasIndex(x => x.SessionId);
+            });
 
             // Collections
             modelBuilder.Entity<Entities.Collection>(c =>

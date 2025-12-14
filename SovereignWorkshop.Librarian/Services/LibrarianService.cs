@@ -271,28 +271,28 @@ namespace SovereignWorkshop.Librarian.Services
             CancellationToken cancellationToken = default)
         {
             var response = new RetrieveResponse();
+            var allContexts = new List<string>();
+
             try
             {
-                if (string.IsNullOrWhiteSpace(request.CollectionName))
+                var collectionNames = new List<string>();
+                if (request.CollectionNames != null && request.CollectionNames.Any())
                 {
-                    _logger.LogDebug("Retrieve called without collection name; returning empty response for now.");
-                    return response;
+                    collectionNames.AddRange(request.CollectionNames);
+                }
+                else if (!string.IsNullOrWhiteSpace(request.CollectionName))
+                {
+                    collectionNames.Add(request.CollectionName);
                 }
 
-                // Resolve the collection (ensure it exists) and use its id for querying
-                var collection = await _chroma.GetOrCreateCollectionAsync(request.CollectionName, cancellationToken)
-                    .ConfigureAwait(false);
-                if (collection == null || string.IsNullOrWhiteSpace(collection.Id))
+                if (!collectionNames.Any())
                 {
-                    _logger.LogWarning("Retrieve: could not resolve Chroma collection for '{CollectionName}'",
-                        request.CollectionName);
+                    _logger.LogDebug("Retrieve called without any collection names; returning empty response.");
                     return response;
                 }
+                
+                response.CollectionName = string.Join(", ", collectionNames);
 
-                // Record canonical collection name in response
-                response.CollectionName = collection.Name ?? request.CollectionName;
-
-                // Use embedding provider to create query embedding
                 var generated = await _embeddingProvider
                     .GenerateEmbeddingsAsync(new[] { request.Query ?? string.Empty }, EmbeddingType.Query,
                         cancellationToken).ConfigureAwait(false);
@@ -300,70 +300,72 @@ namespace SovereignWorkshop.Librarian.Services
 
                 if (queryVec.Length == 0)
                 {
-                    _logger.LogWarning(
-                        "Retrieve: embedding provider returned empty embedding; returning empty response.");
+                    _logger.LogWarning("Retrieve: embedding provider returned empty embedding; returning empty response.");
                     return response;
                 }
 
-                var queryResult =
-                    await _chroma.QueryEmbeddingsAsync(collection.Id, queryVec, request.TopK, null, cancellationToken);
-
-                // Debug: log a short summary about what Chroma returned so we can inspect documents vs metadatas
-                _logger.LogDebug(
-                    "Retrieve: Chroma query result summary for collection {CollectionId}: idsCount={IdsCount}, docsCount={DocsCount}, metadatasCount={MetasCount}",
-                    collection.Id,
-                    queryResult?.Ids?.Count ?? 0,
-                    queryResult?.Documents?.Count ?? 0,
-                    queryResult?.Metadatas?.Count ?? 0);
-
-                if (queryResult != null)
+                foreach (var collectionName in collectionNames)
                 {
-                    // Prefer Documents if they contain text; fallback to metadata["text"] if documents are empty or missing.
-                    var docsList = new List<string>();
-                    var docs = queryResult.Documents != null && queryResult.Documents.Count > 0
-                        ? queryResult.Documents[0]
-                        : null;
-                    var metas = queryResult.Metadatas != null && queryResult.Metadatas.Count > 0
-                        ? queryResult.Metadatas[0]
-                        : null;
+                    if (string.IsNullOrWhiteSpace(collectionName)) continue;
 
-                    // Determine count to iterate
-                    var count = docs?.Count ?? metas?.Count ?? 0;
-                    for (int i = 0; i < count; i++)
+                    var collection = await _chroma.GetOrCreateCollectionAsync(collectionName, cancellationToken)
+                        .ConfigureAwait(false);
+                    if (collection == null || string.IsNullOrWhiteSpace(collection.Id))
                     {
-                        string outText;
+                        _logger.LogWarning("Retrieve: could not resolve Chroma collection for '{CollectionName}'",
+                            collectionName);
+                        continue;
+                    }
 
-                        // Try Documents first
-                        if (docs != null && i < docs.Count && !string.IsNullOrWhiteSpace(docs[i]))
+                    var queryResult =
+                        await _chroma.QueryEmbeddingsAsync(collection.Id, queryVec, request.TopK, null, cancellationToken);
+
+                    _logger.LogDebug(
+                        "Retrieve: Chroma query result summary for collection {CollectionId}: idsCount={IdsCount}, docsCount={DocsCount}, metadatasCount={MetasCount}",
+                        collection.Id,
+                        queryResult?.Ids?.Count ?? 0,
+                        queryResult?.Documents?.Count ?? 0,
+                        queryResult?.Metadatas?.Count ?? 0);
+
+                    if (queryResult != null)
+                    {
+                        var docs = queryResult.Documents != null && queryResult.Documents.Count > 0
+                            ? queryResult.Documents[0]
+                            : null;
+                        var metas = queryResult.Metadatas != null && queryResult.Metadatas.Count > 0
+                            ? queryResult.Metadatas[0]
+                            : null;
+
+                        var count = docs?.Count ?? metas?.Count ?? 0;
+                        for (int i = 0; i < count; i++)
                         {
-                            outText = docs[i] ?? string.Empty;
-                        }
-                        else if (metas != null && i < metas.Count &&
-                                 metas[i] is IDictionary<string, object> metaDict)
-                        {
-                            // Attempt to extract "text" key from metadata dictionary
-                            if (metaDict.TryGetValue("text", out var txtObj))
+                            string outText;
+                            if (docs != null && i < docs.Count && !string.IsNullOrWhiteSpace(docs[i]))
                             {
-                                outText = txtObj.ToString() ?? string.Empty;
+                                outText = docs[i] ?? string.Empty;
+                            }
+                            else if (metas != null && i < metas.Count &&
+                                     metas[i] is IDictionary<string, object> metaDict)
+                            {
+                                if (metaDict.TryGetValue("text", out var txtObj))
+                                {
+                                    outText = txtObj.ToString() ?? string.Empty;
+                                }
+                                else
+                                {
+                                    outText = JsonSerializer.Serialize(metaDict);
+                                }
                             }
                             else
                             {
-                                // Fallback: try to stringify the metadata entry
-                                outText = JsonSerializer.Serialize(metaDict);
+                                outText = (docs != null && i < docs.Count) ? (docs[i] ?? string.Empty) : string.Empty;
                             }
+                            allContexts.Add(outText);
                         }
-                        else
-                        {
-                            // as last resort, try to use any doc string (may be null/empty)
-                            outText = (docs != null && i < docs.Count) ? (docs[i] ?? string.Empty) : string.Empty;
-                        }
-
-                        response.Contexts.Add(outText);
                     }
                 }
 
-                // Trim, remove empty entries and dedupe before returning to caller
-                response.Contexts = response.Contexts
+                response.Contexts = allContexts
                     .Where(c => !string.IsNullOrWhiteSpace(c))
                     .Select(c => c.Trim())
                     .Distinct(StringComparer.OrdinalIgnoreCase)

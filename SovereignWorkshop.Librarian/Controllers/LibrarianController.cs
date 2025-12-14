@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Librarian;
@@ -26,10 +27,11 @@ namespace SovereignWorkshop.Librarian.Controllers
         private readonly LibrarianRepository _repo;
         private readonly IChromaClient _chroma;
         private readonly IBackgroundTaskQueue _bgQueue;
-        
+        private readonly ISessionSummaryService _sessionSummaryService;
+
         public LibrarianController(ILibrarianService service, ILogger<LibrarianController> logger,
             LibrarianDbContext db, IChunker chunker, LibrarianRepository repo, IDecisionQueue decisionQueue,
-            IChromaClient chroma, IBackgroundTaskQueue bgQueue)
+            IChromaClient chroma, IBackgroundTaskQueue bgQueue, ISessionSummaryService sessionSummaryService)
         {
             _service = service;
             _logger = logger;
@@ -37,11 +39,42 @@ namespace SovereignWorkshop.Librarian.Controllers
             _repo = repo;
             _chroma = chroma ?? throw new ArgumentNullException(nameof(chroma));
             _bgQueue = bgQueue ?? throw new ArgumentNullException(nameof(bgQueue));
+            _sessionSummaryService = sessionSummaryService ?? throw new ArgumentNullException(nameof(sessionSummaryService));
         }
 
         [HttpGet("health")]
         public IActionResult Health() => Ok(new { status = "ok" });
 
+        public record SessionSummaryIntakeRequest(string SessionId, string Content);
+
+        [HttpPost("intake/session-summary")]
+        public async Task<IActionResult> IntakeSessionSummary([FromBody] SessionSummaryIntakeRequest request, CancellationToken cancellationToken)
+        {
+            if (request == null || string.IsNullOrWhiteSpace(request.SessionId) || string.IsNullOrWhiteSpace(request.Content))
+            {
+                return BadRequest("SessionId and Content are required.");
+            }
+
+            var summary = new Data.Entities.SessionSummary
+            {
+                Id = Guid.NewGuid(),
+                SessionId = request.SessionId,
+                Content = request.Content,
+                CreatedUtc = DateTime.UtcNow
+            };
+
+            await _db.SessionSummaries.AddAsync(summary, cancellationToken);
+            await _db.SaveChangesAsync(cancellationToken);
+
+            // Enqueue the processing to run in the background.
+            await _bgQueue.EnqueueScopedAsync(async (sp, ct) =>
+            {
+                var sessionSummaryService = sp.GetRequiredService<ISessionSummaryService>();
+                await sessionSummaryService.ProcessSessionSummaryAsync(summary, ct);
+            });
+
+            return Accepted(new { id = summary.Id, message = "Session summary intake accepted for background processing." });
+        }
         [HttpPost("retrieve")]
         public async Task<IActionResult> Retrieve([FromBody] RetrieveRequest request,
             CancellationToken cancellationToken)
