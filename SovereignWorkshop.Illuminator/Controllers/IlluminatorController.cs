@@ -130,8 +130,21 @@ public class IlluminatorController : ControllerBase
 
             // Generate a safe, unique file name and ensure expected extension
             var safeFileName = Path.GetFileNameWithoutExtension(file.FileName);
-            var extension = allowedExts; // normalized extension according to content type
-            var uniqueName = $"{safeFileName}_{Guid.NewGuid():N}{extension}";
+            // Prefer the original provided extension if it's present and allowed; otherwise use the canonical allowed extension.
+            var chosenExt = !string.IsNullOrEmpty(providedExt) &&
+                            allowedExts.Contains(providedExt, StringComparer.OrdinalIgnoreCase)
+                ? providedExt
+                : (allowedExts.FirstOrDefault() ?? ".bin");
+
+            // Make sure the safeFileName is not empty (fallback to "file")
+            if (string.IsNullOrWhiteSpace(safeFileName))
+            {
+                safeFileName = "file";
+            }
+
+            var uniqueName = $"{safeFileName}_{Guid.NewGuid():N}{chosenExt}";
+            _logger.LogDebug("Saving uploaded file as {UniqueName} (providedExt={ProvidedExt}, chosenExt={ChosenExt})",
+                uniqueName, providedExt, chosenExt);
             var fullPath = Path.Combine(uploadsFolder, uniqueName);
 
             // Save file to disk
