@@ -75,41 +75,50 @@ public class IlluminatorController : ControllerBase
                 $"File size exceeds the configured limit of {maxBytes} bytes.");
         }
 
-        // Allowed mapping for media types -> extensions (kept in sync with AttachmentProcessor)
-        var allowedMediaTypes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        // Allowed mapping for media types -> list of possible extensions (more tolerant)
+        var allowedMediaTypes = new Dictionary<string, string[]>(StringComparer.OrdinalIgnoreCase)
         {
-            ["image/jpeg"] = ".jpg",
-            ["image/png"] = ".png",
-            ["image/gif"] = ".gif",
-            ["image/bmp"] = ".bmp",
-            ["image/webp"] = ".webp",
-            ["application/pdf"] = ".pdf",
-            ["text/plain"] = ".txt",
-            ["text/html"] = ".html",
-            ["application/json"] = ".json"
+            ["image/jpeg"] = new[] { ".jpg", ".jpeg" },
+            ["image/png"] = new[] { ".png" },
+            ["image/gif"] = new[] { ".gif" },
+            ["image/bmp"] = new[] { ".bmp" },
+            ["image/webp"] = new[] { ".webp" },
+            ["application/pdf"] = new[] { ".pdf" },
+            ["text/plain"] = new[] { ".txt" },
+            ["text/markdown"] = new[] { ".md" },
+            ["text/html"] = new[] { ".html" },
+            ["application/json"] = new[] { ".json" }
         };
 
         // Validate content type
         var contentType = file.ContentType ?? string.Empty;
-        if (!allowedMediaTypes.ContainsKey(contentType))
+        // Normalize some common synonyms
+        if (string.Equals(contentType, "image/jpg", StringComparison.OrdinalIgnoreCase))
         {
-            _logger.LogWarning("Rejected upload due to disallowed content type: {ContentType}", contentType);
-            return BadRequest("Disallowed file type.");
+            contentType = "image/jpeg";
         }
 
-        // Validate extension matches expected extension for content type
+        _logger.LogDebug("Incoming upload: FileName={FileName}, ContentType={ContentType}, Length={Length}",
+            file.FileName, contentType, file.Length);
+
+        // Validate extension matches one of the allowed extensions for the content type.
         var providedExt = Path.GetExtension(file.FileName ?? string.Empty).ToLowerInvariant();
-        var expectedExt = allowedMediaTypes[contentType].ToLowerInvariant();
-        if (!string.Equals(providedExt, expectedExt, StringComparison.OrdinalIgnoreCase))
+        var allowedExts = allowedMediaTypes[contentType].Select(e => e.ToLowerInvariant()).ToArray();
+        if (!string.IsNullOrEmpty(providedExt))
         {
-            // allow some leniency: if providedExt is empty, still accept but normalize filename to expected ext
-            if (!string.IsNullOrWhiteSpace(providedExt))
+            if (!allowedExts.Contains(providedExt, StringComparer.OrdinalIgnoreCase))
             {
                 _logger.LogWarning(
-                    "Rejected upload due to extension mismatch: provided {ProvidedExt} expected {ExpectedExt} for content-type {ContentType}",
-                    providedExt, expectedExt, contentType);
+                    "Rejected upload due to extension mismatch: provided {ProvidedExt} allowed {AllowedExts} for content-type {ContentType}",
+                    providedExt, string.Join(", ", allowedExts), contentType);
                 return BadRequest("File extension does not match content type.");
             }
+        }
+        else
+        {
+            // no provided ext — we'll normalize the saved filename later to the first allowed extension
+            _logger.LogDebug("No extension provided on upload filename; the server will normalize to {Ext}",
+                allowedExts.First());
         }
 
         try
@@ -121,7 +130,7 @@ public class IlluminatorController : ControllerBase
 
             // Generate a safe, unique file name and ensure expected extension
             var safeFileName = Path.GetFileNameWithoutExtension(file.FileName);
-            var extension = expectedExt; // normalized extension according to content type
+            var extension = allowedExts; // normalized extension according to content type
             var uniqueName = $"{safeFileName}_{Guid.NewGuid():N}{extension}";
             var fullPath = Path.Combine(uploadsFolder, uniqueName);
 
