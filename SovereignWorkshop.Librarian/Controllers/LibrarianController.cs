@@ -45,8 +45,6 @@ namespace SovereignWorkshop.Librarian.Controllers
         [HttpGet("health")]
         public IActionResult Health() => Ok(new { status = "ok" });
 
-        public record SessionSummaryIntakeRequest(string SessionId, string Content);
-
         [HttpPost("intake/session-summary")]
         public async Task<IActionResult> IntakeSessionSummary([FromBody] SessionSummaryIntakeRequest request, CancellationToken cancellationToken)
         {
