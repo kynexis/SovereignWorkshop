@@ -15,6 +15,7 @@ using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.LLM;
 using SovereignWorkshop.Librarian.Chroma;
 using SovereignWorkshop.Librarian.Data;
+using SovereignWorkshop.Librarian.Data.Entities;
 using SovereignWorkshop.Librarian.Repositories;
 
 namespace SovereignWorkshop.Librarian.Services

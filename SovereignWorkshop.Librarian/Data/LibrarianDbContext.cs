@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using System;
+using SovereignWorkshop.Librarian.Data.Entities;
 
 namespace SovereignWorkshop.Librarian.Data
 {

@@ -1,8 +1,7 @@
 using System;
 using System.Collections.Generic;
-using SovereignWorkshop.Librarian.Data.Entities;
 
-namespace SovereignWorkshop.Librarian.Data;
+namespace SovereignWorkshop.Librarian.Data.Entities;
 
 public class Book
 {

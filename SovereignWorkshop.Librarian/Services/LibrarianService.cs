@@ -11,6 +11,7 @@ using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Librarian.Chroma;
 using SovereignWorkshop.Librarian.Data;
+using SovereignWorkshop.Librarian.Data.Entities;
 using SovereignWorkshop.Librarian.Repositories;
 using SovereignWorkshop.Librarian.Utils;
 
@@ -134,7 +135,7 @@ namespace SovereignWorkshop.Librarian.Services
             }
 
             // Map ChunkCandidate -> Data.Chunk entities
-            var chunks = candidates.Select(c => new Data.Chunk
+            var chunks = candidates.Select(c => new Chunk
             {
                 Id = c.Id,
                 RevelationItemId = rev.Id,
@@ -159,7 +160,7 @@ namespace SovereignWorkshop.Librarian.Services
         }
 
         // Returns the embeddings generated for the chunks (one float[] per chunk in same order).
-        private async Task<List<float[]>> UpsertChunksToChromaAsync(IEnumerable<Data.Chunk> chunks,
+        private async Task<List<float[]>> UpsertChunksToChromaAsync(IEnumerable<Chunk> chunks,
             CancellationToken cancellationToken)
         {
             var list = chunks.ToList();
@@ -525,7 +526,7 @@ namespace SovereignWorkshop.Librarian.Services
                                     rev.PartId).ToList();
                                 if (candidates.Any())
                                 {
-                                    var chunks = candidates.Select(c => new Data.Chunk
+                                    var chunks = candidates.Select(c => new Chunk
                                     {
                                         Id = c.Id,
                                         RevelationItemId = rev.Id,
@@ -815,7 +816,7 @@ namespace SovereignWorkshop.Librarian.Services
                                         .ConfigureAwait(false);
                                     if (existingChunk == null)
                                     {
-                                        var newChunk = new Data.Chunk
+                                        var newChunk = new Chunk
                                         {
                                             Id = chunkDetId,
                                             RevelationItemId = revGuid,
@@ -1083,7 +1084,7 @@ namespace SovereignWorkshop.Librarian.Services
         
         // Private Method: Handles Layer1 decision logic in one place to avoid duplication.
         private async Task PerformLayer1DecisionAsync(Guid revId, string canonicalText, string collectionName,
-            List<Data.Chunk>? chunksToUpsert, CancellationToken cancellationToken)
+            List<Chunk>? chunksToUpsert, CancellationToken cancellationToken)
         {
             // Normalize inputs/fallbacks
             var targetCollectionName =
@@ -1250,7 +1251,7 @@ namespace SovereignWorkshop.Librarian.Services
                 // Upsert chunks (use provided list if available, otherwise fetch)
                 try
                 {
-                    List<Data.Chunk> chunks;
+                    List<Chunk> chunks;
                     if (chunksToUpsert != null && chunksToUpsert.Count > 0)
                         chunks = chunksToUpsert;
                     else

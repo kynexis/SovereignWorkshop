@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 
-namespace SovereignWorkshop.Librarian.Data;
+namespace SovereignWorkshop.Librarian.Data.Entities;
 
 public class RevelationItem
 {

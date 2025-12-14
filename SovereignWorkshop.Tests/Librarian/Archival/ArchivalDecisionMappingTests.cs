@@ -4,6 +4,7 @@ using SovereignWorkshop.Librarian.Data;
 using SovereignWorkshop.Librarian.Repositories;
 using Xunit;
 using SovereignWorkshop.Librarian.Data;
+using SovereignWorkshop.Librarian.Data.Entities;
 using SovereignWorkshop.Librarian.Repositories;
 using Xunit;
 

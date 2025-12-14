@@ -1,6 +1,7 @@
 using System;
 using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Librarian.Data;
+using SovereignWorkshop.Librarian.Data.Entities;
 using static SovereignWorkshop.Librarian.Repositories.ArchivalDecisionHelpers;
 
 namespace SovereignWorkshop.Librarian.Repositories

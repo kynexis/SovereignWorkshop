@@ -2,7 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.ComponentModel.DataAnnotations;
 
-namespace SovereignWorkshop.Librarian.Data
+namespace SovereignWorkshop.Librarian.Data.Entities
 {
     public class ArchivalDecision
     {

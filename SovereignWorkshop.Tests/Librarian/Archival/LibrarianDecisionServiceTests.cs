@@ -22,6 +22,7 @@ using SovereignWorkshop.Tests.Fakes;
 using SovereignWorkshop.Tests.Helpers;
 using Xunit;
 using Moq;
+using SovereignWorkshop.Librarian.Data.Entities;
 
 
 namespace SovereignWorkshop.Tests.Librarian.Archival
