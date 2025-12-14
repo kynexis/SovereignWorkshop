@@ -107,7 +107,7 @@ namespace SovereignWorkshop.Librarian.Repositories
         
         // Find or create a Collections row that maps logical collection name -> external Chroma collection id.
         // This populates the Collections table for admin/UI and can be used for FK relationships later.
-        public async Task<CollectionEntity?> GetOrCreateCollectionRowAsync(string collectionName, string externalId,
+        public async Task<Collection?> GetOrCreateCollectionRowAsync(string collectionName, string externalId,
             CancellationToken ct = default)
         {
             if (string.IsNullOrWhiteSpace(collectionName))
@@ -130,7 +130,7 @@ namespace SovereignWorkshop.Librarian.Repositories
                 return existing;
             }
 
-            var row = new CollectionEntity
+            var row = new Collection
             {
                 CollectionName = collectionName,
                 ExternalCollectionId = externalId,
@@ -321,7 +321,7 @@ namespace SovereignWorkshop.Librarian.Repositories
              else
              {
                  // create collection row if not present and set counts
-                 var row = new CollectionEntity
+                 var row = new Collection
                  {
                      CollectionName = collectionName,
                      ExternalCollectionId = null,

@@ -91,7 +91,7 @@ namespace SovereignWorkshop.Tests.Librarian
             // Arrange
             var repo = LibrarianRepositoryFactory.Create(out var db);
 
-            var coll = new CollectionEntity
+            var coll = new Collection
             {
                 CollectionName = "CountsCollection",
                 ExternalCollectionId = null,

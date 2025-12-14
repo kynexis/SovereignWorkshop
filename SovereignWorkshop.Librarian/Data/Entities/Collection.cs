@@ -5,7 +5,7 @@ using System.ComponentModel.DataAnnotations;
 namespace SovereignWorkshop.Librarian.Data.Entities;
 
 // Collection entity now lives in the Librarian project and DB (canonical owner of Chroma collections).
-public class CollectionEntity
+public class Collection
 {
     [Key]
     public Guid Id { get; set; } = Guid.NewGuid();

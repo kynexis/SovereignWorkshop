@@ -16,5 +16,5 @@ public class Book
     // Optional FK linking this Book to a CollectionEntity (the logical Chroma collection / top-level parent)
     // Nullable so existing books without an assigned collection remain valid.
     public Guid? CollectionEntityId { get; set; }
-    public CollectionEntity? Collection { get; set; }
+    public Collection? Collection { get; set; }
 }

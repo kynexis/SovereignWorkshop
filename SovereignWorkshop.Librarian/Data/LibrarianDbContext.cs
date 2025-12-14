@@ -9,7 +9,7 @@ namespace SovereignWorkshop.Librarian.Data
         {
         }
     
-        public DbSet<Entities.CollectionEntity> Collections { get; set; } = null!;
+        public DbSet<Entities.Collection> Collections { get; set; } = null!;
         public DbSet<Book> Books { get; set; } = null!;
         public DbSet<Part> Parts { get; set; } = null!;
         public DbSet<RevelationItem> RevelationItems { get; set; } = null!;
@@ -21,7 +21,7 @@ namespace SovereignWorkshop.Librarian.Data
             base.OnModelCreating(modelBuilder);
 
             // Collections
-            modelBuilder.Entity<Entities.CollectionEntity>(c =>
+            modelBuilder.Entity<Entities.Collection>(c =>
             {
                 c.HasKey(x => x.Id);
                 c.Property(x => x.CollectionName).IsRequired();
