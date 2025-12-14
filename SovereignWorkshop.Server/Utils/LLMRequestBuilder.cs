@@ -10,11 +10,12 @@ public static class LLMRequestBuilder
 {
     // Build canonical LLMRequest from incoming create/request DTO + persisted session messages.
 
-    // Add optional injectedContext parameter - builder composes history including optional synthesized context.
+    // Add optional injectedContext and toolsXml parameters
     public static LLMRequest BuildFromClientDto(
         ClientRequestDto incomingClient,
         IEnumerable<ServerMessage> sessionMessages,
         string? injectedContext = null,
+        string? toolsXml = null, // Added
         ModelSettings? overrides = null)
     {
         // Build ModelSettings from client DTO
@@ -24,20 +25,39 @@ public static class LLMRequestBuilder
         {
             ModelSettings = derivedSettings
         };
+        
+        var systemPrompt = new StringBuilder();
+        
+        // Prepend tools if provided
+        if (!string.IsNullOrWhiteSpace(toolsXml))
+        {
+            systemPrompt.AppendLine(toolsXml);
+        }
 
-        // Insert system instructions if present on the client DTO
+        // Append system instructions if present on the client DTO
         if (!string.IsNullOrWhiteSpace(incomingClient.systemInstructions))
+        {
+            systemPrompt.AppendLine(incomingClient.systemInstructions);
+        }
+        
+        if (systemPrompt.Length > 0)
         {
             llm.History.Add(new LLMMessage
             {
                 Role = MessageMapper.ToLlmRole("system"),
-                Content = incomingClient.systemInstructions
+                Content = systemPrompt.ToString()
             });
         }
 
         // add session messages (filter IsForModel)
         foreach (var msg in sessionMessages.Where(m => m.IsForModel))
         {
+            // Do not add system messages from history if we already constructed one
+            if (string.Equals(msg.SemanticRole, "System", StringComparison.OrdinalIgnoreCase) && systemPrompt.Length > 0)
+            {
+                continue;
+            }
+            
             llm.History.Add(new LLMMessage
             {
                 Role = MessageMapper.ToLlmRole(msg.SemanticRole),

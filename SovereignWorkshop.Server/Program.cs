@@ -377,7 +377,27 @@ builder.Services.AddScoped<IContextWeaver>(sp =>
     return new ContextWeaver(summarizer, logger, backgroundQueue, chatClient, synthesizer, configuration, librarianClient);
 });
 
-builder.Services.AddScoped<ChatRequestHandler>();
+builder.Services.AddScoped<ChatRequestHandler>(sp =>
+{
+    var chatClient = sp.GetRequiredService<ILLMClient>();
+    var logger = sp.GetRequiredService<ILogger<ChatRequestHandler>>();
+    var sessionRepo = sp.GetRequiredService<ISessionRepository>();
+    var hub = sp.GetRequiredService<IHubContext<ChatHub>>();
+    var attachmentStore = sp.GetRequiredService<IAttachmentStore>();
+    var attachOpts = sp.GetRequiredService<AttachmentsOptions>();
+    var bgQueue = sp.GetRequiredService<IBackgroundTaskQueue>();
+    var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
+    var db = sp.GetRequiredService<ApplicationDbContext>();
+    var serviceProvider = sp.GetRequiredService<IServiceProvider>();
+    var contextWeaver = sp.GetRequiredService<IContextWeaver>();
+    var contextSynthesizer = sp.GetRequiredService<IContextSynthesizer>();
+    var diagnosticsService = sp.GetRequiredService<IDiagnosticsService>();
+    var attachmentProcessor = sp.GetRequiredService<IAttachmentProcessor>();
+    var mcpService = sp.GetRequiredService<IMcpService>();
+    var toolRegistryService = sp.GetRequiredService<ToolRegistryService>();
+    
+    return new ChatRequestHandler(chatClient, logger, sessionRepo, hub, attachmentStore, attachOpts, bgQueue, scopeFactory, db, serviceProvider, contextWeaver, contextSynthesizer, diagnosticsService, attachmentProcessor, mcpService, toolRegistryService);
+});
 
 builder.Services.AddScoped<IAttachmentProcessor, AttachmentProcessor>();
 
@@ -396,11 +416,19 @@ builder.Services.AddToolExecutionPolicies(opts =>
 // Register BatchProcessor in DI so MigrationController can use it
 builder.Services.AddScoped<IBatchProcessor, BatchProcessor>();
 builder.Services.AddScoped<IMcpService, McpService>();
+builder.Services.AddSingleton<ToolRegistryService>(); // Register ToolRegistryService
 builder.Services.AddHttpResiliencePolicies();
 
 builder.Services.Configure<ScalarOptions>(options => { options.Title = builder.Configuration["Scalar:Title"] ?? "Sovereign Workshop API"; });
 
 var app = builder.Build();
+
+// Initialize the ToolRegistryService
+using (var scope = app.Services.CreateScope())
+{
+    var toolRegistry = scope.ServiceProvider.GetRequiredService<ToolRegistryService>();
+    await toolRegistry.InitializeAsync();
+}
 
 // Short redirect endpoints
 app.MapGet("/", ctx => { ctx.Response.Redirect("/scalar/", permanent: false); return Task.CompletedTask; });

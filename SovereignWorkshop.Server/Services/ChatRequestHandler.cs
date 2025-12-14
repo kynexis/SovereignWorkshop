@@ -22,6 +22,9 @@ using SovereignWorkshop.Weaver;
 using SovereignWorkshop.Weaver.Interfaces;
 using SovereignWorkshop.Server.Configuration;
 using SovereignWorkshop.Server.Storage;
+using System.Text.RegularExpressions;
+using Newtonsoft.Json.Linq;
+using SovereignWorkshop.Core.Models.LLM; // Added back
 
 namespace SovereignWorkshop.Server.Services
 {
@@ -51,17 +54,23 @@ namespace SovereignWorkshop.Server.Services
         private readonly AttachmentsOptions _attachOpts;
         private readonly IBackgroundTaskQueue _bgQueue;
         private readonly ApplicationDbContext _db;
-        // Replaced ICodexService with ILibrarianClient (Librarian service)
         private readonly ILibrarianClient? _librarianClient;
         private readonly IContextWeaver _contextWeaver;
         private readonly IContextSynthesizer _contextSynthesizer;
         private readonly IDiagnosticsService _diagnosticsService;
+        private readonly IMcpService _mcpService;
+        private readonly ToolRegistryService _toolRegistryService;
+        private static readonly Regex ToolCallRegex = new(@"<tool_code>(.*?)</tool_code>", RegexOptions.Singleline | RegexOptions.Compiled);
+
 
         public ChatRequestHandler(ILLMClient chatClient, ILogger<ChatRequestHandler> logger,
             ISessionRepository sessionRepo, IHubContext<ChatHub> hub,
             IAttachmentStore attachmentStore, AttachmentsOptions attachOpts, IBackgroundTaskQueue bgQueue,
             IServiceScopeFactory scopeFactory, ApplicationDbContext db, IServiceProvider serviceProvider,
-            IContextWeaver contextWeaver, IContextSynthesizer contextSynthesizer, IDiagnosticsService diagnosticsService, IAttachmentProcessor attachmentProcessor)
+            IContextWeaver contextWeaver, IContextSynthesizer contextSynthesizer, IDiagnosticsService diagnosticsService,
+            IAttachmentProcessor attachmentProcessor,
+            IMcpService mcpService,
+            ToolRegistryService toolRegistryService)
         {
             _chatClient = chatClient;
             _logger = logger;
@@ -77,6 +86,8 @@ namespace SovereignWorkshop.Server.Services
             _contextWeaver = contextWeaver;
             _contextSynthesizer = contextSynthesizer;
             _diagnosticsService = diagnosticsService;
+            _mcpService = mcpService;
+            _toolRegistryService = toolRegistryService;
         }
 
         /// <summary>
@@ -272,211 +283,108 @@ namespace SovereignWorkshop.Server.Services
                 ProcessedContext = processedContext
             });
 
-            // Build the LLM request from the client DTO (with effective system instructions)
-            var clientDtoEffective = clientDto with { systemInstructions = effectiveSystemInstruction };
-            var llmRequest =
-                LLMRequestBuilder.BuildFromClientDto(clientDtoEffective, sessionDataDto.Messages, processedContext,
-                    overrides: null);
+            // --- Agentic Loop ---
+            ServerMessage? assistantDto = null;
+            const int maxTurns = 5;
+            int turn = 0;
 
-            _logger.LogDebug("LLM Request History (count={Count}): {@LlmRequestHistory}", llmRequest.History.Count,
-                llmRequest.History);
+            // The history for the agentic loop will be a mutable list of LLMMessages
+            var toolsXml = _toolRegistryService.GetToolsForSystemPrompt();
+            var llmRequest = LLMRequestBuilder.BuildFromClientDto(
+                clientDto with { systemInstructions = effectiveSystemInstruction },
+                sessionDataDto.Messages,
+                processedContext,
+                toolsXml);
 
-            // Persist synthesized system context if injected and not already persisted
-            try
+            while (turn < maxTurns)
             {
-                if (!string.IsNullOrWhiteSpace(processedContext))
+                turn++;
+                _logger.LogInformation("Agentic loop turn {Turn}", turn);
+
+                LLMResponse llmResponse;
+                try
                 {
-                    var markerContent = $"[Retrieved Context]\n{processedContext.Trim()}";
-                    var injectedInHistory = llmRequest.History.Any(h =>
-                        string.Equals(h.Role ?? string.Empty, "system", StringComparison.OrdinalIgnoreCase)
-                        && string.Equals((h.Content ?? string.Empty).Trim(), markerContent,
-                            StringComparison.OrdinalIgnoreCase));
-
-                    _logger.LogInformation("injectedInHistory: {InjectedInHistory}", injectedInHistory);
-                    if (injectedInHistory)
-                    {
-                        var alreadyPersisted = sessionDataDto.Messages.Any(m =>
-                            string.Equals(m.SemanticRole ?? string.Empty, "System", StringComparison.OrdinalIgnoreCase)
-                            && string.Equals(
-                                string.Join(" ",
-                                    m.Contents?.Select(c => c.Text).Where(t => !string.IsNullOrEmpty(t)) ??
-                                    Enumerable.Empty<string>()).Trim(),
-                                processedContext.Trim(), StringComparison.OrdinalIgnoreCase));
-
-                        if (!alreadyPersisted)
-                        {
-                            var systemMsg = new ServerMessage
-                            {
-                                Id = Guid.NewGuid(),
-                                SessionId = sessionDataDto.Id,
-                                SemanticRole = "System",
-                                Contents = new List<ServerMessageContentPart>
-                                    { new ServerMessageContentPart(processedContext) },
-                                GhostIdentity = sessionDataDto.CurrentGhostIdentity,
-                                IsTransient = true,
-                                DoNotSummarize = true,
-                                IsForModel = true,
-                                ClientMessageId = null,
-                                CreatedUtc = DateTime.UtcNow
-                            };
-
-                            sessionDataDto.Messages.Add(systemMsg);
-                            await EnqueuePersistMessageAsync(sessionDataDto.Id, systemMsg).ConfigureAwait(false);
-                        }
-                    }
+                    llmResponse = await _chatClient.GetResponseAsync(llmRequest, ct);
                 }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Failed to persist synthesized system context for session {SessionId}",
-                    sessionDataDto.Id);
-            }
-
-            // Call the LLM client and build assistant DTO
-            ServerMessage assistantDto;
-            bool streamingHandled = false;
-            try
-            {
-                // If the request explicitly requested streaming, use the adapter streaming API and relay deltas via SignalR.
-                if (llmRequest.ModelSettings?.Prompt?.Stream == true)
+                catch (Exception ex)
                 {
-                    // Create a distinct clientMessageId for the assistant placeholder to avoid colliding
-                    // with the user's optimistic message id. We will persist the final assistant message
-                    // with the original clientMessageId (if provided) so the client can reconcile.
-                    var assistantClientMessageId = clientMessageId != null ? $"assistant-{clientMessageId}" : $"assistant-{Guid.NewGuid():N}";
-                    var tempAssistant = new ServerMessage
+                    _logger.LogError(ex, "Chat client call failed during agentic loop turn {Turn}.", turn);
+                    var errMsg = new ServerMessage
                     {
                         Id = Guid.NewGuid(),
                         SessionId = sessionDataDto.Id,
-                        SemanticRole = "Assistant",
-                        Contents = new List<ServerMessageContentPart> { new(string.Empty) },
+                        SemanticRole = "error",
+                        Contents = new List<ServerMessageContentPart> { new("Chat client call failed.") },
                         GhostIdentity = sessionDataDto.CurrentGhostIdentity,
-                        // Make placeholder visible in primary chat UI while streaming.
-                        // Assistant messages should not be transient per client display rules.
-                        IsTransient = false,
-                        // Assistant messages are part of model history and should be considered for RAG/summarization.
-                        DoNotSummarize = false,
-                        IsForModel = true,
-                        // Use the assistant-scoped client message id to receive partials without clobbering the user's optimistic id
-                        ClientMessageId = assistantClientMessageId,
-                        CreatedUtc = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Utc)
+                        CreatedUtc = DateTime.UtcNow,
+                        ClientMessageId = clientMessageId
                     };
+                    await EnqueuePersistMessageAsync(sessionDataDto.Id, errMsg).ConfigureAwait(false);
+                    await _hub.Clients.All.SendAsync("MessageAdded", errMsg, sessionDataDto.Id.ToString(), clientMessageId, ct);
+                    return new ChatHubAck(sessionDataDto.Id, sessionDataDto.Name, clientMessageId);
+                }
 
-                    // Add to in-memory history so we can update or persist later
-                    sessionDataDto.Messages.Add(tempAssistant);
-                    // Broadcast placeholder so clients can render now
-                    await _hub.Clients.All.SendAsync("MessageAdded", tempAssistant, sessionDataDto.Id.ToString(), assistantClientMessageId, ct).ConfigureAwait(false);
+                var toolMatch = ToolCallRegex.Match(llmResponse.Content);
+                if (toolMatch.Success)
+                {
+                    var toolCallContent = toolMatch.Groups[1].Value;
+                    _logger.LogInformation("Detected Qwen3 tool call: {ToolCallContent}", toolCallContent);
 
-                    var buffer = new System.Text.StringBuilder();
+                    try
+                    {
+                        // Add assistant's thought process (the tool call itself) to history
+                        llmRequest.History.Add(new LLMMessage { Role = "assistant", Content = llmResponse.Content });
 
-                    // Call adapter streaming method. The adapter will call onDelta for each incremental token/string.
-                    await ((LlamaServerAdapter)_chatClient).StreamResponseAsync(
-                        llmRequest,
-                        // onDelta: broadcast partial token(s) to clients
-                        async (delta) =>
+                        // Assuming toolCallContent is a JSON object for a single tool call
+                        var toolCall = JObject.Parse(toolCallContent);
+                        var toolName = toolCall["name"]?.ToString();
+                        var toolArgs = toolCall["arguments"]?.ToString() ?? "{}";
+
+                        if (string.IsNullOrWhiteSpace(toolName))
                         {
-                            try
-                            {
-                                buffer.Append(delta);
-                                // Broadcast a lightweight partial event. UI should update message display by clientMessageId.
-                                await _hub.Clients.All.SendAsync("MessagePartial", sessionDataDto.Id.ToString(), assistantClientMessageId, delta).ConfigureAwait(false);
-                            }
-                            catch (Exception ex)
-                            {
-                                _logger.LogDebug(ex, "Failed to broadcast stream delta.");
-                            }
-                        },
-                        // onComplete: final assembled text; persist final assistant message and broadcast
-                        async (finalText) =>
+                            throw new InvalidOperationException("Tool name is missing from tool call.");
+                        }
+
+                        // Execute tool
+                        var toolResult = await _mcpService.ExecuteToolAsync(toolName, toolArgs, ct);
+                        _logger.LogInformation("Tool {ToolName} executed with result: {ToolResult}", toolName, toolResult);
+
+                        // Add tool result to history for the next turn
+                        var toolResponseMessage = new LLMMessage
                         {
-                            try
-                            {
-                                // Create the persisted assistant message using the ORIGINAL clientMessageId (if any)
-                                // so the client can reconcile optimistic user messages with server responses.
-                                assistantDto = CreateAssistantDto(sessionDataDto.Id, finalText,
-                                    sessionDataDto.CurrentGhostIdentity);
-                                // IMPORTANT: give the final assistant message the same assistant-scoped clientMessageId
-                                // (not the user's clientMessageId). This prevents replacing the user's optimistic bubble.
-                                assistantDto = assistantDto with { ClientMessageId = assistantClientMessageId };
-
-                                // Remove placeholder by matching the assistant-scoped clientMessageId
-                                var placeholder = sessionDataDto.Messages.FirstOrDefault(m =>
-                                    m.ClientMessageId == assistantClientMessageId);
-                                if (placeholder != null) sessionDataDto.Messages.Remove(placeholder);
-                                sessionDataDto.Messages.Add(assistantDto);
-
-                                await EnqueuePersistMessageAsync(sessionDataDto.Id, assistantDto).ConfigureAwait(false);
-                                // Broadcast final message
-                                await _hub.Clients.All.SendAsync("MessageAdded", assistantDto, sessionDataDto.Id.ToString(), assistantDto.ClientMessageId, ct).ConfigureAwait(false);
-                                // Mark streaming handled so the outer "post-process/broadcast" does not run again below.
-                                streamingHandled = true;
-                            }
-                            catch (Exception ex)
-                            {
-                                _logger.LogError(ex, "Failed handling final streamed assistant text.");
-                            }
-                        },
-                        ct).ConfigureAwait(false);
-
-                    // After streaming path completes, return ack below using clientMessageId
-                    assistantDto = sessionDataDto.Messages.LastOrDefault(m => string.Equals(m.SemanticRole, "Assistant", StringComparison.OrdinalIgnoreCase));
+                            Role = "user", // Qwen3 expects tool responses in the 'user' role
+                            Content = $"<tool_response_code>{toolResult}</tool_response_code>"
+                        };
+                        llmRequest.History.Add(toolResponseMessage);
+                        
+                        // Continue the loop to let the agent process the tool result
+                        continue;
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex, "Failed to parse or execute tool call: {ToolCallContent}", toolCallContent);
+                        assistantDto = CreateAssistantDto(sessionDataDto.Id, $"I failed to use a tool. Error: {ex.Message}", sessionDataDto.CurrentGhostIdentity);
+                        break; // Exit loop on tool error
+                    }
                 }
                 else
                 {
-                    // Non-streaming default path (unchanged)
-                    if (_chatClient is GeminiClientAdapter geminiAdapter)
-                    {
-                        assistantDto = await geminiAdapter.GetAssistantServerMessageAsync(
-                            llmRequest,
-                            sessionDataDto.Id,
-                            sessionDataDto.CurrentGhostIdentity,
-                            clientMessageId,
-                            ct).ConfigureAwait(false);
-                    }
-                    else if (_chatClient is VertexClientAdapter vertexAdapter)
-                    {
-                        assistantDto = await vertexAdapter.GetAssistantServerMessageAsync(
-                            llmRequest,
-                            sessionDataDto.Id,
-                            sessionDataDto.CurrentGhostIdentity,
-                            clientMessageId,
-                            ct).ConfigureAwait(false);
-                    }
-                    else
-                    {
-                        var chatResponse = await _chatClient.GetResponseAsync(llmRequest, ct).ConfigureAwait(false);
-                        assistantDto = CreateAssistantDto(sessionDataDto.Id, chatResponse.Content,
-                            sessionDataDto.CurrentGhostIdentity);
-                    }
+                    // No tool call, this is the final answer
+                    assistantDto = CreateAssistantDto(sessionDataDto.Id, llmResponse.Content, sessionDataDto.CurrentGhostIdentity);
+                    break; // Exit loop
                 }
             }
-            catch (Exception ex)
+
+            if (assistantDto == null)
             {
-                _logger.LogError(ex, "Chat client call failed.");
-                // Broadcast an error message to caller and return ack with session info.
-                var errMsg = new ServerMessage
-                {
-                    Id = Guid.NewGuid(),
-                    SessionId = sessionDataDto.Id,
-                    SemanticRole = "error",
-                    Contents = new List<ServerMessageContentPart> { new ServerMessageContentPart("Chat client call failed") },
-                    GhostIdentity = sessionDataDto.CurrentGhostIdentity,
-                    CreatedUtc = DateTime.UtcNow,
-                    ClientMessageId = clientMessageId
-                };
-
-                await EnqueuePersistMessageAsync(sessionDataDto.Id, errMsg).ConfigureAwait(false);
-                try
-                {
-                    await _hub.Clients.All.SendAsync("MessageAdded", errMsg, sessionDataDto.Id.ToString(), clientMessageId, ct).ConfigureAwait(false);
-                }
-                catch
-                {
-                    // best-effort
-                }
-
-                return new ChatHubAck(sessionDataDto.Id, sessionDataDto.Name, clientMessageId);
+                _logger.LogWarning("Agentic loop finished after {MaxTurns} turns without a final answer.", maxTurns);
+                assistantDto = CreateAssistantDto(sessionDataDto.Id, "I seem to be stuck in a loop of using tools. I will stop for now.", sessionDataDto.CurrentGhostIdentity);
             }
+            
+            // --- End Agentic Loop ---
+			
+			// Note: The old streaming logic is removed in favor of the agentic loop.
+			// A new streaming implementation would need to be designed around the agent's turn-based nature.
 
             // Process and persist the assistant's response
             if (assistantDto != null)
