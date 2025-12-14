@@ -123,6 +123,8 @@ public class ChatContextInjectionTests
             It.IsAny<IEnumerable<string>>(),
             It.IsAny<string>(),
             It.IsAny<IReadOnlyList<ServerMessage>>(),
+            It.IsAny<Guid>(), // New parameter
+            It.IsAny<List<string>>(), // New parameter
             It.IsAny<ModelSettings?>(),
             It.IsAny<CancellationToken>()), Times.AtLeastOnce);
 

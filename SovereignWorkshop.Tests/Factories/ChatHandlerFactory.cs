@@ -31,9 +31,10 @@ public class ChatHandlerFactory
         Mock<IContextWeaver>? weaverMock = null,
         Mock<IAttachmentProcessor>? attachmentProcessorMock = null,
         Mock<IMcpService>? mcpServiceMock = null, // Added
-        Mock<ToolRegistryService>? toolRegistryMock = null, // Added
+        Mock<ToolRegistryService>? toolRegistryMock = null,
+        Mock<ISessionSummarizer>? sessionSummarizerMock = null, // Added
         IAttachmentStore? attachmentStore = null,
-        ApplicationDbContext? db = null, // Add this parameter
+        ApplicationDbContext? db = null,
         Microsoft.Extensions.Logging.ILogger<ChatRequestHandler>? logger = null
         )
     {
@@ -48,11 +49,11 @@ public class ChatHandlerFactory
         var synth = synthMock?.Object ?? SharedMocks.CreateSynthesizerMock().Object;
         var attachmentProcessor = attachmentProcessorMock?.Object ?? Mock.Of<IAttachmentProcessor>();
         var attachments = attachmentStore ?? new FakeAttachmentStore();
-        var mcpService = mcpServiceMock?.Object ?? Mock.Of<IMcpService>(); // Added
+        var mcpService = mcpServiceMock?.Object ?? Mock.Of<IMcpService>();
         
-        // ToolRegistryService has dependencies, so we mock them to create an instance
         var toolRegistryLogger = new NullLogger<ToolRegistryService>();
-        var toolRegistry = toolRegistryMock?.Object ?? new ToolRegistryService(mcpService, toolRegistryLogger); // Added
+        var toolRegistry = toolRegistryMock?.Object ?? new ToolRegistryService(Mock.Of<IServiceScopeFactory>(), toolRegistryLogger);
+        var sessionSummarizer = sessionSummarizerMock?.Object ?? Mock.Of<ISessionSummarizer>(); // Added
         
         var finalLogger = logger ?? new NullLogger<ChatRequestHandler>();
 
@@ -65,14 +66,15 @@ public class ChatHandlerFactory
             new AttachmentsOptions { BasePath = "." },
             bgQueue,
             Mock.Of<IServiceScopeFactory>(),
-            db!, // Use the provided db context
+            db!,
             sp,
             weaver,
             synth,
             Mock.Of<IDiagnosticsService>(),
             attachmentProcessor,
-            mcpService, // Added
-            toolRegistry // Added
+            mcpService,
+            toolRegistry,
+            sessionSummarizer // Added
         );
     }
 }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using SovereignWorkshop.Core.Interfaces;
@@ -12,6 +13,12 @@ namespace SovereignWorkshop.Tests.Fakes;
 public class FakeVectorStore : IVectorStore
 {
     public Task UpsertEmbeddingsForRevelationAsync(Guid revelationItemId, string collectionName, CancellationToken ct = default)
+    {
+        // This is a no-op for testing purposes.
+        return Task.CompletedTask;
+    }
+
+    public Task UpsertVectorsAsync(string collectionName, IEnumerable<SovereignWorkshop.Core.Models.VectorRecord> vectors, CancellationToken ct = default)
     {
         // This is a no-op for testing purposes.
         return Task.CompletedTask;

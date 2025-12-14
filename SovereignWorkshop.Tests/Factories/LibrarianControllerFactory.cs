@@ -20,7 +20,8 @@ public static class LibrarianControllerFactory
         out Mock<ILibrarianService> serviceMock,
         out LibrarianRepository repository,
         out LibrarianDbContext dbContext,
-        IChromaClient? chromaClient = null)
+        IChromaClient? chromaClient = null,
+        ISessionSummaryService? sessionSummaryService = null) // Added
     {
         serviceMock = new Mock<ILibrarianService>(MockBehavior.Strict);
         serviceMock.Setup(s => s.EnqueueIntakeAsync(It.IsAny<SovereignWorkshop.Core.Models.Librarian.IntakeRequest>(), It.IsAny<CancellationToken>()))
@@ -52,9 +53,10 @@ public static class LibrarianControllerFactory
             .Returns(Task.CompletedTask);
 
         var finalChromaClient = chromaClient ?? new Mock<IChromaClient>().Object;
+        var finalSessionSummaryService = sessionSummaryService ?? new Mock<ISessionSummaryService>().Object; // Added
 
         var controller = new LibrarianController(serviceMock.Object, logger, dbContext, chunkerMock.Object, repository,
-            decisionQueueMock.Object, finalChromaClient, bgQueueMock.Object);
+            decisionQueueMock.Object, finalChromaClient, bgQueueMock.Object, finalSessionSummaryService); // Added finalSessionSummaryService
 
         return controller;
     }

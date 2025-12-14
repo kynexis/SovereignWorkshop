@@ -166,9 +166,11 @@ public static class SharedMocks
         var mock = new Mock<IContextSynthesizer>(MockBehavior.Loose);
         mock.Setup(s => s.ProcessAndInjectContextAsync(
                 It.IsAny<List<string>>(),
-                It.IsAny<IEnumerable<string>>(), // Add this new parameter
+                It.IsAny<IEnumerable<string>>(),
                 It.IsAny<string>(),
                 It.IsAny<IReadOnlyList<ServerMessage>>(),
+                It.IsAny<Guid>(), // New parameter
+                It.IsAny<List<string>>(), // New parameter
                 It.IsAny<ModelSettings?>(),
                 It.IsAny<CancellationToken>()))
             .ReturnsAsync(synthesizedContext);

@@ -38,9 +38,11 @@ namespace SovereignWorkshop.Tests.Weaver
             // Act
             var result = await synthesizer.ProcessAndInjectContextAsync(
                 rawContextChunks: smallChunks,
-                attachmentDescriptions: new List<string>(), // Add this new parameter
+                attachmentDescriptions: new List<string>(),
                 userQuery: userQuery,
                 currentConversation: currentConversation,
+                sessionId: Guid.NewGuid(), // Dummy sessionId
+                linkedCollectionNames: new List<string>(), // Dummy linkedCollectionNames
                 modelSettings: null,
                 ct: CancellationToken.None);
 
