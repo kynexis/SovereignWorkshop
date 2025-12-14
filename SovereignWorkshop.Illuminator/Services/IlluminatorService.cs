@@ -47,7 +47,7 @@ public class IlluminatorService : IIlluminatorService
                         Metadata = new Dictionary<string, string>
                         {
                             // Ensure we use the configured vision model
-                            { "model", _visionModelName ?? "Qwen3-VL-4B-Q5_K_M.gguf" }
+                            { "model", _visionModelName ?? "Qwen3-VL-4B-Q6_K.gguf" }
                         }
                     }
                 }

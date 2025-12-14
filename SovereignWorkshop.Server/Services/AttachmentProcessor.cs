@@ -60,7 +60,27 @@ public class AttachmentProcessor : IAttachmentProcessor
                     try
                     {
                         // metadata.RelativePath should be the relative path created by IAttachmentStore; compose full local path
-                        var localFullPath = Path.Combine(_attachmentOptions.BasePath ?? "Attachments", metadata.RelativePath);
+                        // Ensure we use an absolute physical path so IlluminatorClient can open the file stream.
+                        // If BasePath is relative, treat it as relative to the application's content root (current directory).
+                        var basePath = _attachmentOptions.BasePath ?? "Attachments";
+                        if (!Path.IsPathRooted(basePath))
+                        {
+                            basePath = Path.Combine(Directory.GetCurrentDirectory(), basePath);
+                        }
+
+                        var localFullPath = Path.GetFullPath(Path.Combine(basePath, metadata.RelativePath));
+
+                        if (!File.Exists(localFullPath))
+                        {
+                            _logger.LogWarning(
+                                "Local attachment file not found at path {LocalFullPath} (metadata.RelativePath={RelativePath}).",
+                                localFullPath, metadata.RelativePath);
+                            throw new FileNotFoundException("Attachment file not found", localFullPath);
+                        }
+
+                        _logger.LogDebug("Uploading local file to Illuminator. Local path: {LocalFullPath}",
+                            localFullPath);
+
                         fileUrl = await _illuminatorClient.UploadAttachmentAsync(localFullPath, ct);
                         if (!string.IsNullOrWhiteSpace(fileUrl))
                         {
@@ -68,26 +88,14 @@ public class AttachmentProcessor : IAttachmentProcessor
                         }
                         else
                         {
-                            _logger.LogWarning("Illuminator upload returned no file URL. Falling back to server-hosted path for session {SessionId}.", sessionId);
+                            _logger.LogError("Illuminator upload returned no file URL for attachment {AttachmentId}. Aborting processing.", metadata.Id);
+                            throw new InvalidOperationException("Illuminator upload did not return a fileUrl.");
                         }
                     }
                     catch (Exception exUpload)
                     {
-                        _logger.LogError(exUpload, "Upload to Illuminator failed for attachment {AttachmentId}. Falling back to server-hosted path.", metadata.Id);
-                        fileUrl = null;
-                    }
-
-                    // 2B. If upload failed, fall back to constructing a server-hosted URL so Describe can still run locally.
-                    if (string.IsNullOrWhiteSpace(fileUrl))
-                    {
-                        string? publicBaseUrl = _configuration["Illuminator:BaseUrl"];
-                        if (string.IsNullOrWhiteSpace(publicBaseUrl))
-                        {
-                            _logger.LogError("Illuminator:BaseUrl is not configured in appsettings. Cannot construct fallback public URL for attachments.");
-                            throw new InvalidOperationException("Illuminator:BaseUrl is not configured.");
-                        }
-                        fileUrl = $"{publicBaseUrl}/Attachments/{Uri.EscapeDataString(metadata.RelativePath)}";
-                        _logger.LogInformation("Attachment fallback URL (server-hosted) used: {FileUrl} for session {SessionId}.", fileUrl, sessionId);
+                        _logger.LogError(exUpload, "Upload to Illuminator failed for attachment {AttachmentId}. Aborting attachment processing. LocalPath attempt: {AttemptPath}", metadata.Id, exUpload is FileNotFoundException fnf ? fnf.FileName : null);
+                        throw; // bubble up so the caller/handler can observe the failure
                     }
 
                     // 3. Call Illuminator service to describe the (hosted) file URL

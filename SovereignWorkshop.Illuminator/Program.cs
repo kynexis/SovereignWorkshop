@@ -1,4 +1,6 @@
+using Microsoft.Extensions.Options;
 using SovereignWorkshop.Adapters.Adapters;
+using SovereignWorkshop.Core.Configuration;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Illuminator.Services;
 
@@ -8,6 +10,10 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddControllers();
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
+
+// Bind AttachmentsOptions from configuration and register the concrete instance so controllers that take AttachmentsOptions can resolve it.
+builder.Services.Configure<AttachmentsOptions>(builder.Configuration.GetSection("Attachments"));
+builder.Services.AddSingleton(sp => sp.GetRequiredService<IOptions<AttachmentsOptions>>().Value);
 
 // Configure the HttpClient for the LlamaServerAdapter to point to the VL model llama-server.
 builder.Services.AddHttpClient("LlamaServer.Illuminator", client =>
