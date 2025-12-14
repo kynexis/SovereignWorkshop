@@ -7,13 +7,12 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Moq;
-using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Server.Clients;
 using SovereignWorkshop.Tests.Fakes;
 using Xunit;
 
-namespace SovereignWorkshop.Tests.Core.Clients;
+namespace SovereignWorkshop.Tests.Server.Clients;
 
 public class LibrarianClientTests
 {
