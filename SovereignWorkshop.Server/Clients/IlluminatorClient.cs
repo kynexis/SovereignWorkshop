@@ -59,9 +59,43 @@ public class IlluminatorClient : IIlluminatorClient
             }
 
             using var content = new MultipartFormDataContent();
-            using var fs = File.OpenRead(localFilePath);
+            await using var fs = File.OpenRead(localFilePath);
             var fileName = Path.GetFileName(localFilePath);
-            content.Add(new StreamContent(fs), "file", fileName);
+
+            // Create stream content and set an explicit content-type header derived from the extension.
+            var streamContent = new StreamContent(fs);
+
+            // Simple mapping from extension -> mime. Extend as needed.
+            var ext = Path.GetExtension(fileName).ToLowerInvariant();
+            var mime = ext switch
+            {
+                ".jpg" or ".jpeg" => "image/jpeg",
+                ".png" => "image/png",
+                ".gif" => "image/gif",
+                ".bmp" => "image/bmp",
+                ".webp" => "image/webp",
+                ".pdf" => "application/pdf",
+                ".md" or ".markdown" => "text/markdown",
+                ".txt" => "text/plain",
+                ".html" or ".htm" => "text/html",
+                ".json" => "application/json",
+                _ => "application/octet-stream"
+            };
+
+            streamContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue(mime);
+            // Ensure filename is provided in the form-data content-disposition
+            streamContent.Headers.ContentDisposition =
+                new System.Net.Http.Headers.ContentDispositionHeaderValue("form-data")
+                {
+                    Name = "\"file\"",
+                    FileName = $"\"{fileName}\""
+                };
+
+            _logger.LogDebug(
+                "Uploading file to Illuminator: LocalPath={LocalFilePath}, FileName={FileName}, Mime={Mime}",
+                localFilePath, fileName, mime);
+
+            content.Add(streamContent, "file", fileName);
 
             var response = await _httpClient.PostAsync("api/v1/upload", content, ct).ConfigureAwait(false);
 
