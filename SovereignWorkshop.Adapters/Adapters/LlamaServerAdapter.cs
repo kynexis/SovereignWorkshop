@@ -163,6 +163,10 @@ namespace SovereignWorkshop.Adapters.Adapters
             body["temperature"] = p?.Temperature;
             body["top_p"] = p?.TopP;
             body["top_k"] = p?.TopK;
+            body["frequency_penalty"] = p?.FrequencyPenalty;
+            body["presence_penalty"] = p?.PresencePenalty;
+            body["thinking"] = p?.Thinking;
+            body["reasoning_effort"] = p?.ReasoningEffort;
             body["max_tokens"] = p?.NumPredict ?? p?.MaxTokens;
             body["stream"] = p?.Stream;
             body["seed"] = p?.Seed;
@@ -170,7 +174,7 @@ namespace SovereignWorkshop.Adapters.Adapters
             // Map CachePrompt/SlotId from PromptSettings if provided; otherwise omit defaults so payload stays compact.
             // cache_prompt defaults to false, slot_id defaults to 0 when caller doesn't set them.
             body["cache_prompt"] = p?.CachePrompt ?? false;
-            body["slot_id"] = p?.SlotId ?? 0;
+            body["slot_id"] = p?.SlotId;
 
 
             // Include grammar if provided
@@ -221,12 +225,13 @@ namespace SovereignWorkshop.Adapters.Adapters
                 }
 
                 var raw = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                
+
                 // LOGGING ADDITION: surface the raw response so we can debug empty/whitespace outcomes.
                 try
                 {
                     var preview = raw?.Length > 200 ? raw.Substring(0, 200) + "..." : raw;
-                    _logger.LogDebug("LlamaServerAdapter: raw response status={Status}, length={Len}, preview={Preview}",
+                    _logger.LogDebug(
+                        "LlamaServerAdapter: raw response status={Status}, length={Len}, preview={Preview}",
                         resp.StatusCode, raw?.Length ?? 0, preview);
                 }
                 catch (Exception logEx)
@@ -264,7 +269,8 @@ namespace SovereignWorkshop.Adapters.Adapters
                     try
                     {
                         var rawPreview = raw?.Length > 500 ? raw.Substring(0, 500) + "..." : raw;
-                        _logger.LogWarning("LlamaServerAdapter: cleaned response is empty after stripping/trim. Returning raw body as fallback. rawLen={LenRaw}, cleanedLen={LenClean}, rawPreview={Preview}",
+                        _logger.LogWarning(
+                            "LlamaServerAdapter: cleaned response is empty after stripping/trim. Returning raw body as fallback. rawLen={LenRaw}, cleanedLen={LenClean}, rawPreview={Preview}",
                             raw?.Length ?? 0, cleaned?.Length ?? 0, rawPreview);
                     }
                     catch (Exception logEx)
@@ -279,30 +285,36 @@ namespace SovereignWorkshop.Adapters.Adapters
                 try
                 {
                     using var doc = JsonDocument.Parse(cleaned);
-                    
+
                     // Attempt to capture finish_reason + usage metadata for diagnostics
                     var meta = new Dictionary<string, string?>();
+                    JsonElement choicesElem = default;
                     try
                     {
                         if (doc.RootElement.TryGetProperty("choices", out var choices) &&
                             choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() > 0)
                         {
-                            var firstChoice = choices[0];
-                            if (firstChoice.ValueKind == JsonValueKind.Object &&
-                                firstChoice.TryGetProperty("finish_reason", out var finishReasonElem) &&
+                            choicesElem = choices;
+                            var firstForMeta = choices[0];
+                            if (firstForMeta.ValueKind == JsonValueKind.Object &&
+                                firstForMeta.TryGetProperty("finish_reason", out var finishReasonElem) &&
                                 finishReasonElem.ValueKind == JsonValueKind.String)
                             {
                                 meta["finish_reason"] = finishReasonElem.GetString();
                             }
                         }
 
-                        if (doc.RootElement.TryGetProperty("usage", out var usage) && usage.ValueKind == JsonValueKind.Object)
+                        if (doc.RootElement.TryGetProperty("usage", out var usage) &&
+                            usage.ValueKind == JsonValueKind.Object)
                         {
-                            if (usage.TryGetProperty("completion_tokens", out var ct) && ct.ValueKind == JsonValueKind.Number)
+                            if (usage.TryGetProperty("completion_tokens", out var ct) &&
+                                ct.ValueKind == JsonValueKind.Number)
                                 meta["usage_completion_tokens"] = ct.GetRawText();
-                            if (usage.TryGetProperty("prompt_tokens", out var pt) && pt.ValueKind == JsonValueKind.Number)
+                            if (usage.TryGetProperty("prompt_tokens", out var pt) &&
+                                pt.ValueKind == JsonValueKind.Number)
                                 meta["usage_prompt_tokens"] = pt.GetRawText();
-                            if (usage.TryGetProperty("total_tokens", out var tt) && tt.ValueKind == JsonValueKind.Number)
+                            if (usage.TryGetProperty("total_tokens", out var tt) &&
+                                tt.ValueKind == JsonValueKind.Number)
                                 meta["usage_total_tokens"] = tt.GetRawText();
                         }
                     }
@@ -311,23 +323,83 @@ namespace SovereignWorkshop.Adapters.Adapters
                         // non-fatal: if extraction fails, continue without metadata
                     }
 
+                    // NEW: handle alternative chat shapes used by some OSS chat templates (e.g. gpt-oss)
+                    //  - root-level "messages": [{ role: "...", content: <string|object|array> }, ...]
+                    //  - root-level "output" or "outputs": [{ "type": "message", "content": ... }, ...]
+                    if (doc.RootElement.TryGetProperty("messages", out var messagesRoot) &&
+                        messagesRoot.ValueKind == JsonValueKind.Array && messagesRoot.GetArrayLength() > 0)
+                    {
+                        // Prefer the last assistant/user message in messages array
+                        for (int i = messagesRoot.GetArrayLength() - 1; i >= 0; i--)
+                        {
+                            var msgElem = messagesRoot[i];
+                            if (msgElem.ValueKind != JsonValueKind.Object) continue;
+                            if (msgElem.TryGetProperty("content", out var contentElem))
+                            {
+                                var extracted = ExtractContentFromJsonElement(contentElem);
+                                if (!string.IsNullOrWhiteSpace(extracted))
+                                    return new LLMResponse
+                                    {
+                                        Content = extracted,
+                                        Metadata = meta.Where(kv => kv.Value != null)
+                                            .ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty)
+                                    };
+                            }
+                        }
+                    }
+
+                    if (doc.RootElement.TryGetProperty("output", out var outputRoot) &&
+                        outputRoot.ValueKind == JsonValueKind.Array && outputRoot.GetArrayLength() > 0)
+                    {
+                        // Some templates wrap assistant messages inside outputs array
+                        foreach (var outElem in outputRoot.EnumerateArray())
+                        {
+                            if (outElem.ValueKind != JsonValueKind.Object) continue;
+                            if (outElem.TryGetProperty("content", out var contentElem))
+                            {
+                                var extracted = ExtractContentFromJsonElement(contentElem);
+                                if (!string.IsNullOrWhiteSpace(extracted))
+                                    return new LLMResponse
+                                    {
+                                        Content = extracted,
+                                        Metadata = meta.Where(kv => kv.Value != null)
+                                            .ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty)
+                                    };
+                            }
+                            else if (outElem.TryGetProperty("message", out var messageElem) &&
+                                     messageElem.ValueKind == JsonValueKind.Object &&
+                                     messageElem.TryGetProperty("content", out var msgContent))
+                            {
+                                var extracted = ExtractContentFromJsonElement(msgContent);
+                                if (!string.IsNullOrWhiteSpace(extracted))
+                                    return new LLMResponse
+                                    {
+                                        Content = extracted,
+                                        Metadata = meta.Where(kv => kv.Value != null)
+                                            .ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty)
+                                    };
+                            }
+                        }
+                    }
+
                     // 1) chat-completions style: choices[0].message.content or choices[0].message.content.text
-                    if (doc.RootElement.TryGetProperty("choices", out var choicesElem) &&
-                        choicesElem.ValueKind == JsonValueKind.Array && choicesElem.GetArrayLength() > 0)
+                    if (choicesElem.ValueKind == JsonValueKind.Array && choicesElem.GetArrayLength() > 0)
                     {
                         var firstChoice = choicesElem[0];
-                        // choices[0].message.content (string)
+                        // choices[0].message.content (string/object/array)
                         if (firstChoice.TryGetProperty("message", out var message) &&
                             message.ValueKind == JsonValueKind.Object)
                         {
                             if (message.TryGetProperty("content", out var contentElem))
                             {
-                                // content could be string or object with text
-                                if (contentElem.ValueKind == JsonValueKind.String)
-                                    return new LLMResponse { Content = contentElem.GetString() ?? cleaned, Metadata = meta.Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty) };
-                                if (contentElem.ValueKind == JsonValueKind.Object &&
-                                    contentElem.TryGetProperty("text", out var txt))
-                                    return new LLMResponse { Content = txt.GetString() ?? cleaned, Metadata = meta.Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty) };
+                                var extracted = ExtractContentFromJsonElement(contentElem);
+                                if (!string.IsNullOrWhiteSpace(extracted))
+                                    return new LLMResponse
+                                    {
+                                        Content = extracted,
+                                        Metadata = meta.Where(kv => kv.Value != null)
+                                            .ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty)
+                                    };
                             }
                         }
 
@@ -337,14 +409,24 @@ namespace SovereignWorkshop.Adapters.Adapters
                             delta.TryGetProperty("content", out var deltaContent))
                         {
                             if (deltaContent.ValueKind == JsonValueKind.String)
-                                return new LLMResponse { Content = deltaContent.GetString() ?? cleaned, Metadata = meta.Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty) };
+                                return new LLMResponse
+                                {
+                                    Content = deltaContent.GetString() ?? cleaned,
+                                    Metadata = meta.Where(kv => kv.Value != null)
+                                        .ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty)
+                                };
                         }
 
                         // choices[0].text (fallback)
                         if (firstChoice.TryGetProperty("text", out var textFallback) &&
                             textFallback.ValueKind == JsonValueKind.String)
                         {
-                            return new LLMResponse { Content = textFallback.GetString() ?? cleaned, Metadata = meta.Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty) };
+                            return new LLMResponse
+                            {
+                                Content = textFallback.GetString() ?? cleaned,
+                                Metadata = meta.Where(kv => kv.Value != null)
+                                    .ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty)
+                            };
                         }
                     }
 
@@ -358,8 +440,9 @@ namespace SovereignWorkshop.Adapters.Adapters
                         if (out0.TryGetProperty("message", out var msg0) && msg0.ValueKind == JsonValueKind.Object &&
                             msg0.TryGetProperty("content", out var c0))
                         {
-                            if (c0.ValueKind == JsonValueKind.String)
-                                return new LLMResponse { Content = c0.GetString() ?? cleaned };
+                            var extracted = ExtractContentFromJsonElement(c0);
+                            if (!string.IsNullOrWhiteSpace(extracted))
+                                return new LLMResponse { Content = extracted };
                         }
                     }
 
@@ -399,7 +482,12 @@ namespace SovereignWorkshop.Adapters.Adapters
                     if (doc.RootElement.TryGetProperty("generated", out var generatedElem))
                         return new LLMResponse { Content = generatedElem.GetString() ?? cleaned };
                     if (doc.RootElement.TryGetProperty("generated_text", out var genTextElem))
-                        return new LLMResponse { Content = genTextElem.GetString() ?? cleaned, Metadata = meta.Where(kv => kv.Value != null).ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty) };
+                        return new LLMResponse
+                        {
+                            Content = genTextElem.GetString() ?? cleaned,
+                            Metadata = meta.Where(kv => kv.Value != null)
+                                .ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty)
+                        };
 
                     // Fallback: return cleaned raw body
                     return new LLMResponse { Content = cleaned };
@@ -415,43 +503,6 @@ namespace SovereignWorkshop.Adapters.Adapters
                 _logger.LogError(ex, "LlamaServerAdapter: request failed");
                 throw;
             }
-        }
-
-        private static string StripMarkdownFences(string s)
-        {
-            if (string.IsNullOrWhiteSpace(s)) return s ?? string.Empty;
-            // remove ```json ... ``` or ``` ... ``` fences
-            var trimmed = s.Trim();
-            if ((trimmed.StartsWith("```json") || trimmed.StartsWith("```")) && trimmed.Contains("```"))
-            {
-                // find first newline after opening fence
-                var firstNewline = trimmed.IndexOf('\n');
-                if (firstNewline >= 0)
-                {
-                    // remove the opening fence line
-                    var withoutOpen = trimmed.Substring(firstNewline + 1);
-                    // remove trailing fence if present
-                    var closingFence = withoutOpen.LastIndexOf("```");
-                    if (closingFence >= 0)
-                    {
-                        return withoutOpen.Substring(0, closingFence).Trim();
-                    }
-
-                    return withoutOpen.Trim();
-                }
-            }
-
-            return trimmed;
-        }
-
-        // Simple heuristic token counter fallback
-        public Task<int> CountTokensForMessagesAsync(IEnumerable<ServerMessage> messages, string? conversationId,
-            CancellationToken cancellationToken = default)
-        {
-            if (messages == null) return Task.FromResult(0);
-            var totalChars = messages.SelectMany(m => m.Contents).Sum(p => p.Text?.Length ?? 0);
-            var estimated = (int)Math.Ceiling(totalChars / 4.0);
-            return Task.FromResult(estimated);
         }
 
         // TODO: Convert to ILLMClient (LLMRequest, LLMResponse) to add streaming support?
@@ -490,9 +541,14 @@ namespace SovereignWorkshop.Adapters.Adapters
                 ["temperature"] = p?.Temperature,
                 ["top_p"] = p?.TopP,
                 ["top_k"] = p?.TopK,
+                ["frequency_penalty"] = p?.FrequencyPenalty,
+                ["presence_penalty"] = p?.PresencePenalty,
+                ["thinking"] = p?.Thinking,
+                ["reasoning_effort"] = p?.ReasoningEffort,
                 ["max_tokens"] = p?.NumPredict ?? p?.MaxTokens,
                 ["stream"] = true, // streaming request
-                ["stop"] = p?.Stop
+                ["stop"] = p?.Stop,
+                ["seed"] = p?.Seed
             };
 
             // Prune nulls
@@ -515,14 +571,14 @@ namespace SovereignWorkshop.Adapters.Adapters
             }
 
             // Read SSE stream lines
-            using var stream = await resp.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            await using var stream = await resp.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
             using var reader = new StreamReader(stream);
 
             var accumulated = new System.Text.StringBuilder();
             // SSE frames: lines that start with "data: " contain JSON payloads. Final sentinel may be "[DONE]".
             while (!reader.EndOfStream && !cancellationToken.IsCancellationRequested)
             {
-                var line = await reader.ReadLineAsync().ConfigureAwait(false);
+                var line = await reader.ReadLineAsync(cancellationToken).ConfigureAwait(false);
                 if (line == null) break;
                 line = line.Trim();
                 if (string.IsNullOrEmpty(line)) continue;
@@ -597,6 +653,126 @@ namespace SovereignWorkshop.Adapters.Adapters
             // On finish, deliver assembled text
             var final = accumulated.ToString();
             await onComplete(final).ConfigureAwait(false);
+        }
+
+        // Simple heuristic token counter fallback
+        public Task<int> CountTokensForMessagesAsync(IEnumerable<ServerMessage> messages, string? conversationId,
+            CancellationToken cancellationToken = default)
+        {
+            if (messages == null) return Task.FromResult(0);
+            var totalChars = messages.SelectMany(m => m.Contents).Sum(p => p.Text?.Length ?? 0);
+            var estimated = (int)Math.Ceiling(totalChars / 4.0);
+            return Task.FromResult(estimated);
+        }
+
+        private static string StripMarkdownFences(string s)
+        {
+            if (string.IsNullOrWhiteSpace(s)) return s ?? string.Empty;
+            // remove ```json ... ``` or ``` ... ``` fences
+            var trimmed = s.Trim();
+            if ((trimmed.StartsWith("```json") || trimmed.StartsWith("```")) && trimmed.Contains("```"))
+            {
+                // find first newline after opening fence
+                var firstNewline = trimmed.IndexOf('\n');
+                if (firstNewline >= 0)
+                {
+                    // remove the opening fence line
+                    var withoutOpen = trimmed.Substring(firstNewline + 1);
+                    // remove trailing fence if present
+                    var closingFence = withoutOpen.LastIndexOf("```");
+                    if (closingFence >= 0)
+                    {
+                        return withoutOpen.Substring(0, closingFence).Trim();
+                    }
+
+                    return withoutOpen.Trim();
+                }
+            }
+
+            return trimmed;
+        }
+
+
+        // Helper to centralize extraction logic (handles string/object/array shapes)
+        private static string ExtractContentFromJsonElement(JsonElement contentElem)
+        {
+            if (contentElem.ValueKind == JsonValueKind.String)
+                return contentElem.GetString() ?? string.Empty;
+
+            if (contentElem.ValueKind == JsonValueKind.Object)
+            {
+                if (contentElem.TryGetProperty("text", out var textProp) && textProp.ValueKind == JsonValueKind.String)
+                    return textProp.GetString() ?? string.Empty;
+
+                if (contentElem.TryGetProperty("content", out var contentProp) &&
+                    contentProp.ValueKind == JsonValueKind.String)
+                    return contentProp.GetString() ?? string.Empty;
+
+                // Some OSS shapes use {"parts": [ ... ]} or nested "content" object
+                if (contentElem.TryGetProperty("parts", out var partsProp) &&
+                    partsProp.ValueKind == JsonValueKind.Array)
+                {
+                    var sbParts = new System.Text.StringBuilder();
+                    foreach (var p in partsProp.EnumerateArray())
+                    {
+                        if (p.ValueKind == JsonValueKind.String)
+                            sbParts.AppendLine(p.GetString() ?? string.Empty);
+                        else if (p.ValueKind == JsonValueKind.Object)
+                        {
+                            if (p.TryGetProperty("text", out var pt) && pt.ValueKind == JsonValueKind.String)
+                                sbParts.AppendLine(pt.GetString() ?? string.Empty);
+                            else if (p.TryGetProperty("content", out var pc) && pc.ValueKind == JsonValueKind.String)
+                                sbParts.AppendLine(pc.GetString() ?? string.Empty);
+                            else
+                                sbParts.AppendLine(p.GetRawText());
+                        }
+                        else
+                        {
+                            sbParts.AppendLine(p.GetRawText());
+                        }
+                    }
+
+                    return sbParts.ToString().Trim();
+                }
+
+                // Last resort: return raw JSON text of the object
+                return contentElem.GetRawText();
+            }
+
+            if (contentElem.ValueKind == JsonValueKind.Array)
+            {
+                var sb = new System.Text.StringBuilder();
+                foreach (var part in contentElem.EnumerateArray())
+                {
+                    if (part.ValueKind == JsonValueKind.String)
+                        sb.AppendLine(part.GetString() ?? string.Empty);
+                    else if (part.ValueKind == JsonValueKind.Object)
+                    {
+                        if (part.TryGetProperty("text", out var pText) && pText.ValueKind == JsonValueKind.String)
+                        {
+                            sb.AppendLine(pText.GetString() ?? string.Empty);
+                        }
+                        else if (part.TryGetProperty("content", out var pContent) &&
+                                 pContent.ValueKind == JsonValueKind.String)
+                        {
+                            sb.AppendLine(pContent.GetString() ?? string.Empty);
+                        }
+                        else
+                        {
+                            sb.AppendLine(part.GetRawText());
+                        }
+                    }
+                    else
+                    {
+                        sb.AppendLine(part.GetRawText());
+                    }
+                }
+
+                return sb.ToString().Trim();
+            }
+
+            // fallback: raw text
+            return contentElem.GetRawText();
         }
     }
 }
