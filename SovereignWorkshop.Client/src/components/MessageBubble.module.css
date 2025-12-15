@@ -97,3 +97,34 @@
     background: rgba(255,255,255,0.55);
     animation: pulse 1s infinite ease-in-out;
 }
+
+.thinkWrapper {
+    border-radius: 6px;
+    background: rgba(255,255,255,0.03); /* subtle lighter tint on dark bg */
+    padding: 6px;
+    box-shadow: 0 4px 10px rgba(0,0,0,0.35);
+    border: 1px solid rgba(255,255,255,0.03);
+}
+
+.thinkToggle {
+    background: transparent;
+    border: none;
+    color: #cbd5e1;
+    cursor: pointer;
+    font-weight: 600;
+    margin-bottom: 6px;
+    padding: 4px 6px;
+    border-radius: 4px;
+}
+
+.thinkToggle:hover {
+    background: rgba(255,255,255,0.02);
+}
+
+.thinkContent {
+    margin-top: 4px;
+    padding: 6px;
+    background: rgba(0,0,0,0.25);
+    border-radius: 4px;
+    color: #e6eef8;
+}
