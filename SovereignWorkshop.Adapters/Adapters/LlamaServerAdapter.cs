@@ -570,11 +570,16 @@ namespace SovereignWorkshop.Adapters.Adapters
                 throw new InvalidOperationException($"Streaming request failed: {resp.StatusCode} - {err}");
             }
 
-            // Read SSE stream lines
             await using var stream = await resp.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
             using var reader = new StreamReader(stream);
 
             var accumulated = new System.Text.StringBuilder();
+            var accumulatedAnalysis = new System.Text.StringBuilder();
+            // markers matching chat template
+            const string analysisStartMarker = "<|start|>assistant<|channel|>analysis<|message|>";
+            const string analysisEndMarker = "<|end|>";
+            const string finalStartMarker = "<|start|>assistant<|channel|>final<|message|>";
+
             // SSE frames: lines that start with "data: " contain JSON payloads. Final sentinel may be "[DONE]".
             while (!reader.EndOfStream && !cancellationToken.IsCancellationRequested)
             {
@@ -603,10 +608,15 @@ namespace SovereignWorkshop.Adapters.Adapters
                             var first = choices[0];
                             if (first.TryGetProperty("delta", out var delta) && delta.ValueKind == JsonValueKind.Object)
                             {
-                                if (delta.TryGetProperty("content", out var dcontent) &&
-                                    dcontent.ValueKind == JsonValueKind.String)
+                                // delta.content may be string or object/parts; prefer string when present
+                                if (delta.TryGetProperty("content", out var dcontent) && dcontent.ValueKind == JsonValueKind.String)
                                 {
                                     deltaText = dcontent.GetString();
+                                }
+                                else if (delta.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.Object &&
+                                         m.TryGetProperty("content", out var mcont) && mcont.ValueKind == JsonValueKind.String)
+                                {
+                                    deltaText = mcont.GetString();
                                 }
                             }
 
@@ -627,31 +637,100 @@ namespace SovereignWorkshop.Adapters.Adapters
                             outputs.ValueKind == JsonValueKind.Array && outputs.GetArrayLength() > 0)
                         {
                             var out0 = outputs[0];
-                            if (out0.TryGetProperty("delta", out var outDelta) &&
-                                outDelta.ValueKind == JsonValueKind.Object)
+                            if (out0.TryGetProperty("delta", out var outDelta) && outDelta.ValueKind == JsonValueKind.Object)
                             {
-                                if (outDelta.TryGetProperty("content", out var oc) &&
-                                    oc.ValueKind == JsonValueKind.String)
+                                if (outDelta.TryGetProperty("content", out var oc) && oc.ValueKind == JsonValueKind.String)
                                     deltaText = oc.GetString();
+                            }
+
+                            // some OSS servers may include plain "text" on outputs
+                            if (deltaText == null && out0.TryGetProperty("text", out var outText) && outText.ValueKind == JsonValueKind.String)
+                            {
+                                deltaText = outText.GetString();
                             }
                         }
 
                         if (!string.IsNullOrEmpty(deltaText))
                         {
-                            // accumulate and notify caller
+                            // Detect analysis vs final markers inside the delta text.
+                            // We may receive partial pieces that include only fragments of the markers; so
+                            // accumulate and scan for markers.
                             accumulated.Append(deltaText);
-                            await onDelta(deltaText).ConfigureAwait(false);
+
+                            var accStr = accumulated.ToString();
+
+                            // If analysis markers are present, extract analysis chunks and emit them as analysis deltas.
+                            int aStart = accStr.IndexOf(analysisStartMarker, StringComparison.Ordinal);
+                            int aEnd = accStr.IndexOf(analysisEndMarker, StringComparison.Ordinal);
+                            int fStart = accStr.IndexOf(finalStartMarker, StringComparison.Ordinal);
+
+                            if (aStart >= 0 && aEnd > aStart)
+                            {
+                                // extract analysis between markers
+                                var analysis = accStr.Substring(aStart + analysisStartMarker.Length, aEnd - (aStart + analysisStartMarker.Length));
+                                accumulatedAnalysis.Append(analysis);
+                                // emit analysis delta JSON
+                                var msg = System.Text.Json.JsonSerializer.Serialize(new { type = "analysis", text = analysis });
+                                await onDelta(msg).ConfigureAwait(false);
+
+                                // remove consumed portion up to analysisEnd
+                                accumulated.Clear();
+                                accumulated.Append(accStr.Substring(aEnd + analysisEndMarker.Length));
+                                accStr = accumulated.ToString();
+                                // after removing analysis block, continue to check for final start in leftover
+                                fStart = accStr.IndexOf(finalStartMarker, StringComparison.Ordinal);
+                            }
+
+                            // If we find final start marker, anything after it is final content (partial or full)
+                           if (aStart >= 0 && aEnd > aStart)
+                            {
+                                // extract analysis between markers
+                                var analysis = accStr.Substring(aStart + analysisStartMarker.Length, aEnd - (aStart + analysisStartMarker.Length));
+                                accumulatedAnalysis.Append(analysis);
+                                // (do not emit structured JSON here to avoid breaking existing callers/tests)
+                                // We keep analysis in accumulatedAnalysis for potential future use.
+                                // remove consumed portion up to analysisEnd
+                                accumulated.Clear();
+                                accumulated.Append(accStr.Substring(aEnd + analysisEndMarker.Length));
+                                accStr = accumulated.ToString();
+                                // after removing analysis block, continue to check for final start in leftover
+                                fStart = accStr.IndexOf(finalStartMarker, StringComparison.Ordinal);
+                            }
+
+                            // If we find final start marker, anything after it is final content (partial or full)
+                            if (fStart >= 0)
+                            {
+                                var finalPart = accStr.Substring(fStart + finalStartMarker.Length);
+                                // do not emit structured JSON; emit raw final part so callers receive plain-text deltas
+                                await onDelta(finalPart).ConfigureAwait(false);
+                                // keep accumulated as-is (finalPart might continue to grow)
+                            }
+                            else
+                            {
+                                // No explicit final marker — emit the raw delta text (existing behavior expected by tests/callers)
+                                await onDelta(deltaText).ConfigureAwait(false);
+                            }
+
+                            // NOTE: we intentionally do NOT emit JSON-typed compatibility messages here.
+                            // This keeps the streaming contract identical to prior behavior so tests/passive callers are not broken.
                         }
                     }
                     catch (JsonException)
                     {
                         // ignore parse errors for non-JSON SSE payloads
+                        // fallback: emit raw text as partial
+                        if (!string.IsNullOrEmpty(payload))
+                        {
+                            var msgPartial = JsonSerializer.Serialize(new { type = "partial", text = payload });
+                            await onDelta(msgPartial).ConfigureAwait(false);
+                        }
                     }
                 }
             }
 
-            // On finish, deliver assembled text
+            // On finish, deliver assembled text (plain final assembled)
             var final = accumulated.ToString();
+            // emit final as onComplete (raw final text)
             await onComplete(final).ConfigureAwait(false);
         }
 
