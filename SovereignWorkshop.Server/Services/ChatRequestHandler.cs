@@ -187,11 +187,40 @@ namespace SovereignWorkshop.Server.Services
                 .Select(a => a.Description!.Trim())
                 .ToList();
 
+            // Debug logging: show whether descriptions are available in-memory and in DB
+            _logger.LogDebug(
+                "Attachment descriptions: inlineCount={InlineCount}, persistedCount={PersistedCount} for session {SessionId}",
+                inlineAttachmentDescriptions.Count, persistedAttachmentDescriptions.Count, sessionDataDto.Id);
+            if (inlineAttachmentDescriptions.Any())
+            {
+                _logger.LogDebug("Inline attachment description sample (first): {Sample}",
+                    inlineAttachmentDescriptions.First()
+                        .Substring(0, Math.Min(200, inlineAttachmentDescriptions.First().Length)));
+            }
+
+            if (persistedAttachmentDescriptions.Any())
+            {
+                _logger.LogDebug("Persisted attachment description sample (first): {Sample}",
+                    persistedAttachmentDescriptions.First()
+                        .Substring(0, Math.Min(200, persistedAttachmentDescriptions.First().Length)));
+            }
+            
             var combinedAttachmentDescriptions = inlineAttachmentDescriptions
                 .Concat(persistedAttachmentDescriptions)
                 .Where(d => !string.IsNullOrWhiteSpace(d))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
+
+            // Debug: show combined list stats
+            _logger.LogDebug(
+                "Combined attachment descriptions count after dedupe: {CombinedCount} for session {SessionId}",
+                combinedAttachmentDescriptions.Count, sessionDataDto.Id);
+            if (combinedAttachmentDescriptions.Any())
+            {
+                _logger.LogDebug("Combined attachment description sample (first): {Sample}",
+                    combinedAttachmentDescriptions.First()
+                        .Substring(0, Math.Min(200, combinedAttachmentDescriptions.First().Length)));
+            }
             
             // The contextSynthesizer needs to know the sessionId and all linked collection names.
             // Retrieve linked collections from DB.
@@ -533,29 +562,36 @@ namespace SovereignWorkshop.Server.Services
                                         sessionDataDto.Messages.Remove(msg);
                                     }
 
-                                                                         _logger.LogInformation(
-                                                                            "ContextWeaver callback: Persisted and removed {Count} messages from active session history for session {SessionId}.",
-                                                                            archivedMessages.Count, sessionDataDto.Id);
-                                    
-                                                                        // Also trigger the session summarizer for short-term memory
-                                                                        if (_librarianClient != null)
-                                                                        {
-                                                                            var (sessionSummary, _) = await _sessionSummarizer.SummarizeBatchAsync(archivedMessages, sessionDataDto.Id.ToString(), ct);
-                                                                            if (!string.IsNullOrWhiteSpace(sessionSummary))
-                                                                            {
-                                                                                _logger.LogInformation("Generated short-term session summary for session {SessionId}, length {Length}. Sending to Librarian.", sessionDataDto.Id, sessionSummary.Length);
-                                                                                var intakeRequest = new SessionSummaryIntakeRequest(sessionDataDto.Id.ToString(), sessionSummary);
-                                                                                await _librarianClient.IntakeSessionSummaryAsync(intakeRequest, ct);
-                                                                            }
-                                                                        }
-                                                                    }
-                                                                    catch (Exception ex)
-                                                                    {
-                                                                        _logger.LogError(ex, "Failed to persist archived messages for session {SessionId}.", sessionDataDto.Id);
-                                                                    }
-                                    
-                                                                    return;
-                                                                },                            targetTokenBudget: 10_000,
+                                    _logger.LogInformation(
+                                        "ContextWeaver callback: Persisted and removed {Count} messages from active session history for session {SessionId}.",
+                                        archivedMessages.Count, sessionDataDto.Id);
+
+                                    // Also trigger the session summarizer for short-term memory
+                                    if (_librarianClient != null)
+                                    {
+                                        var (sessionSummary, _) =
+                                            await _sessionSummarizer.SummarizeBatchAsync(archivedMessages,
+                                                sessionDataDto.Id.ToString(), ct);
+                                        if (!string.IsNullOrWhiteSpace(sessionSummary))
+                                        {
+                                            _logger.LogInformation(
+                                                "Generated short-term session summary for session {SessionId}, length {Length}. Sending to Librarian.",
+                                                sessionDataDto.Id, sessionSummary.Length);
+                                            var intakeRequest =
+                                                new SessionSummaryIntakeRequest(sessionDataDto.Id.ToString(),
+                                                    sessionSummary);
+                                            await _librarianClient.IntakeSessionSummaryAsync(intakeRequest, ct);
+                                        }
+                                    }
+                                }
+                                catch (Exception ex)
+                                {
+                                    _logger.LogError(ex, "Failed to persist archived messages for session {SessionId}.",
+                                        sessionDataDto.Id);
+                                }
+
+                                return;
+                            }, targetTokenBudget: 10_000,
                             ct).ConfigureAwait(false);
                     }
                 }

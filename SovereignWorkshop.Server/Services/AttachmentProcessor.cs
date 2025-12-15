@@ -108,8 +108,11 @@ public class AttachmentProcessor : IAttachmentProcessor
                     {
                         // Save the remote URL (Illuminator-hosted) if different from local relative path
                         attachmentEntity.RemoteUrl = fileUrl;
+                        // Persist the description returned by the Illuminator service
+                        attachmentEntity.Description = description;
                         await _db.SaveChangesAsync(ct).ConfigureAwait(false);
-                        _logger.LogInformation("Attachment {AttachmentId} description updated: {Description}", metadata.Id, description);
+                        _logger.LogInformation("Attachment {AttachmentId} description updated: {Description}",
+                            metadata.Id, description);
                     }
                     else
                     {
