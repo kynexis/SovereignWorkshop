@@ -16,6 +16,8 @@ using SovereignWorkshop.Server.Hubs;
 using SovereignWorkshop.Server.Repositories;
 using SovereignWorkshop.Server.Services;
 using SovereignWorkshop.Core.Configuration;
+using SovereignWorkshop.Server.Configuration;
+
 // Add this using directive
 
 namespace SovereignWorkshop.Tests.Factories;
@@ -30,12 +32,13 @@ public class ChatHandlerFactory
         Mock<IContextSynthesizer>? synthMock = null,
         Mock<IContextWeaver>? weaverMock = null,
         Mock<IAttachmentProcessor>? attachmentProcessorMock = null,
-        Mock<IMcpService>? mcpServiceMock = null, // Added
+        Mock<IMcpService>? mcpServiceMock = null,
         Mock<ToolRegistryService>? toolRegistryMock = null,
-        Mock<ISessionSummarizer>? sessionSummarizerMock = null, // Added
+        Mock<ISessionSummarizer>? sessionSummarizerMock = null,
         IAttachmentStore? attachmentStore = null,
         ApplicationDbContext? db = null,
-        Microsoft.Extensions.Logging.ILogger<ChatRequestHandler>? logger = null
+        Microsoft.Extensions.Logging.ILogger<ChatRequestHandler>? logger = null,
+        LlmSettings? llmSettings = null
         )
     {
         var llm = llmMock?.Object ?? SharedMocks.CreateLlmClientMock().Object;
@@ -74,7 +77,8 @@ public class ChatHandlerFactory
             attachmentProcessor,
             mcpService,
             toolRegistry,
-            sessionSummarizer // Added
+            sessionSummarizer,
+            llmSettings ?? new LlmSettings()
         );
     }
 }
