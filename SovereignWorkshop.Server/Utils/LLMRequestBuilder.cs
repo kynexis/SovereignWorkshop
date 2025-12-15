@@ -16,7 +16,8 @@ public static class LLMRequestBuilder
         IEnumerable<ServerMessage> sessionMessages,
         string? injectedContext = null,
         string? toolsXml = null, // Added
-        ModelSettings? overrides = null)
+        ModelSettings? overrides = null,
+        bool useDeveloperRole = false)
     {
         // Build ModelSettings from client DTO
         var derivedSettings = overrides ?? BuildModelSettingsFromClientDto(incomingClient);
@@ -44,8 +45,8 @@ public static class LLMRequestBuilder
         {
             llm.History.Add(new LLMMessage
             {
-                // Use 'developer' role for this model's system-style instructions (gpt-oss expects developer)
-                Role = MessageMapper.ToLlmRole("developer"),
+                // Role selection is configurable: use "developer" when useDeveloperRole==true, otherwise "system"
+                Role = MessageMapper.ToLlmRole(useDeveloperRole ? "developer" : "system"),
                 Content = systemPrompt.ToString()
             });
         }

@@ -62,6 +62,7 @@ namespace SovereignWorkshop.Server.Services
         private readonly IMcpService _mcpService;
         private readonly ToolRegistryService _toolRegistryService;
         private readonly ISessionSummarizer _sessionSummarizer;
+        private readonly LlmSettings _llmSettings;
         private static readonly Regex ToolCallRegex = new(@"<tool_code>(.*?)</tool_code>", RegexOptions.Singleline | RegexOptions.Compiled);
 
 
@@ -73,7 +74,8 @@ namespace SovereignWorkshop.Server.Services
             IAttachmentProcessor attachmentProcessor,
             IMcpService mcpService,
             ToolRegistryService toolRegistryService,
-            ISessionSummarizer sessionSummarizer)
+            ISessionSummarizer sessionSummarizer,
+            LlmSettings llmSettings)
         {
             _chatClient = chatClient;
             _logger = logger;
@@ -92,6 +94,7 @@ namespace SovereignWorkshop.Server.Services
             _mcpService = mcpService;
             _toolRegistryService = toolRegistryService;
             _sessionSummarizer = sessionSummarizer;
+            _llmSettings = llmSettings;
         }
 
         /// <summary>
@@ -388,7 +391,9 @@ namespace SovereignWorkshop.Server.Services
                 clientDto with { systemInstructions = effectiveSystemInstruction },
                 sessionDataDto.Messages,
                 processedContext,
-                toolsXml);
+                toolsXml,
+                null,
+                useDeveloperRole: _llmSettings?.UseDeveloperRole ?? false);
 
             while (turn < maxTurns)
             {

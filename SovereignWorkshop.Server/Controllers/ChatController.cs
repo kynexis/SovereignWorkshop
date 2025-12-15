@@ -3,6 +3,7 @@ using Microsoft.AspNetCore.SignalR;
 using SovereignWorkshop.Adapters.Converters;
 using SovereignWorkshop.Core.Models.Chat;
 using SovereignWorkshop.Core.Models.Domain;
+using SovereignWorkshop.Server.Configuration;
 using SovereignWorkshop.Server.Hubs;
 using SovereignWorkshop.Server.Repositories;
 
@@ -14,11 +15,13 @@ public class ChatController : ControllerBase
 {
     private readonly IMessageRepository _messageRepository;
     private readonly IHubContext<ChatHub> _hubContext;
+    private readonly LlmSettings _llmSettings;
 
     public ChatController(IMessageRepository messageRepository, IHubContext<ChatHub> hubContext)
     {
         _messageRepository = messageRepository;
         _hubContext = hubContext;
+        _llmSettings = new LlmSettings();
     }
 
     public record InjectContextRequest(string SessionId, string Content, string FileName);
@@ -40,8 +43,7 @@ public class ChatController : ControllerBase
         {
             Id = Guid.NewGuid(),
             SessionId = sessionIdGuid,
-            // Using "Developer" role to signify manually provided context from the IDE. 
-            SemanticRole = "Developer", 
+            SemanticRole = _llmSettings.UseDeveloperRole ? "Developer" : "System", 
             Contents = new List<ServerMessageContentPart>
             {
                 new()
