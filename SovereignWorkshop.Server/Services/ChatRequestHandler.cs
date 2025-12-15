@@ -467,8 +467,58 @@ namespace SovereignWorkshop.Server.Services
                 }
                 else
                 {
-                    // No tool call, this is the final answer
-                    assistantDto = CreateAssistantDto(sessionDataDto.Id, llmResponse.Content, sessionDataDto.CurrentGhostIdentity);
+                    // No tool call, this is the final answer.
+                    // Detect analysis/final markers emitted by gpt-oss-style templates and split if present.
+                    var content = llmResponse.Content ?? string.Empty;
+                    const string analysisStart = "<|start|>assistant<|channel|>analysis<|message|>";
+                    const string analysisEnd = "<|end|>";
+                    const string finalStart = "<|start|>assistant<|channel|>final<|message|>";
+
+                    var aStart = content.IndexOf(analysisStart, StringComparison.Ordinal);
+                    var aEnd = aStart >= 0 ? content.IndexOf(analysisEnd, aStart + analysisStart.Length, StringComparison.Ordinal) : -1;
+                    var fStart = content.IndexOf(finalStart, StringComparison.Ordinal);
+
+                    if (aStart >= 0 && aEnd > aStart && fStart >= 0)
+                    {
+                        // Extract analysis and final pieces
+                        var analysisText = content.Substring(aStart + analysisStart.Length, aEnd - (aStart + analysisStart.Length)).Trim();
+                        var finalText = content.Substring(fStart + finalStart.Length).Trim();
+
+                        // 1) Broadcast a transient diagnostics message for analysis (visible in UI when developer/diagnostics enabled).
+                        var analysisMsg = new ServerMessage
+                        {
+                            Id = Guid.NewGuid(),
+                            SessionId = sessionDataDto.Id,
+                            SemanticRole = "diagnostics",
+                            Contents = new List<ServerMessageContentPart> { new(analysisText) },
+                            GhostIdentity = sessionDataDto.CurrentGhostIdentity,
+                            CreatedUtc = DateTime.UtcNow,
+                            ClientMessageId = null,
+                            IsForModel = false, // do not include in future model history
+                            IsTransient = true,
+                            DoNotSummarize = true
+                        };
+
+                        // enqueue persistence (will skip due to IsTransient/doNotPersist) and broadcast immediately
+                        sessionDataDto.Messages.Add(analysisMsg);
+                        await EnqueuePersistMessageAsync(sessionDataDto.Id, analysisMsg).ConfigureAwait(false);
+                        try
+                        {
+                            await _hub.Clients.All.SendAsync("MessageAdded", analysisMsg, sessionDataDto.Id.ToString(), analysisMsg.ClientMessageId, ct).ConfigureAwait(false);
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.LogDebug(ex, "Failed to broadcast analysis transient message.");
+                        }
+
+                        // 2) Use finalText for the persisted assistant message (no markers)
+                        assistantDto = CreateAssistantDto(sessionDataDto.Id, finalText, sessionDataDto.CurrentGhostIdentity);
+                    }
+                    else
+                    {
+                        // No markers found or malformed -> fallback: store full content as assistant text
+                        assistantDto = CreateAssistantDto(sessionDataDto.Id, content, sessionDataDto.CurrentGhostIdentity);
+                    }
                     break; // Exit loop
                 }
             }
