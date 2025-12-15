@@ -5,6 +5,7 @@ import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
 import styles from './MessageBubble.module.css'
 import { ThinkBubble } from './ThinkBubble'
+import { useChatStore } from '../store/chatStore'
 
 export const MessageBubble: React.FC<{ msg: UiMessage }> = ({ msg }) => {
     const isUser = msg.role === 'user'
@@ -14,6 +15,14 @@ export const MessageBubble: React.FC<{ msg: UiMessage }> = ({ msg }) => {
     const isDiagnostics = msg.role === 'diagnostics'
     const isNotification = msg.role === 'notification'
     const isTool = msg.role === 'tool'
+
+    // New: read analysis buffer for this message (keyed by raw.clientMessageId)
+    const analysisMap = useChatStore(state => state.analysisByClientId)
+    const clientMsgId = (msg.raw && (msg.raw as any).clientMessageId) ?? null
+    const analysisText = clientMsgId ? (analysisMap[clientMsgId] ?? '') : ''
+
+
+
 
     // Determine thinking state:
     // - explicit placeholder messages use an id prefix "thinking-" (kept by client when streaming)
@@ -54,12 +63,6 @@ export const MessageBubble: React.FC<{ msg: UiMessage }> = ({ msg }) => {
             </div>
 
             <div style={{ marginTop: 8, whiteSpace: 'pre-wrap', lineHeight: 1.45 }}>
-                {/*
-                    New behavior:
-                    - If msg.text contains an embedded analysis block (analysis tags), render it in ThinkBubble
-                      and render the final assistant content in the main markdown area.
-                    - Otherwise render as before.
-                */}
                 {(() => {
                     const rawText = msg.text ?? ''
                     // pattern markers used by the model template
@@ -74,21 +77,33 @@ export const MessageBubble: React.FC<{ msg: UiMessage }> = ({ msg }) => {
                     if (aStartIdx >= 0 && aEndIdx > aStartIdx && fStartIdx >= 0) {
                         const analysisContent = rawText.substring(aStartIdx + analysisStart.length, aEndIdx).trim()
                         const finalContent = rawText.substring(fStartIdx + finalStart.length).trim()
+                        // prefer live streaming analysis if available (do not auto-open)
+                        const liveAnalysis = analysisText || analysisContent
                         return (
                             <>
-                                <ThinkBubble text={analysisContent} />
+                                <ThinkBubble text={liveAnalysis} isStreaming={!!analysisText} />
                                 {renderMarkdownOrPre(finalContent)}
                             </>
                         )
                     }
 
-                    // legacy: sometimes responses contain only analysis or only final; handle both gracefully
                     if (aStartIdx >= 0 && aEndIdx > aStartIdx && fStartIdx === -1) {
                         const analysisContent = rawText.substring(aStartIdx + analysisStart.length, aEndIdx).trim()
+                        const liveAnalysis = analysisText || analysisContent
                         return (
                             <>
-                                <ThinkBubble text={analysisContent} />
+                                <ThinkBubble text={liveAnalysis} isStreaming={!!analysisText} />
                                 {renderMarkdownOrPre('')}
+                            </>
+                        )
+                    }
+
+                    // No embedded analysis: if we have live analysis buffer, show it above the main text
+                    if (analysisText) {
+                        return (
+                            <>
+                                <ThinkBubble text={analysisText} isStreaming={true} />
+                                {renderMarkdownOrPre(rawText)}
                             </>
                         )
                     }
@@ -99,7 +114,7 @@ export const MessageBubble: React.FC<{ msg: UiMessage }> = ({ msg }) => {
             </div>
         </div>
     )
-    
+
     // local helper to avoid duplicating markdown rendering logic
     function renderMarkdownOrPre(content: string | null) {
         let contentStr = ''

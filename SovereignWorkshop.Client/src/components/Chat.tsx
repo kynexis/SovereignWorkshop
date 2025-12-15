@@ -108,6 +108,21 @@ export default function Chat() {
                     const store = useChatStore.getState();
                     if (!store.currentSessionId) return;
                     if (sessionId !== store.currentSessionId) return;
+
+                    // hub.ts may forward structured analysis envelope as a JSON string:
+                    // JSON.stringify({ kind: 'analysis', text: '...' })
+                    // Try to parse that and route to analysis buffer; otherwise treat as final/partial text.
+                    try {
+                        const parsed = JSON.parse(delta);
+                        if (parsed && parsed.kind === 'analysis' && typeof parsed.text === 'string') {
+                            store.appendAnalysisPartial(clientMessageId, parsed.text);
+                            return;
+                        }
+                    } catch {
+                        // not JSON => fall through to plain-text handling
+                    }
+
+                    // Default: append plain-text streaming chunk to the message final buffer
                     store.updateMessagePartial(clientMessageId, delta);
                 }
 

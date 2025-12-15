@@ -47,11 +47,33 @@ export async function startHub(
     conn.on('MessageReceived', onMessageReceived)
     conn.on('MessageUpdated', onMessageUpdated)
     conn.on('MessageDeleted', onMessageDeleted)
+    
+    // Partial streaming updates (delta chunks)
     // Partial streaming updates (delta chunks)
     if (onMessagePartial) {
         conn.on('MessagePartial', (sessionId: string, clientMessageId: string | null, delta: string) => {
             try {
-                onMessagePartial(sessionId, clientMessageId, delta)
+                // Try to parse structured JSON delta (newer models may emit {"type":"analysis"|"final"|"partial","text":"..."})
+                let parsed: any = null;
+                try {
+                    parsed = JSON.parse(delta);
+                } catch {
+                    parsed = null;
+                }
+
+                if (parsed && typeof parsed === 'object' && typeof parsed.type === 'string' && typeof parsed.text === 'string') {
+                    // Route structured delta: for "analysis" deliver analysis text, otherwise treat as partial/final text
+                    if (parsed.type === 'analysis') {
+                        // deliver analysis text as delta (handler should decide what to do)
+                        onMessagePartial(sessionId, clientMessageId, JSON.stringify({ kind: 'analysis', text: parsed.text }));
+                    } else {
+                        // final / partial -> deliver plain text as before
+                        onMessagePartial(sessionId, clientMessageId, parsed.text);
+                    }
+                } else {
+                    // Plain-text delta (legacy)
+                    onMessagePartial(sessionId, clientMessageId, delta)
+                }
             } catch (err) {
                 console.warn('onMessagePartial handler threw', err)
             }

@@ -12,6 +12,8 @@ export type ChatState = {
     isSending: boolean
     lastActivityTime: number
     codexContent: string | null
+    // New: maps to hold streaming analysis text (keyed by clientMessageId)
+    analysisByClientId: Record<string, string>
 }
 
 const initialState: ChatState = {
@@ -23,6 +25,7 @@ const initialState: ChatState = {
     isSending: false,
     lastActivityTime: 0,
     codexContent: null,
+    analysisByClientId: {}
 }
 
 export type ChatActions = {
@@ -40,6 +43,8 @@ export type ChatActions = {
     resetSession: () => void
     updateMessage: (messageId: string, newText: string) => void
     updateMessagePartial: (clientMessageId: string | null, delta: string) => void
+    appendAnalysisPartial: (clientMessageId: string | null, delta: string) => void
+    clearAnalysis: (clientMessageId: string | null) => void
     updateMessageByClientMessageId: (clientMessageId: string, newId: string, newText: string, rawDto: MessageDto) => void
     removeMessage: (messageId: string) => void
     createAndSaveSessionFromCurrent: (name: string) => Promise<string | null>
@@ -69,6 +74,8 @@ function findInsertIndex(sorted: { createdAtNum: number }[], targetNum: number):
 
 export const useChatStore = create<ChatStore>((set, get) => ({
     ...initialState,
+    analysisByClientId: {},
+
     // Update session-level system instructions on the server, and update local session DTO if needed.
     updateSessionSystemInstructions: async (sessionId: string, systemInstructions: string | null) => {
         try {
@@ -160,9 +167,25 @@ export const useChatStore = create<ChatStore>((set, get) => ({
             updated.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
             return { messages: updated }
         }),
-    
-    // Append partial streaming text to the message identified by clientMessageId.
-    // If the message does not exist yet, this is a no-op (the placeholder should be created by server broadcast).
+
+    // Append analysis partials into dedicated map (does not alter main message text)
+    appendAnalysisPartial: (clientMessageId: string | null, delta: string) =>
+        set((state) => {
+            if (!clientMessageId) return { analysisByClientId: state.analysisByClientId }
+            const copy = { ...(state.analysisByClientId || {}) }
+            copy[clientMessageId] = (copy[clientMessageId] ?? '') + (delta ?? '')
+            return { analysisByClientId: copy }
+        }),
+
+    // Clear analysis buffer when stream completes or message finalized
+    clearAnalysis: (clientMessageId: string | null) =>
+        set((state) => {
+            if (!clientMessageId) return { analysisByClientId: state.analysisByClientId }
+            const copy = { ...(state.analysisByClientId || {}) }
+            delete copy[clientMessageId]
+            return { analysisByClientId: copy }
+        }),
+
     // Append partial streaming text to the message identified by clientMessageId.
     // If the message does not exist yet, this is a no-op (the placeholder should be created by server broadcast).
     updateMessagePartial: (clientMessageId: string | null, delta: string) =>
