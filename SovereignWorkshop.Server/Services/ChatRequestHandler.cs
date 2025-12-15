@@ -352,7 +352,8 @@ namespace SovereignWorkshop.Server.Services
                     {
                         Id = Guid.NewGuid(),
                         SessionId = sessionDataDto.Id,
-                        SemanticRole = "System",
+                        // Inject as Developer to match model template expectations
+                        SemanticRole = "Developer",
                         Contents = new List<ServerMessageContentPart> { new(processedContext) },
                         GhostIdentity = sessionDataDto.CurrentGhostIdentity,
                         CreatedUtc = DateTime.UtcNow,

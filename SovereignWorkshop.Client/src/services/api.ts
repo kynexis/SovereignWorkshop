@@ -46,7 +46,10 @@ export async function buildCreateMessageRequest(
         })
     }
 
-    const role = semanticRole.toLowerCase();
+    // normalize role: if UI used "system" treat it as "developer" for models that expect developer role
+    const normalizedRole = semanticRole && semanticRole.toLowerCase() === 'system' ? 'developer' : semanticRole
+
+    const role = normalizedRole.toLowerCase();
 
     // Gather settings from stores
     const s = useSettingsStore.getState();
@@ -84,7 +87,7 @@ export async function buildCreateMessageRequest(
 
     return {
         contents,
-        semanticRole,
+        semanticRole: normalizedRole,
         ghostIdentity: s.currentGhostIdentity,
         systemInstructions: s.systemInstructions,
         isForModel: role === 'user' || role === 'assistant' || role === 'system' || role ==='developer' || role === 'tool',

@@ -129,7 +129,7 @@ export default function Chat() {
         const { settingsLoaded } = useSettingsStore.getState();
 
         if (!settingsLoaded) {
-            addUiMessage({ id: newId(), role: 'system', text: "Settings are still loading, please wait...", createdAt: new Date().toISOString(), doNotSummarize: true, isTransient: true });
+            addUiMessage({ id: newId(), role: 'diagnostics', text: "Settings are still loading, please wait...", createdAt: new Date().toISOString(), doNotSummarize: true, isTransient: true });
             return;
         }
 

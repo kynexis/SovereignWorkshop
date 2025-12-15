@@ -44,7 +44,8 @@ public static class LLMRequestBuilder
         {
             llm.History.Add(new LLMMessage
             {
-                Role = MessageMapper.ToLlmRole("system"),
+                // Use 'developer' role for this model's system-style instructions (gpt-oss expects developer)
+                Role = MessageMapper.ToLlmRole("developer"),
                 Content = systemPrompt.ToString()
             });
         }
