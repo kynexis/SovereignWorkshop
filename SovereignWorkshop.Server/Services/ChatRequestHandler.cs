@@ -646,7 +646,7 @@ namespace SovereignWorkshop.Server.Services
                                 }
 
                                 return;
-                            }, targetTokenBudget: 10_000,
+                            }, targetTokenBudget: 30_000,
                             ct).ConfigureAwait(false);
                     }
                 }
