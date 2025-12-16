@@ -78,18 +78,30 @@ public class AttachmentProcessor : IAttachmentProcessor
                             throw new FileNotFoundException("Attachment file not found", localFullPath);
                         }
 
-                        _logger.LogDebug("Uploading local file to Illuminator. Local path: {LocalFullPath}",
+                        _logger.LogDebug("Preparing local file for Illuminator. Local path: {LocalFullPath}",
                             localFullPath);
 
-                        fileUrl = await _illuminatorClient.UploadAttachmentAsync(localFullPath, ct);
+                        // Prefer obtaining a local file URI via the Illuminator client helper so the client
+                        // can validate/normalize the value. If that fails (e.g. Illuminator not co-located),
+                        // fall back to uploading the file to the Illuminator service.
+                        fileUrl = await _illuminatorClient.GetLocalFileUriAsync(localFullPath, ct).ConfigureAwait(false);
                         if (!string.IsNullOrWhiteSpace(fileUrl))
                         {
-                            _logger.LogInformation("Attachment uploaded to Illuminator at {FileUrl} for session {SessionId}.", fileUrl, sessionId);
+                            _logger.LogInformation("Using local file URI for Illuminator describe: {FileUrl}", fileUrl);
                         }
                         else
                         {
-                            _logger.LogError("Illuminator upload returned no file URL for attachment {AttachmentId}. Aborting processing.", metadata.Id);
-                            throw new InvalidOperationException("Illuminator upload did not return a fileUrl.");
+                            _logger.LogDebug("GetLocalFileUriAsync returned null; falling back to UploadAttachmentAsync for {LocalFullPath}", localFullPath);
+                            fileUrl = await _illuminatorClient.UploadAttachmentAsync(localFullPath, ct).ConfigureAwait(false);
+                            if (!string.IsNullOrWhiteSpace(fileUrl))
+                            {
+                                _logger.LogInformation("Uploaded file to Illuminator and received URL: {FileUrl}", fileUrl);
+                            }
+                            else
+                            {
+                                _logger.LogError("Both local URI resolution and upload to Illuminator failed for local file {LocalFullPath}", localFullPath);
+                                throw new InvalidOperationException("Failed to resolve or upload attachment for Illuminator processing.");
+                            }
                         }
                     }
                     catch (Exception exUpload)

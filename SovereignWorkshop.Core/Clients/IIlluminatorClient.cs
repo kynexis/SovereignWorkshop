@@ -16,4 +16,11 @@ public interface IIlluminatorClient
     /// Uploads a file (stream) to the Illuminator service and returns the public file URL on success.
     /// </summary>
     Task<string?> UploadAttachmentAsync(string localFilePath, CancellationToken ct = default);
+    
+    /// <summary>
+    /// When the Illuminator runs on the same host, return a validated local file URI that can be passed
+    /// to DescribeUrlAsync. This keeps UploadAttachmentAsync available for remote-hosted scenarios.
+    /// Returns a file:// absolute URI on success, null on failure.
+    /// </summary>
+    Task<string?> GetLocalFileUriAsync(string localFilePath, CancellationToken ct = default);
 }

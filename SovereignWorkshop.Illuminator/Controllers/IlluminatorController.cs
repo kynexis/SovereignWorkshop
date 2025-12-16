@@ -31,9 +31,20 @@ public class IlluminatorController : ControllerBase
     [HttpPost("describe")]
     public async Task<IActionResult> Post([FromBody] DescribeRequest request)
     {
-        if (request?.FileUrl == null || !Uri.TryCreate(request.FileUrl, UriKind.Absolute, out _))
+        if (request?.FileUrl == null)
         {
             return BadRequest("A valid 'fileUrl' is required.");
+        }
+
+        // Accept either:
+        //  - a well-formed absolute URI (http/https/file)
+        //  - OR a rooted local filesystem path (e.g. "C:\...\file.png" or "/var/.../file.png")
+        var isValidUri = Uri.TryCreate(request.FileUrl, UriKind.Absolute, out var parsedUri);
+        var isRootedPath = Path.IsPathRooted(request.FileUrl);
+
+        if (!isValidUri && !isRootedPath)
+        {
+            return BadRequest("The 'fileUrl' must be an absolute URL (http/https/file) or an absolute local path.");
         }
 
         try

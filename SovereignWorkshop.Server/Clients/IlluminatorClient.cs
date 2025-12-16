@@ -120,4 +120,39 @@ public class IlluminatorClient : IIlluminatorClient
             return null;
         }
     }
+    
+    /// <summary>
+    /// When the Illuminator runs on the same host, return a validated local file URI that can be passed
+    /// to DescribeUrlAsync. This keeps UploadAttachmentAsync available for remote-hosted scenarios.
+    /// Returns a file:// absolute URI on success, null on failure.
+    /// </summary>
+    public Task<string?> GetLocalFileUriAsync(string localFilePath, CancellationToken ct = default)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(localFilePath))
+            {
+                _logger.LogWarning("GetLocalFileUriAsync called with empty localFilePath.");
+                return Task.FromResult<string?>(null);
+            }
+
+            var absolute = Path.GetFullPath(localFilePath);
+            if (!File.Exists(absolute))
+            {
+                _logger.LogWarning("Local file {LocalFilePath} not found when constructing local file URI.", absolute);
+                return Task.FromResult<string?>(null);
+            }
+
+            // Use file:// URI so services that accept URIs can handle it. If your Illuminator expects a plain absolute path,
+            // change to `absolute` instead of `new Uri(absolute).AbsoluteUri`.
+            var fileUri = new Uri(absolute).AbsoluteUri;
+            _logger.LogDebug("GetLocalFileUriAsync returning {FileUri} for {LocalFilePath}", fileUri, absolute);
+            return Task.FromResult<string?>(fileUri);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to construct local file URI for {LocalFilePath}", localFilePath);
+            return Task.FromResult<string?>(null);
+        }
+    }
 }
