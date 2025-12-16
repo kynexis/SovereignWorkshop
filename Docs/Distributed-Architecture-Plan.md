@@ -7,7 +7,7 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 1.  **Introduce 'The Librarian'**: A new, dedicated intelligent agent for asynchronous, long-term knowledge stewardship.
 2.  **Formalize Weaver-Librarian Orchestration**: Separate high-priority (real-time retrieval) from low-priority (background archival) tasks.
 3.  **Implement the 'Genesis Document' Structure**: Enforce the hierarchical knowledge schema within The Librarian's logic.
-4.  **Transition to a Distributed Architecture**: Physically separate the "Hot" real-time system (3090) from the "Steward" archival system (3080).
+4.  **Transition to a Distributed Architecture**: Physically separate the "Hot" real-time system (3090+3080) from the "Steward" archival system (1080TI).
 5.  **Implement "Artificer/Observer" Mode**: Create a specialized, dual-agent mode for advanced coding tasks.
 
 ---
@@ -15,16 +15,22 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 ### Core Architectural & Hardware Assumptions
 
 1.  **System A (Primary / "Hot") - NVIDIA 3090 + 3080:**
-    * This system runs `SovereignWorkshop.Server` and `SovereignMCPServer`.
-    * **Attachment Processing:** (3080) Qwen3-VL-4B (Illuminator) is used for local image processing. The description is then sent to the `ContextSynthesizer` for retrieval.
-    * **Mode 1 (Strategy/Chat):** (3090) Runs a single, large LLM instance. This *one* instance is used synchronously by both the **Primary LLM** (for chat) and **The Weaver** (for real-time summarization and context synthesis) and **The Synthesizer** (for retrieval).
-    * **Mode 2 (Implementation):** (3090) The Mode 1 LLM is unloaded. Two new models are loaded: **The Artificer** (a specialized coding agent) and **The Observer** (a reasoning/translation agent).
+    *   This system runs `SovereignWorkshop.Server` and `SovereignMCPServer`.
+    *   **Primary Agent Roles (Chat/Observer/Artificer):** (3090) Runs a single, large LLM instance: **`GPT-OSS-20B_Q6_K`**. This instance is configured with **3 parallel processing slots**, each with a **130k context window**, allowing it to handle multiple, concurrent reasoning tasks.
+    *   **Weaver & Illuminator Roles:** (3080) Runs **`Qwen3-VL-8B_Q5_K_M`** with 2 parallel slots (~40k context each). This single Vision-Language (VL) model is used for:
+        *   **The Weaver:** Real-time summarization and context synthesis.
+        *   **The Illuminator:** Local image processing and description generation. Images are hosted directly on the server for processing.
+    *   **Mode 1 (Strategy/Chat):** (3090) Uses one or more slots of the `GPT-OSS-20B` model for user interaction and high-level strategy.
+    *   **Mode 2 (Implementation):** (3090) The `GPT-OSS-20B` model uses its parallel slots to run **The Artificer** and **The Observer** agents concurrently.
 
 2.  **System B (Secondary / "Steward") - NVIDIA 1080TI :**
-    * This system runs the `SovereignWorkshop.Librarian` and `SovereignWorkshop.Illuminator` service.
-    * It manages all long-term memory and archival processes.
-    * It hosts the **Embedding Model** and the **Librarian Model** (a smaller model sufficient for context comparison).
-    * It manages the persistent data stores (`LibrarianDbContext` for metadata and `ChromaDB` for vectors).
+    *   This system runs the `SovereignWorkshop.Librarian` service.
+    *   It manages all long-term memory and archival processes.
+    *   It hosts three key models running concurrently:
+        *   **Librarian Model:** **`Qwen3-VL-4B`** is used for context comparison and archival decisions.
+        *   **Embedding Model:** **`Qwen3-Embedding-0.6B-f16`** generates vectors for all incoming text.
+        *   **Reranker Model:** **`Qwen3-Reranker-0.6B-Q8_0`** is used to refine search results for higher retrieval accuracy.
+    *   It manages the persistent data stores (`LibrarianDbContext` for metadata and `ChromaDB` for vectors).
 
 ---
 
@@ -46,18 +52,19 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 **Objective:** Build the intelligent archival service, starting with the foundational data flow and the "Layer 1" rule-based filter and Layer 2 LLM reasoning.
 
 **Hardware Strategy:**
-* **The Librarian:** `Qwen3-VL-4B` (same as illuminator) running on System B 1080TI.
+*   **The Librarian:** `Qwen3-VL-4B` on System B (1080TI).
+*   **Embedding & Reranking:** `Qwen3-Embedding-0.6B-f16` and `Qwen3-Reranker-0.6B-Q8_0` run alongside the Librarian on System B.
 
 | Task ID | Task Description                                           | Key Components | Acceptance Criteria                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                           |
 | :--- |:-----------------------------------------------------------| :--- |:--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **1.1** | **High-Priority: Retrieval Endpoint**                      | `POST /api/v1/retrieve` | Implement the retrieval endpoint as specified in the refined flow. <br> 1. Receives a query string. <br> 2. Generates an embedding for the query (using `Ollama`). <br> 3. Queries `ChromaDB` for *semantically similar chunks*. <br> 4. Uses metadata from the chunks to retrieve the **full, canonical context** (e.g., the full 'Revelation') from the `LibrarianDbContext`. <br> 5. Returns this structured, full context to the `ContextSynthesizer`.                                                                                                                                                                                                                                                    |
+| **1.1** | **High-Priority: Retrieval Endpoint**                      | `POST /api/v1/retrieve` | Implement the retrieval endpoint with a reranking step. <br> 1. Receives a query string. <br> 2. Generates an embedding for the query. <br> 3. Queries `ChromaDB` for a broad set of *semantically similar chunks* (e.g., top 20). <br> 4. **Uses the Reranker model** to re-sort the results for contextual relevance. <br> 5. Uses metadata from the top reranked chunks to retrieve the **full, canonical context** from the `LibrarianDbContext`. <br> 6. Returns this structured, high-fidelity context to the `ContextSynthesizer`.                                                                                                                                                                                     |
 | **1.2** | **Low-Priority: Intake Endpoint**                          | `POST /api/v1/intake` | Implement the intake endpoint. It must be asynchronous. <br> 1. Receives the **full text** of the "summary candidate" from the Weaver. <br> 2. **Stores this full text** and its metadata (e.g., links to 'Book' or 'Part') in the `LibrarianDbContext`. This establishes the canonical record *first*. <br> 3. Enqueues the `ID` of this new relational entry for background processing. <br> 4. Returns `202 Accepted` *immediately* to the Weaver.                                                                                                                                                                                                                                                         |
-| **1.3** | **Background: "Layer 1" Archival & Rule-Based Assessment** | `LibrarianBackgroundService.cs` | Create a hosted background service to process the intake queue. For each new `ID`: <br> 1. **Retrieve & Chunk:** Get the full text from `LibrarianDbContext` and perform chunking. <br> 2. **Embed & Store:** Generate embeddings for each chunk (using `Ollama` / `qwen3-embedding-0.6b`) and store them in `ChromaDB`, linking them back to the `LibrarianDbContext` `ID`. <br> 3. **"First-Pass" Assessment:** Perform a **code-based, rule-based logic** check (e.g., "get top 10 results; if any score > 0.75, reject"). This is the "Layer 1" filter, *not* an LLM. <br> 4. **Final Decision:** Based *only* on this rule-based assessment, formally "archive" (make searchable) or "reject" the entry. |
+| **1.3** | **Background: "Layer 1" Archival & Rule-Based Assessment** | `LibrarianBackgroundService.cs` | Create a hosted background service to process the intake queue. For each new `ID`: <br> 1. **Retrieve & Chunk:** Get the full text from `LibrarianDbContext` and perform chunking. <br> 2. **Embed & Store:** Generate embeddings for each chunk (using `qwen3-embedding-0.6b`) and store them in `ChromaDB`, linking them back to the `LibrarianDbContext` `ID`. <br> 3. **"First-Pass" Assessment:** Perform a **code-based, rule-based logic** check (e.g., "get top 10 results; if any score > 0.75, reject"). This is the "Layer 1" filter, *not* an LLM. <br> 4. **Final Decision:** Based *only* on this rule-based assessment, formally "archive" (make searchable) or "reject" the entry. |
 | **1.4** | **Genesis Document Data Model**                            | `LibrarianDbContext.cs` | Implement the `Book`, `Part`, `Section`, `Artifact`, `Revelation` classes and the `DbContext` (using EF Core). <br> > This structured, relational data is the **critical foundation** for the *future* 'Layer 2' LLM, as it provides the hierarchy the LLM will eventually reason over.                                                                                                                                                                                                                                                                                                                                                                                                                       |
-| **1.5** | **Implement 'Layer 2' - LLM Reasoning Service**            | `LibrarianDecisionService.cs` | **This is the *next* logical step *after* Phase 1.4 is complete.** <br> 1. Integrate the `8B` 'Librarian Model' (via `Ollama`) into a new service. <br> 2. Modify the Phase 1.3 flow: Candidates that *pass* the "Layer 1" rule-based filter are now sent to this service. <br> 3. The LLM will perform **nuanced, contextual reasoning** (e.g., "Is this a new perspective on an existing 'Artifact'?" or "Is this redundant given its 'Doctrine'?"). <br> 4. The LLM will provide **generative justifications** for its final "Accept" or "Reject" decisions.                                                                                                                                               |
+| **1.5** | **Implement 'Layer 2' - LLM Reasoning Service**            | `LibrarianDecisionService.cs` | **This is the *next* logical step *after* Phase 1.4 is complete.** <br> 1. Integrate the `Qwen3-VL-4B` 'Librarian Model' into a new service. <br> 2. Modify the Phase 1.3 flow: Candidates that *pass* the "Layer 1" rule-based filter are now sent to this service. <br> 3. The LLM will perform **nuanced, contextual reasoning** (e.g., "Is this a new perspective on an existing 'Artifact'?" or "Is this redundant given its 'Doctrine'?"). <br> 4. The LLM will provide **generative justifications** for its final "Accept" or "Reject" decisions.                                                                                                                                               |
 
-#### Notes to self:
-- 1.1 can be improved via a Text Reranking Model.
+#### Notes to self/refinement:
+- Implement reranker in code (currently on System B)
 - Layer 1 can be improved via picking chunks with highest TF-IDF weight (word frequency).
 - Layer 2 can be improved via a "Knowledge Graph".
 
@@ -70,7 +77,7 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 
 **Objective:** Modify the existing architecture to offload memory functions to The Librarian. This phase also handles the critical migration of 2M+ tokens of history using a dedicated batching mechanism.
 
-**Key Hardware Constraint:** The Weaver (Qwen 14B) is limited to a **40k context window**.
+**Key Hardware Constraint:** The Weaver (`Qwen3-VL-8B`) has a working context of **~40k tokens**.
 
 | Task ID | Task Description | Key Components | Acceptance Criteria |
 | :--- | :--- | :--- | :--- |
@@ -93,7 +100,7 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 | **3.2** | **Finalize Weaver Extraction** | `SovereignWorkshop.Weaver` | Ensure the Weaver library (created in Phase 2) is fully decoupled. It must rely on `SovereignWorkshop.Core` interfaces and have **no direct DB access**. |
 | **3.3** | **Refactor Chat Logic & Remove Ollama** | `SovereignWorkshop.Chat` | 1. Move `GeminiAdapter` and `OpenAIAdapter` here. <br> 2. **Delete `OllamaAdapter`:** Remove specific Ollama workarounds. <br> 3. **Standardize:** Ensure `OpenAIAdapter` correctly passes the `grammar` parameter in the `extra_body` (or top-level) of the request for `llama-server` compatibility. |
 | **3.4** | **Refactor Server (Orchestrator)** | `SovereignWorkshop.Server` | The main Web API becomes the Composition Root: <br> 1. Registers Services from `.Weaver` and `.Chat`. <br> 2. Hosts SignalR Hubs and HTTP Controllers. <br> 3. Manages `Polly` policies. |
-| **3.5** | **Infrastructure: Deploy `llama-server`** | **System A (3090) & System B (3080)** | Replace Ollama services with `llama-server` instances. <br> **Crucial Configuration:** <br> * `--cont-batching` (or `-cb`): Enables continuous batching. <br> * `-np 4`: Enables **4 parallel slots**. This allows the Weaver to process background tasks without blocking the main chat (if running on the same instance) or allows the Librarian to handle retrieval + intake simultaneously. <br> * `--n-gpu-layers 99`: Ensure full GPU offload. |
+| **3.5** | **Infrastructure: Deploy `llama-server`** | **System A (3090+3080) & System B (1080TI)** | Replace Ollama services with `llama-server` instances. <br> **Crucial Configuration:** <br> * **System A (3090):** `GPT-OSS-20B` with `-np 3` for **3 parallel 130k slots**. <br> * **System A (3080):** `Qwen3-VL-8B` with `-np 2` for **2 parallel ~40k slots**. <br> * **System B (1080TI):** Load `Librarian`, `Embedding`, and `Reranker` models. <br> * **All Instances:** Use `--cont-batching` (or `-cb`) and `--n-gpu-layers 99`. |
 
 ---
 
@@ -104,31 +111,31 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 - **System A:** `SovereignWorkshop.Server` (Orchestrator) + `SovereignWorkshop.Chat` (LLM Host) + `SovereignWorkshop.Weaver` (Migration Batcher).
 - **System B:** `SovereignWorkshop.Librarian` (Intake + Retrieval) + `LlamaServerEmbeddingProvider` (Embedding Provider).
 - **Tasks:**
-    - Verification of System A <-> System B communication. 
-    - Client-side integration. 
-    - Main Logic Flow Verification 
-    - Architecture Improvements 
-    - Code Cleanup and Documentation updates. 
-    - Full Migration of history. 
+    - Verification of System A <-> System B communication.
+    - Client-side integration.
+    - Main Logic Flow Verification
+    - Architecture Improvements
+    - Code Cleanup and Documentation updates.
+    - Full Migration of history.
 ---
 
-### Phase 4: Local Multi-Modal & Attachment Pipeline (System B - 1080TI) 🖼️ - COMPLETED
+### Phase 4: Local Multi-Modal & Attachment Pipeline (System A - 3080) 🖼️ - COMPLETED
 
-**Objective:** Overhaul the attachment system to support efficient local processing. Instead of passing heavy Base64 strings to the chat model, a dedicated Vision-Language (VL) model converts visual data into descriptive text. This text is then synthesized with RAG data.
+**Objective:** Overhaul the attachment system to support efficient local processing on the "Hot" system. Instead of passing heavy Base64 strings, a dedicated Vision-Language (VL) model converts visual data into descriptive text. This text is then synthesized with RAG data.
 
 **Hardware Strategy:**
-* **The Describer:** A lightweight, high-fidelity VL model (`Qwen3-VL-4B`) running on System B 1080TI. Uses same model instance as the Librarian.
+*   **The Illuminator:** The `Qwen3-VL-8B_Q5_K_M` model running on **System A (3080)**.
 
 | Task ID | Task Description                        | Key Components                                | Acceptance Criteria                                                                                                                                                                                                                             |
 | :--- |:----------------------------------------|:----------------------------------------------|:------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **4.1** | **Refactor Storage & Hosting**          | `AttachmentProcessor` / `FileController`      | 1. Stop passing Base64 strings in the internal context object. <br> 2. Save uploaded files to a local `wwwroot/uploads` directory. <br> 3. Generate a local static URL or absolute file path for internal model consumption.                    |
-| **4.2** | **Implement "The Illuminator" Service** | `SovereignWorkshop.Illuminator` (New Project) | Create a dedicated service wrapping the VL Model. <br> **Input:** File Path/URL. <br> **Output:** Detailed textual description of the image/document.                                                                                           |
-| **4.3** | **Integrate Description Pipeline**      | `AttachmentProcessor`                         | Modify the flow: <br> 1. User uploads file. <br> 2. Processor saves file. <br> 3. Processor *immediately* calls "The Illuminator". <br> 4. The generated description is stored as the `Content` of the attachment in the database.              |
+| **4.1** | **Refactor Storage & Hosting**          | `AttachmentProcessor` / `FileController`      | 1. Stop passing Base64 strings in the internal context object. <br> 2. Save uploaded files to a local `wwwroot/uploads` directory, making them accessible via a URL. <br> 3. Host images directly on the server for the local Illuminator model to access. |
+| **4.2** | **Implement "The Illuminator" Service** | `SovereignWorkshop.Illuminator` (New Project) | Create a dedicated service wrapping the VL Model on System A. <br> **Input:** File Path/URL. <br> **Output:** Detailed textual description of the image/document.                                                                                           |
+| **4.3** | **Integrate Description Pipeline**      | `AttachmentProcessor`                         | Modify the flow: <br> 1. User uploads file. <br> 2. Processor saves file and makes it available via a local URL. <br> 3. Processor *immediately* calls "The Illuminator". <br> 4. The generated description is stored as the `Content` of the attachment in the database. |
 | **4.4** | **Synthesize Description + RAG**        | `ContextSynthesizer`                          | Update the Synthesizer to ingest the *Attachment Description* alongside RAG chunks. <br> **Result:** The Primary LLM receives a prompt containing: "Context from Database: [X]... Context from Attachments: [Image 1 depicts a UML diagram...]" |
 
 ---
 
-### Phase 5 (Revised): The Tool-Enabled Agentic Loop - COMPLETED 
+### Phase 5 (Revised): The Tool-Enabled Agentic Loop - COMPLETED
 
 # **Notes on Completion of Phase 5:** Microsoft Agent Framework was not used in this phase. No library was used and instead our own LLM pipeline was modified to support tool calling.
 
@@ -214,8 +221,8 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 **Objective:** Finalize the implementation of the advanced session context and memory features as well as the illuminator, and clean up the codebase.
 
 - **Verification Status:** - ONGOING
-    - Verification of Illuminator + Attachment Processor Integration and move to System B 
-    - Verification of Web Tool Integration 
+    - Verification of Illuminator + Attachment Processor Integration on **System A**.
+    - Verification of Web Tool Integration
     - Verification of IDE Tool Integration
 
 - **General Improvements:** - ONGOING
@@ -223,8 +230,8 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
     - Code Cleanup and Documentation updates.
 
 - **Client-Side Improvements:** - NOT STARTED
-    - Multiple Collections to Session link UI Update. 
-    - Session Summary Archival and Retrieval UI Integration. 
+    - Multiple Collections to Session link UI Update.
+    - Session Summary Archival and Retrieval UI Integration.
 
 ---
 
@@ -232,16 +239,15 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 
 **Objective:** Implement the "Plan/Act" workflow. The Primary LLM (Strategist) defines the work, and an asymmetric "Observer/Artificer" agent loop executes it using the tools built in Phase 5.
 
-**Hardware Strategy (NVIDIA 3090 + 3080 - 34GB VRAM (24GB + 10GB):**
-* **Plan Mode:** Qwen 14B (Strategist) + Qwen 4B/8B VL (Illuminator).
-* **Act Mode:** Qwen 14B (Observer/Reasoning) + Qwen 7B Coder (Artificer).
+**Hardware Strategy (NVIDIA 3090):**
+*   **Core Model:** A single `GPT-OSS-20B_Q6_K` instance manages all agentic roles.
+*   **Plan Mode:** A primary agent (Strategist/Architect) uses one of the 130k context slots.
+*   **Act Mode:** The Observer and Artificer agents run concurrently, each utilizing one of the parallel 130k context slots. This replaces the previous model-swapping approach with a more efficient parallel processing workflow.
 
 | Task ID | Task Description | Key Components | Acceptance Criteria |
 | :--- | :--- | :--- | :--- |
-| **7.1** | **Implement `ModeSwitcher` Service** | `SovereignWorkshop.Chat` / `ModeSwitcher.cs` | Create a service to command the LLM host to: <br> 1. **Unload:** Unload the current Strategist model. <br> 2. **Load Asymmetric Pair:** Load the Observer (14B) and Artificer (7B) simultaneously. |
-| **7.2** | **Refactor `ChatRequestHandler` for Handoff** | `SovereignWorkshop.Chat` | **The Handoff Protocol:** <br> When the user initiates "Act Mode": <br> 1. The **Strategist** is prompted to summarize the recent chat into a strict JSON `ExecutionBlueprint`. <br> 2. This blueprint is persisted to the session. <br> 3. The `ModeSwitcher` unloads the Strategist and initializes the Act Mode loop. |
-| **7.3** | **The Observer (Role 1: The Architect)** | `SovereignWorkshop.Chat` / `ObserverHandler.cs` | **Model:** 14B Reasoning Model. <br> 1. **Input:** Receives the `ExecutionBlueprint`. <br> 2. **Action:** Decomposes the high-level blueprint into a series of atomic `TechnicalStep` objects (e.g., "Use `search_files_by_name` to find Service.cs"). <br> 3. **Output:** A `TechnicalPlan`. |
-| **7.4** | **The Artificer (The Builder)** | `SovereignWorkshop.Chat` / `ArtificerHandler.cs` | **Model:** 7B Coder Model. <br> 1. **Input:** Receives a single `TechnicalStep` from the plan. <br> 2. **Action:** Executes the task using **Phase 5 Tools** (Emissary/MCP). <br> 3. **Constraint:** It does not "plan"; it only executes the strict instruction given by the Observer. |
-| **7.5** | **The Observer (Role 2: The Inspector)** | `SovereignWorkshop.Chat` / `ObserverHandler.cs` | **Model:** 14B Reasoning Model. <br> 1. **Input:** The output/diff generated by The Artificer. <br> 2. **Action:** Verifies the code against the original `TechnicalStep`. <br> 3. **Decision:** <br> * **Pass:** Marks step complete, triggers next step. <br> * **Fail:** Generates a `CorrectionInstruction` and sends it back to The Artificer. |
-
----
+| **7.1** | **Implement `ModeSwitcher` Service** | `SovereignWorkshop.Chat` / `ModeSwitcher.cs` | Create a service that manages the state transition from "Plan" to "Act". Instead of loading/unloading models, it will be responsible for preparing and delegating tasks to the appropriate agent handlers (Observer/Artificer) that leverage the parallel slots of the `GPT-OSS-20B` model. |
+| **7.2** | **Refactor `ChatRequestHandler` for Handoff** | `SovereignWorkshop.Chat` | **The Handoff Protocol:** <br> When the user initiates "Act Mode": <br> 1. The **Strategist** (`GPT-OSS-20B`) is prompted to summarize the recent chat into a strict JSON `ExecutionBlueprint`. <br> 2. This blueprint is persisted to the session. <br> 3. The `ModeSwitcher` initializes the Act Mode loop, passing the blueprint to the Observer. |
+| **7.3** | **The Observer (Role 1: The Architect)** | `SovereignWorkshop.Chat` / `ObserverHandler.cs` | **Model:** `GPT-OSS-20B`. <br> 1. **Input:** Receives the `ExecutionBlueprint`. <br> 2. **Action:** Decomposes the high-level blueprint into a series of atomic `TechnicalStep` objects (e.g., "Use `search_files_by_name` to find Service.cs"). <br> 3. **Output:** A `TechnicalPlan`. |
+| **7.4** | **The Artificer (The Builder)** | `SovereignWorkshop.Chat` / `ArtificerHandler.cs` | **Model:** `GPT-OSS-20B`. <br> 1. **Input:** Receives a single `TechnicalStep` from the plan. <br> 2. **Action:** Executes the task using **Phase 5 Tools** (Emissary/MCP). <br> 3. **Constraint:** It does not "plan"; it only executes the strict instruction given by the Observer. |
+| **7.5** | **The Observer (Role 2: The Inspector)** | `SovereignWorkshop.Chat` / `ObserverHandler.cs` | **Model:** `GPT-OSS-20B`. <br> 1. **Input:** The output/diff generated by The Artificer. <br> 2. **Action:** Verifies the code against the original `TechnicalStep`. <br> 3. **Decision:** <br> * **Pass:** Marks step complete, triggers next step. <br> * **Fail:** Generates a `CorrectionInstruction` and sends it back to The Artificer. |
