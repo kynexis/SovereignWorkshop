@@ -143,5 +143,51 @@ public class IlluminatorClientTests
         // Assert
         Assert.Null(result);
     }
+
+    // NEW tests for GetLocalFileUriAsync
+    [Fact]
+    public async Task GetLocalFileUriAsync_FileExists_ReturnsFileUri()
+    {
+        // Arrange
+        var fakeHttpMessageHandler = new FakeHttpMessageHandler("{\"description\":\"ok\"}", System.Net.HttpStatusCode.OK);
+        var httpClient = new HttpClient(fakeHttpMessageHandler)
+        {
+            BaseAddress = new Uri("http://localhost:5293")
+        };
+
+        var client = new IlluminatorClient(httpClient, new NullLogger<IlluminatorClient>());
+
+        var tempFile = System.IO.Path.GetTempFileName();
+        await System.IO.File.WriteAllTextAsync(tempFile, "dummy");
+
+        // Act
+        var result = await client.GetLocalFileUriAsync(tempFile);
+
+        // Cleanup
+        System.IO.File.Delete(tempFile);
+
+        // Assert: implementation returns file:// URI for an absolute path
+        Assert.NotNull(result);
+        Assert.StartsWith("file://", result);
+    }
+
+    [Fact]
+    public async Task GetLocalFileUriAsync_FileMissing_ReturnsNull()
+    {
+        // Arrange
+        var fakeHttpMessageHandler = new FakeHttpMessageHandler("{}", System.Net.HttpStatusCode.OK);
+        var httpClient = new HttpClient(fakeHttpMessageHandler)
+        {
+            BaseAddress = new Uri("http://localhost:5293")
+        };
+
+        var client = new IlluminatorClient(httpClient, new NullLogger<IlluminatorClient>());
+
+        // Act
+        var result = await client.GetLocalFileUriAsync("/path/does/not/exist.file");
+
+        // Assert
+        Assert.Null(result);
+    }
 }
 

@@ -33,6 +33,14 @@ public class AttachmentProcessorTests
         {
             mock.Setup(c => c.DescribeUrlAsync(It.IsAny<string>()))
                 .ReturnsAsync("A beautiful test image description.");
+
+            // NEW: prefer to resolve local file URI (AttachmentProcessor will call this helper first)
+            mock.Setup(c => c.GetLocalFileUriAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((string path, CancellationToken ct) => new Uri(Path.GetFullPath(path)).AbsoluteUri);
+
+            // Ensure UploadAttachmentAsync is not required for the normal co-located case.
+            mock.Setup(c => c.UploadAttachmentAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
+                .ReturnsAsync((string?)null);
         });
 
         var mockAttachmentStore = new Mock<IAttachmentStore>();
@@ -101,19 +109,22 @@ public class AttachmentProcessorTests
                 It.IsAny<string>(), 
                 It.IsAny<string>(), 
                 It.IsAny<Guid?>()), Times.Once);
+        
+        // verify GetLocalFileUriAsync was called and UploadAttachmentAsync was NOT called in the happy path
+        mockIlluminatorClient.Verify(c => c.GetLocalFileUriAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+        mockIlluminatorClient.Verify(c => c.UploadAttachmentAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
 
-        // Ensure we uploaded the local file to the Illuminator (UploadAttachmentAsync) and then described the returned hosted URL.
-        mockIlluminatorClient.Verify(c => c.UploadAttachmentAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()),
-            Times.Once);
+        // Describe should be called with a file:// URI (since GetLocalFileUriAsync returns that)
         mockIlluminatorClient.Verify(
-            c => c.DescribeUrlAsync(It.Is<string>(url => url.StartsWith("http://localhost:5293/uploads/"))),
+            c => c.DescribeUrlAsync(It.Is<string>(url => url.StartsWith("file://") || url.StartsWith("file:/"))),
             Times.Once);
 
         var attachmentEntity = await dbContext.Attachments.FirstOrDefaultAsync(e => e.Id == testAttachmentId);
         Assert.NotNull(attachmentEntity);
         Assert.Equal("A beautiful test image description.", attachmentEntity.Description);
         Assert.NotNull(attachmentEntity.RemoteUrl);
-        Assert.StartsWith("http://localhost:5293/uploads/", attachmentEntity.RemoteUrl);
+        // RemoteUrl should be the file:// URI in co-located scenario
+        Assert.True(attachmentEntity.RemoteUrl.StartsWith("file://") || attachmentEntity.RemoteUrl.StartsWith("file:/"));
         // The DB stores the relative path; the public URL is constructed when calling the Illuminator.
         Assert.Contains(testRelativePath, attachmentEntity.RelativePath);
 
