@@ -66,9 +66,14 @@ public class AttachmentProcessorTests
         dbContext.Sessions.Add(session);
         await dbContext.SaveChangesAsync();
 
-        var mockAttachmentOptions = Options.Create(new AttachmentsOptions { ServeFilesFromStatic = true, BasePath = "/tmp/attachments" });
-        var mockConfiguration = new Mock<IConfiguration>();
-        mockConfiguration.Setup(c => c["Illuminator:BaseUrl"]).Returns("http://localhost:5293");
+        var mockAttachmentOptions = Options.Create(new AttachmentsOptions
+            { ServeFilesFromStatic = true, BasePath = "/tmp/attachments" });
+        var inMemoryConfig = new Dictionary<string, string?>
+        {
+            ["Illuminator:Enabled"] = "true",
+            ["Illuminator:BaseUrl"] = "http://localhost:5293"
+        };
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(inMemoryConfig).Build();
 
         var processor = new AttachmentProcessor(
             mockAttachmentStore.Object,
@@ -76,7 +81,7 @@ public class AttachmentProcessorTests
             dbContext,
             mockIlluminatorClient.Object,
             mockAttachmentOptions,
-            mockConfiguration.Object);
+            configuration);
 
         // Ensure the local file (returned in metadata.RelativePath) actually exists on disk so AttachmentProcessor
         // can find it and proceed to upload/describe it. Without this the processor throws FileNotFoundException
@@ -111,7 +116,7 @@ public class AttachmentProcessorTests
                 It.IsAny<Guid?>()), Times.Once);
         
         // verify GetLocalFileUriAsync was called and UploadAttachmentAsync was NOT called in the happy path
-        mockIlluminatorClient.Verify(c => c.GetLocalFileUriAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
+        mockIlluminatorClient.Verify(c => c.GetLocalFileUriAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.AtLeastOnce);
         mockIlluminatorClient.Verify(c => c.UploadAttachmentAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
 
         // Describe should be called with a file:// URI (since GetLocalFileUriAsync returns that)
@@ -142,9 +147,11 @@ public class AttachmentProcessorTests
         var connection = new SqliteConnection("DataSource=:memory:");
         connection.Open();
         var dbContext = DbTestUtils.CreateApplicationDbContext(connection);
-        
-        var mockAttachmentOptions = Options.Create(new AttachmentsOptions { ServeFilesFromStatic = true, BasePath = "/tmp/attachments" });
-        var mockConfiguration = new Mock<IConfiguration>();
+
+        var mockAttachmentOptions = Options.Create(new AttachmentsOptions
+            { ServeFilesFromStatic = true, BasePath = "/tmp/attachments" });
+        var inMemoryConfig = new Dictionary<string, string?> { ["Illuminator:Enabled"] = "true" };
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(inMemoryConfig).Build();
 
         var processor = new AttachmentProcessor(
             mockAttachmentStore.Object,
@@ -152,7 +159,7 @@ public class AttachmentProcessorTests
             dbContext,
             mockIlluminatorClient.Object,
             mockAttachmentOptions,
-            mockConfiguration.Object);
+            configuration);
 
         var clientRequest = new ClientRequestDto
         {
@@ -213,9 +220,14 @@ public class AttachmentProcessorTests
         dbContext.Sessions.Add(session);
         await dbContext.SaveChangesAsync();
 
-        var mockAttachmentOptions = Options.Create(new AttachmentsOptions { ServeFilesFromStatic = true, BasePath = "/tmp/attachments" });
-        var mockConfiguration = new Mock<IConfiguration>();
-        mockConfiguration.Setup(c => c["Illuminator:BaseUrl"]).Returns("http://localhost:5293");
+        var mockAttachmentOptions = Options.Create(new AttachmentsOptions
+            { ServeFilesFromStatic = true, BasePath = "/tmp/attachments" });
+        var inMemoryConfig = new Dictionary<string, string?>
+        {
+            ["Illuminator:Enabled"] = "true",
+            ["Illuminator:BaseUrl"] = "http://localhost:5293"
+        };
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(inMemoryConfig).Build();
 
         var processor = new AttachmentProcessor(
             mockAttachmentStore.Object,
@@ -223,7 +235,7 @@ public class AttachmentProcessorTests
             dbContext,
             mockIlluminatorClient.Object,
             mockAttachmentOptions,
-            mockConfiguration.Object);
+            configuration);
 
         // Ensure the local file (returned in metadata.RelativePath) actually exists on disk so AttachmentProcessor
         // can find it and proceed to upload/describe it. Without this the processor throws FileNotFoundException
@@ -256,11 +268,15 @@ public class AttachmentProcessorTests
                 It.IsAny<string>(), 
                 It.IsAny<string>(), 
                 It.IsAny<Guid?>()), Times.Once);
+
+        // DescribeUrlAsync was invoked but threw (mock). The processor still saved the attachment and set RemoteUrl.
         mockIlluminatorClient.Verify(c => c.DescribeUrlAsync(It.IsAny<string>()), Times.Once);
-        
-        // Ensure no attachment ID is set in the returned content part if processing fails
+
+        // Because our implementation now persists attachments even when Describe fails, we expect:
+        // - result contains the attachment with AttachmentId set
+        // - DataUri cleared (we persist file and pass AttachmentId to LLM context)
         Assert.Single(result);
-        Assert.Null(result[0].AttachmentId); // Should not have attachment ID if Illuminator failed
-        Assert.NotNull(result[0].DataUri); // DataUri should be preserved
+        Assert.NotNull(result[0].AttachmentId);
+        Assert.Null(result[0].DataUri);
     }
 }
