@@ -56,6 +56,7 @@ namespace SovereignWorkshop.Server.Services
         private readonly IBackgroundTaskQueue _bgQueue;
         private readonly ApplicationDbContext _db;
         private readonly ILibrarianClient? _librarianClient;
+        private readonly IWeaverApiClient? _weaverApiClient;
         private readonly IContextWeaver _contextWeaver;
         private readonly IContextSynthesizer _contextSynthesizer;
         private readonly IDiagnosticsService _diagnosticsService;
@@ -66,7 +67,9 @@ namespace SovereignWorkshop.Server.Services
         private static readonly Regex ToolCallRegex = new(@"<tool_code>(.*?)</tool_code>", RegexOptions.Singleline | RegexOptions.Compiled);
 
 
-        public ChatRequestHandler(ILLMClient chatClient, ILogger<ChatRequestHandler> logger,
+        public ChatRequestHandler(
+            ILLMClient chatClient, 
+            ILogger<ChatRequestHandler> logger,
             ISessionRepository sessionRepo, IHubContext<ChatHub> hub,
             IAttachmentStore attachmentStore, AttachmentsOptions attachOpts, IBackgroundTaskQueue bgQueue,
             IServiceScopeFactory scopeFactory, ApplicationDbContext db, IServiceProvider serviceProvider,
@@ -75,7 +78,9 @@ namespace SovereignWorkshop.Server.Services
             IMcpService mcpService,
             ToolRegistryService toolRegistryService,
             ISessionSummarizer sessionSummarizer,
-            LlmSettings llmSettings)
+            LlmSettings llmSettings,
+            ILibrarianClient? librarianClient,
+            IWeaverApiClient? weaverApiClient)
         {
             _chatClient = chatClient;
             _logger = logger;
@@ -88,6 +93,7 @@ namespace SovereignWorkshop.Server.Services
             _scopeFactory = scopeFactory;
             _db = db;
             _librarianClient = serviceProvider.GetService(typeof(ILibrarianClient)) as ILibrarianClient;
+            _weaverApiClient = weaverApiClient ?? throw new ArgumentNullException(nameof(weaverApiClient));
             _contextWeaver = contextWeaver;
             _contextSynthesizer = contextSynthesizer;
             _diagnosticsService = diagnosticsService;
@@ -180,7 +186,7 @@ namespace SovereignWorkshop.Server.Services
             // Gather attachment descriptions early (inline from recent in-memory messages + persisted DB descriptions).
             // This ensures attachment descriptions are available to the synthesizer even when RAG retrieval returns no chunks.
             var inlineAttachmentDescriptions = sessionDataDto.Messages
-                .SelectMany(m => m.Contents ?? Enumerable.Empty<ServerMessageContentPart>())
+                .SelectMany(m => m.Contents)
                 .Where(p => !string.IsNullOrWhiteSpace(p.Description))
                 .Select(p => p.Description!.Trim())
                 .ToList();
@@ -265,40 +271,41 @@ namespace SovereignWorkshop.Server.Services
                     // TODO: uncomment when we have a default value for this
                     // ?? clientDto.modelSettings?.contextSynthesis?.minRelevanceScore;
 
-                    var retrieveReq = new RetrieveRequest
+                    // Build prioritized collection names earlier (linkedCollectionNames already prepared)
+                    // Call Weaver API (System B) to perform Retrieve + Synthesize in one request.
+                    try
                     {
-                        Query = userMessageText,
-                        MinRelevanceScore = minRelevance,
-                        TopK = topK,
-                        CollectionNames = linkedCollectionNames // Pass the prioritized list
-                    };
-
-                    _logger.LogInformation("Retrieving context from Librarian for {CollectionCount} collections for session {SessionId}.", linkedCollectionNames.Count, sessionDataDto.Id);
-                    var retrieveResp = await _librarianClient.RetrieveAsync(retrieveReq, ct).ConfigureAwait(false);
-                    _logger.LogInformation("Librarian retrieval response contexts count: {ContextCount}", retrieveResp?.Contexts?.Count);
-                    if (retrieveResp?.Contexts != null && retrieveResp.Contexts.Any())
-                    {
-                        // Map retrieved contexts (plain strings) to the list expected by the synthesizer
-                        rawRetrievedContextChunks = retrieveResp.Contexts
-                            .Where(c => !string.IsNullOrWhiteSpace(c))
-                            .Select(c => c.Trim())
-                            .ToList();
-                        
-                        _logger.LogInformation("rawRetrievedContextChunks.Count: {ChunkCount}", rawRetrievedContextChunks.Count);
-
-                        if (rawRetrievedContextChunks.Any())
+                        var synthReq = new SynthRequest
                         {
-                            var mappedModelSettings = ModelSettingsMapper.Map(clientDto.modelSettings);
-                            processedContext = await _contextSynthesizer.ProcessAndInjectContextAsync(
-                                    rawRetrievedContextChunks,
-                                    combinedAttachmentDescriptions, // use earlier combined list
-                                    userMessageText,
-                                    sessionDataDto.Messages,
-                                    sessionDataDto.Id, // Pass sessionId
-                                    linkedCollectionNames, // Pass linkedCollectionNames
-                                    mappedModelSettings, ct)
-                                .ConfigureAwait(false);
+                            RetrievedChunks = null, // let System B retrieve from Librarian using CollectionNames
+                            AttachmentDescriptions = combinedAttachmentDescriptions,
+                            UserQuery = userMessageText,
+                            SessionId = sessionDataDto.Id.ToString(),
+                            CollectionNames = linkedCollectionNames,
+                            ModelSettings = ModelSettingsMapper.Map(clientDto.modelSettings)
+                        };
+
+                        if (_weaverApiClient != null)
+                        {
+                            var synthResp = await _weaverApiClient.SynthesizeContextAsync(synthReq, ct).ConfigureAwait(false);
+                            if (!string.IsNullOrWhiteSpace(synthResp.SynthesizedContext))
+                            {
+                                processedContext = synthResp.SynthesizedContext;
+                                _logger.LogInformation("Received synthesized context from Weaver (length={Len}, truncated={Trunc})", processedContext.Length, synthResp.Truncated);
+                            }
+                            else
+                            {
+                                _logger.LogDebug("Weaver returned no synthesized context for session {SessionId}.", sessionDataDto.Id);
+                            }
                         }
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        _logger.LogWarning("Weaver synth request cancelled for session {SessionId}.", sessionDataDto.Id);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Weaver synth request failed for session {SessionId}. Continuing without synthesized context.", sessionDataDto.Id);
                     }
                 }
                 catch (OperationCanceledException)
@@ -338,326 +345,354 @@ namespace SovereignWorkshop.Server.Services
             }
 
             _logger.LogInformation("Processed context: {ProcessedContext}", processedContext);
-            _diagnosticsService.LogRagOperation(new RagOperationDto
+            if (processedContext != null)
             {
-                UserQuery = userMessageText,
-                RawChunks = rawRetrievedContextChunks ?? new List<string>(),
-                ProcessedContext = processedContext
-            });
-
-            
-            // If we synthesized context, inject it into the in-memory session history and persist it so tests and clients can observe it.
-            if (!string.IsNullOrWhiteSpace(processedContext))
-            {
-                try
+                _diagnosticsService.LogRagOperation(new RagOperationDto
                 {
-                    var systemInjection = new ServerMessage
-                    {
-                        Id = Guid.NewGuid(),
-                        SessionId = sessionDataDto.Id,
-                        SemanticRole = (_llmSettings?.UseDeveloperRole ?? false) ? "Developer" : "System",
-                        Contents = new List<ServerMessageContentPart> { new(processedContext) },
-                        GhostIdentity = sessionDataDto.CurrentGhostIdentity,
-                        CreatedUtc = DateTime.UtcNow,
-                        DoNotSummarize = true,
-                        IsTransient = false,
-                        ClientMessageId = null
-                    };
+                    UserQuery = userMessageText,
+                    RawChunks = rawRetrievedContextChunks ?? new List<string>(),
+                    ProcessedContext = processedContext
+                });
 
-                    // Add to in-memory history and persist asynchronously (same enqueuing mechanism).
-                    sessionDataDto.Messages.Add(systemInjection);
-                    await EnqueuePersistMessageAsync(sessionDataDto.Id, systemInjection).ConfigureAwait(false);
 
-                    _logger.LogInformation("injectedInHistory: injected synthesized context into session {SessionId}.",
-                        sessionDataDto.Id);
-                }
-                catch (Exception ex)
+                // If we synthesized context, inject it into the in-memory session history and persist it so tests and clients can observe it.
+                if (!string.IsNullOrWhiteSpace(processedContext))
                 {
-                    _logger.LogWarning(ex,
-                        "Failed to inject synthesized context into history for session {SessionId}. Continuing without injection.",
-                        sessionDataDto.Id);
-                }
-            }            
-            
-            // --- Agentic Loop ---
-            ServerMessage? assistantDto = null;
-            const int maxTurns = 5;
-            int turn = 0;
-
-            // The history for the agentic loop will be a mutable list of LLMMessages
-            var toolsXml = _toolRegistryService.GetToolsForSystemPrompt();
-            var llmRequest = LLMRequestBuilder.BuildFromClientDto(
-                clientDto with { systemInstructions = effectiveSystemInstruction },
-                sessionDataDto.Messages,
-                processedContext,
-                toolsXml,
-                null,
-                useDeveloperRole: _llmSettings?.UseDeveloperRole ?? false);
-
-            while (turn < maxTurns)
-            {
-                turn++;
-                _logger.LogInformation("Agentic loop turn {Turn}", turn);
-
-                LLMResponse llmResponse;
-                try
-                {
-                    llmResponse = await _chatClient.GetResponseAsync(llmRequest, ct);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "Chat client call failed during agentic loop turn {Turn}.", turn);
-                    var errMsg = new ServerMessage
-                    {
-                        Id = Guid.NewGuid(),
-                        SessionId = sessionDataDto.Id,
-                        SemanticRole = "error",
-                        Contents = new List<ServerMessageContentPart> { new("Chat client call failed.") },
-                        GhostIdentity = sessionDataDto.CurrentGhostIdentity,
-                        CreatedUtc = DateTime.UtcNow,
-                        ClientMessageId = clientMessageId
-                    };
-                    await EnqueuePersistMessageAsync(sessionDataDto.Id, errMsg).ConfigureAwait(false);
-                    await _hub.Clients.All.SendAsync("MessageAdded", errMsg, sessionDataDto.Id.ToString(), clientMessageId, ct);
-                    return new ChatHubAck(sessionDataDto.Id, sessionDataDto.Name, clientMessageId);
-                }
-
-                var toolMatch = ToolCallRegex.Match(llmResponse.Content);
-                if (toolMatch.Success)
-                {
-                    var toolCallContent = toolMatch.Groups[1].Value;
-                    _logger.LogInformation("Detected Qwen3 tool call: {ToolCallContent}", toolCallContent);
-
                     try
                     {
-                        // Add assistant's thought process (the tool call itself) to history
-                        llmRequest.History.Add(new LLMMessage { Role = "assistant", Content = llmResponse.Content });
-
-                        // Assuming toolCallContent is a JSON object for a single tool call
-                        var toolCall = JObject.Parse(toolCallContent);
-                        var toolName = toolCall["name"]?.ToString();
-                        var toolArgs = toolCall["arguments"]?.ToString() ?? "{}";
-
-                        if (string.IsNullOrWhiteSpace(toolName))
-                        {
-                            throw new InvalidOperationException("Tool name is missing from tool call.");
-                        }
-
-                        // Execute tool
-                        var toolResult = await _mcpService.ExecuteToolAsync(toolName, toolArgs, ct);
-                        _logger.LogInformation("Tool {ToolName} executed with result: {ToolResult}", toolName, toolResult);
-
-                        // Add tool result to history for the next turn
-                        var toolResponseMessage = new LLMMessage
-                        {
-                            Role = "user", // Qwen3 expects tool responses in the 'user' role
-                            Content = $"<tool_response_code>{toolResult}</tool_response_code>"
-                        };
-                        llmRequest.History.Add(toolResponseMessage);
-                        
-                        // Continue the loop to let the agent process the tool result
-                        continue;
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogError(ex, "Failed to parse or execute tool call: {ToolCallContent}", toolCallContent);
-                        assistantDto = CreateAssistantDto(sessionDataDto.Id, $"I failed to use a tool. Error: {ex.Message}", sessionDataDto.CurrentGhostIdentity);
-                        break; // Exit loop on tool error
-                    }
-                }
-                else
-                {
-                    // No tool call, this is the final answer.
-                    // Detect analysis/final markers emitted by gpt-oss-style templates and split if present.
-                    var content = llmResponse.Content ?? string.Empty;
-                    const string analysisStart = "<|start|>assistant<|channel|>analysis<|message|>";
-                    const string analysisEnd = "<|end|>";
-                    const string finalStart = "<|start|>assistant<|channel|>final<|message|>";
-
-                    var aStart = content.IndexOf(analysisStart, StringComparison.Ordinal);
-                    var aEnd = aStart >= 0 ? content.IndexOf(analysisEnd, aStart + analysisStart.Length, StringComparison.Ordinal) : -1;
-                    var fStart = content.IndexOf(finalStart, StringComparison.Ordinal);
-
-                    if (aStart >= 0 && aEnd > aStart && fStart >= 0)
-                    {
-                        // Extract analysis and final pieces
-                        var analysisText = content.Substring(aStart + analysisStart.Length, aEnd - (aStart + analysisStart.Length)).Trim();
-                        var finalText = content.Substring(fStart + finalStart.Length).Trim();
-
-                        // 1) Broadcast a transient diagnostics message for analysis (visible in UI when developer/diagnostics enabled).
-                        var analysisMsg = new ServerMessage
+                        var systemInjection = new ServerMessage
                         {
                             Id = Guid.NewGuid(),
                             SessionId = sessionDataDto.Id,
-                            SemanticRole = "diagnostics",
-                            Contents = new List<ServerMessageContentPart> { new(analysisText) },
+                            SemanticRole = (_llmSettings?.UseDeveloperRole ?? false) ? "Developer" : "System",
+                            Contents = new List<ServerMessageContentPart> { new(processedContext) },
                             GhostIdentity = sessionDataDto.CurrentGhostIdentity,
                             CreatedUtc = DateTime.UtcNow,
-                            ClientMessageId = null,
-                            IsForModel = false, // do not include in future model history
-                            IsTransient = true,
-                            DoNotSummarize = true
+                            DoNotSummarize = true,
+                            IsTransient = false,
+                            ClientMessageId = null
                         };
 
-                        // enqueue persistence (will skip due to IsTransient/doNotPersist) and broadcast immediately
-                        sessionDataDto.Messages.Add(analysisMsg);
-                        await EnqueuePersistMessageAsync(sessionDataDto.Id, analysisMsg).ConfigureAwait(false);
+                        // Add to in-memory history and persist asynchronously (same enqueuing mechanism).
+                        sessionDataDto.Messages.Add(systemInjection);
+                        await EnqueuePersistMessageAsync(sessionDataDto.Id, systemInjection).ConfigureAwait(false);
+
+                        _logger.LogInformation(
+                            "injectedInHistory: injected synthesized context into session {SessionId}.",
+                            sessionDataDto.Id);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex,
+                            "Failed to inject synthesized context into history for session {SessionId}. Continuing without injection.",
+                            sessionDataDto.Id);
+                    }
+                }
+
+                // --- Agentic Loop ---
+                ServerMessage? assistantDto = null;
+                const int maxTurns = 5;
+                int turn = 0;
+
+                // The history for the agentic loop will be a mutable list of LLMMessages
+                var toolsXml = _toolRegistryService.GetToolsForSystemPrompt();
+                var llmRequest = LLMRequestBuilder.BuildFromClientDto(
+                    clientDto with { systemInstructions = effectiveSystemInstruction },
+                    sessionDataDto.Messages,
+                    processedContext,
+                    toolsXml,
+                    null,
+                    useDeveloperRole: _llmSettings?.UseDeveloperRole ?? false);
+
+                while (turn < maxTurns)
+                {
+                    turn++;
+                    _logger.LogInformation("Agentic loop turn {Turn}", turn);
+
+                    LLMResponse llmResponse;
+                    try
+                    {
+                        llmResponse = await _chatClient.GetResponseAsync(llmRequest, ct);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex, "Chat client call failed during agentic loop turn {Turn}.", turn);
+                        var errMsg = new ServerMessage
+                        {
+                            Id = Guid.NewGuid(),
+                            SessionId = sessionDataDto.Id,
+                            SemanticRole = "error",
+                            Contents = new List<ServerMessageContentPart> { new("Chat client call failed.") },
+                            GhostIdentity = sessionDataDto.CurrentGhostIdentity,
+                            CreatedUtc = DateTime.UtcNow,
+                            ClientMessageId = clientMessageId
+                        };
+                        await EnqueuePersistMessageAsync(sessionDataDto.Id, errMsg).ConfigureAwait(false);
+                        await _hub.Clients.All.SendAsync("MessageAdded", errMsg, sessionDataDto.Id.ToString(),
+                            clientMessageId, ct);
+                        return new ChatHubAck(sessionDataDto.Id, sessionDataDto.Name, clientMessageId);
+                    }
+
+                    var toolMatch = ToolCallRegex.Match(llmResponse.Content);
+                    if (toolMatch.Success)
+                    {
+                        var toolCallContent = toolMatch.Groups[1].Value;
+                        _logger.LogInformation("Detected Qwen3 tool call: {ToolCallContent}", toolCallContent);
+
                         try
                         {
-                            await _hub.Clients.All.SendAsync("MessageAdded", analysisMsg, sessionDataDto.Id.ToString(), analysisMsg.ClientMessageId, ct).ConfigureAwait(false);
+                            // Add assistant's thought process (the tool call itself) to history
+                            llmRequest.History.Add(new LLMMessage
+                                { Role = "assistant", Content = llmResponse.Content });
+
+                            // Assuming toolCallContent is a JSON object for a single tool call
+                            var toolCall = JObject.Parse(toolCallContent);
+                            var toolName = toolCall["name"]?.ToString();
+                            var toolArgs = toolCall["arguments"]?.ToString() ?? "{}";
+
+                            if (string.IsNullOrWhiteSpace(toolName))
+                            {
+                                throw new InvalidOperationException("Tool name is missing from tool call.");
+                            }
+
+                            // Execute tool
+                            var toolResult = await _mcpService.ExecuteToolAsync(toolName, toolArgs, ct);
+                            _logger.LogInformation("Tool {ToolName} executed with result: {ToolResult}", toolName,
+                                toolResult);
+
+                            // Add tool result to history for the next turn
+                            var toolResponseMessage = new LLMMessage
+                            {
+                                Role = "user", // Qwen3 expects tool responses in the 'user' role
+                                Content = $"<tool_response_code>{toolResult}</tool_response_code>"
+                            };
+                            llmRequest.History.Add(toolResponseMessage);
+
+                            // Continue the loop to let the agent process the tool result
+                            continue;
                         }
                         catch (Exception ex)
                         {
-                            _logger.LogDebug(ex, "Failed to broadcast analysis transient message.");
+                            _logger.LogError(ex, "Failed to parse or execute tool call: {ToolCallContent}",
+                                toolCallContent);
+                            assistantDto = CreateAssistantDto(sessionDataDto.Id,
+                                $"I failed to use a tool. Error: {ex.Message}", sessionDataDto.CurrentGhostIdentity);
+                            break; // Exit loop on tool error
                         }
-
-                        // 2) Use finalText for the persisted assistant message (no markers)
-                        assistantDto = CreateAssistantDto(sessionDataDto.Id, finalText, sessionDataDto.CurrentGhostIdentity);
                     }
                     else
                     {
-                        // No markers found or malformed -> fallback: store full content as assistant text
-                        assistantDto = CreateAssistantDto(sessionDataDto.Id, content, sessionDataDto.CurrentGhostIdentity);
-                    }
-                    break; // Exit loop
-                }
-            }
+                        // No tool call, this is the final answer.
+                        // Detect analysis/final markers emitted by gpt-oss-style templates and split if present.
+                        var content = llmResponse.Content ?? string.Empty;
+                        const string analysisStart = "<|start|>assistant<|channel|>analysis<|message|>";
+                        const string analysisEnd = "<|end|>";
+                        const string finalStart = "<|start|>assistant<|channel|>final<|message|>";
 
-            if (assistantDto == null)
-            {
-                _logger.LogWarning("Agentic loop finished after {MaxTurns} turns without a final answer.", maxTurns);
-                assistantDto = CreateAssistantDto(sessionDataDto.Id, "I seem to be stuck in a loop of using tools. I will stop for now.", sessionDataDto.CurrentGhostIdentity);
-            }
-            
-            // --- End Agentic Loop ---
-			
-			// Note: The old streaming logic is removed in favor of the agentic loop.
-			// A new streaming implementation would need to be designed around the agent's turn-based nature.
+                        var aStart = content.IndexOf(analysisStart, StringComparison.Ordinal);
+                        var aEnd = aStart >= 0
+                            ? content.IndexOf(analysisEnd, aStart + analysisStart.Length, StringComparison.Ordinal)
+                            : -1;
+                        var fStart = content.IndexOf(finalStart, StringComparison.Ordinal);
 
-            // Process and persist the assistant's response
-            if (assistantDto != null)
-            {
-                var assistantText = string.Join(" ", assistantDto.Contents.Select(c => c.Text));
-                sessionDataDto.Messages.Add(assistantDto);
-                await EnqueuePersistMessageAsync(sessionDataDto.Id, assistantDto).ConfigureAwait(false);
-                try
-                {
-                    await _hub.Clients.All.SendAsync("MessageAdded", assistantDto, sessionDataDto.Id.ToString(),
-                        assistantDto.ClientMessageId, ct).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Broadcasting assistant message via SignalR failed.");
-                }
+                        if (aStart >= 0 && aEnd > aStart && fStart >= 0)
+                        {
+                            // Extract analysis and final pieces
+                            var analysisText = content.Substring(aStart + analysisStart.Length,
+                                aEnd - (aStart + analysisStart.Length)).Trim();
+                            var finalText = content.Substring(fStart + finalStart.Length).Trim();
 
-                // Optionally trigger ContextWeaver based on token count
-                const int weaverTokenThreshold = 40_000;
-                try
-                {
-                    var currentSessionTokenCount =
-                        await _chatClient.CountTokensForMessagesAsync(sessionDataDto.Messages,
-                            sessionDataDto.Id.ToString(), ct).ConfigureAwait(false);
-                    if (currentSessionTokenCount > weaverTokenThreshold)
-                    {
-                        _logger.LogInformation(
-                            "Session {SessionId} token count ({TokenCount}) exceeded threshold ({Threshold}). Triggering ContextWeaver to archive 10k tokens.",
-                            sessionDataDto.Id, currentSessionTokenCount, weaverTokenThreshold);
-
-                        // Persist archived lines into ApplicationDbContext as JSON lines and then remove from in-memory history.
-                        await _contextWeaver.TriggerWeaveInBackgroundAsync(
-                            sessionDataDto.Messages,
-                            sessionDataDto.Id.ToString(),
-                            async (archivedMessages, summary, archivedTokenCount) =>
+                            // 1) Broadcast a transient diagnostics message for analysis (visible in UI when developer/diagnostics enabled).
+                            var analysisMsg = new ServerMessage
                             {
-                                try
+                                Id = Guid.NewGuid(),
+                                SessionId = sessionDataDto.Id,
+                                SemanticRole = "diagnostics",
+                                Contents = new List<ServerMessageContentPart> { new(analysisText) },
+                                GhostIdentity = sessionDataDto.CurrentGhostIdentity,
+                                CreatedUtc = DateTime.UtcNow,
+                                ClientMessageId = null,
+                                IsForModel = false, // do not include in future model history
+                                IsTransient = true,
+                                DoNotSummarize = true
+                            };
+
+                            // enqueue persistence (will skip due to IsTransient/doNotPersist) and broadcast immediately
+                            sessionDataDto.Messages.Add(analysisMsg);
+                            await EnqueuePersistMessageAsync(sessionDataDto.Id, analysisMsg).ConfigureAwait(false);
+                            try
+                            {
+                                await _hub.Clients.All.SendAsync("MessageAdded", analysisMsg,
+                                        sessionDataDto.Id.ToString(), analysisMsg.ClientMessageId, ct)
+                                    .ConfigureAwait(false);
+                            }
+                            catch (Exception ex)
+                            {
+                                _logger.LogDebug(ex, "Failed to broadcast analysis transient message.");
+                            }
+
+                            // 2) Use finalText for the persisted assistant message (no markers)
+                            assistantDto = CreateAssistantDto(sessionDataDto.Id, finalText,
+                                sessionDataDto.CurrentGhostIdentity);
+                        }
+                        else
+                        {
+                            // No markers found or malformed -> fallback: store full content as assistant text
+                            assistantDto = CreateAssistantDto(sessionDataDto.Id, content,
+                                sessionDataDto.CurrentGhostIdentity);
+                        }
+
+                        break; // Exit loop
+                    }
+                }
+
+                if (assistantDto == null)
+                {
+                    _logger.LogWarning("Agentic loop finished after {MaxTurns} turns without a final answer.",
+                        maxTurns);
+                    assistantDto = CreateAssistantDto(sessionDataDto.Id,
+                        "I seem to be stuck in a loop of using tools. I will stop for now.",
+                        sessionDataDto.CurrentGhostIdentity);
+                }
+
+                // --- End Agentic Loop ---
+
+                // Note: The old streaming logic is removed in favor of the agentic loop.
+                // A new streaming implementation would need to be designed around the agent's turn-based nature.
+
+                // Process and persist the assistant's response
+                if (assistantDto != null)
+                {
+                    var assistantText = string.Join(" ", assistantDto.Contents.Select(c => c.Text));
+                    sessionDataDto.Messages.Add(assistantDto);
+                    await EnqueuePersistMessageAsync(sessionDataDto.Id, assistantDto).ConfigureAwait(false);
+                    try
+                    {
+                        await _hub.Clients.All.SendAsync("MessageAdded", assistantDto, sessionDataDto.Id.ToString(),
+                            assistantDto.ClientMessageId, ct).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "Broadcasting assistant message via SignalR failed.");
+                    }
+
+                    // Optionally trigger ContextWeaver based on token count
+                    const int weaverTokenThreshold = 40_000;
+                    try
+                    {
+                        var currentSessionTokenCount =
+                            await _chatClient.CountTokensForMessagesAsync(sessionDataDto.Messages,
+                                sessionDataDto.Id.ToString(), ct).ConfigureAwait(false);
+                        if (currentSessionTokenCount > weaverTokenThreshold)
+                        {
+                            _logger.LogInformation(
+                                "Session {SessionId} token count ({TokenCount}) exceeded threshold ({Threshold}). Triggering ContextWeaver to archive 10k tokens.",
+                                sessionDataDto.Id, currentSessionTokenCount, weaverTokenThreshold);
+
+                            // Persist archived lines into ApplicationDbContext as JSON lines and then remove from in-memory history.
+                            await _contextWeaver.TriggerWeaveInBackgroundAsync(
+                                sessionDataDto.Messages,
+                                sessionDataDto.Id.ToString(),
+                                async (archivedMessages, summary, archivedTokenCount) =>
                                 {
-                                    // Persist archived messages as JSON lines into ArchiveVolume/ArchiveLine
-                                    if (archivedMessages != null && archivedMessages.Count > 0)
+                                    try
                                     {
-                                        // Create and persist the volume first so we have an Id to reference for lines.
-                                        var volume = new ArchiveVolumeDto
+                                        // Persist archived messages as JSON lines into ArchiveVolume/ArchiveLine
+                                        if (archivedMessages != null && archivedMessages.Count > 0)
                                         {
-                                            Id = Guid.NewGuid(),
-                                            ConversationId = sessionDataDto.Id.ToString(),
-                                            CreatedUtc = DateTime.UtcNow
-                                        };
-
-                                        _db.ArchiveVolumes.Add(volume);
-                                        await _db.SaveChangesAsync(ct).ConfigureAwait(false);
-
-                                        int seq = 0;
-                                        foreach (var msg in archivedMessages)
-                                        {
-                                            var jsonLine = System.Text.Json.JsonSerializer.Serialize(new
-                                            {
-                                                SemanticRole = msg.SemanticRole,
-                                                CreatedUtc = msg.CreatedUtc,
-                                                Contents = msg.Contents?.Select(c => new { c.Text, c.MediaType, c.AttachmentId })
-                                            });
-
-                                            var line = new ArchiveLineDto
+                                            // Create and persist the volume first so we have an Id to reference for lines.
+                                            var volume = new ArchiveVolumeDto
                                             {
                                                 Id = Guid.NewGuid(),
-                                                VolumeId = volume.Id,
-                                                Sequence = seq,
-                                                JsonLine = jsonLine,
+                                                ConversationId = sessionDataDto.Id.ToString(),
                                                 CreatedUtc = DateTime.UtcNow
                                             };
-                                            _db.ArchiveLines.Add(line);
+
+                                            _db.ArchiveVolumes.Add(volume);
+                                            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+
+                                            int seq = 0;
+                                            foreach (var msg in archivedMessages)
+                                            {
+                                                var jsonLine = System.Text.Json.JsonSerializer.Serialize(new
+                                                {
+                                                    SemanticRole = msg.SemanticRole,
+                                                    CreatedUtc = msg.CreatedUtc,
+                                                    Contents = msg.Contents?.Select(c =>
+                                                        new { c.Text, c.MediaType, c.AttachmentId })
+                                                });
+
+                                                var line = new ArchiveLineDto
+                                                {
+                                                    Id = Guid.NewGuid(),
+                                                    VolumeId = volume.Id,
+                                                    Sequence = seq,
+                                                    JsonLine = jsonLine,
+                                                    CreatedUtc = DateTime.UtcNow
+                                                };
+                                                _db.ArchiveLines.Add(line);
+                                            }
+
+                                            await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+
+                                            // Persisted archive volume/lines locally. The Weaver (local) will summarize and call Librarian.Intake.
+                                            _logger.LogDebug(
+                                                "Persisted archive volume {VolumeId} with {LineCount} lines; Weaver will summarize and call Librarian intake if configured.",
+                                                volume.Id, archivedMessages.Count);
                                         }
-                                        await _db.SaveChangesAsync(ct).ConfigureAwait(false);
 
-                                        // Persisted archive volume/lines locally. The Weaver (local) will summarize and call Librarian.Intake.
-                                        _logger.LogDebug("Persisted archive volume {VolumeId} with {LineCount} lines; Weaver will summarize and call Librarian intake if configured.", volume.Id, archivedMessages.Count);
-                                    }
-
-                                    // Remove archived messages from in-memory session after persisting
-                                    foreach (var msg in archivedMessages)
-                                    {
-                                        sessionDataDto.Messages.Remove(msg);
-                                    }
-
-                                    _logger.LogInformation(
-                                        "ContextWeaver callback: Persisted and removed {Count} messages from active session history for session {SessionId}.",
-                                        archivedMessages.Count, sessionDataDto.Id);
-
-                                    // Also trigger the session summarizer for short-term memory
-                                    if (_librarianClient != null)
-                                    {
-                                        var (sessionSummary, _) =
-                                            await _sessionSummarizer.SummarizeBatchAsync(archivedMessages,
-                                                sessionDataDto.Id.ToString(), ct);
-                                        if (!string.IsNullOrWhiteSpace(sessionSummary))
+                                        // Remove archived messages from in-memory session after persisting
+                                        if (archivedMessages != null)
                                         {
+                                            foreach (var msg in archivedMessages)
+                                            {
+                                                sessionDataDto.Messages.Remove(msg);
+                                            }
+
                                             _logger.LogInformation(
-                                                "Generated short-term session summary for session {SessionId}, length {Length}. Sending to Librarian.",
-                                                sessionDataDto.Id, sessionSummary.Length);
-                                            var intakeRequest =
-                                                new SessionSummaryIntakeRequest(sessionDataDto.Id.ToString(),
-                                                    sessionSummary);
-                                            await _librarianClient.IntakeSessionSummaryAsync(intakeRequest, ct);
+                                                "ContextWeaver callback: Persisted and removed {Count} messages from active session history for session {SessionId}.",
+                                                archivedMessages.Count, sessionDataDto.Id);
+
+                                            // Also trigger the session summarizer for short-term memory
+                                            if (_librarianClient != null)
+                                            {
+                                                var (sessionSummary, _) =
+                                                    await _sessionSummarizer.SummarizeBatchAsync(archivedMessages,
+                                                        sessionDataDto.Id.ToString(), ct);
+                                                if (!string.IsNullOrWhiteSpace(sessionSummary))
+                                                {
+                                                    _logger.LogInformation(
+                                                        "Generated short-term session summary for session {SessionId}, length {Length}. Sending to Librarian.",
+                                                        sessionDataDto.Id, sessionSummary.Length);
+                                                    var intakeRequest =
+                                                        new SessionSummaryIntakeRequest(sessionDataDto.Id.ToString(),
+                                                            sessionSummary);
+                                                    await _librarianClient.IntakeSessionSummaryAsync(intakeRequest, ct);
+                                                }
+                                            }
                                         }
                                     }
-                                }
-                                catch (Exception ex)
-                                {
-                                    _logger.LogError(ex, "Failed to persist archived messages for session {SessionId}.",
-                                        sessionDataDto.Id);
-                                }
+                                    catch (Exception ex)
+                                    {
+                                        _logger.LogError(ex,
+                                            "Failed to persist archived messages for session {SessionId}.",
+                                            sessionDataDto.Id);
+                                    }
 
-                                return;
-                            }, targetTokenBudget: 30_000,
-                            ct).ConfigureAwait(false);
+                                    return;
+                                }, targetTokenBudget: 30_000,
+                                ct).ConfigureAwait(false);
+                        }
                     }
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex,
-                        "Error checking token count or triggering ContextWeaver for session {SessionId}.",
-                        sessionDataDto.Id);
-                }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex,
+                            "Error checking token count or triggering ContextWeaver for session {SessionId}.",
+                            sessionDataDto.Id);
+                    }
 
-                return new ChatHubAck(sessionDataDto.Id, sessionDataDto.Name, clientMessageId);
+                    return new ChatHubAck(sessionDataDto.Id, sessionDataDto.Name, clientMessageId);
+                }
             }
 
             _logger.LogWarning("Chat response contained no candidates for session {SessionId}.", sessionDataDto.Id);
