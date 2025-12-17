@@ -354,17 +354,6 @@ builder.Services.AddScoped<ITokenCountingClient>(sp =>
     return settings.UseVertexAi ? sp.GetRequiredService<VertexClientAdapter>() : sp.GetRequiredService<GeminiClientAdapter>();
 });
 
-// TODO: Replace with Librarian
-// builder.Services.AddScoped<ICodexService, CodexService>();
-builder.Services.AddScoped<ISummarizer>(sp =>
-{
-    var tokenCounter = sp.GetRequiredService<ITokenCountingClient>();
-    var llmClient = sp.GetRequiredService<ILLMClient>();
-    var logger = sp.GetRequiredService<ILogger<WeaverSummarizer>>();
-    var configuration = sp.GetRequiredService<IConfiguration>();
-    return new WeaverSummarizer(tokenCounter, llmClient, logger, configuration);
-});
-
 builder.Services.AddScoped<ISessionSummarizer>(sp =>
 {
     var tokenCounter = sp.GetService<ITokenCountingClient>();
@@ -372,20 +361,6 @@ builder.Services.AddScoped<ISessionSummarizer>(sp =>
     var logger = sp.GetRequiredService<ILogger<SessionSummarizer>>();
     var configuration = sp.GetRequiredService<IConfiguration>();
     return new SessionSummarizer(tokenCounter, llmClient, logger, configuration);
-});
-
-builder.Services.AddScoped<IContextSynthesizer, ContextSynthesizer>();
-builder.Services.AddScoped<IContextWeaver>(sp =>
-{
-    // var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
-    var summarizer = sp.GetRequiredService<ISummarizer>();
-    var logger = sp.GetRequiredService<ILogger<ContextWeaver>>();
-    var backgroundQueue = sp.GetRequiredService<IBackgroundTaskQueue>();
-    var chatClient = sp.GetRequiredService<ILLMClient>();
-    var synthesizer = sp.GetRequiredService<IContextSynthesizer>();
-    var configuration = sp.GetRequiredService<IConfiguration>();
-    var librarianClient = sp.GetService<ILibrarianClient>();
-    return new ContextWeaver(summarizer, logger, backgroundQueue, chatClient, synthesizer, configuration, librarianClient);
 });
 
 builder.Services.AddScoped<ChatRequestHandler>(sp =>
@@ -428,8 +403,6 @@ builder.Services.AddToolExecutionPolicies(opts =>
     opts.CircuitDuration = TimeSpan.FromSeconds(30);
 });
 
-// Register BatchProcessor in DI so MigrationController can use it
-builder.Services.AddScoped<IBatchProcessor, BatchProcessor>();
 builder.Services.AddScoped<IMcpService, McpService>();
 builder.Services.AddSingleton<ToolRegistryService>(sp =>
 {

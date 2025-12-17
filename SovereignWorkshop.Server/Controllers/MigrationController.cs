@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Weaver;
 using SovereignWorkshop.Weaver;
@@ -11,29 +12,27 @@ namespace SovereignWorkshop.Server.Controllers
     [Route("api/v1/migration")]
     public class MigrationController : ControllerBase
     {
-        private readonly IBatchProcessor _batchProcessor;
         private readonly ILogger<MigrationController> _logger;
         private readonly IBackgroundTaskQueue _bgQueue;
         private readonly IConfiguration _configuration;
-        private readonly SovereignWorkshop.Core.Clients.ILibrarianClient _librarianClient;
-        private static readonly ConcurrentDictionary<string, OperationStatusDto> _operations = new();
+        private readonly IWeaverApiClient _weaverApiClient;
+        private static readonly ConcurrentDictionary<string, OperationStatusDto> Operations = new();
 
-        public MigrationController(IBatchProcessor batchProcessor, ILogger<MigrationController> logger,
-                        IBackgroundTaskQueue backgroundTaskQueue,
-                        SovereignWorkshop.Core.Clients.ILibrarianClient librarianClient,
-                        IConfiguration configuration)
+        public MigrationController(ILogger<MigrationController> logger,
+            IBackgroundTaskQueue backgroundTaskQueue,
+            IConfiguration configuration,
+            IWeaverApiClient weaverApiClient)
         {
-            _batchProcessor = batchProcessor ?? throw new ArgumentNullException(nameof(batchProcessor));
+            _weaverApiClient = weaverApiClient ?? throw new ArgumentNullException(nameof(weaverApiClient));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _bgQueue = backgroundTaskQueue ?? throw new ArgumentNullException(nameof(backgroundTaskQueue));
-            _librarianClient = librarianClient ?? throw new ArgumentNullException(nameof(librarianClient));
             _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
         }
 
         // Accept multipart/form-data with a file upload. Use [FromForm] to bind.
         [HttpPost("batch")]
         [RequestSizeLimit(1_000_000_000)] // ~1GB limit — adjust as needed
-        public async Task<IActionResult> StartBatchMigration([FromForm] MigrationUploadRequest request,
+        public async Task<IActionResult> StartBatchMigration([FromForm] MigrationUploadRequest? request,
             CancellationToken cancellationToken)
         {
             if (request == null) return BadRequest("Missing request.");
@@ -42,7 +41,7 @@ namespace SovereignWorkshop.Server.Controllers
             var opId = Guid.NewGuid().ToString();
             var op = new OperationStatusDto
                 { OperationId = opId, State = "Queued", PercentComplete = 0, Message = "Queued" };
-            _operations[opId] = op;
+            Operations[opId] = op;
 
             // Save uploaded file to a temp location (streaming), then enqueue processing.
             var tempFile = Path.Combine(Path.GetTempPath(),
@@ -69,7 +68,7 @@ namespace SovereignWorkshop.Server.Controllers
             // Enqueue work via background queue to process the saved file
             try
             {
-                _operations[opId] = op with
+                Operations[opId] = op with
                 {
                     State = "Running", LastUpdatedAt = DateTimeOffset.UtcNow, Message = "Started"
                 };
@@ -83,7 +82,7 @@ namespace SovereignWorkshop.Server.Controllers
                     using var linked = CancellationTokenSource.CreateLinkedTokenSource(token, cancellationToken);
                     try
                     {
-                        _operations[opId] = _operations[opId] with
+                        Operations[opId] = Operations[opId] with
                         {
                             State = "Running", LastUpdatedAt = DateTimeOffset.UtcNow, Message = "Processing"
                         };
@@ -91,11 +90,12 @@ namespace SovereignWorkshop.Server.Controllers
                         // Stream the file content and pass to batch processor (avoid loading whole file into memory)
                         using var stream = System.IO.File.OpenRead(filePath);
                         using var reader = new StreamReader(stream);
-                        var content = await reader.ReadToEndAsync().ConfigureAwait(false);
+                        var content = await System.IO.File.ReadAllTextAsync(filePath, linked.Token).ConfigureAwait(false);
 
-                        var result = await _batchProcessor.StartMigrationAsync(content, collectionHint, linked.Token)
-                            .ConfigureAwait(false);
-                        _operations[opId] = result;
+                        var result = await _weaverApiClient.StartMigrationFromContentAsync(content, collectionHint, linked.Token).ConfigureAwait(false);
+                        Operations[opId] = result;
+                        
+                        _logger.LogInformation("MigrationController: migration operation {OpId} completed with status {Status}.", opId, result.State);
 
                         // Optionally request remote batch embed per collection — controlled by config flag so tests
                         // and operators can opt-in when a full collection re-embed is desired.
@@ -153,7 +153,7 @@ namespace SovereignWorkshop.Server.Controllers
                     }
                     catch (OperationCanceledException)
                     {
-                        _operations[opId] = _operations[opId] with
+                        Operations[opId] = Operations[opId] with
                         {
                             State = "Cancelled", LastUpdatedAt = DateTimeOffset.UtcNow, Message = "Cancelled"
                         };
@@ -161,7 +161,7 @@ namespace SovereignWorkshop.Server.Controllers
                     catch (Exception ex)
                     {
                         _logger.LogError(ex, "Migration operation {OpId} failed.", opId);
-                        _operations[opId] = _operations[opId] with
+                        Operations[opId] = Operations[opId] with
                         {
                             State = "Failed", LastUpdatedAt = DateTimeOffset.UtcNow, Message = ex.Message
                         };
@@ -174,6 +174,7 @@ namespace SovereignWorkshop.Server.Controllers
                         }
                         catch
                         {
+                            // ignored
                         }
                     }
                 }).ConfigureAwait(false);
@@ -181,7 +182,7 @@ namespace SovereignWorkshop.Server.Controllers
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Failed to enqueue migration operation.");
-                _operations[opId] = _operations[opId] with
+                Operations[opId] = Operations[opId] with
                 {
                     State = "Failed", LastUpdatedAt = DateTimeOffset.UtcNow, Message = ex.Message
                 };
@@ -195,7 +196,7 @@ namespace SovereignWorkshop.Server.Controllers
         public IActionResult GetStatus(string id)
         {
             if (string.IsNullOrWhiteSpace(id)) return BadRequest();
-            if (_operations.TryGetValue(id, out var op)) return Ok(op);
+            if (Operations.TryGetValue(id, out var op)) return Ok(op);
             return NotFound();
         }
 
