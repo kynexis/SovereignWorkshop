@@ -15,6 +15,7 @@ using SovereignWorkshop.Adapters.Interfaces;
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Configuration;
 using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Librarian.Data;
 using SovereignWorkshop.Librarian.Services;
 using SovereignWorkshop.Weaver.Interfaces;
 using SovereignWorkshop.Weaver.Services;
@@ -95,7 +96,6 @@ builder.Services.AddSignalR(options =>
 builder.Services.AddScoped<IMessageRepository, EfMessageRepository>();
 builder.Services.AddScoped<IAttachmentStore, EfAttachmentStore>();
 builder.Services.AddScoped<ISessionRepository, EfSessionRepository>();
-builder.Services.AddScoped<IArchiveStore, EfArchiveStore>();
 
 builder.Services.AddSingleton<IBackgroundTaskQueue>(sp => new BackgroundTaskQueue(sp));
 builder.Services.AddSingleton<IDiagnosticsService, DiagnosticsService>();
