@@ -88,14 +88,33 @@ namespace SovereignWorkshop.Server.Controllers
                         };
 
                         // Stream the file content and pass to batch processor (avoid loading whole file into memory)
-                        using var stream = System.IO.File.OpenRead(filePath);
-                        using var reader = new StreamReader(stream);
-                        var content = await System.IO.File.ReadAllTextAsync(filePath, linked.Token).ConfigureAwait(false);
+                        // Prefer streaming upload to Weaver API to avoid loading large files into memory.
+                        var result = (OperationStatusDto?)null;
+                        try
+                        {
+                            var resp = await _weaverApiClient
+                                .PostMigrationMultipartAsync(filePath, collectionHint, linked.Token)
+                                .ConfigureAwait(false);
+                            // If your multipart returns an OperationStatusDto, PostMigrationMultipartAsync already returns it.
+                            result = resp;
+                        }
+                        catch (Exception exMultipart)
+                        {
+                            _logger.LogWarning(exMultipart,
+                                "Multipart upload to Weaver failed, falling back to in-process read-and-post.");
+                            // fallback: read content and post as JSON (keeps compatibility with StartMigrationFromContentAsync)
+                            var content = await System.IO.File.ReadAllTextAsync(filePath, linked.Token)
+                                .ConfigureAwait(false);
+                            result = await _weaverApiClient
+                                .StartMigrationFromContentAsync(content, collectionHint, linked.Token)
+                                .ConfigureAwait(false);
+                        }
 
-                        var result = await _weaverApiClient.StartMigrationFromContentAsync(content, collectionHint, linked.Token).ConfigureAwait(false);
                         Operations[opId] = result;
-                        
-                        _logger.LogInformation("MigrationController: migration operation {OpId} completed with status {Status}.", opId, result.State);
+
+                        _logger.LogInformation(
+                            "MigrationController: migration operation {OpId} completed with status {Status}.", opId,
+                            result.State);
 
                         // Optionally request remote batch embed per collection — controlled by config flag so tests
                         // and operators can opt-in when a full collection re-embed is desired.

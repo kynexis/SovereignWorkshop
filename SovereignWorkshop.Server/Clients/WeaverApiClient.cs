@@ -32,7 +32,7 @@ namespace SovereignWorkshop.Server.Clients
         public async Task<OperationStatusDto> PostMigrationMultipartAsync(string filePath, string? collectionNameHint, CancellationToken ct = default)
         {
             using var form = new MultipartFormDataContent();
-            using var fs = File.OpenRead(filePath);
+            await using var fs = File.OpenRead(filePath);
             var streamContent = new StreamContent(fs);
             streamContent.Headers.ContentType = new System.Net.Http.Headers.MediaTypeHeaderValue("application/octet-stream");
             form.Add(streamContent, "file", Path.GetFileName(filePath));
@@ -45,7 +45,7 @@ namespace SovereignWorkshop.Server.Clients
             return op ?? throw new InvalidOperationException("Weaver API returned no body");
         }
 
-        // New: call the Weaver synth endpoint (System B will Retrieve+Synthesize when needed)
+        // call the Weaver synth endpoint (System B will Retrieve+Synthesize when needed)
         public async Task<SynthResponse> SynthesizeContextAsync(SynthRequest request, CancellationToken ct = default)
         {
             var resp = await _http.PostAsJsonAsync("api/v1/weaver/synthesize", request, ct).ConfigureAwait(false);
@@ -57,6 +57,20 @@ namespace SovereignWorkshop.Server.Clients
 
             var synth = await resp.Content.ReadFromJsonAsync<SynthResponse>(cancellationToken: ct).ConfigureAwait(false);
             return synth ?? new SynthResponse { SynthesizedContext = string.Empty, Truncated = false };
+        }
+
+        // POST a persisted ArchiveVolumeDto (JSON) to Weaver for weaving/summarization.
+        // Returns a generic result object (could be adjusted to a typed DTO).
+        public async Task<HttpResponseMessage> PostVolumeAsync(ArchiveVolumeDto volume, CancellationToken ct = default)
+        {
+            if (volume == null) throw new ArgumentNullException(nameof(volume));
+            var resp = await _http.PostAsJsonAsync("api/v1/weaver/weave/volume", volume, ct).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("WeaverApiClient: PostVolumeAsync returned {Status}", resp.StatusCode);
+            }
+
+            return resp;
         }
     }
 }
