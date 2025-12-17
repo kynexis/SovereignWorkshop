@@ -623,67 +623,84 @@ namespace SovereignWorkshop.Server.Services
                                                     new ArchiveLineDto
                                                     {
                                                         Id = Guid.NewGuid(),
-                                                        VolumeId = Guid.Empty, // server-side DB not used; Librarian will ignore or set its own VolumeId
-                                                        Sequence = idx,
+                                                        VolumeId = Guid
+                                                            .Empty, // no server DB id; Librarian will assign its own
+                                                        Sequence = idx + 1,
                                                         JsonLine = System.Text.Json.JsonSerializer.Serialize(new
                                                         {
                                                             SemanticRole = msg.SemanticRole,
                                                             CreatedUtc = msg.CreatedUtc,
-                                                            Contents = msg.Contents?.Select(c => new { c.Text, c.MediaType, c.AttachmentId })
+                                                            Contents = msg.Contents?.Select(c =>
+                                                                new { c.Text, c.MediaType, c.AttachmentId })
                                                         }),
                                                         CreatedUtc = DateTime.UtcNow
                                                     }).ToList()
                                             };
 
-                                            _logger.LogDebug("Built in-memory archive volume {VolumeId} with {LineCount} lines (not persisted locally).", volume.Id, volume.Lines.Count);
+                                            _logger.LogDebug(
+                                                "Built in-memory archive volume {VolumeId} with {LineCount} lines (not persisted locally).",
+                                                volume.Id, volume.Lines.Count);
 
                                             // Hand-off to remote Weaver (System B) which will summarize & call Librarian.Intake.
                                             try
                                             {
-                                                var weaverResp = await _weaverApiClient!.PostVolumeAsync(volume, ct).ConfigureAwait(false);
+                                                var weaverResp = await _weaverApiClient!.PostVolumeAsync(volume, ct)
+                                                    .ConfigureAwait(false);
                                                 if (!weaverResp.IsSuccessStatusCode)
                                                 {
-                                                    _logger.LogWarning("PostVolumeAsync returned non-success {Status} for volume {VolumeId}", weaverResp.StatusCode, volume.Id);
-                                                    // Post an error message into the chat instead of dropping archived messages
+                                                    _logger.LogWarning(
+                                                        "PostVolumeAsync returned non-success {Status} for volume {VolumeId}",
+                                                        weaverResp.StatusCode, volume.Id);
                                                     var errMsg = new ServerMessage
                                                     {
                                                         Id = Guid.NewGuid(),
                                                         SessionId = sessionDataDto.Id,
                                                         SemanticRole = "error",
-                                                        Contents = new List<ServerMessageContentPart> { new($"Failed to hand off archive volume {volume.Id} to Weaver: {weaverResp.StatusCode}") },
+                                                        Contents = new List<ServerMessageContentPart>
+                                                        {
+                                                            new(
+                                                                $"Failed to hand off archive volume {volume.Id} to Weaver: {weaverResp.StatusCode}")
+                                                        },
                                                         GhostIdentity = sessionDataDto.CurrentGhostIdentity,
                                                         CreatedUtc = DateTime.UtcNow,
                                                         ClientMessageId = null
                                                     };
                                                     sessionDataDto.Messages.Add(errMsg);
-                                                    await EnqueuePersistMessageAsync(sessionDataDto.Id, errMsg).ConfigureAwait(false);
-                                                    // Do not remove archived messages from in-memory history when handoff failed.
+                                                    await EnqueuePersistMessageAsync(sessionDataDto.Id, errMsg)
+                                                        .ConfigureAwait(false);
+                                                    // do not remove archivedMessages
                                                 }
                                                 else
                                                 {
-                                                    _logger.LogInformation("PostVolumeAsync succeeded for volume {VolumeId}; clearing archived messages from in-memory session.", volume.Id);
+                                                    _logger.LogInformation(
+                                                        "PostVolumeAsync succeeded for volume {VolumeId}; clearing archived messages from in-memory session.",
+                                                        volume.Id);
                                                     // Remove archived messages from in-memory session after successful remote processing
                                                     foreach (var msg in archivedMessages)
-                                                    {
                                                         sessionDataDto.Messages.Remove(msg);
-                                                    }
                                                 }
                                             }
                                             catch (Exception exHandOff)
                                             {
-                                                _logger.LogError(exHandOff, "Failed to POST archive volume {VolumeId} to Weaver.", volume.Id);
+                                                _logger.LogError(exHandOff,
+                                                    "Failed to POST archive volume {VolumeId} to Weaver.", volume.Id);
                                                 var errMsg = new ServerMessage
                                                 {
                                                     Id = Guid.NewGuid(),
                                                     SessionId = sessionDataDto.Id,
                                                     SemanticRole = "error",
-                                                    Contents = new List<ServerMessageContentPart> { new($"Failed to hand off archive volume {volume.Id} to Weaver: {exHandOff.Message}") },
+                                                    Contents = new List<ServerMessageContentPart>
+                                                    {
+                                                        new(
+                                                            $"Failed to hand off archive volume {volume.Id} to Weaver: {exHandOff.Message}")
+                                                    },
                                                     GhostIdentity = sessionDataDto.CurrentGhostIdentity,
                                                     CreatedUtc = DateTime.UtcNow,
                                                     ClientMessageId = null
                                                 };
                                                 sessionDataDto.Messages.Add(errMsg);
-                                                await EnqueuePersistMessageAsync(sessionDataDto.Id, errMsg).ConfigureAwait(false);
+                                                await EnqueuePersistMessageAsync(sessionDataDto.Id, errMsg)
+                                                    .ConfigureAwait(false);
                                                 // keep archived messages in-memory for retry/diagnosis
                                             }
                                         }
