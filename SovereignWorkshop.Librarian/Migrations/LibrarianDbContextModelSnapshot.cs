@@ -17,6 +17,51 @@ namespace SovereignWorkshop.Librarian.Migrations
 #pragma warning disable 612, 618
             modelBuilder.HasAnnotation("ProductVersion", "9.0.10");
 
+            modelBuilder.Entity("SovereignWorkshop.Core.Models.Weaver.ArchiveLineDto", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("JsonLine")
+                        .IsRequired()
+                        .HasColumnType("TEXT");
+
+                    b.Property<int>("Sequence")
+                        .HasColumnType("INTEGER");
+
+                    b.Property<Guid>("VolumeId")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("VolumeId", "Sequence")
+                        .IsUnique();
+
+                    b.ToTable("ArchiveLines");
+                });
+
+            modelBuilder.Entity("SovereignWorkshop.Core.Models.Weaver.ArchiveVolumeDto", b =>
+                {
+                    b.Property<Guid>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("TEXT");
+
+                    b.Property<string>("ConversationId")
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
+                    b.Property<DateTime>("CreatedUtc")
+                        .HasColumnType("TEXT");
+
+                    b.HasKey("Id");
+
+                    b.ToTable("ArchiveVolumes");
+                });
+
             modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Entities.ArchivalDecision", b =>
                 {
                     b.Property<Guid>("Id")
@@ -284,6 +329,17 @@ namespace SovereignWorkshop.Librarian.Migrations
                     b.ToTable("SessionSummaries");
                 });
 
+            modelBuilder.Entity("SovereignWorkshop.Core.Models.Weaver.ArchiveLineDto", b =>
+                {
+                    b.HasOne("SovereignWorkshop.Core.Models.Weaver.ArchiveVolumeDto", "Volume")
+                        .WithMany("Lines")
+                        .HasForeignKey("VolumeId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired();
+
+                    b.Navigation("Volume");
+                });
+
             modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Entities.ArchivalDecision", b =>
                 {
                     b.HasOne("SovereignWorkshop.Librarian.Data.Entities.RevelationItem", "RevelationItem")
@@ -355,6 +411,11 @@ namespace SovereignWorkshop.Librarian.Migrations
                         .IsRequired();
 
                     b.Navigation("Part");
+                });
+
+            modelBuilder.Entity("SovereignWorkshop.Core.Models.Weaver.ArchiveVolumeDto", b =>
+                {
+                    b.Navigation("Lines");
                 });
 
             modelBuilder.Entity("SovereignWorkshop.Librarian.Data.Entities.ArchivalDecision", b =>

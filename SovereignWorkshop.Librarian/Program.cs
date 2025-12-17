@@ -106,6 +106,9 @@ builder.Services.AddScoped<LibrarianRepository>(sp =>
     return new LibrarianRepository(db);
 });
 
+// Register archive store implementation that uses EF Core
+builder.Services.AddScoped<IArchiveStore, EfArchiveStore>();
+
 // Register vector-store implementation that encapsulates embedding + Chroma upsert logic
 builder.Services.AddScoped<IVectorStore, ChromaVectorStore>();
 

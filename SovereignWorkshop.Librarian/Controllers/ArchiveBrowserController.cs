@@ -1,16 +1,19 @@
+using System;
+using System.Linq;
+using System.Threading.Tasks;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
-using SovereignWorkshop.Server.Data;
+using SovereignWorkshop.Librarian.Data;
 
-namespace SovereignWorkshop.Server.Controllers;
+namespace SovereignWorkshop.Librarian.Controllers;
 
 [ApiController]
 [Route("api/archive-browser")]
 public class ArchiveBrowserController : ControllerBase
 {
-    private readonly ApplicationDbContext _db;
+    private readonly LibrarianDbContext _db;
 
-    public ArchiveBrowserController(ApplicationDbContext db)
+    public ArchiveBrowserController(LibrarianDbContext db)
     {
         _db = db;
     }
@@ -44,29 +47,5 @@ public class ArchiveBrowserController : ControllerBase
 
         if (!lines.Any()) return NotFound();
         return Ok(lines);
-    }
-
-    // GET: api/admin/archive/summaries?conversationId={id}&skip=0&take=50
-    [HttpGet("summaries")]
-    public async Task<IActionResult> ListSummaries([FromQuery] string? conversationId = null, int skip = 0, int take = 50)
-    {
-        var q = _db.RollingSummaries.AsQueryable();
-        if (!string.IsNullOrWhiteSpace(conversationId))
-            q = q.Where(s => s.ConversationId == conversationId);
-
-        var list = await q.OrderByDescending(s => s.CreatedUtc).Skip(skip).Take(take)
-            .Select(s => new { s.Id, s.ConversationId, s.CreatedUtc, s.SummaryText })
-            .ToListAsync();
-
-        return Ok(list);
-    }
-
-    // GET: api/admin/archive/summaries/{id}
-    [HttpGet("summaries/{id:guid}")]
-    public async Task<IActionResult> GetSummary([FromRoute] Guid id)
-    {
-        var entry = await _db.RollingSummaries.FindAsync(id);
-        if (entry == null) return NotFound();
-        return Ok(new { entry.Id, entry.ConversationId, entry.CreatedUtc, entry.SummaryText });
     }
 }

@@ -1,10 +1,13 @@
+using System;
+using System.Linq;
+using System.Threading;
+using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Weaver;
-using SovereignWorkshop.Server.Data;
 
-namespace SovereignWorkshop.Server.Storage;
+namespace SovereignWorkshop.Librarian.Data;
 
 /// <summary>
 /// EF Core implementation of IArchiveStore.
@@ -13,10 +16,10 @@ namespace SovereignWorkshop.Server.Storage;
 /// </summary>
 public class EfArchiveStore : IArchiveStore
 {
-    private readonly ApplicationDbContext _db;
+    private readonly LibrarianDbContext _db;
     private readonly ILogger<EfArchiveStore> _logger;
 
-    public EfArchiveStore(ApplicationDbContext db, ILogger<EfArchiveStore> logger)
+    public EfArchiveStore(LibrarianDbContext db, ILogger<EfArchiveStore> logger)
     {
         _db = db ?? throw new ArgumentNullException(nameof(db));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -62,20 +65,5 @@ public class EfArchiveStore : IArchiveStore
         await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
 
         _logger.LogDebug("Appended line seq={Sequence} to volume {VolumeId}", seq, volumeId);
-    }
-
-    public async Task AppendRollingSummaryAsync(string? conversationId, string summaryText, CancellationToken cancellationToken = default)
-    {
-        var entry = new RollingSummaryDto
-        {
-            Id = Guid.NewGuid(),
-            ConversationId = conversationId,
-            SummaryText = summaryText,
-            CreatedUtc = DateTime.UtcNow
-        };
-        _db.RollingSummaries.Add(entry);
-        await _db.SaveChangesAsync(cancellationToken).ConfigureAwait(false);
-
-        _logger.LogDebug("Saved rolling summary for conversation {ConversationId}", conversationId);
     }
 }

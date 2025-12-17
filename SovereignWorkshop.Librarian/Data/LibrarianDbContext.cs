@@ -1,5 +1,6 @@
 using Microsoft.EntityFrameworkCore;
 using System;
+using SovereignWorkshop.Core.Models.Weaver;
 using SovereignWorkshop.Librarian.Data.Entities;
 
 namespace SovereignWorkshop.Librarian.Data
@@ -16,11 +17,32 @@ namespace SovereignWorkshop.Librarian.Data
         public DbSet<RevelationItem> RevelationItems { get; set; } = null!;
         public DbSet<ArchivalDecision> ArchivalDecisions { get; set; } = null!;
         public DbSet<Chunk> Chunks { get; set; } = null!;
+        
+        public DbSet<ArchiveVolumeDto> ArchiveVolumes { get; set; } = null!;
+        public DbSet<ArchiveLineDto> ArchiveLines { get; set; } = null!;
         public DbSet<SessionSummary> SessionSummaries { get; set; } = null!;
 
         protected override void OnModelCreating(ModelBuilder modelBuilder)
         {
             base.OnModelCreating(modelBuilder);
+            
+            // Archive volumes and lines
+            modelBuilder.Entity<ArchiveVolumeDto>(b =>
+            {
+                b.HasKey(v => v.Id);
+                b.Property(v => v.ConversationId).HasMaxLength(200);
+                b.Property(v => v.CreatedUtc).IsRequired();
+                b.HasMany(v => v.Lines).WithOne(l => l.Volume).HasForeignKey(l => l.VolumeId).OnDelete(DeleteBehavior.Cascade);
+            });
+
+            modelBuilder.Entity<ArchiveLineDto>(b =>
+            {
+                b.HasKey(l => l.Id);
+                b.Property(l => l.JsonLine).IsRequired();
+                b.Property(l => l.Sequence).IsRequired();
+                b.HasIndex(l => new { l.VolumeId, l.Sequence }).IsUnique();
+                b.Property(l => l.CreatedUtc).IsRequired();
+            });
 
             // SessionSummaries
             modelBuilder.Entity<SessionSummary>(ss =>
@@ -33,7 +55,7 @@ namespace SovereignWorkshop.Librarian.Data
             });
 
             // Collections
-            modelBuilder.Entity<Entities.Collection>(c =>
+            modelBuilder.Entity<Collection>(c =>
             {
                 c.HasKey(x => x.Id);
                 c.Property(x => x.CollectionName).IsRequired();
