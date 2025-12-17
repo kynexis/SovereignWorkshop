@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Net.Http;
 using System.Threading; // Ensure this is present and correct
 using System.Threading.Tasks;
@@ -116,7 +117,7 @@ public class AttachmentProcessorTests
                 It.IsAny<Guid?>()), Times.Once);
         
         // verify GetLocalFileUriAsync was called and UploadAttachmentAsync was NOT called in the happy path
-        mockIlluminatorClient.Verify(c => c.GetLocalFileUriAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.AtLeastOnce);
+        mockIlluminatorClient.Verify(c => c.GetLocalFileUriAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
         mockIlluminatorClient.Verify(c => c.UploadAttachmentAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
 
         // Describe should be called with a file:// URI (since GetLocalFileUriAsync returns that)
@@ -278,5 +279,95 @@ public class AttachmentProcessorTests
         Assert.Single(result);
         Assert.NotNull(result[0].AttachmentId);
         Assert.Null(result[0].DataUri);
+    }
+    
+    [Fact]
+    public async Task ProcessAsync_IlluminatorDisabled_TextFile_UsesLocalTextAsDescription()
+    {
+        // Arrange
+        var mockIlluminatorClient = new Mock<IIlluminatorClient>(MockBehavior.Strict);
+        // When Illuminator is disabled, we expect no calls to the illuminator client.
+        // So do not setup any methods on the mock (Strict will throw if called).
+
+        var mockAttachmentStore = new Mock<IAttachmentStore>();
+        var testAttachmentId = "text_attachment_id";
+        var testFilename = "notes.md";
+        var testMediaType = "text/markdown";
+        var testRelativePath = "test_session_id/text_attachment_id-notes.md";
+        var testSize = 4321;
+
+        mockAttachmentStore.Setup(s => s.SaveAttachmentAsync(
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<Guid?>()))
+            .ReturnsAsync(new AttachmentMetadata(testAttachmentId, testFilename, testMediaType, testRelativePath, testSize, null));
+
+        var connection = new SqliteConnection("DataSource=:memory:");
+        connection.Open();
+        var dbContext = DbTestUtils.CreateApplicationDbContext(connection);
+
+        var sessionId = Guid.NewGuid();
+        var session = new SessionEntity { Id = sessionId, Name = "Test Session" };
+        dbContext.Sessions.Add(session);
+        await dbContext.SaveChangesAsync();
+
+        var mockAttachmentOptions = Options.Create(new AttachmentsOptions { ServeFilesFromStatic = true, BasePath = "/tmp/attachments" });
+        var inMemoryConfig = new Dictionary<string, string?> { ["Illuminator:Enabled"] = "false" };
+        var configuration = new ConfigurationBuilder().AddInMemoryCollection(inMemoryConfig).Build();
+
+        var processor = new AttachmentProcessor(
+            mockAttachmentStore.Object,
+            new NullLogger<AttachmentProcessor>(),
+            dbContext,
+            mockIlluminatorClient.Object,
+            mockAttachmentOptions,
+            configuration);
+
+        // Ensure the local file exists and contains text we can use as a preview.
+        var testBasePath = mockAttachmentOptions.Value.BasePath!;
+        var expectedLocalPath = Path.GetFullPath(Path.Combine(testBasePath, testRelativePath));
+        Directory.CreateDirectory(Path.GetDirectoryName(expectedLocalPath)!);
+        var fileContent = string.Join(Environment.NewLine, Enumerable.Range(0, 30).Select(i => $"line {i}")); // multi-line content
+        File.WriteAllText(expectedLocalPath, fileContent);
+
+        var clientRequest = new ClientRequestDto
+        {
+            contents = new List<ServerMessageContentPart>
+            {
+                new()
+                {
+                    DataUri = "data:text/markdown;base64," + Convert.ToBase64String(System.Text.Encoding.UTF8.GetBytes(fileContent)),
+                    MediaType = testMediaType,
+                    Text = testFilename
+                }
+            }
+        };
+
+        // Act
+        var result = await processor.ProcessAsync(clientRequest, sessionId);
+
+        // Assert
+        mockAttachmentStore.Verify(s => s.SaveAttachmentAsync(
+            It.IsAny<string>(),
+            It.IsAny<string>(),
+            It.IsAny<string>(),
+            It.IsAny<Guid?>()), Times.Once);
+
+        // Illuminator should not be called when disabled
+        mockIlluminatorClient.VerifyNoOtherCalls();
+
+        // Verify persisted Attachment entity contains a description derived from the file
+        var attachmentEntity = await dbContext.Attachments.FirstOrDefaultAsync(e => e.Id == testAttachmentId);
+        Assert.NotNull(attachmentEntity);
+        Assert.False(string.IsNullOrWhiteSpace(attachmentEntity.Description));
+        Assert.Contains("line 0", attachmentEntity.Description); // basic sanity check that content was captured
+        Assert.Null(attachmentEntity.RemoteUrl); // no remote URL when illuminator disabled
+
+        // Verify returned content part references the saved attachment and contains the description
+        Assert.Single(result);
+        Assert.Equal(testAttachmentId, result[0].AttachmentId);
+        Assert.Null(result[0].DataUri);
+        Assert.False(string.IsNullOrWhiteSpace(result[0].Description));
     }
 }
