@@ -5,6 +5,7 @@ using System.Linq;
 using System.Net.Http;
 using System.Threading; // Ensure this is present and correct
 using System.Threading.Tasks;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -21,6 +22,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using SovereignWorkshop.Core.Configuration;
 using SovereignWorkshop.Core.Models.Domain;
+using SovereignWorkshop.Server.Hubs;
 
 namespace SovereignWorkshop.Tests.Server.Services;
 
@@ -76,13 +78,23 @@ public class AttachmentProcessorTests
         };
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(inMemoryConfig).Build();
 
+        // Provide a real ModeService and a mocked HubContext so the constructor matches the updated AttachmentProcessor signature.
+        var modeService = new ModeService();
+        var mockClients = new Mock<IHubClients>();
+        var mockClientProxy = new Mock<IClientProxy>();
+        mockClients.Setup(c => c.All).Returns(mockClientProxy.Object);
+        var mockHubContext = new Mock<IHubContext<ChatHub>>();
+        mockHubContext.Setup(h => h.Clients).Returns(mockClients.Object);
+
         var processor = new AttachmentProcessor(
             mockAttachmentStore.Object,
             new NullLogger<AttachmentProcessor>(), // Use NullLogger for testing
             dbContext,
             mockIlluminatorClient.Object,
             mockAttachmentOptions,
-            configuration);
+            configuration,
+            modeService,
+            mockHubContext.Object);
 
         // Ensure the local file (returned in metadata.RelativePath) actually exists on disk so AttachmentProcessor
         // can find it and proceed to upload/describe it. Without this the processor throws FileNotFoundException
@@ -154,13 +166,22 @@ public class AttachmentProcessorTests
         var inMemoryConfig = new Dictionary<string, string?> { ["Illuminator:Enabled"] = "true" };
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(inMemoryConfig).Build();
 
+        var modeService = new ModeService();
+        var mockClients = new Mock<IHubClients>();
+        var mockClientProxy = new Mock<IClientProxy>();
+        mockClients.Setup(c => c.All).Returns(mockClientProxy.Object);
+        var mockHubContext = new Mock<IHubContext<ChatHub>>();
+        mockHubContext.Setup(h => h.Clients).Returns(mockClients.Object);
+
         var processor = new AttachmentProcessor(
             mockAttachmentStore.Object,
             new NullLogger<AttachmentProcessor>(),
             dbContext,
             mockIlluminatorClient.Object,
             mockAttachmentOptions,
-            configuration);
+            configuration,
+            modeService,
+            mockHubContext.Object);
 
         var clientRequest = new ClientRequestDto
         {
@@ -230,13 +251,22 @@ public class AttachmentProcessorTests
         };
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(inMemoryConfig).Build();
 
+        var modeService = new ModeService();
+        var mockClients = new Mock<IHubClients>();
+        var mockClientProxy = new Mock<IClientProxy>();
+        mockClients.Setup(c => c.All).Returns(mockClientProxy.Object);
+        var mockHubContext = new Mock<IHubContext<ChatHub>>();
+        mockHubContext.Setup(h => h.Clients).Returns(mockClients.Object);
+
         var processor = new AttachmentProcessor(
             mockAttachmentStore.Object,
             new NullLogger<AttachmentProcessor>(), // Use NullLogger for testing
             dbContext,
             mockIlluminatorClient.Object,
             mockAttachmentOptions,
-            configuration);
+            configuration,
+            modeService,
+            mockHubContext.Object);
 
         // Ensure the local file (returned in metadata.RelativePath) actually exists on disk so AttachmentProcessor
         // can find it and proceed to upload/describe it. Without this the processor throws FileNotFoundException
@@ -316,13 +346,22 @@ public class AttachmentProcessorTests
         var inMemoryConfig = new Dictionary<string, string?> { ["Illuminator:Enabled"] = "false" };
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(inMemoryConfig).Build();
 
+        var modeService = new ModeService();
+        var mockClients = new Mock<IHubClients>();
+        var mockClientProxy = new Mock<IClientProxy>();
+        mockClients.Setup(c => c.All).Returns(mockClientProxy.Object);
+        var mockHubContext = new Mock<IHubContext<ChatHub>>();
+        mockHubContext.Setup(h => h.Clients).Returns(mockClients.Object);
+
         var processor = new AttachmentProcessor(
             mockAttachmentStore.Object,
             new NullLogger<AttachmentProcessor>(),
             dbContext,
             mockIlluminatorClient.Object,
             mockAttachmentOptions,
-            configuration);
+            configuration,
+            modeService,
+            mockHubContext.Object);
 
         // Ensure the local file exists and contains text we can use as a preview.
         var testBasePath = mockAttachmentOptions.Value.BasePath!;

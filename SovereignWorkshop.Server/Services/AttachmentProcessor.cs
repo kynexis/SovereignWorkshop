@@ -7,6 +7,7 @@ using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Configuration;
 using SovereignWorkshop.Server.Data;
 using SovereignWorkshop.Server.Data.Entities;
+using SovereignWorkshop.Server.Hubs;
 
 namespace SovereignWorkshop.Server.Services;
 
@@ -18,9 +19,18 @@ public class AttachmentProcessor : IAttachmentProcessor
     private readonly IIlluminatorClient _illuminatorClient;
     private readonly AttachmentsOptions _attachmentOptions;
     private readonly IConfiguration _configuration;
-    private readonly bool _illuminatorEnabled;
+    private readonly ModeService _modeService;
+    private readonly IHubContext<ChatHub> _hubContext;
 
-    public AttachmentProcessor(IAttachmentStore attachmentStore, ILogger<AttachmentProcessor> logger, ApplicationDbContext db, IIlluminatorClient illuminatorClient, IOptions<AttachmentsOptions> attachmentOptions, IConfiguration configuration)
+    public AttachmentProcessor(
+        IAttachmentStore attachmentStore,
+        ILogger<AttachmentProcessor> logger,
+        ApplicationDbContext db,
+        IIlluminatorClient illuminatorClient,
+        IOptions<AttachmentsOptions> attachmentOptions,
+        IConfiguration configuration,
+        ModeService modeService,
+        IHubContext<ChatHub> hubContext)
     {
         _attachmentStore = attachmentStore ?? throw new ArgumentNullException(nameof(attachmentStore));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -28,8 +38,65 @@ public class AttachmentProcessor : IAttachmentProcessor
         _illuminatorClient = illuminatorClient ?? throw new ArgumentNullException(nameof(illuminatorClient));
         _attachmentOptions = attachmentOptions.Value ?? throw new ArgumentNullException(nameof(attachmentOptions));
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
-        _illuminatorEnabled = _configuration.GetValue<bool>("Illuminator:Enabled");
+        _modeService = modeService ?? throw new ArgumentNullException(nameof(modeService));
+        _hubContext = hubContext ?? throw new ArgumentNullException(nameof(hubContext));
+
+        // Subscribe to mode changes so this service can (a) react if needed and (b) broadcast a notification.
+        // Use a safe non-blocking handler to avoid throwing from an event subscriber.
+        _modeService.OnModeChanged += (m) =>
+        {
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    var msgText = $"Operational mode changed to {m}";
+                    var notification = new ServerMessage
+                    {
+                        Id = Guid.NewGuid(),
+                        SessionId = Guid.Empty, // global notification
+                        SemanticRole = "notification",
+                        Contents = new List<ServerMessageContentPart>
+                            { new ServerMessageContentPart { Text = msgText } },
+                        CreatedUtc = DateTime.UtcNow,
+                        IsForModel = false,
+                        IsTransient = true
+                    };
+
+                    // Broadcast to all connected clients. Use empty string for session id so clients can handle global messages.
+                    await _hubContext.Clients.All.SendAsync("MessageAdded", notification, string.Empty,
+                        notification.ClientMessageId);
+                }
+                catch (Exception ex)
+                {
+                    try
+                    {
+                        // If broadcasting fails, attempt to send an 'error' notification so UI still sees the problem.
+                        var errText = $"Failed to broadcast mode change to {_modeService.CurrentMode}: {ex.Message}";
+                        var errMsg = new ServerMessage
+                        {
+                            Id = Guid.NewGuid(),
+                            SessionId = Guid.Empty,
+                            SemanticRole = "error",
+                            Contents = new List<ServerMessageContentPart>
+                                { new ServerMessageContentPart { Text = errText } },
+                            CreatedUtc = DateTime.UtcNow,
+                            IsForModel = false,
+                            IsTransient = true
+                        };
+                        await _hubContext.Clients.All.SendAsync("MessageAdded", errMsg, string.Empty,
+                            errMsg.ClientMessageId);
+                    }
+                    catch
+                    {
+                        // suppress to avoid bringing down the event thread
+                        _logger.LogDebug(ex,
+                            "Failed to broadcast mode change and failed to send fallback error notification.");
+                    }
+                }
+            });
+        };
     }
+
 
     public async Task<List<ServerMessageContentPart>> ProcessAsync(
         ClientRequestDto req,
@@ -49,12 +116,15 @@ public class AttachmentProcessor : IAttachmentProcessor
                 {
                     var base64Data = contentPart.DataUri; // SaveAttachmentAsync expects full DataUri
                     var mediaType = contentPart.MediaType ?? "application/octet-stream";
-                    var filename = !string.IsNullOrWhiteSpace(contentPart.Text) ? contentPart.Text : Guid.NewGuid().ToString();
+                    var filename = !string.IsNullOrWhiteSpace(contentPart.Text)
+                        ? contentPart.Text
+                        : Guid.NewGuid().ToString();
                     filename = Path.ChangeExtension(filename, GetFileExtensionFromMediaType(mediaType));
 
                     // 1. Save attachment to file system and DB
-                    var metadata = await _attachmentStore.SaveAttachmentAsync(base64Data, filename, mediaType, sessionId);
-                    
+                    var metadata =
+                        await _attachmentStore.SaveAttachmentAsync(base64Data, filename, mediaType, sessionId);
+
                     // 2. Construct public URL
                     // 2A. Attempt to upload saved file to the Illuminator service so System B will host it.
                     //    IlluminatorClient.UploadAttachmentAsync will return a public URL (hosted on System B) if successful.
@@ -83,53 +153,71 @@ public class AttachmentProcessor : IAttachmentProcessor
 
                         _logger.LogDebug("Preparing local file for Illuminator. Local path: {LocalFullPath}",
                             localFullPath);
-                        
-                        // If illuminator is disabled by configuration, skip contacting it.
+
+                        // If illuminator is disabled by current mode/configuration, skip contacting it.
+                        // Prefer runtime mode: Mode3 enables remote illuminator processing.
+                        var illuminatorEnabledByConfig = _configuration.GetValue<bool>("Illuminator:Enabled");
+                        var illuminatorEnabledByMode = _modeService.CurrentMode == WorkshopMode.Mode3;
+                        var illuminatorActive = illuminatorEnabledByConfig || illuminatorEnabledByMode;
+
                         // For textual files we will attempt to read them and provide textual content instead of calling Illuminator.
-                        var isTextual = mediaType != null && (mediaType.StartsWith("text/", StringComparison.OrdinalIgnoreCase)
-                                                              || mediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase)
-                                                              || mediaType.Equals("application/xml", StringComparison.OrdinalIgnoreCase)
-                                                              || mediaType.Equals("application/javascript", StringComparison.OrdinalIgnoreCase)
-                                                              || mediaType.Equals("application/x-sh", StringComparison.OrdinalIgnoreCase));
+                        var isTextual = mediaType != null &&
+                                        (mediaType.StartsWith("text/", StringComparison.OrdinalIgnoreCase)
+                                         || mediaType.Equals("application/json", StringComparison.OrdinalIgnoreCase)
+                                         || mediaType.Equals("application/xml", StringComparison.OrdinalIgnoreCase)
+                                         || mediaType.Equals("application/javascript",
+                                             StringComparison.OrdinalIgnoreCase)
+                                         || mediaType.Equals("application/x-sh", StringComparison.OrdinalIgnoreCase));
 
                         // prepare placeholders
                         string? contentPartDescription = null;
                         string? resolvedFileUrl = null; // cache to avoid multiple calls
-                        
-                        if (!_illuminatorEnabled)
+
+                        if (!illuminatorActive)
                         {
-                            _logger.LogInformation("Illuminator disabled by configuration. Skipping remote processing for {LocalFullPath}", localFullPath);
+                            _logger.LogInformation(
+                                "Illuminator inactive (mode/config). Skipping remote processing for {LocalFullPath}",
+                                localFullPath);
                             if (isTextual)
                             {
                                 try
                                 {
                                     var fileText = await File.ReadAllTextAsync(localFullPath, ct).ConfigureAwait(false);
                                     var preview = fileText.Length > 8192 ? fileText.Substring(0, 8192) : fileText;
-                                    _logger.LogDebug("Read textual attachment for description length {Len} for {LocalFullPath}", preview.Length, localFullPath);
+                                    _logger.LogDebug(
+                                        "Read textual attachment for description length {Len} for {LocalFullPath}",
+                                        preview.Length, localFullPath);
                                     contentPartDescription = preview;
                                     description = contentPartDescription;
                                 }
                                 catch (Exception exText)
                                 {
-                                    _logger.LogWarning(exText, "Failed to read textual attachment at {LocalFullPath}", localFullPath);
+                                    _logger.LogWarning(exText, "Failed to read textual attachment at {LocalFullPath}",
+                                        localFullPath);
                                 }
                             }
                             else
                             {
-                                _logger.LogDebug("Non-textual file and illuminator disabled; not generating remote URL for {LocalFullPath}", localFullPath);
+                                _logger.LogDebug(
+                                    "Non-textual file and illuminator inactive; not generating remote URL for {LocalFullPath}",
+                                    localFullPath);
                             }
                         }
                         else
                         {
-                            // Illuminator enabled -> only send non-textual files to the Illuminator
+                            // Illuminator active -> only send non-textual files to the Illuminator
                             if (!isTextual)
                             {
                                 // Attempt to obtain a single resolved file URL (local URI preferred), cache it to avoid duplicate calls.
-                                resolvedFileUrl = await _illuminatorClient.GetLocalFileUriAsync(localFullPath, ct).ConfigureAwait(false);
+                                resolvedFileUrl = await _illuminatorClient.GetLocalFileUriAsync(localFullPath, ct)
+                                    .ConfigureAwait(false);
                                 if (string.IsNullOrWhiteSpace(resolvedFileUrl))
                                 {
-                                    _logger.LogDebug("GetLocalFileUriAsync returned null; falling back to UploadAttachmentAsync for {LocalFullPath}", localFullPath);
-                                    resolvedFileUrl = await _illuminatorClient.UploadAttachmentAsync(localFullPath, ct).ConfigureAwait(false);
+                                    _logger.LogDebug(
+                                        "GetLocalFileUriAsync returned null; falling back to UploadAttachmentAsync for {LocalFullPath}",
+                                        localFullPath);
+                                    resolvedFileUrl = await _illuminatorClient.UploadAttachmentAsync(localFullPath, ct)
+                                        .ConfigureAwait(false);
                                 }
 
                                 if (!string.IsNullOrWhiteSpace(resolvedFileUrl))
@@ -141,19 +229,25 @@ public class AttachmentProcessor : IAttachmentProcessor
                                     }
                                     catch (Exception exDesc)
                                     {
-                                        _logger.LogWarning(exDesc, "DescribeUrlAsync failed for {FileUrl}", resolvedFileUrl);
+                                        _logger.LogWarning(exDesc, "DescribeUrlAsync failed for {FileUrl}",
+                                            resolvedFileUrl);
                                         // keep description null so caller can decide fallback behavior
                                     }
                                 }
                                 else
                                 {
-                                    _logger.LogError("Both local URI resolution and upload to Illuminator failed for local file {LocalFullPath}", localFullPath);
-                                    throw new InvalidOperationException("Failed to resolve or upload attachment for Illuminator processing.");
+                                    _logger.LogError(
+                                        "Both local URI resolution and upload to Illuminator failed for local file {LocalFullPath}",
+                                        localFullPath);
+                                    throw new InvalidOperationException(
+                                        "Failed to resolve or upload attachment for Illuminator processing.");
                                 }
                             }
                             else
                             {
-                                _logger.LogDebug("Attachment appears textual and will not be sent to Illuminator. Local path: {LocalFullPath}", localFullPath);
+                                _logger.LogDebug(
+                                    "Attachment appears textual and will not be sent to Illuminator. Local path: {LocalFullPath}",
+                                    localFullPath);
                                 // For textual with illuminator enabled we still prefer local textual content as description
                                 try
                                 {
@@ -164,7 +258,8 @@ public class AttachmentProcessor : IAttachmentProcessor
                                 }
                                 catch (Exception exText)
                                 {
-                                    _logger.LogWarning(exText, "Failed to read textual attachment at {LocalFullPath}", localFullPath);
+                                    _logger.LogWarning(exText, "Failed to read textual attachment at {LocalFullPath}",
+                                        localFullPath);
                                 }
                             }
                         }
@@ -201,7 +296,9 @@ public class AttachmentProcessor : IAttachmentProcessor
                     }
                     else
                     {
-                        _logger.LogWarning("Could not find AttachmentEntity with ID {AttachmentId} to update description.", metadata.Id);
+                        _logger.LogWarning(
+                            "Could not find AttachmentEntity with ID {AttachmentId} to update description.",
+                            metadata.Id);
 
                         // If the attachment entity doesn't exist in the DB, create it so we persist metadata and description.
                         var newEntity = new AttachmentEntity
@@ -218,7 +315,8 @@ public class AttachmentProcessor : IAttachmentProcessor
                         };
                         _db.Attachments.Add(newEntity);
                         await _db.SaveChangesAsync(ct).ConfigureAwait(false);
-                        _logger.LogInformation("Created AttachmentEntity {AttachmentId} with description.", metadata.Id);
+                        _logger.LogInformation("Created AttachmentEntity {AttachmentId} with description.",
+                            metadata.Id);
                     }
 
                     processedContents.Add(new ServerMessageContentPart
@@ -232,7 +330,8 @@ public class AttachmentProcessor : IAttachmentProcessor
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "Failed to process attachment for session {SessionId}. Attaching as raw text.", sessionId);
+                    _logger.LogError(ex, "Failed to process attachment for session {SessionId}. Attaching as raw text.",
+                        sessionId);
                     processedContents.Add(new ServerMessageContentPart
                     {
                         Text = contentPart.Text,
