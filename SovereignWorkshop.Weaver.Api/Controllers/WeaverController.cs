@@ -79,12 +79,29 @@ namespace SovereignWorkshop.Weaver.Api.Controllers
                 // Use the ContextSynthesizer to create a single context block.
                 // Pass an empty conversation/messages list and sessionId (if provided) as required by your synthesizer API.
                 var sessionId = Guid.TryParse(request.SessionId ?? string.Empty, out var sid) ? sid : Guid.Empty;
-                // For currentConversation pass an empty list here — host may provide stronger context if needed.
+
+                // If requester provided RecentMessages (simple text lines) convert them into ServerMessage objects
+                var currentConversation = new List<ServerMessage>();
+                if (request.RecentMessages != null && request.RecentMessages.Any())
+                {
+                    foreach (var text in request.RecentMessages)
+                    {
+                        currentConversation.Add(new ServerMessage
+                        {
+                            SemanticRole =
+                                "user", // We treat recent messages as neutral textual content for dedupe/filtering
+                            Contents = new List<ServerMessageContentPart>
+                                { new() { Text = text } },
+                            CreatedUtc = DateTime.UtcNow
+                        });
+                    }
+                }
+
                 var synthesized = await _synthesizer.ProcessAndInjectContextAsync(
                     rawContextChunks: chunks,
                     attachmentDescriptions: attachmentDescriptions,
                     userQuery: request.UserQuery ?? string.Empty,
-                    currentConversation: new List<ServerMessage>(),
+                    currentConversation: currentConversation,
                     sessionId: sessionId,
                     linkedCollectionNames: request.CollectionNames ?? new List<string>(),
                     modelSettings: request.ModelSettings,

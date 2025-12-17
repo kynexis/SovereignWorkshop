@@ -277,13 +277,27 @@ namespace SovereignWorkshop.Server.Services
                     {
                         var synthReq = new SynthRequest
                         {
-                            RetrievedChunks = null, // let System B retrieve from Librarian using CollectionNames
-                            AttachmentDescriptions = combinedAttachmentDescriptions,
+                            // let System B retrieve from Librarian using CollectionNames
+                            RetrievedChunks = null, 
+                            // Do NOT send attachment descriptions to System B for this flow (they remain local).
+                            AttachmentDescriptions = null,
                             UserQuery = userMessageText,
                             SessionId = sessionDataDto.Id.ToString(),
                             CollectionNames = linkedCollectionNames,
                             ModelSettings = ModelSettingsMapper.Map(clientDto.modelSettings)
                         };
+
+                        // Provide the most recent 2 non-system, non-transient messages (user/assistant) as short text lines.
+                        var recent = sessionDataDto.Messages
+                            .Where(m => !string.Equals(m.SemanticRole, "system", StringComparison.OrdinalIgnoreCase))
+                            .Where(m => !m.IsTransient)
+                            .Reverse()
+                            .Take(2)
+                            .Select(m =>
+                                string.Join(" ", m.Contents?.Select(c => c.Text) ?? Enumerable.Empty<string>()).Trim())
+                            .Where(s => !string.IsNullOrWhiteSpace(s))
+                            .ToList();
+                        if (recent.Any()) synthReq = synthReq with { RecentMessages = recent };
 
                         if (_weaverApiClient != null)
                         {
