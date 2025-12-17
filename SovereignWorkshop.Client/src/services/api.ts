@@ -37,13 +37,35 @@ export async function buildCreateMessageRequest(
 ): Promise<ClientRequestDto> {
     const contents: MessageContentPartDto[] = [{ text }]
 
-    for (const attachment of attachments) {
-        const base64 = await fileToBase64(attachment.file)
+    // Attachments: iterate and produce appropriate content parts.
+    for (const attachment of attachments || []) {
+        const lowerType = (attachment.type || '').toLowerCase();
+        const textual = lowerType.startsWith('text/') ||
+            /\.(md|markdown|cs|ts|js|json|xml|txt|html|css)$/i.test(attachment.name);
+
+        if (textual) {
+            try {
+                // Read file text directly and send as a plain text part so pure-text models can consume it.
+                const fileText = await attachment.file.text();
+                contents.push({
+                    text: fileText,
+                    mediaType: attachment.type || 'text/plain',
+                    dataUri: null
+                });
+                continue; // next attachment
+            } catch (err) {
+                // If reading as text fails (e.g. binary disguised as text), fall back to base64 path below.
+                console.warn('Failed to read text file client-side, falling back to base64 dataUri', err);
+            }
+        }
+
+        // Non-textual: encode as base64 data URI to preserve media
+        const base64 = await fileToBase64(attachment.file);
         contents.push({
             dataUri: base64,
             mediaType: attachment.type,
             text: attachment.file.name
-        })
+        });
     }
 
     // normalize role: if UI used "system" treat it as "developer" for models that expect developer role
