@@ -235,13 +235,15 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 
 ---
 
-### Phase 7: Plan/Act Mode & The Autonomous Loop (System A - 3090) 💡
+### Phase 7: Plan/Act Mode & The Autonomous Loop (System A - 3090+3080) 💡 (7.1 ModeSwitcher complete)
 
 **Objective:** Implement the "Plan/Act" workflow. The Primary LLM (Strategist) defines the work, and an asymmetric "Observer/Artificer" agent loop executes it using the tools built in Phase 5.
 
-**Hardware Strategy (NVIDIA 3090):**
-*   **Core Model:** A single `GPT-OSS-20B_Q6_K` instance manages all agentic roles.
-*   **Plan Mode:** A primary agent (Strategist/Architect) uses one of the 130k context slots.
+**Hardware Strategy (NVIDIA 3090+3080):**
+*   **Core Models:** Qwen3-30B-A3B-VL or Qwen3-14B + Qwen3-4B-VL (3090+3080)
+*   **Plan Mode:** A primary agent (Strategist/Architect) uses one either Mode 1 or Mode 3. (Qwen3-30B-A3B-VL or Qwen3-14B + 4B-VL Illuminator). Both modes provide multi-modal options. 1 slot ~100k context for both. 50k on illuminator.
+
+*   **Core Model:** A single `GPT-OSS-20B_Q6_K` (Mode 2) instance manages all agentic roles. 4 slots or more with 131k context each.
 *   **Act Mode:** The Observer and Artificer agents run concurrently, each utilizing one of the parallel 130k context slots. This replaces the previous model-swapping approach with a more efficient parallel processing workflow.
 
 | Task ID | Task Description | Key Components | Acceptance Criteria |
