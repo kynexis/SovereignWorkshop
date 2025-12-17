@@ -1,4 +1,3 @@
-// Language: csharp
 using System.Net.Http.Json;
 using Microsoft.Extensions.Configuration;
 using SovereignWorkshop.Core.Clients;
@@ -19,7 +18,6 @@ namespace SovereignWorkshop.Server.Clients
 
         public async Task<OperationStatusDto> StartMigrationFromContentAsync(string content, string? collectionNameHint, CancellationToken ct = default)
         {
-            // Post a small POCO as JSON so we don't have to handle multipart on server side
             var req = new { content, collectionNameHint };
             var resp = await _http.PostAsJsonAsync("api/v1/weaver/migration/content", req, ct).ConfigureAwait(false);
             if (!resp.IsSuccessStatusCode)
@@ -30,7 +28,7 @@ namespace SovereignWorkshop.Server.Clients
             var op = await resp.Content.ReadFromJsonAsync<OperationStatusDto>(cancellationToken: ct).ConfigureAwait(false);
             return op ?? throw new InvalidOperationException("Weaver API returned no body");
         }
-        
+
         public async Task<OperationStatusDto> PostMigrationMultipartAsync(string filePath, string? collectionNameHint, CancellationToken ct = default)
         {
             using var form = new MultipartFormDataContent();
@@ -45,6 +43,20 @@ namespace SovereignWorkshop.Server.Clients
             resp.EnsureSuccessStatusCode();
             var op = await resp.Content.ReadFromJsonAsync<OperationStatusDto>(cancellationToken: ct).ConfigureAwait(false);
             return op ?? throw new InvalidOperationException("Weaver API returned no body");
+        }
+
+        // New: call the Weaver synth endpoint (System B will Retrieve+Synthesize when needed)
+        public async Task<SynthResponse> SynthesizeContextAsync(SynthRequest request, CancellationToken ct = default)
+        {
+            var resp = await _http.PostAsJsonAsync("api/v1/weaver/synthesize", request, ct).ConfigureAwait(false);
+            if (!resp.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("WeaverApiClient: synth request returned {Status}", resp.StatusCode);
+                resp.EnsureSuccessStatusCode();
+            }
+
+            var synth = await resp.Content.ReadFromJsonAsync<SynthResponse>(cancellationToken: ct).ConfigureAwait(false);
+            return synth ?? new SynthResponse { SynthesizedContext = string.Empty, Truncated = false };
         }
     }
 }

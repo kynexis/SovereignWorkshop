@@ -134,6 +134,17 @@ builder.Services.AddHttpClient<IIlluminatorClient, IlluminatorClient>(client =>
     })
     .AddPolicyHandler((sp, request) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
 
+// Register MCP service client
+var mcpBaseUrl = builder.Configuration["McpServer:BaseAddress"] ?? "http://localhost:5150/";
+
+// Register Weaver client
+var weaverBase = builder.Configuration["WeaverApi:BaseUrl"] ?? "http://localhost:5031/";
+builder.Services.AddHttpClient<IWeaverApiClient, WeaverApiClient>(client =>
+{
+    client.BaseAddress = new Uri(weaverBase);
+    client.Timeout = TimeSpan.FromMinutes(2);
+}).AddPolicyHandler((sp, req) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
+
 // --- Add named LlamaServer HttpClients (Local + Archivist + Embedding) ---
 var llamaServerLocalEndpoint = builder.Configuration["LlamaServer:Local:Endpoint"];
 var llamaServerLibrarianEndpoint = builder.Configuration["LlamaServer:Archivist:LibrarianEndpoint"];
@@ -346,21 +357,12 @@ builder.Services.AddScoped<MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>
     return sp.GetRequiredService<OpenAiEmbeddingGenerator>();
 });
 
-// Token counting, codex, summarizer, synthesizer, weaver, attachments, MCP service, policies, memory
+// Token counting, codex, attachments, MCP service, policies, memory
 builder.Services.AddScoped<ITokenCountingClient>(sp =>
 {
     var cfg = sp.GetRequiredService<IConfiguration>();
     var settings = cfg.GetSection("LLMSettings").Get<LlmSettings>() ?? new LlmSettings();
     return settings.UseVertexAi ? sp.GetRequiredService<VertexClientAdapter>() : sp.GetRequiredService<GeminiClientAdapter>();
-});
-
-builder.Services.AddScoped<ISessionSummarizer>(sp =>
-{
-    var tokenCounter = sp.GetService<ITokenCountingClient>();
-    var llmClient = sp.GetRequiredService<ILLMClient>();
-    var logger = sp.GetRequiredService<ILogger<SessionSummarizer>>();
-    var configuration = sp.GetRequiredService<IConfiguration>();
-    return new SessionSummarizer(tokenCounter, llmClient, logger, configuration);
 });
 
 builder.Services.AddScoped<ChatRequestHandler>(sp =>
