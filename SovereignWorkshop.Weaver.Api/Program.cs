@@ -1,0 +1,44 @@
+// Language: csharp
+using Microsoft.AspNetCore.Builder;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Hosting;
+using SovereignWorkshop.Weaver.Services;
+using SovereignWorkshop.Weaver.Interfaces;
+using SovereignWorkshop.Core.Clients;
+using SovereignWorkshop.Adapters.Interfaces;
+using SovereignWorkshop.Core.Interfaces;
+
+var builder = WebApplication.CreateBuilder(args);
+
+// Add logging, configuration, etc. as needed
+builder.Services.AddControllers();
+
+// Register Weaver library services (WeaverSummarizer, BatchProcessor, ContextSynthesizer, SessionSummarizer, etc.)
+// If you keep them in separate library, reference the library and register here just like in your original Program.cs
+builder.Services.AddScoped<ISummarizer, WeaverSummarizer>();
+builder.Services.AddScoped<ISessionSummarizer, SessionSummarizer>();
+builder.Services.AddScoped<IBatchProcessor, BatchProcessor>();
+builder.Services.AddScoped<IContextSynthesizer, ContextSynthesizer>();
+builder.Services.AddScoped<IContextWeaver, ContextWeaver>();
+
+// Register ILibrarianClient if Weaver needs to call Librarian directly (or allow host to be configured)
+builder.Services.AddHttpClient("Librarian.Intake"); // configure base address via config if required
+builder.Services.AddScoped<ILibrarianClient, LibrarianClient>(); // example if available
+
+builder.Services.AddEndpointsApiExplorer();
+builder.Services.AddSwaggerGen();
+
+var app = builder.Build();
+
+if (app.Environment.IsDevelopment())
+{
+    app.UseSwagger();
+    app.UseSwaggerUI();
+}
+
+app.UseRouting();
+app.UseHttpsRedirection();
+app.UseAuthorization();
+app.MapControllers();
+
+app.Run();
