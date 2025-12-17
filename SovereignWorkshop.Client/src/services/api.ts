@@ -122,6 +122,7 @@ export async function buildCreateMessageRequest(
     }
 }
 
+// --- Chat API ---
 export async function sendChat(req: ClientRequestDto) {
     // The hub method returns a lightweight ack: { sessionId, sessionName, clientMessageId }
     // Assistant reply will be delivered via MessageAdded broadcast.
@@ -129,7 +130,17 @@ export async function sendChat(req: ClientRequestDto) {
     return ack as ChatHubAck;
 }
 
-// Sessions API calls
+// --- MODE SWITCHING ---
+export async function getWorkshopMode(): Promise<string> {
+    const res = await api.get('/api/v1/modes');
+    return res.data?.mode;
+}
+export async function setWorkshopMode(mode: string): Promise<string> {
+    const res = await api.post('/api/v1/modes', { mode });
+    return res.data?.mode;
+}
+
+// --- Sessions API ---
 export async function createSession(name?: string): Promise<SessionResponse> {
   const { currentGhostIdentity, activeModelName, settingsLoaded, availableGhostIdentities } = useSettingsStore.getState();
 
@@ -174,7 +185,7 @@ export async function appendMessagesToSession(sessionId: string, messages: Messa
   await api.post(`/api/Sessions/${sessionId}/messages`, messages)
 }
 
-// --- Librarian API calls ---
+// --- Librarian API ---
 
 // DTO returned from Librarian GET /collections
 export interface CollectionDto {
@@ -213,6 +224,7 @@ export async function uploadToLibrarianSeed(file: File, collectionName: string, 
     });
 }
 
+// --- Diagnostics API ---
 export async function getLlmSettings(): Promise<{ UseLocalLLM: boolean; UseGemini: boolean; GeminiModelName?: string; ActiveModelName: string }> {
     const res = await api.get('/api/diagnostics/llm-settings');
     return res.data;

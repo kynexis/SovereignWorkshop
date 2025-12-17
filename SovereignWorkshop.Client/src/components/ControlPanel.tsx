@@ -13,6 +13,7 @@ export const ControlPanel: React.FC = () => {
     const [showSessionList, setShowSessionList] = useState(false)
     const [showCodexManager, setShowCodexManager] = useState(false);
     const [sessions, setSessions] = useState<SessionSummary[]>([]);
+    const [mode, setMode] = useState<string>('Mode1');
 
     // Hooks for settings state
     const {
@@ -56,7 +57,32 @@ export const ControlPanel: React.FC = () => {
     const [synthPreferKernel, setSynthPreferKernel] = useState<boolean>((useSettingsStore.getState() as any).contextSynthesisPreferKernel ?? true);
     const [synthStyle, setSynthStyle] = useState<string>((useSettingsStore.getState() as any).contextSynthesisStyle ?? 'concise');
     const [reasoningEffort, setReasoningEffort] = useState<string | undefined>((useSettingsStore.getState() as any).reasoningEffort);
+    
+    // Mode switching logic
+    useEffect(() => {
+        async function loadMode() {
+            try {
+                const m = await api.getWorkshopMode();
+                setMode(m ?? 'Mode1');
+            } catch (e) {
+                console.warn('Failed to load workshop mode', e);
+            }
+        }
+        loadMode();
+    }, []);
 
+    const handleModeChange = async (newMode: string) => {
+        try {
+            const updated = await api.setWorkshopMode(newMode);
+            setMode(updated);
+            // Optionally persist to settings store:
+            // set('activeWorkshopMode', updated);
+        } catch (e) {
+            console.error('Failed to set workshop mode', e);
+            alert('Failed to set mode');
+        }
+    }
+    
     // Persist to settings store when changed
     useEffect(() => {
         set('reasoningEffort' as any, reasoningEffort as any);
@@ -147,6 +173,20 @@ export const ControlPanel: React.FC = () => {
                 <label><input type="checkbox" /> Edit Project Files</label>
             </div>
 
+            <hr/>
+
+            <div className="section">
+                <h4>Operational Mode</h4>
+                <select value={mode} onChange={(e) => handleModeChange(e.target.value)}>
+                    <option value="Mode1">Mode 1 — Strategist (no illuminator)</option>
+                    <option value="Mode2">Mode 2 — Artificer/Observer (no illuminator)</option>
+                    <option value="Mode3">Mode 3 — Distributed / Remote Illuminator</option>
+                </select>
+                <div style={{ fontSize: 12, color: 'gray', marginTop: 6 }}>
+                    Mode 3 will enable remote illuminator flow (AttachmentProcessor may upload to Illuminator).
+                </div>
+            </div>
+            
             <hr/>
 
             <div className="section">
