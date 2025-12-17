@@ -1,3 +1,5 @@
+using SovereignWorkshop.Core.Models.Weaver;
+
 namespace SovereignWorkshop.Core.Interfaces;
 
 /// <summary>
@@ -10,7 +12,5 @@ public interface IArchiveStore
 {
     Task<ArchiveVolumeInfo> CreateArchiveVolumeAsync(string? conversationId, CancellationToken cancellationToken = default);
     Task AppendToVolumeAsync(Guid volumeId, string jsonLine, CancellationToken cancellationToken = default);
-    Task AppendRollingSummaryAsync(string? conversationId, string summaryText, CancellationToken cancellationToken = default);
 }
 
-public sealed record ArchiveVolumeInfo(Guid VolumeId, string? ConversationId, DateTime CreatedUtc);
