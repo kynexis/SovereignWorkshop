@@ -54,7 +54,6 @@ export const ControlPanel: React.FC = () => {
     const [synthTemp, setSynthTemp] = useState<number>((useSettingsStore.getState() as any).contextSynthesisTemperature ?? 0.15);
     const [synthMaxTokens, setSynthMaxTokens] = useState<number>((useSettingsStore.getState() as any).contextSynthesisMaxOutputTokens ?? 1500);
     const [synthInjectedBudget, setSynthInjectedBudget] = useState<number | undefined>((useSettingsStore.getState() as any).contextSynthesisInjectedBudget ?? undefined);
-    const [synthPreferKernel, setSynthPreferKernel] = useState<boolean>((useSettingsStore.getState() as any).contextSynthesisPreferKernel ?? true);
     const [synthStyle, setSynthStyle] = useState<string>((useSettingsStore.getState() as any).contextSynthesisStyle ?? 'concise');
     const [reasoningEffort, setReasoningEffort] = useState<string | undefined>((useSettingsStore.getState() as any).reasoningEffort);
     
@@ -94,9 +93,8 @@ export const ControlPanel: React.FC = () => {
         set('contextSynthesisTemperature' as any, synthTemp as any);
         set('contextSynthesisMaxOutputTokens' as any, synthMaxTokens as any);
         set('contextSynthesisInjectedBudget' as any, synthInjectedBudget as any);
-        set('contextSynthesisPreferKernel' as any, synthPreferKernel as any);
         set('contextSynthesisStyle' as any, synthStyle as any);
-    }, [synthTemp, synthMaxTokens, synthInjectedBudget, synthPreferKernel, synthStyle]);
+    }, [synthTemp, synthMaxTokens, synthInjectedBudget, synthStyle]);
 
     // Effect to load sessions and LLM settings on component mount
     useEffect(() => {
@@ -280,9 +278,6 @@ export const ControlPanel: React.FC = () => {
                 <div>
                     <label> Injected Context Token Budget (optional): </label>
                     <input type="number" min={0} max={5000} value={synthInjectedBudget ?? ''} onChange={(e) => setSynthInjectedBudget(e.target.value ? Number(e.target.value) : undefined)} />
-                </div>
-                <div>
-                    <label><input type="checkbox" checked={synthPreferKernel} onChange={(e) => setSynthPreferKernel(e.target.checked)} /> Prefer Kernel synthesis when available</label>
                 </div>
                 <div>
                     <label> Style: </label>

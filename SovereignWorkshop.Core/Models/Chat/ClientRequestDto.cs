@@ -89,6 +89,5 @@ public sealed record ClientContextSynthesisSettings
     public float? temperature { get; init; }
     public int? maxOutputTokens { get; init; }
     public int? injectedContextTokenBudget { get; init; }
-    public bool? preferKernel { get; init; }
     public string? style { get; init; }
 }

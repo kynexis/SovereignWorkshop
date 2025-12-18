@@ -61,7 +61,6 @@ public static class ModelSettingsMapper
                     Temperature = client.contextSynthesis.temperature,
                     MaxOutputTokens = client.contextSynthesis.maxOutputTokens,
                     InjectedContextTokenBudget = client.contextSynthesis.injectedContextTokenBudget,
-                    PreferKernel = client.contextSynthesis.preferKernel,
                     Style = client.contextSynthesis.style
                 }
             };

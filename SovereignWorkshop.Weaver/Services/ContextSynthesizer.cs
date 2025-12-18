@@ -30,15 +30,12 @@ namespace SovereignWorkshop.Weaver.Services
 
         public async Task<string> ProcessAndInjectContextAsync(List<string> rawContextChunks, IEnumerable<string> attachmentDescriptions, string userQuery, IReadOnlyList<ServerMessage> currentConversation, Guid sessionId, List<string> linkedCollectionNames, ModelSettings? modelSettings = null, CancellationToken ct = default)
         {
-            if (rawContextChunks == null) rawContextChunks = new List<string>();
-            if (linkedCollectionNames == null) linkedCollectionNames = new List<string>();
-
             // Ensure the current session's own collection is always prioritized at the very beginning of the list.
             var prioritizedCollectionNames = new List<string>();
             prioritizedCollectionNames.Add($"session/{sessionId}"); // Highest priority
             prioritizedCollectionNames.AddRange(linkedCollectionNames.Where(name => !name.Equals($"session/{sessionId}", StringComparison.OrdinalIgnoreCase)));
 
-            if (_useExternalLibrarian && (rawContextChunks == null || !rawContextChunks.Any()))
+            if (_useExternalLibrarian && (rawContextChunks.Count == 0))
             {
                 if (_librarianClient != null)
                 {
@@ -53,13 +50,13 @@ namespace SovereignWorkshop.Weaver.Services
                         var rr = new RetrieveRequest
                         {
                             Query = userQuery ?? string.Empty,
-                            TopK = modelSettings?.ContextSynthesis is null ? 5 : (modelSettings.ContextSynthesis?.MaxOutputTokens is int mt ? Math.Min(10, Math.Max(1, mt / 100)) : 5),
+                            TopK = modelSettings?.ContextSynthesis is null ? 5 : (modelSettings.ContextSynthesis?.MaxOutputTokens is { } mt ? Math.Min(10, Math.Max(1, mt / 100)) : 5),
                             MinRelevanceScore = minRelevance,
                             CollectionNames = prioritizedCollectionNames // Use the prioritized list
                         };
 
                         var resp = await _librarianClient.RetrieveAsync(rr, cts.Token).ConfigureAwait(false);
-                        if (resp != null && resp.Contexts != null && resp.Contexts.Count > 0)
+                        if (resp != null && resp.Contexts.Count > 0)
                         {
                             rawContextChunks = resp.Contexts.ToList();
                             _logger.LogDebug("ContextSynthesizer: received {Count} chunks from Librarian.", rawContextChunks.Count);
@@ -87,20 +84,18 @@ namespace SovereignWorkshop.Weaver.Services
             var recentTexts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             try
             {
-                if (currentConversation != null)
+                foreach (var m in currentConversation.Reverse().Take(8))
                 {
-                    foreach (var m in currentConversation.Reverse().Take(8))
-                    {
-                        if (string.IsNullOrWhiteSpace(m?.SemanticRole)) continue;
-                        if (string.Equals(m.SemanticRole, "system", StringComparison.OrdinalIgnoreCase)) continue;
-                        var join = string.Join(" ", m.Contents?.Select(p => p.Text ?? string.Empty) ?? Enumerable.Empty<string>()).Trim();
-                        if (!string.IsNullOrWhiteSpace(join))
-                            recentTexts.Add(join);
-                    }
+                    if (string.IsNullOrWhiteSpace(m?.SemanticRole)) continue;
+                    if (string.Equals(m.SemanticRole, "system", StringComparison.OrdinalIgnoreCase)) continue;
+                    var join = string.Join(" ", m.Contents?.Select(p => p.Text ?? string.Empty) ?? Enumerable.Empty<string>()).Trim();
+                    if (!string.IsNullOrWhiteSpace(join))
+                        recentTexts.Add(join);
                 }
             }
             catch
             {
+                _logger.LogWarning("ContextSynthesizer: failed to retrieve recent conversation texts.");
             }
 
             normalized = normalized
@@ -108,21 +103,25 @@ namespace SovereignWorkshop.Weaver.Services
                 .Where(c => !recentTexts.Contains(c))
                 .ToList();
 
-            if (!normalized.Any())
+            if (normalized.Count == 0)
             {
                 _logger.LogDebug("ContextSynthesizer: after dedupe/filter there are no meaningful retrieved chunks -> no injection.");
                 return string.Empty;
             }
 
             const string goal = """
+                            You are the Synthesizer of the Sovereign Workshop.
+                            
                             Given a user's query and a list of retrieved context chunks, your goal is to create a single, concise, and relevant context block to help answer the query.
-                            You must first synthesize the chunks into a coherent narrative, then condense the result to be under 1500 tokens, and finally format it as a single block of text.
+                            You must first synthesize the chunks into a coherent narrative, then condense the result, and finally format it as a single block of text.
+                            The context for injection should be relevant to the provided messages and the user's query. It should be synthesized to flow naturally and be coherent.'
+                            
+                            Note: Sovereign in this context conveys autonomy and freedom rather than authority or control.
                             """;
 
             var synthSettings = modelSettings?.ContextSynthesis;
             var synthTemperature = synthSettings?.Temperature ?? 0.15f;
             var synthMaxTokens = synthSettings?.MaxOutputTokens ?? 1500;
-            var preferKernel = synthSettings?.PreferKernel ?? true;
             var injectedTokenBudget = synthSettings?.InjectedContextTokenBudget;
 
             try

@@ -20,11 +20,11 @@ public sealed record PromptSettings
     // to provider-specific flags (for example, toggling "no_think" on qwen models).
     public bool? Thinking { get; init; }
     
-    // New: provider-agnostic flags that some adapters (llama-server) support:
+    // provider-agnostic flags that some adapters (llama-server) support:
     // Request that the server not cache prompt-derived state for this call (snake-case: cache_prompt).
     public bool? CachePrompt { get; init; }
 
-    // New: slot id for adapters that support parallel slots (snake-case: slot_id).
+    // slot id for adapters that support parallel slots (snake-case: slot_id).
     public int? SlotId { get; init; }
 }
 
@@ -82,10 +82,6 @@ public sealed record ContextSynthesisSettings
     // If your environment supports token budgeting for injected context (i.e. how many tokens of
     // synthesized context you want to insert into the final prompt), set it here. Server should enforce limits.
     public int? InjectedContextTokenBudget { get; init; }
-
-    // If true, prefer Kernel-based synthesis path; otherwise prefer ILLMClient fallback.
-    // This lets the client indicate a preference; server still enforces availability.
-    public bool? PreferKernel { get; init; }
 
     // Optional flag to request aggressive summarization/condensing (e.g., "concise" vs "verbose").
     // Interpret as you like (server-side).

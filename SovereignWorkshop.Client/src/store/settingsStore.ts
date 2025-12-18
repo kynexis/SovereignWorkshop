@@ -21,7 +21,6 @@ type SettingsState = {
     contextSynthesisTemperature: number
     contextSynthesisMaxOutputTokens: number
     contextSynthesisInjectedBudget?: number
-    contextSynthesisPreferKernel: boolean
     contextSynthesisStyle: string
 
     // Local Actions
@@ -78,7 +77,6 @@ export const useSettingsStore = create<SettingsState>()(
             contextSynthesisTemperature: 0.15,
             contextSynthesisMaxOutputTokens: 1500,
             contextSynthesisInjectedBudget: undefined,
-            contextSynthesisPreferKernel: true,
             contextSynthesisStyle: 'concise',
 
             // default for final output max tokens (optional)

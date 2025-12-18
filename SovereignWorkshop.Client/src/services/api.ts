@@ -101,7 +101,6 @@ export async function buildCreateMessageRequest(
             temperature: s.contextSynthesisTemperature ?? undefined,
             maxOutputTokens: s.contextSynthesisMaxOutputTokens ?? undefined,
             injectedContextTokenBudget: s.contextSynthesisInjectedBudget ?? undefined,
-            preferKernel: s.contextSynthesisPreferKernel ?? undefined,
             style: s.contextSynthesisStyle ?? undefined
         }
 

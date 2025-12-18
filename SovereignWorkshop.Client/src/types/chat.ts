@@ -64,7 +64,6 @@ export interface ClientContextSynthesisSettings {
     temperature?: number;
     maxOutputTokens?: number;
     injectedContextTokenBudget?: number;
-    preferKernel?: boolean;
     style?: string;
 }
 
