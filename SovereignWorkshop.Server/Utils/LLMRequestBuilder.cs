@@ -15,7 +15,8 @@ public static class LLMRequestBuilder
         ClientRequestDto incomingClient,
         IEnumerable<ServerMessage> sessionMessages,
         string? injectedContext = null,
-        string? toolsXml = null, // Added
+        string? toolsXml = null,
+        string? functionDefinitionsJson = null,
         ModelSettings? overrides = null,
         bool useDeveloperRole = false)
     {
@@ -24,7 +25,12 @@ public static class LLMRequestBuilder
 
         var llm = new LLMRequest
         {
-            ModelSettings = derivedSettings
+            ModelSettings = derivedSettings,
+            // Attach function definitions (convenience) and also expose via Metadata for adapters
+            FunctionDefinitionsJson = functionDefinitionsJson,
+            Metadata = !string.IsNullOrWhiteSpace(functionDefinitionsJson)
+                ? new Dictionary<string, object> { { "function_definitions", functionDefinitionsJson } }
+                : null
         };
         
         var systemPrompt = new StringBuilder();

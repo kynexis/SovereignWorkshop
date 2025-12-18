@@ -57,6 +57,8 @@ public class McpService : IMcpService
 
     public async Task<List<ToolInfo>> GetAvailableToolsAsync(CancellationToken cancellationToken = default)
     {
+        var merged = new Dictionary<string, ToolInfo>(StringComparer.OrdinalIgnoreCase);
+
         foreach (var baseAddr in _mcpBaseAddresses)
         {
             try
@@ -72,7 +74,14 @@ public class McpService : IMcpService
                 }, cancellationToken).ConfigureAwait(false);
 
                 var tools = JsonConvert.DeserializeObject<List<ToolInfo>>(json);
-                return tools ?? new List<ToolInfo>();
+                if (tools == null || tools.Count == 0) continue;
+
+                foreach (var t in tools)
+                {
+                    // merge by name, prefer earlier configured server (keeps deterministic priorities)
+                    if (!merged.ContainsKey(t.Name))
+                        merged[t.Name] = t;
+                }
             }
             catch (BrokenCircuitException<string>)
             {
@@ -86,15 +95,20 @@ public class McpService : IMcpService
             }
         }
 
-        _logger.LogWarning("All configured MCP servers failed to list tools; returning fallback list.");
-        // Optional fallback to local static list if remote calls fail
-        return new List<ToolInfo>
+        if (merged.Count == 0)
         {
-            new ToolInfo("echo", "Echo a payload back", new InputSchema("object", new Dictionary<string, PropertyDetails>
+            _logger.LogWarning("All configured MCP servers failed to list tools; returning fallback list.");
+            // Optional fallback to local static list if remote calls fail
+            return new List<ToolInfo>
             {
-                ["message"] = new PropertyDetails("string", "ServerMessage to echo")
-            }, new List<string>{ "message" }))
-        };
+                new ToolInfo("echo", "Echo a payload back", new InputSchema("object", new Dictionary<string, PropertyDetails>
+                {
+                    ["message"] = new PropertyDetails("string", "ServerMessage to echo")
+                }, new List<string>{ "message" }))
+            };
+        }
+
+        return merged.Values.ToList();
     }
 
     public async Task<string> ExecuteToolAsync(string toolName, string payloadJson, CancellationToken cancellationToken = default)

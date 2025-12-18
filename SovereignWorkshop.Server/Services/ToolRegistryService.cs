@@ -4,6 +4,7 @@ using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.MCP;
 using System.Collections.Concurrent;
 using System.Text;
+using Newtonsoft.Json;
 
 namespace SovereignWorkshop.Server.Services;
 
@@ -78,5 +79,44 @@ public class ToolRegistryService
         sb.AppendLine("]");
         sb.AppendLine("</tool_code>");
         return sb.ToString();
+    }
+    
+    /// <summary>
+    /// Produces OpenAI/GPT-OSS-style function definitions JSON (array of function objects).
+    /// Consumers can include this JSON as function definitions when calling GPT-OSS/OpenAI-style models.
+    /// Uses System.Text.Json for serialization so embedded JsonElement values are preserved.
+    /// </summary>
+    public string GetFunctionDefinitionsForOpenAi()
+    {
+        var tools = GetToolDefinitions().ToList();
+        if (!tools.Any()) return "[]";
+
+        var funcList = new List<object>();
+        foreach (var tool in tools)
+        {
+            // Convert InputSchema -> JsonElement (OpenAI-style JSON Schema). Use a safe fallback.
+            System.Text.Json.JsonElement parameters;
+            var maybe = tool.InputSchema?.ToOpenAiJsonSchema();
+            if (maybe.HasValue)
+            {
+                parameters = maybe.Value;
+            }
+            else
+            {
+                // fallback empty object with expected shape
+                using var doc = System.Text.Json.JsonDocument.Parse("{\"type\":\"object\",\"properties\":{},\"required\":[]}");
+                parameters = doc.RootElement.Clone();
+            }
+
+            funcList.Add(new
+            {
+                name = tool.Name,
+                description = tool.Description,
+                parameters // this is a JsonElement and will be serialized correctly by System.Text.Json
+            });
+        }
+
+        // Use System.Text.Json to serialize so JsonElement is handled correctly.
+        return System.Text.Json.JsonSerializer.Serialize(funcList);
     }
 }

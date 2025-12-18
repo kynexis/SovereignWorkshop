@@ -64,6 +64,7 @@ namespace SovereignWorkshop.Server.Services
         private readonly ToolRegistryService _toolRegistryService;
         private readonly ISessionSummarizer _sessionSummarizer;
         private readonly LlmSettings _llmSettings;
+        private readonly ModeService _modeService;
         private static readonly Regex ToolCallRegex = new(@"<tool_code>(.*?)</tool_code>", RegexOptions.Singleline | RegexOptions.Compiled);
 
 
@@ -80,7 +81,8 @@ namespace SovereignWorkshop.Server.Services
             ISessionSummarizer sessionSummarizer,
             LlmSettings llmSettings,
             ILibrarianClient? librarianClient,
-            IWeaverApiClient? weaverApiClient)
+            IWeaverApiClient? weaverApiClient,
+            ModeService modeService)
         {
             _chatClient = chatClient;
             _logger = logger;
@@ -101,6 +103,7 @@ namespace SovereignWorkshop.Server.Services
             _toolRegistryService = toolRegistryService;
             _sessionSummarizer = sessionSummarizer;
             _llmSettings = llmSettings;
+            _modeService = modeService;
         }
 
         /// <summary>
@@ -409,14 +412,34 @@ namespace SovereignWorkshop.Server.Services
                 int turn = 0;
 
                 // The history for the agentic loop will be a mutable list of LLMMessages
-                var toolsXml = _toolRegistryService.GetToolsForSystemPrompt();
+                // Choose the tool representation based on runtime ModeService (Qwen3 vs GPT-OSS/OpenAI-style)
+                string toolsXml = string.Empty;
+                string? functionDefinitionsJson = null;
+                if (_modeService.CurrentMode == WorkshopMode.Mode2)
+                {
+                    // Mode2 -> GPT-OSS / OpenAI-style function definitions
+                    functionDefinitionsJson = _toolRegistryService.GetFunctionDefinitionsForOpenAi();
+                }
+                else
+                {
+                    // Mode1/3 -> Qwen3-style tool block
+                    toolsXml = _toolRegistryService.GetToolsForSystemPrompt();
+                }
                 var llmRequest = LLMRequestBuilder.BuildFromClientDto(
                     clientDto with { systemInstructions = effectiveSystemInstruction },
                     sessionDataDto.Messages,
                     processedContext,
                     toolsXml,
-                    null,
+                    overrides: null,
                     useDeveloperRole: _llmSettings?.UseDeveloperRole ?? false);
+
+                // If the target model uses OpenAI/GPT-OSS function calling, attach the functionDefinitions to
+                // the request object or send to the adapter layer; LLMRequestBuilder can be extended to support it.
+                if (!string.IsNullOrWhiteSpace(functionDefinitionsJson))
+                {
+                    // Example: attach to LLMRequest.Metadata or a dedicated property depending on your ILLMClient impl.
+                    llmRequest.FunctionDefinitionsJson = functionDefinitionsJson;
+                }
 
                 while (turn < maxTurns)
                 {

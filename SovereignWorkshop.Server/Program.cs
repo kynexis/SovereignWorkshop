@@ -387,13 +387,13 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
     var settings = sp.GetRequiredService<LlmSettings>();
     var librarianClient = sp.GetService<ILibrarianClient>();
     var weaverApiClient = sp.GetService<IWeaverApiClient>();
+    var modeService = sp.GetService<ModeService>();
 
     return new ChatRequestHandler(
         chatClient, logger, sessionRepo, hub, attachmentStore, attachOpts, 
         bgQueue, scopeFactory, db, serviceProvider, contextWeaver, contextSynthesizer,
         diagnosticsService, attachmentProcessor, mcpService, toolRegistryService, sessionSummarizer,
-        settings, librarianClient, weaverApiClient
-    );
+        settings, librarianClient, weaverApiClient, modeService);
 });
 
 builder.Services.AddScoped<IAttachmentProcessor, AttachmentProcessor>();
