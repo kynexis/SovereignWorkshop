@@ -38,8 +38,10 @@ public class ChatHandlerFactory
         IAttachmentStore? attachmentStore = null,
         ApplicationDbContext? db = null,
         Microsoft.Extensions.Logging.ILogger<ChatRequestHandler>? logger = null,
-        LlmSettings? llmSettings = null
-        )
+        LlmSettings? llmSettings = null,
+        ILibrarianClient? librarianClient = null,
+        IWeaverApiClient? weaverApiClient = null
+    )
     {
         var llm = llmMock?.Object ?? SharedMocks.CreateLlmClientMock().Object;
         var sessionRepo = sessionRepoMock?.Object ?? SharedMocks.CreateSessionRepositoryMock().Object;
@@ -53,12 +55,17 @@ public class ChatHandlerFactory
         var attachmentProcessor = attachmentProcessorMock?.Object ?? Mock.Of<IAttachmentProcessor>();
         var attachments = attachmentStore ?? new FakeAttachmentStore();
         var mcpService = mcpServiceMock?.Object ?? Mock.Of<IMcpService>();
-        
+
         var toolRegistryLogger = new NullLogger<ToolRegistryService>();
-        var toolRegistry = toolRegistryMock?.Object ?? new ToolRegistryService(Mock.Of<IServiceScopeFactory>(), toolRegistryLogger);
+        var toolRegistry = toolRegistryMock?.Object ??
+                           new ToolRegistryService(Mock.Of<IServiceScopeFactory>(), toolRegistryLogger);
         var sessionSummarizer = sessionSummarizerMock?.Object ?? Mock.Of<ISessionSummarizer>(); // Added
-        
+
         var finalLogger = logger ?? new NullLogger<ChatRequestHandler>();
+
+        // Provide sensible default mocks for librarian & weaver clients when tests don't supply them.
+        var librarianClientFinal = librarianClient ?? SharedMocks.CreateLibrarianClientMock().Object;
+        var weaverClientFinal = weaverApiClient ?? SharedMocks.CreateWeaverApiClientMock().Object;
 
         return new ChatRequestHandler(
             llm,
@@ -78,7 +85,9 @@ public class ChatHandlerFactory
             mcpService,
             toolRegistry,
             sessionSummarizer,
-            llmSettings ?? new LlmSettings()
+            llmSettings ?? new LlmSettings(),
+            librarianClientFinal,
+            weaverClientFinal
         );
     }
 }

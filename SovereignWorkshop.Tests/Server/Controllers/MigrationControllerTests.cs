@@ -6,9 +6,13 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
+using SovereignWorkshop.Core.Clients;
+using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Weaver;
 using SovereignWorkshop.Server.Controllers;
 using SovereignWorkshop.Tests.Helpers;
@@ -72,9 +76,28 @@ namespace SovereignWorkshop.Tests.Server.Controllers
                 scopedServiceProvider: scopedTestServiceProvider
             );
 
-            var controller = new MigrationController(batchProcessorMock.Object, loggerMock.Object,
-                bgQueueCtorMock.Object, librarianClientMock.Object,
-                SharedMocks.CreateConfiguration(new Dictionary<string, string?> { { "Migration:TriggerRemoteEmbed", "true" } }));
+            // Provide a mock IWeaverApiClient that will be used by the controller background job.
+            var weaverClientMock = SharedMocks.CreateWeaverApiClientMock(mock =>
+            {
+                // Ensure the migration result contains collections so per-collection enqueue is exercised.
+                mock.Setup(m =>
+                        m.PostMigrationMultipartAsync(It.IsAny<string>(), It.IsAny<string>(),
+                            It.IsAny<CancellationToken>()))
+                    .ReturnsAsync(new OperationStatusDto
+                    {
+                        State = "Succeeded",
+                        PercentComplete = 100,
+                        CollectionsTouched = new List<string> { "col-a", "col-b" }
+                    });
+            });
+            var controller = new MigrationController(
+                NullLoggerFactory.Instance.CreateLogger<MigrationController>(),
+                bgQueueCtorMock.Object,
+                SharedMocks.CreateConfiguration(new Dictionary<string, string?>
+                {
+                    { "Migration:TriggerRemoteEmbed", "true" }
+                }),
+                weaverClientMock.Object);
 
             var formFile = new FormFile(new MemoryStream("line1\nline2"u8.ToArray()), 0, 12, "file", "test.txt");
             var req = new MigrationController.MigrationUploadRequest
@@ -107,6 +130,65 @@ namespace SovereignWorkshop.Tests.Server.Controllers
                 librarianClientMock.Verify(c => c.TriggerEmbedCollectionAsync(coll, It.IsAny<CancellationToken>()),
                     Times.AtLeastOnce);
             }
+        }
+
+        [Fact]
+        public async Task StartBatchMigration_StreamsFile_InvokesPostMigrationMultipartAsync()
+        {
+            // Arrange
+            var tmp = Path.GetTempFileName();
+            await File.WriteAllTextAsync(tmp, "test-content");
+
+            var fileStream = File.OpenRead(tmp);
+            var formFile = new FormFile(fileStream, 0, fileStream.Length, "file", Path.GetFileName(tmp))
+            {
+                Headers = new HeaderDictionary(),
+                ContentType = "application/octet-stream"
+            };
+
+            var uploadReq = new MigrationController.MigrationUploadRequest
+            {
+                File = formFile,
+                CollectionNameHint = "hint-collection"
+            };
+
+            var weaverMock = new Mock<IWeaverApiClient>(MockBehavior.Strict);
+            weaverMock.Setup(w =>
+                    w.PostMigrationMultipartAsync(It.IsAny<string>(), It.IsAny<string>(),
+                        It.IsAny<CancellationToken>()))
+                .ReturnsAsync(new OperationStatusDto { State = "Succeeded", PercentComplete = 100 });
+
+            var bgQueueMock = new Mock<IBackgroundTaskQueue>();
+            // Make the background queue execute work inline for test determinism.
+            bgQueueMock.Setup(q => q.EnqueueScopedAsync(It.IsAny<Func<IServiceProvider, CancellationToken, Task>>()))
+                .Returns<Func<IServiceProvider, CancellationToken, Task>>(async work =>
+                {
+                    await work(Mock.Of<IServiceProvider>(), CancellationToken.None);
+                });
+
+            var conf = new ConfigurationBuilder().AddInMemoryCollection().Build();
+            
+            var controller = new MigrationController(
+                NullLoggerFactory.Instance.CreateLogger<MigrationController>(),
+                bgQueueMock.Object,
+                conf,
+                weaverMock.Object);
+
+            // Act
+            var result = await controller.StartBatchMigration(uploadReq, CancellationToken.None);
+
+            // Assert: Accepted result
+            var accepted = Assert.IsType<Microsoft.AspNetCore.Mvc.AcceptedAtActionResult>(result);
+            Assert.Equal("GetStatus", accepted.ActionName);
+
+            // Verify the weaver multipart was called
+            weaverMock.Verify(
+                w => w.PostMigrationMultipartAsync(It.Is<string>(s => s.Contains("weaver_migration_")),
+                    "hint-collection", It.IsAny<CancellationToken>()), Times.Once);
+
+            // Cleanup
+            fileStream.Dispose();
+            File.Delete(tmp);
         }
     }
 }

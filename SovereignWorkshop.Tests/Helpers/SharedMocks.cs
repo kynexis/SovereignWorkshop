@@ -12,6 +12,7 @@ using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Core.Models.LLM;
+using SovereignWorkshop.Core.Models.Weaver;
 using SovereignWorkshop.Illuminator.Services;
 using SovereignWorkshop.Server.Models;
 using SovereignWorkshop.Server.Repositories;
@@ -23,6 +24,22 @@ namespace SovereignWorkshop.Tests.Helpers;
 
 public static class SharedMocks
 {
+    
+    public static Mock<IWeaverApiClient> CreateWeaverApiClientMock(Action<Mock<IWeaverApiClient>>? customize = null)
+    {
+        var mock = new Mock<IWeaverApiClient>(MockBehavior.Loose);
+        mock.Setup(m => m.SynthesizeContextAsync(It.IsAny<SynthRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new SynthResponse { SynthesizedContext = "[synth]" });
+        mock.Setup(m => m.PostVolumeAsync(It.IsAny<ArchiveVolumeDto>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new HttpResponseMessage(System.Net.HttpStatusCode.OK));
+        mock.Setup(m => m.StartMigrationFromContentAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new OperationStatusDto { State = "Succeeded", PercentComplete = 100 });
+        mock.Setup(m => m.PostMigrationMultipartAsync(It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new OperationStatusDto { State = "Succeeded", PercentComplete = 100 });
+
+        customize?.Invoke(mock);
+        return mock;
+    }
     public static Mock<ISessionRepository> CreateSessionRepositoryMock(Action<Mock<ISessionRepository>>? customize = null)
     {
         var mock = new Mock<ISessionRepository>(MockBehavior.Strict);
