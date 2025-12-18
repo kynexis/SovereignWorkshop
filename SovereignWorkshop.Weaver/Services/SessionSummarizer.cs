@@ -162,9 +162,9 @@ public class SessionSummarizer : ISessionSummarizer
             Stream = false,
             Seed = configuredSeed ?? seed,
             NumPredict = numPredict ?? maxTokens,
-            FrequencyPenalty = 1.1f,
+            FrequencyPenalty = 1.2f,
             Thinking = true,
-            SlotId = 2, // Session summarizer can use a different slot
+            SlotId = 1, // Session summarizer uses same slot as weaver
             CachePrompt = false
         };
         

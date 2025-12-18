@@ -19,7 +19,7 @@ namespace SovereignWorkshop.Weaver.Services
         private readonly ILLMClient _clientAdapter;
         private readonly ILibrarianClient? _librarianClient;
         private readonly bool _useExternalLibrarian;
-        private const int DefaultArchiveRotationTokenLimit = 250_000;
+        private const int DefaultArchiveRotationTokenLimit = 300_000;
 
         // Note: prefer constructor injection for dependencies so host can bind implementations.
         public ContextWeaver(

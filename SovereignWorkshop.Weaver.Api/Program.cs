@@ -1,4 +1,3 @@
-// Language: csharp
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -22,8 +21,18 @@ builder.Services.AddScoped<IContextSynthesizer, ContextSynthesizer>();
 builder.Services.AddScoped<IContextWeaver, ContextWeaver>();
 
 // Register ILibrarianClient if Weaver needs to call Librarian directly (or allow host to be configured)
-builder.Services.AddHttpClient("Librarian.Intake"); // configure base address via config if required
-builder.Services.AddScoped<ILibrarianClient, LibrarianClient>(); // example if available
+builder.Services.AddHttpClient("Librarian.Intake");
+builder.Services.AddScoped<ILibrarianClient, LibrarianClient>();
+
+// Configure the HttpClient for the LlamaServerAdapter to point to the VL model llama-server for Weaver.
+// This uses a dedicated config key so the Weaver host can be configured independently of the Librarian.
+builder.Services.AddHttpClient("LlamaServer.Weaver", client =>
+{
+    var endpoint = builder.Configuration["Weaver:Endpoint"]
+                   ?? builder.Configuration["LlamaServer:Archivist:LibrarianEndpoint"]
+                   ?? "http://localhost:8081";
+    client.BaseAddress = new Uri(endpoint);
+});
 
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
