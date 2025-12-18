@@ -7,7 +7,8 @@ namespace SovereignMCPServer.Models;
 public record ToolInfo(
     [JsonProperty("name")] string Name,
     [JsonProperty("description")] string Description,
-    [JsonProperty("input_schema")] JSchema InputSchema
+    // Some MCP frontends may expose a JSchema for input_schema; keep it nullable for flexibility.
+    [JsonProperty("input_schema")] JSchema? InputSchema
 );
 
 public record ToolResponse(
@@ -20,8 +21,6 @@ public record ToolExecutionRequest(
     [JsonProperty("tool_name")] string ToolName,
     [JsonProperty("payload")] string Payload
 );
-
-
 
 // --- TOOLS ---
 public record FindSymbolArgs(
