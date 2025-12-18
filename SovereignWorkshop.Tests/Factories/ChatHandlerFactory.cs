@@ -87,7 +87,8 @@ public class ChatHandlerFactory
             sessionSummarizer,
             llmSettings ?? new LlmSettings(),
             librarianClientFinal,
-            weaverClientFinal
+            weaverClientFinal,
+            new ModeService()
         );
     }
 }
