@@ -12,25 +12,31 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 
 ---
 
-### Core Architectural & Hardware Assumptions
+### Core Architectural & Hardware
 
 1.  **System A (Primary / "Hot") - NVIDIA 3090 + 3080:**
     *   This system runs `SovereignWorkshop.Server` and `SovereignMCPServer`.
     *   **Primary Agent Roles (Chat/Observer/Artificer):** (3090) Runs a single, large LLM instance: **`GPT-OSS-20B_Q6_K`**. This instance is configured with **3 parallel processing slots**, each with a **130k context window**, allowing it to handle multiple, concurrent reasoning tasks.
-    *   **Weaver & Illuminator Roles:** (3080) Runs **`Qwen3-VL-8B_Q5_K_M`** with 2 parallel slots (~40k context each). This single Vision-Language (VL) model is used for:
-        *   **The Weaver:** Real-time summarization and context synthesis.
-        *   **The Illuminator:** Local image processing and description generation. Images are hosted directly on the server for processing.
+    *   **Illuminator Role when needed (Mode 3):** (3080) Runs **`Qwen3-VL-8B_Q5_K_M`** with 2 parallel slots (~40k context each). This single Vision-Language (VL) model is used for:
+    *   **The Illuminator:** Local image processing and description generation. Images are hosted directly on the server for processing.
     *   **Mode 1 (Strategy/Chat):** (3090) Uses one or more slots of the `GPT-OSS-20B` model for user interaction and high-level strategy.
     *   **Mode 2 (Implementation):** (3090) The `GPT-OSS-20B` model uses its parallel slots to run **The Artificer** and **The Observer** agents concurrently.
 
 2.  **System B (Secondary / "Steward") - NVIDIA 1080TI :**
-    *   This system runs the `SovereignWorkshop.Librarian` service.
+    *   This system runs the `SovereignWorkshop.Librarian` and `SovereignWorkshop.Weaver.Api` service.
     *   It manages all long-term memory and archival processes.
-    *   It hosts three key models running concurrently:
-        *   **Librarian Model:** **`Qwen3-VL-4B`** is used for context comparison and archival decisions.
-        *   **Embedding Model:** **`Qwen3-Embedding-0.6B-f16`** generates vectors for all incoming text.
-        *   **Reranker Model:** **`Qwen3-Reranker-0.6B-Q8_0`** is used to refine search results for higher retrieval accuracy.
-    *   It manages the persistent data stores (`LibrarianDbContext` for metadata and `ChromaDB` for vectors).
+    *   It hosts two key models running concurrently:
+    **The Weaver:** `Qwen3-VL-4B` Real-time summarization + Long-term memory generation. Creates 'Books' for archival and general summaries for sessions. (Dual layered collections based on if they are 'warm' or 'cold'.) Slot size is **~45k tokens** SlotId = 0.
+    **The Synthesizer:** `Qwen3-VL-4B` Real-time context synthesis (retrieval from RAG and real-time conversation logs.) for injection to other LLMs. Slot size is **~45k tokens** SlotId = 1.
+    **The Synthesizer:** `Qwen3-VL-4B` Optionally synthesizes Attachment Descriptions from the Illuminator if enabled that is combined with context synthesis.
+    * 
+    * The Librarian operates on the relational database and runs via queued background services. It can operate after the weaver has finished processing a volume on the same slot.
+    **Librarian Model:** `Qwen3-VL-4B` is used for context comparison and archival decisions. It manages the persistent data stores (`LibrarianDbContext` for metadata and `ChromaDB` for vectors). **~45k tokens**slotId = 0.
+    * **Embedding Model:** **`Qwen3-Embedding-0.6B-f16`** generates vectors for all incoming text. (Offloaded to CPU + RAM)
+    
+   [Deprecated]
+   * **Reranker Model:** **`Qwen3-Reranker-0.6B-Q8_0`** is used to refine search results for higher retrieval accuracy.
+    It manages the persistent data stores (`LibrarianDbContext` for metadata and `ChromaDB` for vectors).
 
 ---
 
@@ -63,8 +69,7 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 | **1.4** | **Genesis Document Data Model**                            | `LibrarianDbContext.cs` | Implement the `Book`, `Part`, `Section`, `Artifact`, `Revelation` classes and the `DbContext` (using EF Core). <br> > This structured, relational data is the **critical foundation** for the *future* 'Layer 2' LLM, as it provides the hierarchy the LLM will eventually reason over.                                                                                                                                                                                                                                                                                                                                                                                                                       |
 | **1.5** | **Implement 'Layer 2' - LLM Reasoning Service**            | `LibrarianDecisionService.cs` | **This is the *next* logical step *after* Phase 1.4 is complete.** <br> 1. Integrate the `Qwen3-VL-4B` 'Librarian Model' into a new service. <br> 2. Modify the Phase 1.3 flow: Candidates that *pass* the "Layer 1" rule-based filter are now sent to this service. <br> 3. The LLM will perform **nuanced, contextual reasoning** (e.g., "Is this a new perspective on an existing 'Artifact'?" or "Is this redundant given its 'Doctrine'?"). <br> 4. The LLM will provide **generative justifications** for its final "Accept" or "Reject" decisions.                                                                                                                                               |
 
-#### Notes to self/refinement:
-- Implement reranker in code (currently on System B)
+#### Refinement:
 - Layer 1 can be improved via picking chunks with highest TF-IDF weight (word frequency).
 - Layer 2 can be improved via a "Knowledge Graph".
 
@@ -221,7 +226,7 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 **Objective:** Finalize the implementation of the advanced session context and memory features as well as the illuminator, and clean up the codebase.
 
 - **Verification Status:** - ONGOING
-    - Verification of Illuminator + Attachment Processor Integration on **System A**.
+    - Verification of Illuminator + Attachment Processor Integration on **System A**. - DONE
     - Verification of Web Tool Integration
     - Verification of IDE Tool Integration
 
@@ -241,7 +246,7 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 
 **Hardware Strategy (NVIDIA 3090+3080):**
 *   **Core Models:** Qwen3-30B-A3B-VL or Qwen3-14B + Qwen3-4B-VL (3090+3080)
-*   **Plan Mode:** A primary agent (Strategist/Architect) uses one either Mode 1 or Mode 3. (Qwen3-30B-A3B-VL or Qwen3-14B + 4B-VL Illuminator). Both modes provide multi-modal options. 1 slot ~100k context for both. 50k on illuminator.
+*   **Plan Mode:** A primary agent (Strategist/Architect) uses either Mode 1 or Mode 3. (Qwen3-30B-A3B-VL or Qwen3-14B + 4B-VL Illuminator). Both modes provide multi-modal options. 1 slot ~100k context for both. 50k on illuminator.
 
 *   **Core Model:** A single `GPT-OSS-20B_Q6_K` (Mode 2) instance manages all agentic roles. 4 slots or more with 131k context each.
 *   **Act Mode:** The Observer and Artificer agents run concurrently, each utilizing one of the parallel 130k context slots. This replaces the previous model-swapping approach with a more efficient parallel processing workflow.
