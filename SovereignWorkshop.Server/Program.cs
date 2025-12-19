@@ -365,6 +365,11 @@ builder.Services.AddScoped<ITokenCountingClient>(sp =>
     return settings.UseVertexAi ? sp.GetRequiredService<VertexClientAdapter>() : sp.GetRequiredService<GeminiClientAdapter>();
 });
 
+// Register a local adapter implementation as IContextWeaver that delegates to the remote Weaver API.
+// This adapter is lightweight and only depends on IWeaverApiClient + ILogger, so it avoids pulling in full Weaver-host dependencies.
+builder.Services.AddScoped<IContextWeaver, ContextWeaverAdapter>();
+builder.Services.AddScoped<IContextSynthesizer, ContextSynthesizerAdapter>();
+
 builder.Services.AddScoped<ChatRequestHandler>(sp =>
 {
     var chatClient = sp.GetRequiredService<ILLMClient>();
