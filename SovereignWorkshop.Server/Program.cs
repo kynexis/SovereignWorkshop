@@ -369,6 +369,7 @@ builder.Services.AddScoped<ITokenCountingClient>(sp =>
 // This adapter is lightweight and only depends on IWeaverApiClient + ILogger, so it avoids pulling in full Weaver-host dependencies.
 builder.Services.AddScoped<IContextWeaver, ContextWeaverAdapter>();
 builder.Services.AddScoped<IContextSynthesizer, ContextSynthesizerAdapter>();
+builder.Services.AddScoped<ISessionSummarizer, SessionSummarizer>();
 
 builder.Services.AddScoped<ChatRequestHandler>(sp =>
 {
@@ -388,6 +389,7 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
     var attachmentProcessor = sp.GetRequiredService<IAttachmentProcessor>();
     var mcpService = sp.GetRequiredService<IMcpService>();
     var toolRegistryService = sp.GetRequiredService<ToolRegistryService>();
+    var sessionSummarizer = sp.GetRequiredService<ISessionSummarizer>();
     var settings = sp.GetRequiredService<LlmSettings>();
     var librarianClient = sp.GetService<ILibrarianClient>();
     var weaverApiClient = sp.GetService<IWeaverApiClient>();
@@ -396,7 +398,7 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
     return new ChatRequestHandler(
         chatClient, logger, sessionRepo, hub, attachmentStore, attachOpts, 
         bgQueue, scopeFactory, db, serviceProvider, contextWeaver, contextSynthesizer,
-        diagnosticsService, attachmentProcessor, mcpService, toolRegistryService,
+        diagnosticsService, attachmentProcessor, mcpService, toolRegistryService, sessionSummarizer,
         settings, librarianClient, weaverApiClient, modeService);
 });
 

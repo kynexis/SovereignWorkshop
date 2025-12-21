@@ -62,6 +62,7 @@ namespace SovereignWorkshop.Server.Services
         private readonly IDiagnosticsService _diagnosticsService;
         private readonly IMcpService _mcpService;
         private readonly ToolRegistryService _toolRegistryService;
+        private readonly ISessionSummarizer _sessionSummarizer;
         private readonly LlmSettings _llmSettings;
         private readonly WorkshopModeService _workshopModeService;
         private static readonly Regex ToolCallRegex = new(@"<tool_code>(.*?)</tool_code>", RegexOptions.Singleline | RegexOptions.Compiled);
@@ -77,6 +78,7 @@ namespace SovereignWorkshop.Server.Services
             IAttachmentProcessor attachmentProcessor,
             IMcpService mcpService,
             ToolRegistryService toolRegistryService,
+            ISessionSummarizer sessionSummarizer,
             LlmSettings llmSettings,
             ILibrarianClient? librarianClient,
             IWeaverApiClient? weaverApiClient,
@@ -99,6 +101,7 @@ namespace SovereignWorkshop.Server.Services
             _diagnosticsService = diagnosticsService;
             _mcpService = mcpService;
             _toolRegistryService = toolRegistryService;
+            _sessionSummarizer = sessionSummarizer;
             _llmSettings = llmSettings;
             _workshopModeService = workshopModeService;
         }
