@@ -7,7 +7,7 @@ namespace SovereignWorkshop.Server.Services
         Mode3
     }
 
-    public class ModeService
+    public class WorkshopModeService
     {
         private WorkshopMode _currentMode = WorkshopMode.Mode1;
 

@@ -48,7 +48,7 @@ builder.Logging.AddFilter("Microsoft.AspNetCore.SignalR", LogLevel.Debug);
 builder.Logging.AddFilter("Microsoft.AspNetCore.Http.Connections", LogLevel.Debug);
 // builder.Logging.AddFilter("Microsoft.AspNetCore.Server.Kestrel", LogLevel.Debug);
 
-builder.Services.AddSingleton<ModeService>();
+builder.Services.AddSingleton<WorkshopModeService>();
 
 // Attachments options binding + computed instance
 builder.Services.Configure<AttachmentsOptions>(builder.Configuration.GetSection("Attachments"));
@@ -392,7 +392,7 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
     var settings = sp.GetRequiredService<LlmSettings>();
     var librarianClient = sp.GetService<ILibrarianClient>();
     var weaverApiClient = sp.GetService<IWeaverApiClient>();
-    var modeService = sp.GetService<ModeService>();
+    var modeService = sp.GetService<WorkshopModeService>();
 
     return new ChatRequestHandler(
         chatClient, logger, sessionRepo, hub, attachmentStore, attachOpts, 

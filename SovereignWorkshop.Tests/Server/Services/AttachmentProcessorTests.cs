@@ -78,8 +78,8 @@ public class AttachmentProcessorTests
         };
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(inMemoryConfig).Build();
 
-        // Provide a real ModeService and a mocked HubContext so the constructor matches the updated AttachmentProcessor signature.
-        var modeService = new ModeService();
+        // Provide a real WorkshopModeService and a mocked HubContext so the constructor matches the updated AttachmentProcessor signature.
+        var modeService = new WorkshopModeService();
         var mockClients = new Mock<IHubClients>();
         var mockClientProxy = new Mock<IClientProxy>();
         mockClients.Setup(c => c.All).Returns(mockClientProxy.Object);
@@ -166,7 +166,7 @@ public class AttachmentProcessorTests
         var inMemoryConfig = new Dictionary<string, string?> { ["Illuminator:Enabled"] = "true" };
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(inMemoryConfig).Build();
 
-        var modeService = new ModeService();
+        var modeService = new WorkshopModeService();
         var mockClients = new Mock<IHubClients>();
         var mockClientProxy = new Mock<IClientProxy>();
         mockClients.Setup(c => c.All).Returns(mockClientProxy.Object);
@@ -251,7 +251,7 @@ public class AttachmentProcessorTests
         };
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(inMemoryConfig).Build();
 
-        var modeService = new ModeService();
+        var modeService = new WorkshopModeService();
         var mockClients = new Mock<IHubClients>();
         var mockClientProxy = new Mock<IClientProxy>();
         mockClients.Setup(c => c.All).Returns(mockClientProxy.Object);
@@ -346,7 +346,7 @@ public class AttachmentProcessorTests
         var inMemoryConfig = new Dictionary<string, string?> { ["Illuminator:Enabled"] = "false" };
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(inMemoryConfig).Build();
 
-        var modeService = new ModeService();
+        var modeService = new WorkshopModeService();
         var mockClients = new Mock<IHubClients>();
         var mockClientProxy = new Mock<IClientProxy>();
         mockClients.Setup(c => c.All).Returns(mockClientProxy.Object);

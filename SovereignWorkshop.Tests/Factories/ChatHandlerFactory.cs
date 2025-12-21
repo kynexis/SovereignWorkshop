@@ -88,7 +88,7 @@ public class ChatHandlerFactory
             llmSettings ?? new LlmSettings(),
             librarianClientFinal,
             weaverClientFinal,
-            new ModeService()
+            new WorkshopModeService()
         );
     }
 }

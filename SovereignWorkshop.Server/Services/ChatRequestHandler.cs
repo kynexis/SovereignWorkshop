@@ -64,7 +64,7 @@ namespace SovereignWorkshop.Server.Services
         private readonly ToolRegistryService _toolRegistryService;
         private readonly ISessionSummarizer _sessionSummarizer;
         private readonly LlmSettings _llmSettings;
-        private readonly ModeService _modeService;
+        private readonly WorkshopModeService _workshopModeService;
         private static readonly Regex ToolCallRegex = new(@"<tool_code>(.*?)</tool_code>", RegexOptions.Singleline | RegexOptions.Compiled);
 
 
@@ -82,7 +82,7 @@ namespace SovereignWorkshop.Server.Services
             LlmSettings llmSettings,
             ILibrarianClient? librarianClient,
             IWeaverApiClient? weaverApiClient,
-            ModeService modeService)
+            WorkshopModeService workshopModeService)
         {
             _chatClient = chatClient;
             _logger = logger;
@@ -103,7 +103,7 @@ namespace SovereignWorkshop.Server.Services
             _toolRegistryService = toolRegistryService;
             _sessionSummarizer = sessionSummarizer;
             _llmSettings = llmSettings;
-            _modeService = modeService;
+            _workshopModeService = workshopModeService;
         }
 
         /// <summary>
@@ -412,10 +412,10 @@ namespace SovereignWorkshop.Server.Services
                 int turn = 0;
 
                 // The history for the agentic loop will be a mutable list of LLMMessages
-                // Choose the tool representation based on runtime ModeService (Qwen3 vs GPT-OSS/OpenAI-style)
+                // Choose the tool representation based on runtime WorkshopModeService (Qwen3 vs GPT-OSS/OpenAI-style)
                 string toolsXml = string.Empty;
                 string? functionDefinitionsJson = null;
-                if (_modeService.CurrentMode == WorkshopMode.Mode2)
+                if (_workshopModeService.CurrentMode == WorkshopMode.Mode2)
                 {
                     // Mode2 -> GPT-OSS / OpenAI-style function definitions
                     functionDefinitionsJson = _toolRegistryService.GetFunctionDefinitionsForOpenAi();

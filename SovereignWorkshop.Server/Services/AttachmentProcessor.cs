@@ -19,7 +19,7 @@ public class AttachmentProcessor : IAttachmentProcessor
     private readonly IIlluminatorClient _illuminatorClient;
     private readonly AttachmentsOptions _attachmentOptions;
     private readonly IConfiguration _configuration;
-    private readonly ModeService _modeService;
+    private readonly WorkshopModeService _workshopModeService;
     private readonly IHubContext<ChatHub> _hubContext;
 
     public AttachmentProcessor(
@@ -29,7 +29,7 @@ public class AttachmentProcessor : IAttachmentProcessor
         IIlluminatorClient illuminatorClient,
         IOptions<AttachmentsOptions> attachmentOptions,
         IConfiguration configuration,
-        ModeService modeService,
+        WorkshopModeService workshopModeService,
         IHubContext<ChatHub> hubContext)
     {
         _attachmentStore = attachmentStore ?? throw new ArgumentNullException(nameof(attachmentStore));
@@ -38,12 +38,12 @@ public class AttachmentProcessor : IAttachmentProcessor
         _illuminatorClient = illuminatorClient ?? throw new ArgumentNullException(nameof(illuminatorClient));
         _attachmentOptions = attachmentOptions.Value ?? throw new ArgumentNullException(nameof(attachmentOptions));
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
-        _modeService = modeService ?? throw new ArgumentNullException(nameof(modeService));
+        _workshopModeService = workshopModeService ?? throw new ArgumentNullException(nameof(workshopModeService));
         _hubContext = hubContext ?? throw new ArgumentNullException(nameof(hubContext));
 
         // Subscribe to mode changes so this service can (a) react if needed and (b) broadcast a notification.
         // Use a safe non-blocking handler to avoid throwing from an event subscriber.
-        _modeService.OnModeChanged += (m) =>
+        _workshopModeService.OnModeChanged += (m) =>
         {
             _ = Task.Run(async () =>
             {
@@ -71,7 +71,7 @@ public class AttachmentProcessor : IAttachmentProcessor
                     try
                     {
                         // If broadcasting fails, attempt to send an 'error' notification so UI still sees the problem.
-                        var errText = $"Failed to broadcast mode change to {_modeService.CurrentMode}: {ex.Message}";
+                        var errText = $"Failed to broadcast mode change to {_workshopModeService.CurrentMode}: {ex.Message}";
                         var errMsg = new ServerMessage
                         {
                             Id = Guid.NewGuid(),
@@ -157,7 +157,7 @@ public class AttachmentProcessor : IAttachmentProcessor
                         // If illuminator is disabled by current mode/configuration, skip contacting it.
                         // Prefer runtime mode: Mode3 enables remote illuminator processing.
                         var illuminatorEnabledByConfig = _configuration.GetValue<bool>("Illuminator:Enabled");
-                        var illuminatorEnabledByMode = _modeService.CurrentMode == WorkshopMode.Mode3;
+                        var illuminatorEnabledByMode = _workshopModeService.CurrentMode == WorkshopMode.Mode3;
                         var illuminatorActive = illuminatorEnabledByConfig || illuminatorEnabledByMode;
 
                         // For textual files we will attempt to read them and provide textual content instead of calling Illuminator.
