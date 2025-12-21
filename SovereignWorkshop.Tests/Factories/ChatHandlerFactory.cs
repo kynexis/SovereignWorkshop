@@ -84,7 +84,6 @@ public class ChatHandlerFactory
             attachmentProcessor,
             mcpService,
             toolRegistry,
-            sessionSummarizer,
             llmSettings ?? new LlmSettings(),
             librarianClientFinal,
             weaverClientFinal,

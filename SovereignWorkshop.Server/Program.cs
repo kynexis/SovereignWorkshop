@@ -388,7 +388,6 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
     var attachmentProcessor = sp.GetRequiredService<IAttachmentProcessor>();
     var mcpService = sp.GetRequiredService<IMcpService>();
     var toolRegistryService = sp.GetRequiredService<ToolRegistryService>();
-    var sessionSummarizer = sp.GetRequiredService<ISessionSummarizer>();
     var settings = sp.GetRequiredService<LlmSettings>();
     var librarianClient = sp.GetService<ILibrarianClient>();
     var weaverApiClient = sp.GetService<IWeaverApiClient>();
@@ -397,7 +396,7 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
     return new ChatRequestHandler(
         chatClient, logger, sessionRepo, hub, attachmentStore, attachOpts, 
         bgQueue, scopeFactory, db, serviceProvider, contextWeaver, contextSynthesizer,
-        diagnosticsService, attachmentProcessor, mcpService, toolRegistryService, sessionSummarizer,
+        diagnosticsService, attachmentProcessor, mcpService, toolRegistryService,
         settings, librarianClient, weaverApiClient, modeService);
 });
 
