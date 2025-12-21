@@ -1,11 +1,13 @@
 using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
+using SovereignWorkshop.Adapters.Adapters;
 using SovereignWorkshop.Weaver.Services;
 using SovereignWorkshop.Weaver.Interfaces;
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Adapters.Interfaces;
 using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Librarian.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
@@ -14,6 +16,9 @@ builder.Services.AddControllers();
 
 // Register Weaver library services (WeaverSummarizer, BatchProcessor, ContextSynthesizer, SessionSummarizer, etc.)
 // If you keep them in separate library, reference the library and register here just like in your original Program.cs
+builder.Services.AddScoped<IBackgroundTaskQueue, BackgroundTaskQueue>();
+builder.Services.AddScoped<ILLMClient, LlamaServerAdapter>();
+builder.Services.AddScoped<ITokenCountingClient, VertexClientAdapter>();
 builder.Services.AddScoped<ISummarizer, WeaverSummarizer>();
 builder.Services.AddScoped<ISessionSummarizer, SessionSummarizer>();
 builder.Services.AddScoped<IBatchProcessor, BatchProcessor>();
