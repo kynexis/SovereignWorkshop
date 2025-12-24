@@ -103,11 +103,11 @@ builder.Services.AddHostedService<SessionPersistenceWorker>();
 
 // HttpClient and resilience configuration
 builder.Services.AddHttpClient("GeminiResilientClient")
-    .AddPolicyHandler((sp, request) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
+    .AddPolicyHandler((sp, _) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
 builder.Services.AddTransient<VertexAuthHandler>();
 builder.Services.AddHttpClient("VertexResilientClient")
     .AddHttpMessageHandler<VertexAuthHandler>()
-    .AddPolicyHandler((sp, request) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
+    .AddPolicyHandler((sp, _) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
 
 // Register retrieval-focused client
 var librarianBase = builder.Configuration["Librarian:BaseUrl"] ?? "http://archivist:5000";
@@ -116,7 +116,7 @@ builder.Services.AddHttpClient("Librarian.Retrieve", client =>
         client.BaseAddress = new Uri(librarianBase);
     })
     // Use the general HTTP resilience policy registered by AddHttpResiliencePolicies
-    .AddPolicyHandler((sp, request) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
+    .AddPolicyHandler((sp, _) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
 
 // Register intake-focused client
 builder.Services.AddHttpClient("Librarian.Intake", client =>
@@ -124,7 +124,7 @@ builder.Services.AddHttpClient("Librarian.Intake", client =>
         client.BaseAddress = new Uri(librarianBase);
     })
     // Use the general HTTP resilience policy for now (you can specialize later)
-    .AddPolicyHandler((sp, request) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
+    .AddPolicyHandler((sp, _) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
 
 // Register Illuminator client
 var illuminatorBaseUrl = builder.Configuration["Illuminator:BaseUrl"] ?? "http://localhost:5293";
@@ -132,7 +132,7 @@ builder.Services.AddHttpClient<IIlluminatorClient, IlluminatorClient>(client =>
     {
         client.BaseAddress = new Uri(illuminatorBaseUrl);
     })
-    .AddPolicyHandler((sp, request) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
+    .AddPolicyHandler((sp, _) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
 
 // Register MCP service client
 var mcpBaseUrl = builder.Configuration["McpServer:BaseAddress"] ?? "http://localhost:5150/";
@@ -143,7 +143,7 @@ builder.Services.AddHttpClient<IWeaverApiClient, WeaverApiClient>(client =>
 {
     client.BaseAddress = new Uri(weaverBase);
     client.Timeout = TimeSpan.FromMinutes(2);
-}).AddPolicyHandler((sp, req) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
+}).AddPolicyHandler((sp, _) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
 
 // --- Add named LlamaServer HttpClients (Local + Archivist + Embedding) ---
 var llamaServerLocalEndpoint = builder.Configuration["LlamaServer:Local:Endpoint"];
@@ -258,7 +258,7 @@ builder.Services.AddScoped<LlamaServerAdapter>(sp =>
     var logger = sp.GetRequiredService<ILogger<LlamaServerAdapter>>();
     var cfg = sp.GetRequiredService<IConfiguration>();
     // Use named client "LlamaServer.Local" by default
-    return new LlamaServerAdapter(httpFactory, logger, cfg, "LlamaServer.Local");
+    return new LlamaServerAdapter(httpFactory, logger, cfg);
 });
 
 // LLM client wiring: register concrete adapters earlier, return the configured one here
@@ -307,10 +307,8 @@ builder.Services.AddScoped<IEmbeddingProvider>(sp =>
 // mixing transport layers. If you still need SK for orchestration/plugins, configure Kernel
 // explicitly elsewhere and ensure it does not register transport connectors for the local LLM.
 // For now we only register Kernel when non-local providers require it (e.g., Gemini).
-builder.Services.AddSingleton<Kernel>(sp =>
+builder.Services.AddSingleton<Kernel>(_ =>
 {
-    var currentLlmSettings = sp.GetRequiredService<LlmSettings>();
-    var cfg = sp.GetRequiredService<IConfiguration>();
     var kernelBuilder = Kernel.CreateBuilder();
 
     // TODO: Remove Semantic Kernel dependencies.
@@ -332,10 +330,10 @@ builder.Services.AddScoped<KernelEmbeddingGenerator>();
 builder.Services.AddScoped<MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>>(sp =>
 {
     var cfg = sp.GetRequiredService<IConfiguration>();
-    var llmSettings = cfg.GetSection("LLMSettings").Get<LlmSettings>() ?? new LlmSettings();
+    var llmConfig = cfg.GetSection("LLMSettings").Get<LlmSettings>() ?? new LlmSettings();
 
     // If using kernel-backed LLM locally, prefer the KernelEmbeddingGenerator adapter (it delegates into Kernel's registered MEA generator).
-    if (llmSettings.UseLocalLlm)
+    if (llmConfig.UseLocalLlm)
     {
         // We intentionally avoid using SK connectors for local LLMs; if callers require MEA compatibility,
         // they can still use OpenAiEmbeddingGenerator which delegates to IEmbeddingProvider (now backed by LlamaServerEmbeddingProvider).
@@ -343,12 +341,12 @@ builder.Services.AddScoped<MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>
     }
 
     // Cloud/backed providers
-    if (llmSettings.UseVertexAi)
+    if (llmConfig.UseVertexAi)
     {
         return sp.GetRequiredService<VertexEmbeddingGenerator>();
     }
 
-    if (llmSettings.UseGemini)
+    if (llmConfig.UseGemini)
     {
         return sp.GetRequiredService<GeminiEmbeddingGenerator>();
     }
