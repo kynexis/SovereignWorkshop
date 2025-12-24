@@ -18,18 +18,6 @@ namespace SovereignWorkshop.Librarian.Utils;
 
 public class LibrarianIntakeHelpers
 {
-    private readonly LibrarianDbContext _db;
-    private readonly LibrarianRepository _repo;
-    private readonly IBackgroundTaskQueue _bgQueue;
-    private readonly ILogger<LibrarianController> _logger;
-    
-    public LibrarianIntakeHelpers(LibrarianDbContext db, LibrarianRepository repo, IBackgroundTaskQueue bgQueue, ILogger<LibrarianController> logger)
-    {
-        _db = db;
-        _repo = repo;
-        _bgQueue = bgQueue;
-        _logger = logger;
-    }
     
     public record HelperResult(int StatusCode, object Body);
     
@@ -101,7 +89,7 @@ public class LibrarianIntakeHelpers
             // attach the Book to the corresponding CollectionEntity so Books are children of Collections.
             try
             {
-                if (data is { } && data.GetType().GetProperty("CollectionId") != null)
+                if (data.GetType().GetProperty("CollectionId") != null)
                 {
                     // Use the DTO supplied CollectionId when present (preferred)
                     var collIdProp = (Guid?)data.GetType().GetProperty("CollectionId")?.GetValue(data);
@@ -142,82 +130,81 @@ public class LibrarianIntakeHelpers
             var createdIds = new List<Guid>();
 
             // B. Iterate Parts
-            if (data != null)
-                foreach (var partDto in data.Parts)
+            foreach (var partDto in data.Parts)
+            {
+                var part = await repo.GetOrCreatePartAsync(book.Id, partDto.PartTitle, ct);
+                if (!string.IsNullOrWhiteSpace(partDto.PartPreamble))
                 {
-                    var part = await repo.GetOrCreatePartAsync(book.Id, partDto.PartTitle, ct);
-                    if (!string.IsNullOrWhiteSpace(partDto.PartPreamble))
+                    part.Preamble = partDto.PartPreamble;
+                    db.Parts.Update(part);
+                }
+
+                // C. Iterate Sections (Revelations)
+                // Ensure we record the sequence of sections inside the part so SequenceInParent is preserved
+                var sectionIndex = 0;
+                foreach (var sect in partDto.Sections)
+                {
+                    var canonicalText =
+                        $"Book: {book.Title}\nPart: {part.Title}\n\n## {sect.Title}\n* **Artifact:** {sect.Artifact}\n* **Revelation:** {sect.Revelation}";
+
+                    var rev = new RevelationItem
                     {
-                        part.Preamble = partDto.PartPreamble;
-                        db.Parts.Update(part);
+                        PartId = part.Id,
+                        Title = sect.Title,
+                        RoleHint = "Weaver-JSON",
+                        CanonicalText = canonicalText
+                    };
+
+                    db.RevelationItems.Add(rev);
+                    await db.SaveChangesAsync(ct); // Save to get ID
+
+                    var chunk = new Chunk
+                    {
+                        Id = LibrarianGeneralHelpers.CreateDeterministicGuid(collectionNameFinal + canonicalText +
+                                                                             $"|book:{book.Id}|part:{part.Id}"),
+                        RevelationItemId = rev.Id,
+                        PartId = part.Id,
+                        BookId = book.Id,
+                        CollectionName = collectionNameFinal,
+                        ChunkType = "Revelation",
+                        // Preserve ordering inside the parent (section index). Increment before assigning so sequences start at 1.
+                        SequenceInParent = ++sectionIndex,
+                        Text = canonicalText,
+                        Title = sect.Title,
+                        SourceHash = LibrarianGeneralHelpers.CreateSha256HashString(canonicalText),
+                        CreatedUtc = DateTime.UtcNow,
+                        UpdatedUtc = DateTime.UtcNow
+                    };
+
+                    var existingChunk =
+                        await db.Chunks.FindAsync(new object[] { chunk.Id }, ct).ConfigureAwait(false);
+                    if (existingChunk == null)
+                    {
+                        db.Chunks.Add(chunk);
+                    }
+                    else
+                    {
+                        existingChunk.RevelationItemId = chunk.RevelationItemId;
+                        existingChunk.PartId = chunk.PartId;
+                        existingChunk.BookId = chunk.BookId;
+                        existingChunk.CollectionName = chunk.CollectionName;
+                        existingChunk.ChunkType = chunk.ChunkType;
+                        existingChunk.SequenceInParent = chunk.SequenceInParent;
+                        existingChunk.Text = chunk.Text;
+                        existingChunk.Title = chunk.Title;
+                        existingChunk.SourceHash = chunk.SourceHash;
+                        existingChunk.Version = chunk.Version;
+                        existingChunk.UpdatedUtc = DateTime.UtcNow;
                     }
 
-                    // C. Iterate Sections (Revelations)
-                    // Ensure we record the sequence of sections inside the part so SequenceInParent is preserved
-                    var sectionIndex = 0;
-                    foreach (var sect in partDto.Sections)
+                    await db.SaveChangesAsync(ct).ConfigureAwait(false);
+
+                    if (!createdIds.Contains(rev.Id))
                     {
-                        var canonicalText =
-                            $"Book: {book.Title}\nPart: {part.Title}\n\n## {sect.Title}\n* **Artifact:** {sect.Artifact}\n* **Revelation:** {sect.Revelation}";
-
-                        var rev = new RevelationItem
-                        {
-                            PartId = part.Id,
-                            Title = sect.Title,
-                            RoleHint = "Weaver-JSON",
-                            CanonicalText = canonicalText
-                        };
-
-                        db.RevelationItems.Add(rev);
-                        await db.SaveChangesAsync(ct); // Save to get ID
-
-                        var chunk = new Chunk
-                        {
-                            Id = LibrarianGeneralHelpers.CreateDeterministicGuid(collectionNameFinal + canonicalText +
-                                $"|book:{book.Id}|part:{part.Id}"),
-                            RevelationItemId = rev.Id,
-                            PartId = part.Id,
-                            BookId = book.Id,
-                            CollectionName = collectionNameFinal,
-                            ChunkType = "Revelation",
-                            // Preserve ordering inside the parent (section index). Increment before assigning so sequences start at 1.
-                            SequenceInParent = ++sectionIndex,
-                            Text = canonicalText,
-                            Title = sect.Title,
-                            SourceHash = LibrarianGeneralHelpers.CreateSha256HashString(canonicalText),
-                            CreatedUtc = DateTime.UtcNow,
-                            UpdatedUtc = DateTime.UtcNow
-                        };
-
-                        var existingChunk =
-                            await db.Chunks.FindAsync(new object[] { chunk.Id }, ct).ConfigureAwait(false);
-                        if (existingChunk == null)
-                        {
-                            db.Chunks.Add(chunk);
-                        }
-                        else
-                        {
-                            existingChunk.RevelationItemId = chunk.RevelationItemId;
-                            existingChunk.PartId = chunk.PartId;
-                            existingChunk.BookId = chunk.BookId;
-                            existingChunk.CollectionName = chunk.CollectionName;
-                            existingChunk.ChunkType = chunk.ChunkType;
-                            existingChunk.SequenceInParent = chunk.SequenceInParent;
-                            existingChunk.Text = chunk.Text;
-                            existingChunk.Title = chunk.Title;
-                            existingChunk.SourceHash = chunk.SourceHash;
-                            existingChunk.Version = chunk.Version;
-                            existingChunk.UpdatedUtc = DateTime.UtcNow;
-                        }
-
-                        await db.SaveChangesAsync(ct).ConfigureAwait(false);
-
-                        if (!createdIds.Contains(rev.Id))
-                        {
-                            createdIds.Add(rev.Id);
-                        }
+                        createdIds.Add(rev.Id);
                     }
                 }
+            }
 
             try
             {
@@ -229,30 +216,33 @@ public class LibrarianIntakeHelpers
                         try
                         {
                             var scopedService = sp.GetRequiredService<ILibrarianService>();
-                            logger.LogInformation(
-                                "ProcessStructuredIntakeAsync: starting background processing for collection {Collection}",
-                                collectionName);
-                            if (idsSnapshot.Count > 0)
+                            if (logger != null)
                             {
                                 logger.LogInformation(
-                                    "ProcessStructuredIntakeAsync: evaluating Layer1 for {Count} created revelations",
-                                    idsSnapshot.Count);
-                                await scopedService
-                                    .EvaluateLayer1ForRevelationsAsync(idsSnapshot, collectionName, token)
-                                    .ConfigureAwait(false);
-                                logger.LogInformation(
-                                    "ProcessStructuredIntakeAsync: completed Layer1 evaluation for created revelations");
+                                    "ProcessStructuredIntakeAsync: starting background processing for collection {Collection}",
+                                    collectionName);
+                                if (idsSnapshot.Count > 0)
+                                {
+                                    logger.LogInformation(
+                                        "ProcessStructuredIntakeAsync: evaluating Layer1 for {Count} created revelations",
+                                        idsSnapshot.Count);
+                                    await scopedService
+                                        .EvaluateLayer1ForRevelationsAsync(idsSnapshot, collectionName, token)
+                                        .ConfigureAwait(false);
+                                    logger.LogInformation(
+                                        "ProcessStructuredIntakeAsync: completed Layer1 evaluation for created revelations");
+                                }
                             }
                         }
                         catch (OperationCanceledException)
                         {
-                            logger.LogInformation(
+                            logger?.LogInformation(
                                 "ProcessStructuredIntakeAsync: background processing cancelled for collection {Collection}",
                                 collectionName);
                         }
                         catch (Exception exBg)
                         {
-                            logger.LogError(exBg,
+                            logger?.LogError(exBg,
                                 "ProcessStructuredIntakeAsync: background Layer1 evaluation failed for collection {Collection}",
                                 collectionName);
                         }
@@ -260,18 +250,18 @@ public class LibrarianIntakeHelpers
                 }
                 else
                 {
-                    logger.LogDebug(
+                    logger?.LogDebug(
                         "ProcessStructuredIntakeAsync: no new revelations created; skipping background processing for collection {Collection}",
                         collectionNameFinal);
                 }
 
-                logger.LogInformation(
+                logger?.LogInformation(
                     "ProcessStructuredIntakeAsync: queued processing for collection {Collection}",
                     collectionNameFinal);
             }
             catch (Exception exEnqueue)
             {
-                logger.LogError(exEnqueue,
+                logger?.LogError(exEnqueue,
                     "ProcessStructuredIntakeAsync: failed to enqueue processing for collection {Collection}",
                     collectionNameFinal);
                 // proceed — we'll still return Accepted; embeddings can be retried via admin endpoints if needed
@@ -299,8 +289,8 @@ public class LibrarianIntakeHelpers
         LibrarianDbContext db, LibrarianRepository repo, IBackgroundTaskQueue bgQueue,
         ILogger<LibrarianController> logger, ILibrarianService service, CancellationToken cancellationToken)
     {
-        if (request == null || (string.IsNullOrWhiteSpace(request.SummaryCandidate) &&
-                                string.IsNullOrWhiteSpace(request.SourceId)))
+        if (string.IsNullOrWhiteSpace(request.SummaryCandidate) &&
+            string.IsNullOrWhiteSpace(request.SourceId))
         {
             return new HelperResult(400, "Either SummaryCandidate or SourceId is required.");
         }
