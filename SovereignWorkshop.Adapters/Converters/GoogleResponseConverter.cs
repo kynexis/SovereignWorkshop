@@ -5,12 +5,12 @@ namespace SovereignWorkshop.Adapters.Converters;
 
 public static class GoogleResponseConverter
 {
-    public static LLMResponse ToLLMResponse(GenerateContentResponse response)
+    public static LLMResponse ToLlmResponse(GenerateContentResponse? response)
     {
         if (response == null) return new LLMResponse { Content = string.Empty };
 
         var resultParts = new List<string>();
-        var finishReasons = new List<string>();
+        var finishReasons = new List<string?>();
         var meta = new Dictionary<string, string?>();
 
         try
@@ -31,14 +31,7 @@ public static class GoogleResponseConverter
 
             if (primary.Content?.Parts != null && primary.Content.Parts.Count > 0)
             {
-                foreach (var part in primary.Content.Parts)
-                {
-                    if (part == null) continue;
-                    if (!string.IsNullOrEmpty(part.Text))
-                    {
-                        resultParts.Add(part.Text);
-                    }
-                }
+                resultParts.AddRange(from part in primary.Content.Parts where !string.IsNullOrEmpty(part.Text) select part.Text);
             }
 
             if (response.Candidates.Count > 1)
@@ -46,7 +39,6 @@ public static class GoogleResponseConverter
                 for (int i = 1; i < response.Candidates.Count; i++)
                 {
                     var cand = response.Candidates[i];
-                    if (cand == null) continue;
                     if (cand.FinishReason != null) finishReasons.Add(cand.FinishReason.ToString());
                     if (cand.Content?.Parts != null && cand.Content.Parts.Count > 0)
                     {

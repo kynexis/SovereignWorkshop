@@ -329,7 +329,7 @@ public sealed class VertexClientAdapter : ITokenCountingClient, ILLMClient, IEmb
             // ignore
         }
         
-        return GoogleResponseConverter.ToLLMResponse(response);
+        return GoogleResponseConverter.ToLlmResponse(response);
     }
 
 

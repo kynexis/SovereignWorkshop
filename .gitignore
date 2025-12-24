@@ -6,6 +6,7 @@ SovereignWorkshop.Illuminator/wwwroot
 bin/
 obj/
 SovereignWorkshop.Librarian-Release-*.*/
+SovereignWorkshop.Weaver-Release-*.*/
 
 # Rider / IntelliJ
 .idea/

@@ -328,7 +328,7 @@ public sealed class GeminiClientAdapter : ITokenCountingClient, ILLMClient, IEmb
         {
         }
 
-        return GoogleResponseConverter.ToLLMResponse(response);
+        return GoogleResponseConverter.ToLlmResponse(response);
     }
 
     /// <summary>
