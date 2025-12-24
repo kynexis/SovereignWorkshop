@@ -15,18 +15,6 @@ using SovereignWorkshop.Librarian.Services;
 using SovereignWorkshop.Tests.Fakes;
 using SovereignWorkshop.Tests.Helpers;
 using Xunit;
-using Microsoft.Data.Sqlite;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
-using Microsoft.Extensions.Logging.Abstractions;
-using SovereignWorkshop.Core.Interfaces;
-using SovereignWorkshop.Librarian.Chroma;
-using SovereignWorkshop.Librarian.Repositories;
-using SovereignWorkshop.Librarian.Services;
-using SovereignWorkshop.Tests.Fakes;
-using SovereignWorkshop.Tests.Helpers;
-using Xunit;
 
 namespace SovereignWorkshop.Tests.Librarian.Archival
 {
