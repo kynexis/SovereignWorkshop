@@ -560,22 +560,29 @@ namespace SovereignWorkshop.Librarian.Services
                                     try
                                     {
                                         // Delegate Layer1 decision logic to shared helper
-                                        var targetCollectionName = persisted.FirstOrDefault()?.CollectionName ??
-                                                                   _defaultCollectionName;
-                                        var embedInput = (rev.CanonicalText ?? persisted.FirstOrDefault()?.Text) ??
-                                                         string.Empty;
-                                        await PerformLayer1DecisionAsync(rev.Id, embedInput, targetCollectionName,
-                                            persisted, cancellationToken).ConfigureAwait(false);
+                                        if (persisted != null)
+                                        {
+                                            var targetCollectionName = persisted.FirstOrDefault()?.CollectionName ??
+                                                                       _defaultCollectionName;
+                                            var embedInput = (rev.CanonicalText ?? persisted.FirstOrDefault()?.Text) ??
+                                                             string.Empty;
+                                            await PerformLayer1DecisionAsync(rev.Id, embedInput, targetCollectionName,
+                                                persisted, cancellationToken).ConfigureAwait(false);
+                                        }
                                     }
                                     catch (Exception exLayer1)
                                     {
                                         _logger.LogError(exLayer1,
                                             "Layer1 processing failed for RevelationItem {Id}; enqueuing Layer2 as fallback",
                                             rev.Id);
-                                        var drFallback = new DecisionRequest(rev.Id, rev.CanonicalText ?? string.Empty,
-                                            persisted.FirstOrDefault()?.CollectionName ?? _defaultCollectionName);
-                                        await _decisionQueue.Writer.WriteAsync(drFallback, cancellationToken)
-                                            .ConfigureAwait(false);
+                                        if (persisted != null)
+                                        {
+                                            var drFallback = new DecisionRequest(rev.Id, rev.CanonicalText ?? string.Empty,
+                                                persisted.FirstOrDefault()?.CollectionName ?? _defaultCollectionName);
+                                            await _decisionQueue.Writer.WriteAsync(drFallback, cancellationToken)
+                                                .ConfigureAwait(false);
+                                        }
+
                                         RecordIntakeDecision(
                                             $"Layer1 fallback: enqueued Layer2 decision for RevelationItem {rev.Id}");
                                     }
@@ -601,11 +608,18 @@ namespace SovereignWorkshop.Librarian.Services
                     }
 
                     var embeddings = await _embeddingProvider.GenerateEmbeddingsAsync(
-                        new[] { canonicalText ?? string.Empty },
+                        [canonicalText],
                         EmbeddingType.Document,
                         cancellationToken).ConfigureAwait(false);
 
-                    var vec = embeddings?.FirstOrDefault().ToArray() ?? Array.Empty<float>();
+                    ReadOnlyMemory<float> first = new ReadOnlyMemory<float>();
+                    foreach (var embedding in embeddings)
+                    {
+                        first = embedding;
+                        break;
+                    }
+
+                    var vec = first.ToArray();
 
                     if (vec.Length == 0)
                     {
@@ -661,12 +675,11 @@ namespace SovereignWorkshop.Librarian.Services
                             var collectionId = collection.Id;
 
                             // Query top-K nearest neighbors (use configured TopK)
-                            var usedTopK = _queryTopK;
-                            ChromaClient.ChromaQueryResult? queryResult = null;
+                            ChromaClient.ChromaQueryResult? queryResult;
                             try
                             {
                                 queryResult = await _chroma
-                                    .QueryEmbeddingsAsync(collectionId, vec, usedTopK, null, cancellationToken)
+                                    .QueryEmbeddingsAsync(collectionId, vec, _queryTopK, null, cancellationToken)
                                     .ConfigureAwait(false);
                             }
                             catch (Exception qex)
@@ -704,8 +717,8 @@ namespace SovereignWorkshop.Librarian.Services
 
                             // Compute max relevance across returned distances (handle whether Chroma returned
                             // distances or similarities).
-                            double maxRelevance = 0.0;
-                            if (queryResult?.Distances != null && queryResult.Distances.Count > 0 &&
+                            var maxRelevance = 0.0;
+                            if (queryResult?.Distances is { Count: > 0 } &&
                                 queryResult.Distances[0].Count > 0)
                             {
                                 var dists = queryResult.Distances[0].ToArray();
@@ -749,11 +762,9 @@ namespace SovereignWorkshop.Librarian.Services
                                     item.CollectionName);
                             }
 
-                            var threshold = _minRelevance;
-                            
                             // Option A: Layer2 is triggered for any item with relevance strictly between
                             // AutoAcceptThreshold and MinRelevanceScore.
-                            if (maxRelevance >= threshold)
+                            if (maxRelevance >= _minRelevance)
                             {
                                 var skipMsg =
                                     $"Intake processing: candidate (SourceId={item.SourceId}) is similar (maxRelevance={maxRelevance:F3}) to existing content in collection {item.CollectionName}; skipping upsert.";
@@ -770,7 +781,7 @@ namespace SovereignWorkshop.Librarian.Services
                                 RecordIntakeDecision(autoMsg);
                                 // Continue with upsert flow (do not enqueue Layer2)
                             }
-                            else if (maxRelevance > _autoAcceptThreshold && maxRelevance < threshold)
+                            else if (maxRelevance > _autoAcceptThreshold && maxRelevance < _minRelevance)
                             {
                                 // In the middle band => enqueue Layer2 for LLM reasoning.
                                 if (Guid.TryParse(item.SourceId, out var sId))
@@ -781,7 +792,7 @@ namespace SovereignWorkshop.Librarian.Services
                                         .ConfigureAwait(false);
                                     _logger.LogInformation(
                                         "Enqueued Layer2 decision for RevelationItem {Id} (maxRelevance={Max:F3}, threshold={Thresh:F3})",
-                                        sId, maxRelevance, threshold);
+                                        sId, maxRelevance, _minRelevance);
                                     RecordIntakeDecision(
                                         $"Enqueued Layer2 decision for {sId} maxRelevance={maxRelevance:F3}");
                                 }
@@ -839,7 +850,7 @@ namespace SovereignWorkshop.Librarian.Services
                                         var persistedList = await _repo
                                             .AddChunksAsync(new[] { newChunk }, cancellationToken)
                                             .ConfigureAwait(false);
-                                        if (persistedList != null && persistedList.Count > 0)
+                                        if (persistedList.Count > 0)
                                         {
                                             // Mark that a chunk row exists so later upsert logic won't create duplicates
                                             chunksUpserted = true;
@@ -902,10 +913,14 @@ namespace SovereignWorkshop.Librarian.Services
                             if (maxRelevance > _autoAcceptThreshold && Guid.TryParse(item.SourceId, out var newSId))
                             {
                                 // Enqueue for asynchronous LLM review (lenient: optional)
-                                var decisionReq2 = new DecisionRequest(newSId, canonicalText ?? string.Empty,
-                                    item.CollectionName);
-                                _ = _decisionQueue.Writer.WriteAsync(decisionReq2,
-                                    CancellationToken.None); // fire-and-forget enqueue (non-blocking)
+                                if (item.CollectionName != null)
+                                {
+                                    var decisionReq2 = new DecisionRequest(newSId, canonicalText ?? string.Empty,
+                                        item.CollectionName);
+                                    _ = _decisionQueue.Writer.WriteAsync(decisionReq2,
+                                        CancellationToken.None); // fire-and-forget enqueue (non-blocking)
+                                }
+
                                 _logger.LogDebug(
                                     "Optionally enqueued Layer2 decision for newly upserted RevelationItem {Id}",
                                     newSId);
@@ -954,9 +969,8 @@ namespace SovereignWorkshop.Librarian.Services
         private static string ComputeSourceHash(string text)
         {
             if (string.IsNullOrEmpty(text)) return string.Empty;
-            using var sha = System.Security.Cryptography.SHA256.Create();
             var bytes = System.Text.Encoding.UTF8.GetBytes(text);
-            var hash = sha.ComputeHash(bytes);
+            var hash = System.Security.Cryptography.SHA256.HashData(bytes);
             return BitConverter.ToString(hash).Replace("-", "").ToLowerInvariant();
         }
 
@@ -994,7 +1008,7 @@ namespace SovereignWorkshop.Librarian.Services
                 var chunkPage = await _repo
                     .GetChunksForCollectionAsync(collectionName, page, dbPageSize, cancellationToken)
                     .ConfigureAwait(false);
-                if (chunkPage == null || chunkPage.Count == 0)
+                if (chunkPage.Count == 0)
                 {
                     page++;
                     continue;
@@ -1091,7 +1105,6 @@ namespace SovereignWorkshop.Librarian.Services
             // Normalize inputs/fallbacks
             var targetCollectionName =
                 string.IsNullOrWhiteSpace(collectionName) ? _defaultCollectionName : collectionName;
-            var embedInput = canonicalText ?? string.Empty;
 
             // Guard: if a final decision already exists for this RevelationItem, skip creating another.
             // This ensures we only create one ArchivalDecision per RevelationItem and later update it.
@@ -1119,13 +1132,20 @@ namespace SovereignWorkshop.Librarian.Services
             }
 
             // Generate query embedding
-            double maxRel = 0.0;
+            var maxRel = 0.0;
             try
             {
                 var emb = await _embeddingProvider
-                    .GenerateEmbeddingsAsync(new[] { embedInput }, EmbeddingType.Query, cancellationToken)
+                    .GenerateEmbeddingsAsync([canonicalText], EmbeddingType.Query, cancellationToken)
                     .ConfigureAwait(false);
-                var qvec = emb?.FirstOrDefault().ToArray() ?? Array.Empty<float>();
+                var first = new ReadOnlyMemory<float>();
+                foreach (var memory in emb)
+                {
+                    first = memory;
+                    break;
+                }
+
+                var qvec = first.ToArray() ?? [];
                 if (qvec.Length > 0)
                 {
                     try
@@ -1135,19 +1155,12 @@ namespace SovereignWorkshop.Librarian.Services
                         if (!string.IsNullOrWhiteSpace(collectionId))
                         {
                             var qres = await _chroma.QueryEmbeddingsAsync(collectionId, qvec, _queryTopK, null, cancellationToken).ConfigureAwait(false);
-                            if (qres?.Distances != null && qres.Distances.Count > 0 && qres.Distances[0].Count > 0)
+                            if (qres?.Distances is { Count: > 0 } && qres.Distances[0].Count > 0)
                             {
                                 var dists = qres.Distances[0].ToArray();
                                 var maxDist = dists.Max();
                                 double[] relevances;
-                                if (maxDist > 0.5)
-                                {
-                                    relevances = dists.Select(d => (double)d).ToArray();
-                                }
-                                else
-                                {
-                                    relevances = dists.Select(d => 1.0 - (double)d).ToArray();
-                                }
+                                relevances = maxDist > 0.5 ? dists.Select(d => d).ToArray() : dists.Select(d => 1.0 - d).ToArray();
 
                                 maxRel = relevances.Length > 0 ? relevances.Max() : 0.0;
                             }
@@ -1166,9 +1179,7 @@ namespace SovereignWorkshop.Librarian.Services
                 maxRel = -1.0;
             }
 
-            var threshold = _minRelevance;
-
-            if (maxRel >= threshold)
+            if (maxRel >= _minRelevance)
             {
                 var skipMsg = $"Layer1 skip: RevelationItem {revId} appears duplicate in collection {targetCollectionName} (maxRel={maxRel:F3})";
                 _logger.LogInformation(skipMsg);
@@ -1317,7 +1328,6 @@ namespace SovereignWorkshop.Librarian.Services
                             await _decisionQueue.Writer.WriteAsync(dr, cancellationToken).ConfigureAwait(false);
                             RecordIntakeDecision($"Layer1 enqueued Layer2 decision for RevelationItem {revId} (maxRel={maxRel:F3}) -> ArchivalDecisionId={persisted.Id}");
                             // skip additional processing in this helper since we already persisted and enqueued
-                            return;
                         }
                         catch (Exception exAd)
                         {
