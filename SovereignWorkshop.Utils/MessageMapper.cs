@@ -1,7 +1,7 @@
 using SovereignWorkshop.Core.Models.Chat;
 using SovereignWorkshop.Core.Models.Domain;
 
-namespace SovereignWorkshop.Server.Mappers;
+namespace SovereignWorkshop.Utils;
 
 // Replaced the record-based mapper with a static mapper class that provides explicit
 // static mapping methods between ClientRequestModel (request) and ServerMessage (domain).

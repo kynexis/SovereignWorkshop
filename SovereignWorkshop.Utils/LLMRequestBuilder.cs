@@ -1,10 +1,9 @@
-using System.Linq;
+using System.Text;
 using SovereignWorkshop.Core.Models.Chat;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.LLM;
-using SovereignWorkshop.Server.Mappers;
 
-namespace SovereignWorkshop.Server.Utils;
+namespace SovereignWorkshop.Utils;
 
 public static class LLMRequestBuilder
 {

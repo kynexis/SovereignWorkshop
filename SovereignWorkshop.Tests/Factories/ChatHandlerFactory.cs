@@ -15,7 +15,6 @@ using SovereignWorkshop.Server.Hubs;
 using SovereignWorkshop.Server.Repositories;
 using SovereignWorkshop.Server.Services;
 using SovereignWorkshop.Core.Configuration;
-using SovereignWorkshop.Server.Configuration;
 using SovereignWorkshop.Weaver.Api.Interfaces;
 
 // Add this using directive

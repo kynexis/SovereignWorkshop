@@ -1,4 +1,4 @@
-namespace SovereignWorkshop.Server.Configuration
+namespace SovereignWorkshop.Core.Configuration
 {
     public class LlmSettings
     {

@@ -16,7 +16,6 @@ using SovereignWorkshop.Core.Configuration;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Librarian.Services;
 using SovereignWorkshop.Server.Clients;
-using SovereignWorkshop.Server.Configuration;
 using SovereignWorkshop.Server.Data;
 using SovereignWorkshop.Server.Hubs;
 using SovereignWorkshop.Server.Policies;
@@ -24,10 +23,10 @@ using SovereignWorkshop.Server.Repositories;
 using SovereignWorkshop.Server.Services;
 using SovereignWorkshop.Server.Services.BackgroundWorkers;
 using SovereignWorkshop.Server.Storage;
-using SovereignWorkshop.Server.Utils;
+using SovereignWorkshop.Utils;
 using SovereignWorkshop.Weaver.Api.Interfaces;
 using SovereignWorkshop.Weaver.Api.Services;
-using BackgroundTaskQueue = SovereignWorkshop.Server.Utils.BackgroundTaskQueue;
+using BackgroundTaskQueue = SovereignWorkshop.Librarian.Services.BackgroundTaskQueue;
 using MEA = Microsoft.Extensions.AI;
 
 #pragma warning disable SKEXP0010

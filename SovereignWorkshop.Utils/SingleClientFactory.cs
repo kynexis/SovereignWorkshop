@@ -1,4 +1,4 @@
-namespace SovereignWorkshop.Server.Utils;
+namespace SovereignWorkshop.Utils;
 
 // Very small IHttpClientFactory that creates a named client using RefreshingAuthHandler.
 public sealed class SingleClientFactory : IHttpClientFactory
