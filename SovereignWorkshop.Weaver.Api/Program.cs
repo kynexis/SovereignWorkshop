@@ -2,11 +2,11 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.VisualBasic.CompilerServices;
-using SovereignWorkshop.Adapters.Adapters;
+using SovereignWorkshop.Adapters;
+using SovereignWorkshop.Adapters.Interfaces;
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Configuration;
 using SovereignWorkshop.Core.Interfaces;
-using SovereignWorkshop.Utils;
 using SovereignWorkshop.Utils.Http;
 using SovereignWorkshop.Weaver.Api.Interfaces;
 using SovereignWorkshop.Weaver.Api.Services;
@@ -87,6 +87,9 @@ else
 
 // OpenAiEmbeddingGenerator (only register if needed by your flow; keep harmless registration)
 builder.Services.AddScoped<OpenAiEmbeddingGenerator>();
+
+// Register ITokenCountingClient for Weaver host to use for token counting.
+builder.Services.AddScoped<ITokenCountingClient>();
 
 // Register other Weaver services that do not require cloud creds
 builder.Services.AddScoped<ISummarizer, WeaverSummarizer>();
