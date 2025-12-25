@@ -21,7 +21,6 @@ using SovereignWorkshop.Server.Data.Entities; // For ModelSettings
 using SovereignWorkshop.Tests.Factories;
 using SovereignWorkshop.Tests.Fakes;
 using SovereignWorkshop.Tests.Helpers;
-using SovereignWorkshop.Weaver.Interfaces;
 using SovereignWorkshop.Server.Models;
 using SovereignWorkshop.Server.Repositories;
 using SovereignWorkshop.Server.Services;

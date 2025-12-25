@@ -17,7 +17,7 @@ using SovereignWorkshop.Illuminator.Services;
 using SovereignWorkshop.Server.Models;
 using SovereignWorkshop.Server.Repositories;
 using SovereignWorkshop.Tests.Fakes;
-using SovereignWorkshop.Weaver.Interfaces;
+using SovereignWorkshop.Weaver.Api.Interfaces;
 
 // Small central place for often-used mocks and test doubles.
 namespace SovereignWorkshop.Tests.Helpers;

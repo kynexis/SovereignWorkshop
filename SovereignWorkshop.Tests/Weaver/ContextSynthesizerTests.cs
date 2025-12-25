@@ -7,7 +7,7 @@ using Moq;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.LLM;
 using SovereignWorkshop.Tests.Helpers;
-using SovereignWorkshop.Weaver.Services;
+using SovereignWorkshop.Weaver.Api.Services;
 using Xunit;
 
 namespace SovereignWorkshop.Tests.Weaver

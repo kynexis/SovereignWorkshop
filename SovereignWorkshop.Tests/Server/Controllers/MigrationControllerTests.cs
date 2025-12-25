@@ -16,7 +16,7 @@ using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Weaver;
 using SovereignWorkshop.Server.Controllers;
 using SovereignWorkshop.Tests.Helpers;
-using SovereignWorkshop.Weaver.Interfaces;
+using SovereignWorkshop.Weaver.Api.Interfaces;
 using Xunit;
 
 namespace SovereignWorkshop.Tests.Server.Controllers
