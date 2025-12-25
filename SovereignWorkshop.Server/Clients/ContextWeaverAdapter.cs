@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Models.Weaver;
 using SovereignWorkshop.Core.Models.Domain;
-using SovereignWorkshop.Weaver.Interfaces;
+using SovereignWorkshop.Weaver.Api.Interfaces;
 
 namespace SovereignWorkshop.Server.Clients
 {

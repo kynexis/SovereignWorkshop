@@ -2,9 +2,6 @@ using System.Collections.Concurrent;
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Weaver;
-using SovereignWorkshop.Weaver;
-using SovereignWorkshop.Weaver.Interfaces;
-using SovereignWorkshop.Weaver.Services;
 
 namespace SovereignWorkshop.Server.Controllers
 {

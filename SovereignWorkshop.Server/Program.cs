@@ -17,8 +17,6 @@ using SovereignWorkshop.Core.Configuration;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Librarian.Data;
 using SovereignWorkshop.Librarian.Services;
-using SovereignWorkshop.Weaver.Interfaces;
-using SovereignWorkshop.Weaver.Services;
 using SovereignWorkshop.Server.Clients;
 using SovereignWorkshop.Server.Configuration;
 using SovereignWorkshop.Server.Data;
@@ -29,6 +27,8 @@ using SovereignWorkshop.Server.Services;
 using SovereignWorkshop.Server.Services.BackgroundWorkers;
 using SovereignWorkshop.Server.Storage;
 using SovereignWorkshop.Server.Utils;
+using SovereignWorkshop.Weaver.Api.Interfaces;
+using SovereignWorkshop.Weaver.Api.Services;
 using BackgroundTaskQueue = SovereignWorkshop.Server.Utils.BackgroundTaskQueue;
 using MEA = Microsoft.Extensions.AI;
 

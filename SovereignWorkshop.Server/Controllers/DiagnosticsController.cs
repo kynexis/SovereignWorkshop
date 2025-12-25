@@ -11,7 +11,7 @@ using SovereignWorkshop.Core.Models.RAG;
 using SovereignWorkshop.Server.Configuration;
 using SovereignWorkshop.Server.Data;
 using SovereignWorkshop.Weaver;
-using SovereignWorkshop.Weaver.Interfaces;
+using SovereignWorkshop.Weaver.Api.Interfaces;
 
 # pragma warning disable SKEXP0001
 

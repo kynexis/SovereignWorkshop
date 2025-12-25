@@ -19,13 +19,13 @@ using SovereignWorkshop.Server.Models;
 using SovereignWorkshop.Server.Repositories;
 using SovereignWorkshop.Server.Utils;
 using SovereignWorkshop.Weaver;
-using SovereignWorkshop.Weaver.Interfaces;
 using SovereignWorkshop.Server.Configuration;
 using SovereignWorkshop.Server.Storage;
 using System.Text.RegularExpressions;
 using Microsoft.EntityFrameworkCore;
 using Newtonsoft.Json.Linq;
 using SovereignWorkshop.Core.Models.LLM;
+using SovereignWorkshop.Weaver.Api.Interfaces;
 
 namespace SovereignWorkshop.Server.Services
 {
