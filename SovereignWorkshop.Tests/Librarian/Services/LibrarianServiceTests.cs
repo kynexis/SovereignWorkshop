@@ -6,7 +6,6 @@ using System.Threading.Tasks;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Moq;
 using SovereignWorkshop.Core.Interfaces;
@@ -112,8 +111,8 @@ namespace SovereignWorkshop.Tests.Librarian.Services
             await using var db = DbTestUtils.CreateLibrarianDbContext(conn);
 
             var logger = new ListLogger<LibrarianService>();
-            var mockChromaClient = new Moq.Mock<IChromaClient>();
-            mockChromaClient.Setup(c => c.ListCollectionsAsync(Moq.It.IsAny<CancellationToken>()))
+            var mockChromaClient = new Mock<IChromaClient>();
+            mockChromaClient.Setup(c => c.ListCollectionsAsync(It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new List<ChromaClient.ChromaCollection>()); // Return empty list
 
             var service = CreateService(db, logger, chromaClient: mockChromaClient.Object);
@@ -265,7 +264,7 @@ namespace SovereignWorkshop.Tests.Librarian.Services
             Assert.Single(chunks); // One chunk should be created
             Assert.Equal("DeterministicCollection", chunks.First().CollectionName);
             // The service may wrap canonical text into a canonical block or load canonical from DB; assert the chunk contains the canonical candidate substring.
-            Assert.Contains("canonical", (chunks.First().Text ?? string.Empty).ToLowerInvariant());
+            Assert.Contains("canonical", (chunks.First().Text).ToLowerInvariant());
 
 
             // Verify ArchivalDecision created

@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
-using System.Net.Http;
+using System.Reflection;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -12,18 +12,17 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
-using SovereignWorkshop.Core.Models.LLM;
+using Moq;
 using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Core.Models.LLM;
 using SovereignWorkshop.Librarian.Chroma;
 using SovereignWorkshop.Librarian.Data;
+using SovereignWorkshop.Librarian.Data.Entities;
 using SovereignWorkshop.Librarian.Repositories;
 using SovereignWorkshop.Librarian.Services;
 using SovereignWorkshop.Tests.Fakes;
 using SovereignWorkshop.Tests.Helpers;
 using Xunit;
-using Moq;
-using SovereignWorkshop.Librarian.Data.Entities;
-
 
 namespace SovereignWorkshop.Tests.Librarian.Archival
 {
@@ -88,7 +87,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
         }
 
         private static async Task<ArchivalDecision> CreateArchivalDecisionAsync(
-            LibrarianDbContext db, Guid revelationItemId, string decision, string reason, Guid? chunkId = null)
+            LibrarianDbContext db, Guid revelationItemId, string decision, string reason)
         {
             var ad = new ArchivalDecision
             {
@@ -115,7 +114,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             await conn.OpenAsync();
             await using var db = DbTestUtils.CreateLibrarianDbContext(conn);
 
-            var (revId, chunkId) = await CreateRevelationWithOptionalChunkAsync(db, includeChunk: true);
+            var (revId, _) = await CreateRevelationWithOptionalChunkAsync(db, includeChunk: true);
 
             var responseObject = new { decision = "Merge", reasoning = "Test reasoning" };
             var body = JsonSerializer.Serialize(responseObject);
@@ -129,7 +128,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
                     .ReturnsAsync(new LLMResponse { Content = body })
             ).Object);
             services.AddSingleton<ILogger<LibrarianDecisionService>>(new NullLogger<LibrarianDecisionService>());
-            services.AddSingleton<LibrarianRepository>(sp => new LibrarianRepository(db));
+            services.AddSingleton<LibrarianRepository>(_ => new LibrarianRepository(db));
             services.AddSingleton<IEmbeddingProvider, FakeEmbeddingProvider>();
             services.AddSingleton<IChromaClient, FakeChromaClient>();
             services.AddSingleton<IVectorStore, FakeVectorStore>();
@@ -193,7 +192,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
                 .ReturnsAsync(new LLMResponse { Content = body })
             ).Object);
             services.AddSingleton<ILogger<LibrarianDecisionService>>(new NullLogger<LibrarianDecisionService>());
-            services.AddSingleton<LibrarianRepository>(sp => new LibrarianRepository(db));
+            services.AddSingleton<LibrarianRepository>(_ => new LibrarianRepository(db));
             services.AddSingleton<IEmbeddingProvider, FakeEmbeddingProvider>();
             services.AddSingleton<IChromaClient, FakeChromaClient>();
             services.AddSingleton<IVectorStore, FakeVectorStore>();
@@ -243,7 +242,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             services.AddSingleton(SharedMocks.CreateLlmClientMock().Object);            // Use a test logger to capture logs
             var logger = new ListLogger<LibrarianDecisionService>();
             services.AddSingleton<ILogger<LibrarianDecisionService>>(logger);
-            services.AddSingleton<LibrarianRepository>(sp => new LibrarianRepository(db));
+            services.AddSingleton<LibrarianRepository>(_ => new LibrarianRepository(db));
             services.AddSingleton<IEmbeddingProvider, FakeEmbeddingProvider>();
             services.AddSingleton<IChromaClient, FakeChromaClient>();
             services.AddSingleton<IVectorStore, FakeVectorStore>();
@@ -294,7 +293,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             ).Object);
             var logger = new ListLogger<LibrarianDecisionService>();
             services.AddSingleton<ILogger<LibrarianDecisionService>>(logger);
-            services.AddSingleton<LibrarianRepository>(sp => new LibrarianRepository(db));
+            services.AddSingleton<LibrarianRepository>(_ => new LibrarianRepository(db));
             services.AddSingleton<IEmbeddingProvider, FakeEmbeddingProvider>();
             services.AddSingleton<IChromaClient, FakeChromaClient>();
             services.AddSingleton<IVectorStore, FakeVectorStore>();
@@ -352,10 +351,10 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             services.AddSingleton<LibrarianRepository>(sp => new LibrarianRepository(db));
             services.AddSingleton<IEmbeddingProvider, FakeEmbeddingProvider>();
             // Mock ChromaClient to return null for GetFirstChunkCollectionNameAsync
-            var mockChromaClient = new Moq.Mock<IChromaClient>();
-            services.AddSingleton<IChromaClient>(mockChromaClient.Object);
-            var mockVectorStore = new Moq.Mock<IVectorStore>();
-            services.AddSingleton<IVectorStore>(mockVectorStore.Object);
+            var mockChromaClient = new Mock<IChromaClient>();
+            services.AddSingleton(mockChromaClient.Object);
+            var mockVectorStore = new Mock<IVectorStore>();
+            services.AddSingleton(mockVectorStore.Object);
             services.AddSingleton(SharedMocks.CreateHostEnvironmentMock().Object);
 
             var provider = services.BuildServiceProvider();
@@ -397,7 +396,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             await conn.OpenAsync();
             await using var db = DbTestUtils.CreateLibrarianDbContext(conn);
 
-            var (revId, chunkId) = await CreateRevelationWithOptionalChunkAsync(db, includeChunk: true);
+            var (revId, _) = await CreateRevelationWithOptionalChunkAsync(db, includeChunk: true);
             var existingDecision = await CreateArchivalDecisionAsync(db, revId, "Pending", "Initial reason");
 
             var responseObject = new { decision = "Accept", reasoning = "Updated reason from Layer2" };
@@ -416,15 +415,15 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             services.AddSingleton<IEmbeddingProvider, FakeEmbeddingProvider>();
 
             // Ensure ChromaClient returns a collection name so it proceeds past the "missing context" check
-            var mockChromaClient = new Moq.Mock<IChromaClient>();
+            var mockChromaClient = new Mock<IChromaClient>();
             mockChromaClient.Setup(c =>
-                    c.GetOrCreateCollectionAsync(Moq.It.IsAny<string>(), Moq.It.IsAny<CancellationToken>()))
+                    c.GetOrCreateCollectionAsync(It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ChromaClient.ChromaCollection { Id = "test-collection-id", Name = "TestCollection" });
-            mockChromaClient.Setup(c => c.QueryEmbeddingsAsync(Moq.It.IsAny<string>(), Moq.It.IsAny<float[]>(),
-                    Moq.It.IsAny<int>(), Moq.It.IsAny<object>(), Moq.It.IsAny<CancellationToken>()))
+            mockChromaClient.Setup(c => c.QueryEmbeddingsAsync(It.IsAny<string>(), It.IsAny<float[]>(),
+                    It.IsAny<int>(), It.IsAny<object>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new ChromaClient.ChromaQueryResult
-                    { Distances = new List<List<double>> { new List<double> { 0.1 } } }); // Simulate some distance
-            services.AddSingleton<IChromaClient>(mockChromaClient.Object);
+                    { Distances = new List<List<double>> { new() { 0.1 } } }); // Simulate some distance
+            services.AddSingleton(mockChromaClient.Object);
             services.AddSingleton<IVectorStore, FakeVectorStore>();
             services.AddSingleton(SharedMocks.CreateHostEnvironmentMock().Object);
 
@@ -480,7 +479,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             services.AddSingleton(SharedMocks.CreateConfiguration(inMemorySettings));
             services.AddSingleton(SharedMocks.CreateLlmClientMock().Object);            var logger = new ListLogger<LibrarianDecisionService>();
             services.AddSingleton<ILogger<LibrarianDecisionService>>(logger);
-            services.AddSingleton<LibrarianRepository>(sp => new LibrarianRepository(db));
+            services.AddSingleton<LibrarianRepository>(_ => new LibrarianRepository(db));
             services.AddSingleton<IEmbeddingProvider, FakeEmbeddingProvider>();
             services.AddSingleton<IChromaClient, FakeChromaClient>();
             services.AddSingleton<IVectorStore, FakeVectorStore>();
@@ -502,7 +501,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
                 provider.GetRequiredService<IHostEnvironment>());
 
             // Act - use reflection to call the private method
-            var method = typeof(LibrarianDecisionService).GetMethod("EnsurePromptLoaded", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            var method = typeof(LibrarianDecisionService).GetMethod("EnsurePromptLoaded", BindingFlags.Instance | BindingFlags.NonPublic);
             method?.Invoke(svc, null);
 
             // Assert
@@ -526,7 +525,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             services.AddSingleton(SharedMocks.CreateConfiguration(inMemorySettings));
             services.AddSingleton(SharedMocks.CreateLlmClientMock().Object);            var logger = new ListLogger<LibrarianDecisionService>();
             services.AddSingleton<ILogger<LibrarianDecisionService>>(logger);
-            services.AddSingleton<LibrarianRepository>(sp => new LibrarianRepository(db));
+            services.AddSingleton<LibrarianRepository>(_ => new LibrarianRepository(db));
             services.AddSingleton<IEmbeddingProvider, FakeEmbeddingProvider>();
             services.AddSingleton<IChromaClient, FakeChromaClient>();
             services.AddSingleton<IVectorStore, FakeVectorStore>();
@@ -548,7 +547,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
                 provider.GetRequiredService<IHostEnvironment>());
 
             // Act - use reflection to call the private method
-            var method = typeof(LibrarianDecisionService).GetMethod("EnsureGrammarLoaded", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
+            var method = typeof(LibrarianDecisionService).GetMethod("EnsureGrammarLoaded", BindingFlags.Instance | BindingFlags.NonPublic);
             method?.Invoke(svc, null);
 
             // Assert
@@ -570,7 +569,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             // Do NOT configure Librarian:PromptPath, so it falls back to Docs/LibrarianDecisionPrompt.txt (which won't exist)
             services.AddSingleton(SharedMocks.CreateConfiguration(new Dictionary<string, string?>()));
             services.AddSingleton(SharedMocks.CreateLlmClientMock().Object);            services.AddSingleton<ILogger<LibrarianDecisionService>>(new NullLogger<LibrarianDecisionService>());
-            services.AddSingleton<LibrarianRepository>(sp => new LibrarianRepository(db));
+            services.AddSingleton<LibrarianRepository>(_ => new LibrarianRepository(db));
             services.AddSingleton<IEmbeddingProvider, FakeEmbeddingProvider>();
             services.AddSingleton<IChromaClient, FakeChromaClient>();
             services.AddSingleton<IVectorStore, FakeVectorStore>();
@@ -595,8 +594,8 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             var neighbors = "Neighboring contexts.";
 
             // Act - use reflection to call the private method
-            var method = typeof(LibrarianDecisionService).GetMethod("BuildPrompt", System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-            var promptText = (string)method?.Invoke(svc, new object[] { canonical, neighbors });
+            var method = typeof(LibrarianDecisionService).GetMethod("BuildPrompt", BindingFlags.Instance | BindingFlags.NonPublic);
+            var promptText = (string)method?.Invoke(svc, [canonical, neighbors])!;
 
             // Assert
             Assert.NotNull(promptText);

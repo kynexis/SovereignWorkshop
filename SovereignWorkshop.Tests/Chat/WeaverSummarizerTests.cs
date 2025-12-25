@@ -215,7 +215,7 @@ namespace SovereignWorkshop.Tests.Chat
             Assert.Equal(2, result);
             _mockTokenCountingClient.Verify(x => x.CountTokensAsync(
                 It.Is<GenerateContentRequest>(req => 
-                    req.Contents.All(c => c.Parts.OfType<TextData>().Any(td => td.Text == string.Empty))), // All parts are empty strings
+                    req.Contents.All(c => c.Parts != null && c.Parts.OfType<TextData>().Any(td => td.Text == string.Empty))), // All parts are empty strings
                 It.IsAny<CancellationToken>()), Times.Once);
         }
         
@@ -295,7 +295,7 @@ namespace SovereignWorkshop.Tests.Chat
             var promptFilePath = Path.Combine(docsPath, "WeaverPrompt.md");
             await File.WriteAllTextAsync(promptFilePath, "Docs prompt content");
 
-            var summarizerWithConfig = CreateSummarizerWithConfig(new Dictionary<string, string?> { }); // No prompt path in config
+            var summarizerWithConfig = CreateSummarizerWithConfig(new Dictionary<string, string?>()); // No prompt path in config
 
             _mockLlmClient.Setup(x => x.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new LLMResponse { Content = "Summary" });
@@ -354,7 +354,9 @@ namespace SovereignWorkshop.Tests.Chat
             _mockLlmClient.Setup(x => x.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new Exception("LLM client failed"));
 
-            var batch = new List<ServerMessage> { new ServerMessage { Contents = new List<ServerMessageContentPart> { new ServerMessageContentPart { Text = "message text" } } } };
+            var batch = new List<ServerMessage> { new() { Contents =
+                [new ServerMessageContentPart { Text = "message text" }]
+            } };
             var (summary, tokens) = await _defaultSummarizer.SummarizeBatchAsync(batch, "convId");
 
             Assert.Null(summary);
@@ -362,9 +364,9 @@ namespace SovereignWorkshop.Tests.Chat
             _mockLogger.Verify(x => x.Log(
                 LogLevel.Error,
                 It.IsAny<EventId>(),
-                It.Is<It.IsAnyType>((v, t) => v.ToString().Contains("Summarization request failed in WeaverSummarizer.")),
+                It.Is<It.IsAnyType>((v, t) => v.ToString()!.Contains("Summarization request failed in WeaverSummarizer.")),
                 It.IsAny<Exception>(),
-                It.IsAny<Func<It.IsAnyType, Exception, string>>()), Times.Once);
+                It.IsAny<Func<It.IsAnyType, Exception, string>>()!), Times.Once);
         }
         
         [Fact]
@@ -377,7 +379,7 @@ namespace SovereignWorkshop.Tests.Chat
             _mockLlmClient.Setup(x => x.CountTokensForMessagesAsync(It.IsAny<IEnumerable<ServerMessage>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new Exception("LLM client token counting also failed"));
 
-            var batch = new List<ServerMessage> { new ServerMessage { Contents = new List<ServerMessageContentPart> { new ServerMessageContentPart { Text = "message text" } } } };
+            var batch = new List<ServerMessage> { new() { Contents = new List<ServerMessageContentPart> { new() { Text = "message text" } } } };
             var (summary, tokens) = await _defaultSummarizer.SummarizeBatchAsync(batch, "convId");
 
             Assert.Equal("Summary", summary); // Summary should still be returned

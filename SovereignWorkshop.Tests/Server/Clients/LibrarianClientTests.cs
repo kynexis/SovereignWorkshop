@@ -9,7 +9,6 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Models.Librarian;
-using SovereignWorkshop.Server.Clients;
 using SovereignWorkshop.Tests.Fakes;
 using Xunit;
 
@@ -50,7 +49,7 @@ public class LibrarianClientTests
         var request = new RetrieveRequest { Query = "test query" };
         var expectedResponse = new RetrieveResponse { Contexts = new List<string> { "test context" } };
         var jsonResponse = System.Text.Json.JsonSerializer.Serialize(expectedResponse);
-        SetupHttpClientFactory("Librarian.Retrieve", jsonResponse, HttpStatusCode.OK);
+        SetupHttpClientFactory("Librarian.Retrieve", jsonResponse);
 
         // Act
         var result = await _librarianClient.RetrieveAsync(request);
@@ -78,7 +77,7 @@ public class LibrarianClientTests
                 It.IsAny<EventId>(),
                 It.Is<It.IsAnyType>((v, t) => v.ToString()!.Contains("Librarian Retrieve returned non-success")),
                 It.IsAny<Exception>(),
-                It.Is<Func<It.IsAnyType, Exception, string>>((v, t) => true)),
+                It.Is<Func<It.IsAnyType, Exception, string>>((v, t) => true)!),
             Times.Once);
     }
     
@@ -87,7 +86,7 @@ public class LibrarianClientTests
     {
         // Arrange
         var request = new IntakeRequest();
-        SetupHttpClientFactory("Librarian.Intake", "{}", HttpStatusCode.OK);
+        SetupHttpClientFactory("Librarian.Intake", "{}");
 
         // Act
         var result = await _librarianClient.IntakeAsync(request);
@@ -116,7 +115,7 @@ public class LibrarianClientTests
     public async Task HealthCheckAsync_ShouldReturnHttpResponseMessage_OnSuccess()
     {
         // Arrange
-        SetupHttpClientFactory("Librarian.Retrieve", "", HttpStatusCode.OK);
+        SetupHttpClientFactory("Librarian.Retrieve", "");
 
         // Act
         var result = await _librarianClient.HealthCheckAsync();
@@ -146,7 +145,7 @@ public class LibrarianClientTests
         // Arrange
         var expectedCollections = new List<CollectionInfoDto> { new() { Name = "test-collection" } };
         var jsonResponse = System.Text.Json.JsonSerializer.Serialize(expectedCollections);
-        SetupHttpClientFactory("Librarian.Retrieve", jsonResponse, HttpStatusCode.OK);
+        SetupHttpClientFactory("Librarian.Retrieve", jsonResponse);
 
         // Act
         var result = await _librarianClient.ListCollectionsAsync();
@@ -176,7 +175,7 @@ public class LibrarianClientTests
                 It.IsAny<EventId>(),
                 It.Is<It.IsAnyType>((v, t) => v.ToString()!.Contains("Librarian ListCollections returned non-success")),
                 It.IsAny<Exception>(),
-                It.Is<Func<It.IsAnyType, Exception, string>>((v, t) => true)),
+                It.Is<Func<It.IsAnyType, Exception, string>>((v, t) => true)!),
             Times.Once);
     }
 
@@ -199,7 +198,7 @@ public class LibrarianClientTests
                 It.IsAny<EventId>(),
                 It.Is<It.IsAnyType>((v, t) => v.ToString()!.Contains("Librarian ListCollections failed.")),
                 It.IsAny<Exception>(),
-                It.Is<Func<It.IsAnyType, Exception, string>>((v, t) => true)),
+                It.Is<Func<It.IsAnyType, Exception, string>>((v, t) => true)!),
             Times.Once);
     }
 
@@ -247,7 +246,7 @@ public class LibrarianClientTests
                 It.IsAny<EventId>(),
                 It.Is<It.IsAnyType>((v, t) => v.ToString()!.Contains("TriggerEmbedCollectionAsync: remote embed returned")),
                 It.IsAny<Exception>(),
-                It.Is<Func<It.IsAnyType, Exception, string>>((v, t) => true)),
+                It.Is<Func<It.IsAnyType, Exception, string>>((v, t) => true)!),
             Times.Once);
     }
     
@@ -267,7 +266,7 @@ public class LibrarianClientTests
                 It.IsAny<EventId>(),
                 It.Is<It.IsAnyType>((v, t) => v.ToString()!.Contains("TriggerEmbedCollectionAsync failed for")),
                 It.IsAny<Exception>(),
-                It.Is<Func<It.IsAnyType, Exception, string>>((v, t) => true)),
+                It.Is<Func<It.IsAnyType, Exception, string>>((v, t) => true)!),
             Times.Once);
     }
 

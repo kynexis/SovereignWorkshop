@@ -14,9 +14,7 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             // Simulate parsed values from the LLM/parser
             var parsedDecision = "Accept";
             var parsedReasoning = "Novel insight about anti-fragility.";
-            var parsedThought = "The LLM thought through neighbors and found novelty.";
             var revId = Guid.NewGuid();
-            var chunkId = Guid.NewGuid();
 
             // Create an ArchivalDecision entity like the service would
             var entity = new ArchivalDecision

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Net;
 using System.Net.Http;
+using System.Reflection;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
@@ -21,7 +22,7 @@ namespace SovereignWorkshop.Tests.Adapters
     {
         private readonly Mock<IHttpClientFactory> _mockHttpClientFactory;
         private readonly Mock<ILogger<LlamaServerAdapter>> _mockLogger;
-        private IConfiguration _configuration;
+        private readonly IConfiguration _configuration;
         private readonly string _tempGrammarPath;
 
         public LlamaServerAdapterTests()
@@ -530,7 +531,7 @@ namespace SovereignWorkshop.Tests.Adapters
         {
             // Using reflection to access the private static method
             var method = typeof(LlamaServerAdapter).GetMethod("StripMarkdownFences",
-                System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+                BindingFlags.NonPublic | BindingFlags.Static);
             var result = (string?)method?.Invoke(null, new object?[] { input });
 
             Assert.Equal(expected, result);
@@ -559,6 +560,7 @@ namespace SovereignWorkshop.Tests.Adapters
         {
             var adapter = CreateAdapter();
             var messages = new List<ServerMessage>();
+            if (messages == null) throw new ArgumentNullException(nameof(messages));
 
             var result = await adapter.CountTokensForMessagesAsync(messages, "conv123");
 
@@ -572,15 +574,15 @@ namespace SovereignWorkshop.Tests.Adapters
             var result = await adapter.CountTokensForMessagesAsync(null, "conv123");
             Assert.Equal(0, result);
         }
-        
+
         [Fact]
         public async Task CountTokensForMessagesAsync_HandlesMessagesWithNoTextContent()
         {
             var adapter = CreateAdapter();
             var messages = new List<ServerMessage>
             {
-                new ServerMessage { Contents = new List<ServerMessageContentPart> { new ServerMessageContentPart { AttachmentId = "att1" } } },
-                new ServerMessage { Contents = new List<ServerMessageContentPart> { new ServerMessageContentPart { Text = "" } } }
+                new() { Contents = new List<ServerMessageContentPart> { new() { AttachmentId = "att1" } } },
+                new() { Contents = new List<ServerMessageContentPart> { new() { Text = "" } } }
             };
 
             var result = await adapter.CountTokensForMessagesAsync(messages, "conv123");
@@ -599,7 +601,7 @@ namespace SovereignWorkshop.Tests.Adapters
 
             var httpFactoryMock = SharedMocks.CreateHttpClientFactoryMock(responseBody: doubleSerialized);
             var loggerMock = new Mock<ILogger<LlamaServerAdapter>>();
-            var config = SharedMocks.CreateConfiguration(new System.Collections.Generic.Dictionary<string, string?>
+            var config = SharedMocks.CreateConfiguration(new Dictionary<string, string?>
             {
                 // ensure model fallback exists
                 { "LlamaServer:Local:ChatModel", "test-model" }
@@ -609,9 +611,9 @@ namespace SovereignWorkshop.Tests.Adapters
 
             var request = new LLMRequest
             {
-                History = new System.Collections.Generic.List<LLMMessage>
+                History = new List<LLMMessage>
                 {
-                    new LLMMessage { Role = "user", Content = "Please respond" }
+                    new() { Role = "user", Content = "Please respond" }
                 },
                 ModelSettings = new ModelSettings
                 {

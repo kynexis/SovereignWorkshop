@@ -35,8 +35,8 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             });
 
             var m = GetTryParseMethod();
-            var rawResult = m.Invoke(null, new object[] { envelope });
-            var parsed = ((bool found, string decision, string reasoning, string thought, string raw))rawResult;
+            var rawResult = m.Invoke(null, [envelope]);
+            var parsed = ((bool found, string decision, string reasoning, string thought, string raw))(rawResult ?? string.Empty);
 
             Assert.True(parsed.found);
             Assert.Equal("Reject", parsed.decision);
@@ -50,8 +50,8 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
             var messy =
                 "Some extra preface text\n{ \"foo\": 1 }\nMore text\n{\"thought_process\":\"X\",\"decision_output\":{\"decision\":\"Append\",\"reasoning\":\"continues\"}}\nTrailing notes";
             var m = GetTryParseMethod();
-            var rawResult = m.Invoke(null, new object[] { messy });
-            var parsed = ((bool found, string decision, string reasoning, string thought, string raw))rawResult;
+            var rawResult = m.Invoke(null, [messy]);
+            var parsed = ((bool found, string decision, string reasoning, string thought, string raw))(rawResult ?? string.Empty);
 
             Assert.True(parsed.found);
             Assert.Equal("Append", parsed.decision);
@@ -66,8 +66,8 @@ namespace SovereignWorkshop.Tests.Librarian.Archival
                 "{\"thought_process\":\"M\",\"decision_output\":{\"decision\":\"Accept\",\"reasoning\":\"marker test\"}}";
             var wrapped = "noise before\nBEGIN_DECISION\n" + inner + "\nEND_DECISION\nnoise after";
             var m = GetTryParseMethod();
-            var rawResult = m.Invoke(null, new object[] { wrapped });
-            var parsed = ((bool found, string decision, string reasoning, string thought, string raw))rawResult;
+            var rawResult = m.Invoke(null, [wrapped]);
+            var parsed = ((bool found, string decision, string reasoning, string thought, string raw))(rawResult ?? string.Empty);
 
             Assert.True(parsed.found);
             Assert.Equal("Accept", parsed.decision);
