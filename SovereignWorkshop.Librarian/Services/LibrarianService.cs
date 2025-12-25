@@ -1058,7 +1058,7 @@ namespace SovereignWorkshop.Librarian.Services
 
         // Evaluate Layer1 logic for a list of created RevelationItem IDs after their chunks have been embedded.
         // This mirrors the Layer1 checks performed in ProcessQueueAsync so decisions remain consistent.
-        public async Task EvaluateLayer1ForRevelationsAsync(IEnumerable<Guid>? revelationIds, string collectionName,
+        public async Task EvaluateLayer1ForRevelationsAsync(IEnumerable<Guid>? revelationIds, string? collectionName,
             CancellationToken cancellationToken = default)
         {
             if (revelationIds == null) return;

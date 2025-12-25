@@ -28,12 +28,12 @@ public class OllamaEmbeddingProvider : IEmbeddingProvider
     public async Task<IReadOnlyList<ReadOnlyMemory<float>>> GenerateEmbeddingsAsync(IEnumerable<string> texts, EmbeddingType embeddingType, CancellationToken cancellationToken = default)
     {
         var input = texts.ToArray();
-        if (input.Length == 0) return Array.Empty<ReadOnlyMemory<float>>();
+        if (input.Length == 0) return [];
 
         try
         {
             // Example OpenAI-style request for embeddings; adjust keys to the Ollama API you run.
-            var payload = new { model = _model, input = input };
+            var payload = new { model = _model, input };
             
             _logger.LogDebug("OllamaEmbeddingProvider: Requesting embeddings model={Model} inputsCount={Count}", _model, input.Length);
             _logger.LogDebug("OllamaEmbeddingProvider: Payload preview: {PayloadPreview}", JsonSerializer.Serialize(new { model = _model, input = input.Take(1) }));
@@ -64,7 +64,6 @@ public class OllamaEmbeddingProvider : IEmbeddingProvider
                     {
                         var arr = vals.EnumerateArray().Select(e => e.GetSingle()).ToArray();
                         outList.Add(new ReadOnlyMemory<float>(arr));
-                        continue;
                     }
                 }
             }
