@@ -24,6 +24,7 @@ using SovereignWorkshop.Server.Services;
 using SovereignWorkshop.Server.Services.BackgroundWorkers;
 using SovereignWorkshop.Server.Storage;
 using SovereignWorkshop.Utils;
+using SovereignWorkshop.Utils.Http;
 using SovereignWorkshop.Weaver.Api.Interfaces;
 using SovereignWorkshop.Weaver.Api.Services;
 using BackgroundTaskQueue = SovereignWorkshop.Librarian.Services.BackgroundTaskQueue;

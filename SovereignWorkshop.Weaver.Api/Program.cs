@@ -7,6 +7,7 @@ using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Configuration;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Utils;
+using SovereignWorkshop.Utils.Http;
 using SovereignWorkshop.Weaver.Api.Interfaces;
 using SovereignWorkshop.Weaver.Api.Services;
 using BackgroundTaskQueue = SovereignWorkshop.Librarian.Services.BackgroundTaskQueue;

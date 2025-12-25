@@ -1,4 +1,4 @@
-namespace SovereignWorkshop.Utils;
+namespace SovereignWorkshop.Utils.Http;
 
 /// <summary>                                                                                                                                                                                                                                          │
 /// A custom IHttpClientFactory that ignores the requested name and always returns a client                                                                                                                                                            │
