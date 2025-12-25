@@ -1,4 +1,3 @@
-using System.ClientModel;
 using DotNetEnv;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
@@ -15,7 +14,6 @@ using SovereignWorkshop.Adapters.Interfaces;
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Configuration;
 using SovereignWorkshop.Core.Interfaces;
-using SovereignWorkshop.Librarian.Data;
 using SovereignWorkshop.Librarian.Services;
 using SovereignWorkshop.Server.Clients;
 using SovereignWorkshop.Server.Configuration;
@@ -60,7 +58,16 @@ builder.Services.AddSingleton(sp =>
     {
         cfg.BasePath = Path.Combine(env.ContentRootPath, cfg.BasePath);
     }
-    try { Directory.CreateDirectory(cfg.BasePath); } catch { /* ignore */ }
+
+    try
+    {
+        Directory.CreateDirectory(cfg.BasePath);
+    }
+    catch
+    {
+        /* ignore */
+    }
+
     return cfg;
 });
 
@@ -111,18 +118,12 @@ builder.Services.AddHttpClient("VertexResilientClient")
 
 // Register retrieval-focused client
 var librarianBase = builder.Configuration["Librarian:BaseUrl"] ?? "http://archivist:5000";
-builder.Services.AddHttpClient("Librarian.Retrieve", client =>
-    {
-        client.BaseAddress = new Uri(librarianBase);
-    })
+builder.Services.AddHttpClient("Librarian.Retrieve", client => { client.BaseAddress = new Uri(librarianBase); })
     // Use the general HTTP resilience policy registered by AddHttpResiliencePolicies
     .AddPolicyHandler((sp, _) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
 
 // Register intake-focused client
-builder.Services.AddHttpClient("Librarian.Intake", client =>
-    {
-        client.BaseAddress = new Uri(librarianBase);
-    })
+builder.Services.AddHttpClient("Librarian.Intake", client => { client.BaseAddress = new Uri(librarianBase); })
     // Use the general HTTP resilience policy for now (you can specialize later)
     .AddPolicyHandler((sp, _) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
 
@@ -155,7 +156,8 @@ if (!string.IsNullOrWhiteSpace(llamaServerLocalEndpoint))
     builder.Services.AddHttpClient("LlamaServer.Local", client =>
     {
         client.BaseAddress = new Uri(llamaServerLocalEndpoint);
-        client.Timeout = TimeSpan.FromSeconds(builder.Configuration.GetValue<int?>("LlamaServer:Local:TimeoutSeconds") ?? 300);
+        client.Timeout =
+            TimeSpan.FromSeconds(builder.Configuration.GetValue<int?>("LlamaServer:Local:TimeoutSeconds") ?? 300);
     });
 }
 
@@ -164,7 +166,8 @@ if (!string.IsNullOrWhiteSpace(llamaServerLibrarianEndpoint))
     builder.Services.AddHttpClient("LlamaServer.Archivist", client =>
     {
         client.BaseAddress = new Uri(llamaServerLibrarianEndpoint);
-        client.Timeout = TimeSpan.FromSeconds(builder.Configuration.GetValue<int?>("LlamaServer:Archivist:TimeoutSeconds") ?? 300);
+        client.Timeout =
+            TimeSpan.FromSeconds(builder.Configuration.GetValue<int?>("LlamaServer:Archivist:TimeoutSeconds") ?? 300);
     });
 }
 
@@ -173,7 +176,8 @@ if (!string.IsNullOrWhiteSpace(llamaServerEmbeddingEndpoint))
     builder.Services.AddHttpClient("LlamaServer.Embedding", client =>
     {
         client.BaseAddress = new Uri(llamaServerEmbeddingEndpoint);
-        client.Timeout = TimeSpan.FromSeconds(builder.Configuration.GetValue<int?>("LlamaServer:Embedding:TimeoutSeconds") ?? 300);
+        client.Timeout =
+            TimeSpan.FromSeconds(builder.Configuration.GetValue<int?>("LlamaServer:Embedding:TimeoutSeconds") ?? 300);
     });
 }
 
@@ -195,21 +199,73 @@ builder.Services.AddScoped<GeminiEmbeddingGenerator>(sp =>
     return new GeminiEmbeddingGenerator(httpFactory, apiKey, model);
 });
 
-builder.Services.AddScoped<VertexEmbeddingGenerator>(sp =>
+var llmConfigSection = builder.Configuration.GetSection("LLMSettings");
+var initialLlmSettings = llmConfigSection.Get<LlmSettings>() ?? new LlmSettings();
+
+// Only register Vertex services if LLMSettings indicates Vertex usage.
+// This prevents DI from attempting to construct Vertex adapters when no GCP config/env vars are present.
+if (initialLlmSettings.UseVertexAi)
 {
-    var cfg = sp.GetRequiredService<IConfiguration>();
-    var httpFactory = sp.GetRequiredService<IHttpClientFactory>();
-    var projectId = cfg.GetValue<string?>("GCP_PROJECT_ID") ?? cfg.GetValue<string?>("GeminiChat:GcpProjectId");
-    var region = cfg.GetValue<string?>("GCP_REGION") ?? cfg.GetValue<string?>("GeminiChat:GcpRegion");
-    var model = cfg.GetValue<string?>("GeminiEmbed:Model") ?? cfg.GetValue<string?>("GeminiChat:EmbedModel") ?? cfg.GetValue<string?>("LLMSettings:LocalEmbeddingModelName") ?? "textembedding-gecko";
-    var logger = sp.GetRequiredService<ILogger<VertexEmbeddingGenerator>>();
-    return new VertexEmbeddingGenerator(
-        httpFactory,
-        projectId ?? throw new InvalidOperationException("GCP_PROJECT_ID is required for Vertex embedding generator."),
-        region ?? throw new InvalidOperationException("GCP_REGION is required for Vertex embedding generator."),
-        model,
-        logger: logger, apiKey: null);
-});
+    builder.Services.AddScoped<VertexEmbeddingGenerator>(sp =>
+    {
+        var cfg = sp.GetRequiredService<IConfiguration>();
+        var httpFactory = sp.GetRequiredService<IHttpClientFactory>();
+        var projectId = cfg.GetValue<string?>("GCP_PROJECT_ID") ?? cfg.GetValue<string?>("GeminiChat:GcpProjectId");
+        var region = cfg.GetValue<string?>("GCP_REGION") ?? cfg.GetValue<string?>("GeminiChat:GcpRegion");
+        var model = cfg.GetValue<string?>("GeminiEmbed:Model") ?? cfg.GetValue<string?>("GeminiChat:EmbedModel") ??
+            cfg.GetValue<string?>("LLMSettings:LocalEmbeddingModelName") ?? "textembedding-gecko";
+        var logger = sp.GetRequiredService<ILogger<VertexEmbeddingGenerator>>();
+
+        if (string.IsNullOrWhiteSpace(projectId) || string.IsNullOrWhiteSpace(region))
+        {
+            // Fail fast with a clearer message during startup registration rather than throwing deep in ctor later.
+            throw new InvalidOperationException(
+                "Vertex embedding requested (UseVertexAi=true) but GCP_PROJECT_ID or GCP_REGION is not set in configuration/environment.");
+        }
+
+        return new VertexEmbeddingGenerator(
+            httpFactory,
+            projectId,
+            region,
+            model,
+            logger: logger, apiKey: null);
+    });
+
+    // Vertex adapter
+    builder.Services.AddScoped<VertexClientAdapter>(sp =>
+    {
+        var cfg = sp.GetRequiredService<IConfiguration>();
+        var logger = sp.GetRequiredService<ILogger<VertexClientAdapter>>();
+        var projectId = cfg.GetValue<string?>("GeminiChat:GcpProjectId") ?? cfg.GetValue<string?>("GCP_PROJECT_ID");
+        var region = cfg.GetValue<string?>("GeminiChat:GcpRegion") ?? cfg.GetValue<string?>("GCP_REGION");
+        var model = cfg.GetValue<string?>("GeminiChat:Model");
+        var mainHttpClientFactory = sp.GetRequiredService<IHttpClientFactory>();
+        var resilientFactory = new ResilientHttpClientFactory(mainHttpClientFactory, "VertexResilientClient");
+        var vertexEmbeddingGenerator = sp.GetRequiredService<VertexEmbeddingGenerator>();
+        var attachmentStoreV = sp.GetRequiredService<IAttachmentStore>();
+        var attachOptsV = sp.GetRequiredService<AttachmentsOptions>();
+
+        if (string.IsNullOrWhiteSpace(projectId) || string.IsNullOrWhiteSpace(region))
+        {
+            // Defensive: avoid constructing adapter with missing essential configuration.
+            throw new InvalidOperationException(
+                "Vertex client requested (UseVertexAi=true) but GCP_PROJECT_ID or GCP_REGION is not set in configuration/environment.");
+        }
+
+        return new VertexClientAdapter(projectId, region, model, logger, resilientFactory, vertexEmbeddingGenerator,
+            attachmentStoreV, attachOptsV);
+    });
+}
+else
+{
+    // Log a warning at startup time that Vertex was not registered due to settings.
+    builder.Services.AddSingleton<object>(sp =>
+    {
+        var logger = sp.GetRequiredService<ILoggerFactory>().CreateLogger("Startup");
+        logger.LogDebug("Vertex services not registered (UseVertexAi=false).");
+        return new object(); // return a reference type; no functional purpose beyond avoiding DI errors
+    });
+}
 
 // OpenAiEmbeddingGenerator
 builder.Services.AddScoped<OpenAiEmbeddingGenerator>();
@@ -229,23 +285,8 @@ builder.Services.AddScoped<GeminiClientAdapter>(sp =>
     var geminiEmbeddingGenerator = sp.GetRequiredService<GeminiEmbeddingGenerator>();
     var attachmentStore = sp.GetRequiredService<IAttachmentStore>();
     var attachOpts = sp.GetRequiredService<AttachmentsOptions>();
-    return new GeminiClientAdapter(apiKey, model, logger, resilientFactory, geminiEmbeddingGenerator, attachmentStore, attachOpts);
-});
-
-// Vertex adapter
-builder.Services.AddScoped<VertexClientAdapter>(sp =>
-{
-    var cfg = sp.GetRequiredService<IConfiguration>();
-    var logger = sp.GetRequiredService<ILogger<VertexClientAdapter>>();
-    var projectId = cfg.GetValue<string?>("GeminiChat:GcpProjectId") ?? cfg.GetValue<string?>("GCP_PROJECT_ID");
-    var region = cfg.GetValue<string?>("GeminiChat:GcpRegion") ?? cfg.GetValue<string?>("GCP_REGION");
-    var model = cfg.GetValue<string?>("GeminiChat:Model");
-    var mainHttpClientFactory = sp.GetRequiredService<IHttpClientFactory>();
-    var resilientFactory = new ResilientHttpClientFactory(mainHttpClientFactory, "VertexResilientClient");
-    var vertexEmbeddingGenerator = sp.GetRequiredService<VertexEmbeddingGenerator>();
-    var attachmentStoreV = sp.GetRequiredService<IAttachmentStore>();
-    var attachOptsV = sp.GetRequiredService<AttachmentsOptions>();
-    return new VertexClientAdapter(projectId, region, model, logger, resilientFactory, vertexEmbeddingGenerator, attachmentStoreV, attachOptsV);
+    return new GeminiClientAdapter(apiKey, model, logger, resilientFactory, geminiEmbeddingGenerator, attachmentStore,
+        attachOpts);
 });
 
 // SK adapter (kernel/local)
@@ -300,7 +341,8 @@ builder.Services.AddScoped<IEmbeddingProvider>(sp =>
 
     // If nothing configured, prefer a failing explicit message rather than returning OpenAiEmbeddingGenerator
     // which would create a dependency loop.
-    throw new InvalidOperationException("No embedding provider configured for IEmbeddingProvider. Set UseVertexAI/UseGemini/UseLocalLLM in LLMSettings.");
+    throw new InvalidOperationException(
+        "No embedding provider configured for IEmbeddingProvider. Set UseVertexAI/UseGemini/UseLocalLLM in LLMSettings.");
 });
 
 // When using local LLMs we do not configure Semantic Kernel connectors (OpenAI) to avoid
@@ -360,7 +402,9 @@ builder.Services.AddScoped<ITokenCountingClient>(sp =>
 {
     var cfg = sp.GetRequiredService<IConfiguration>();
     var settings = cfg.GetSection("LLMSettings").Get<LlmSettings>() ?? new LlmSettings();
-    return settings.UseVertexAi ? sp.GetRequiredService<VertexClientAdapter>() : sp.GetRequiredService<GeminiClientAdapter>();
+    return settings.UseVertexAi
+        ? sp.GetRequiredService<VertexClientAdapter>()
+        : sp.GetRequiredService<GeminiClientAdapter>();
 });
 
 // Register a local adapter implementation as IContextWeaver that delegates to the remote Weaver API.
@@ -394,7 +438,7 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
     var modeService = sp.GetService<WorkshopModeService>();
 
     return new ChatRequestHandler(
-        chatClient, logger, sessionRepo, hub, attachmentStore, attachOpts, 
+        chatClient, logger, sessionRepo, hub, attachmentStore, attachOpts,
         bgQueue, scopeFactory, db, serviceProvider, contextWeaver, contextSynthesizer,
         diagnosticsService, attachmentProcessor, mcpService, toolRegistryService, sessionSummarizer,
         settings, librarianClient, weaverApiClient, modeService);
@@ -423,7 +467,10 @@ builder.Services.AddSingleton<ToolRegistryService>(sp =>
 });
 builder.Services.AddHttpResiliencePolicies();
 
-builder.Services.Configure<ScalarOptions>(options => { options.Title = builder.Configuration["Scalar:Title"] ?? "Sovereign Workshop API"; });
+builder.Services.Configure<ScalarOptions>(options =>
+{
+    options.Title = builder.Configuration["Scalar:Title"] ?? "Sovereign Workshop API";
+});
 
 var app = builder.Build();
 
@@ -435,14 +482,23 @@ using (var scope = app.Services.CreateScope())
 }
 
 // Short redirect endpoints
-app.MapGet("/", ctx => { ctx.Response.Redirect("/scalar/", permanent: false); return Task.CompletedTask; });
-app.MapGet("/swagger", ctx => { ctx.Response.Redirect("/scalar/", permanent: false); return Task.CompletedTask; });
+app.MapGet("/", ctx =>
+{
+    ctx.Response.Redirect("/scalar/", permanent: false);
+    return Task.CompletedTask;
+});
+app.MapGet("/swagger", ctx =>
+{
+    ctx.Response.Redirect("/scalar/", permanent: false);
+    return Task.CompletedTask;
+});
 
 // Pipeline
 if (app.Environment.IsDevelopment())
 {
     app.UseSwagger();
-    app.MapScalarApiReference(options => options.AddDocument("v1", "SovereignWorkshop API", "/swagger/v1/swagger.json"));
+    app.MapScalarApiReference(options =>
+        options.AddDocument("v1", "SovereignWorkshop API", "/swagger/v1/swagger.json"));
 }
 
 app.UseHttpsRedirection();
@@ -462,11 +518,13 @@ _ = Task.Run(async () =>
                 var resp = await librarianClient.HealthCheckAsync(CancellationToken.None).ConfigureAwait(false);
                 if (resp.IsSuccessStatusCode)
                 {
-                    app.Logger.LogInformation("Startup probe: Librarian reachable at {BaseUrl}", app.Configuration["Librarian:BaseUrl"] ?? "http://archivist:5000");
+                    app.Logger.LogInformation("Startup probe: Librarian reachable at {BaseUrl}",
+                        app.Configuration["Librarian:BaseUrl"] ?? "http://archivist:5000");
                 }
                 else
                 {
-                    app.Logger.LogWarning("Startup probe: Librarian health check returned {StatusCode}", resp.StatusCode);
+                    app.Logger.LogWarning("Startup probe: Librarian health check returned {StatusCode}",
+                        resp.StatusCode);
                 }
             }
             catch (Exception ex)
@@ -476,7 +534,8 @@ _ = Task.Run(async () =>
         }
         else
         {
-            app.Logger.LogInformation("Startup probe: ILibrarianClient not registered; skipping Librarian health check.");
+            app.Logger.LogInformation(
+                "Startup probe: ILibrarianClient not registered; skipping Librarian health check.");
         }
     }
     catch (Exception ex)
