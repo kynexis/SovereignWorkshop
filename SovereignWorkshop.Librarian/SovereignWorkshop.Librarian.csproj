@@ -42,11 +42,11 @@
 
     <ItemGroup>
         <!-- Prevent library project appsettings files from being copied into other projects' publish outputs -->
-        <None Update="appsettings.json;appsettings.Development.json">
+        <Content Update="appsettings.json;appsettings.Development.json">
             <CopyToOutputDirectory>Never</CopyToOutputDirectory>
             <CopyToPublishDirectory>Never</CopyToPublishDirectory>
             <Pack>false</Pack>
-        </None>
+        </Content>
     </ItemGroup>
 
 </Project>
