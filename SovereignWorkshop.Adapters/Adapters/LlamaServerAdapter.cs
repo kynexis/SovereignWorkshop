@@ -23,8 +23,8 @@ namespace SovereignWorkshop.Adapters.Adapters
         private readonly string _clientName;
         private static readonly Regex ImageMarkerRegex = new(@"\[image:(?<base64>[^\]]+)\]", RegexOptions.Compiled);
 
-        public LlamaServerAdapter(IHttpClientFactory httpFactory, ILogger<LlamaServerAdapter> logger,
-            IConfiguration config, string clientName = "LlamaServer.Local")
+        public LlamaServerAdapter(IHttpClientFactory? httpFactory, ILogger<LlamaServerAdapter>? logger,
+            IConfiguration? config, string clientName = "LlamaServer.Local")
         {
             _httpFactory = httpFactory ?? throw new ArgumentNullException(nameof(httpFactory));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -512,9 +512,9 @@ namespace SovereignWorkshop.Adapters.Adapters
         /// This method intentionally DOES NOT reference SignalR; it only reports tokens to caller via callbacks.
         /// </summary>
         public async Task StreamResponseAsync(
-            LLMRequest request,
-            Func<string, Task> onDelta,
-            Func<string, Task> onComplete,
+            LLMRequest? request,
+            Func<string, Task>? onDelta,
+            Func<string, Task>? onComplete,
             CancellationToken cancellationToken = default)
         {
             if (request == null) throw new ArgumentNullException(nameof(request));
@@ -735,7 +735,7 @@ namespace SovereignWorkshop.Adapters.Adapters
         }
 
         // Simple heuristic token counter fallback
-        public Task<int> CountTokensForMessagesAsync(IEnumerable<ServerMessage> messages, string? conversationId,
+        public Task<int> CountTokensForMessagesAsync(IEnumerable<ServerMessage>? messages, string? conversationId,
             CancellationToken cancellationToken = default)
         {
             if (messages == null) return Task.FromResult(0);
