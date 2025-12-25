@@ -1,12 +1,13 @@
 # User/project specific
 SovereignWorkshop.Server/Attachments
 SovereignWorkshop.Illuminator/wwwroot
+SovereignWorkshop.Librarian-Release-*.*/
+SovereignWorkshop.Weaver-Release-*.*/
+Docs/ImageReference
 
 # Build output
 bin/
 obj/
-SovereignWorkshop.Librarian-Release-*.*/
-SovereignWorkshop.Weaver-Release-*.*/
 
 # Rider / IntelliJ
 .idea/
