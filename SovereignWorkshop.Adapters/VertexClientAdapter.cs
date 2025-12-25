@@ -8,7 +8,7 @@ using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.LLM;
 using MEA = Microsoft.Extensions.AI;
 
-namespace SovereignWorkshop.Adapters.Adapters;
+namespace SovereignWorkshop.Adapters;
 
 /// <summary>
 /// VertexClientAdapter - adapter for Vertex AI / Gemini via the same GenerativeModel surface.

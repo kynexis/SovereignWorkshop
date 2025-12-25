@@ -9,7 +9,7 @@ using SovereignWorkshop.Core.Models.LLM;
 using MEA = Microsoft.Extensions.AI;
 
 
-namespace SovereignWorkshop.Adapters.Adapters;
+namespace SovereignWorkshop.Adapters;
 
 public sealed class GeminiClientAdapter : ITokenCountingClient, ILLMClient, IEmbeddingProvider ,IDisposable
 {

@@ -6,7 +6,7 @@ using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.LLM;
 
-namespace SovereignWorkshop.Adapters.Adapters;
+namespace SovereignWorkshop.Adapters;
 
 /// <summary>
 /// Minimal Ollama HTTP chat adapter. Posts a simple JSON body to /api/chat (or /api/v1/chat depending on Ollama)

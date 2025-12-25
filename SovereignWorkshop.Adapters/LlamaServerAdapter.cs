@@ -7,7 +7,7 @@ using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.LLM;
 
-namespace SovereignWorkshop.Adapters.Adapters
+namespace SovereignWorkshop.Adapters
 {
     /// <summary>
     /// Adapter for llama-server HTTP API (non-streaming /v1/chat/completions usage).

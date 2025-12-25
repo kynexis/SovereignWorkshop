@@ -7,7 +7,7 @@ using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Options;
 using Polly;
 using Scalar.AspNetCore;
-using SovereignWorkshop.Adapters.Adapters;
+using SovereignWorkshop.Adapters;
 using SovereignWorkshop.Adapters.Converters;
 using SovereignWorkshop.Adapters.Helpers;
 using SovereignWorkshop.Adapters.Interfaces;

@@ -1,5 +1,5 @@
 using Microsoft.Extensions.Options;
-using SovereignWorkshop.Adapters.Adapters;
+using SovereignWorkshop.Adapters;
 using SovereignWorkshop.Core.Configuration;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Illuminator.Services;
