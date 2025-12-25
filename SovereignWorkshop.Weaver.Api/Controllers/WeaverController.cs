@@ -5,7 +5,7 @@ using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Core.Models.Weaver;
-using SovereignWorkshop.Weaver.Interfaces;
+using SovereignWorkshop.Weaver.Api.Interfaces;
 
 namespace SovereignWorkshop.Weaver.Api.Controllers
 {

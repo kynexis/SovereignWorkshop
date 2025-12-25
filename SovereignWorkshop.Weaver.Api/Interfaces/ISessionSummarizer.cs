@@ -1,9 +1,6 @@
-using System.Collections.Generic;
-using System.Threading;
-using System.Threading.Tasks;
 using SovereignWorkshop.Core.Models.Domain;
 
-namespace SovereignWorkshop.Weaver.Interfaces;
+namespace SovereignWorkshop.Weaver.Api.Interfaces;
 
 public interface ISessionSummarizer
 {

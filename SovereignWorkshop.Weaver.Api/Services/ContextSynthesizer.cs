@@ -1,15 +1,13 @@
 // Language: csharp
 
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Core.Models.LLM;
-using SovereignWorkshop.Weaver.Interfaces;
+using SovereignWorkshop.Weaver.Api.Interfaces;
 
-namespace SovereignWorkshop.Weaver.Services
+namespace SovereignWorkshop.Weaver.Api.Services
 {
     public class ContextSynthesizer : IContextSynthesizer
     {

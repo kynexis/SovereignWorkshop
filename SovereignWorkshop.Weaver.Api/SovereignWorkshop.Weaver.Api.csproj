@@ -12,8 +12,9 @@
     </ItemGroup>
 
     <ItemGroup>
+      <ProjectReference Include="..\SovereignWorkshop.Adapters\SovereignWorkshop.Adapters.csproj" />
       <ProjectReference Include="..\SovereignWorkshop.Core\SovereignWorkshop.Core.csproj" />
-      <ProjectReference Include="..\SovereignWorkshop.Weaver\SovereignWorkshop.Weaver.csproj" />
+      <ProjectReference Include="..\SovereignWorkshop.Librarian\SovereignWorkshop.Librarian.csproj" />
     </ItemGroup>
 
 </Project>

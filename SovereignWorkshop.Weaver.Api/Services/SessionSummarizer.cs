@@ -1,22 +1,14 @@
-using System;
-using System.Collections.Generic;
-using System.IO;
-using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
-using System.Threading;
-using System.Threading.Tasks;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging;
 using Mscc.GenerativeAI;
 using SovereignWorkshop.Adapters.Helpers;
 using SovereignWorkshop.Adapters.Interfaces;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.LLM;
-using SovereignWorkshop.Weaver.Interfaces;
+using SovereignWorkshop.Weaver.Api.Interfaces;
 
-namespace SovereignWorkshop.Weaver.Services;
+namespace SovereignWorkshop.Weaver.Api.Services;
 
 /// <summary>
 /// A summarizer that produces open-ended narrative summaries of conversations for short-term memory archival.

@@ -1,7 +1,7 @@
 // Language: csharp
 using Microsoft.AspNetCore.Mvc;
 using SovereignWorkshop.Core.Models.Weaver;
-using SovereignWorkshop.Weaver.Interfaces;
+using SovereignWorkshop.Weaver.Api.Interfaces;
 
 namespace SovereignWorkshop.Weaver.Api.Controllers
 {

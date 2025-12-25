@@ -1,12 +1,10 @@
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.Librarian;
-using SovereignWorkshop.Weaver.Interfaces;
+using SovereignWorkshop.Weaver.Api.Interfaces;
 
-namespace SovereignWorkshop.Weaver.Services
+namespace SovereignWorkshop.Weaver.Api.Services
 {
     // NOTE: This is a minimally adapted copy of the original ContextWeaver. It is intentionally
     // library-focused: it does not create service scopes to resolve EF DbContext types directly.

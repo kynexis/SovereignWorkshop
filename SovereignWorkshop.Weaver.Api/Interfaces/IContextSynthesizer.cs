@@ -1,7 +1,7 @@
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.LLM;
 
-namespace SovereignWorkshop.Weaver.Interfaces
+namespace SovereignWorkshop.Weaver.Api.Interfaces
 {
     public interface IContextSynthesizer
     {

@@ -1,6 +1,6 @@
 using SovereignWorkshop.Core.Models.Weaver;
 
-namespace SovereignWorkshop.Weaver.Interfaces;
+namespace SovereignWorkshop.Weaver.Api.Interfaces;
 
 public interface IBatchProcessor
 {

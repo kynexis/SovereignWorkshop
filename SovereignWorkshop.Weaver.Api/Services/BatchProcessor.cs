@@ -1,13 +1,12 @@
 using System.Text.Json;
-using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Core.Models.Weaver;
-using SovereignWorkshop.Weaver.Interfaces;
+using SovereignWorkshop.Weaver.Api.Interfaces;
 
-namespace SovereignWorkshop.Weaver.Services
+namespace SovereignWorkshop.Weaver.Api.Services
 {
     /// <summary>
     /// Simple sequential BatchProcessor for migration volumes.
@@ -163,7 +162,7 @@ namespace SovereignWorkshop.Weaver.Services
 
         // Parse JSONL lines into ServerMessage-like objects and normalize content.
         // We only extract the textual parts and honor DoNotSummarize / IsSacred semantics.
-        internal static List<ServerMessage> ParseJsonlMessages(string jsonl)
+        public static List<ServerMessage> ParseJsonlMessages(string jsonl)
         {
             var list = new List<ServerMessage>();
             if (string.IsNullOrWhiteSpace(jsonl)) return list;
@@ -360,7 +359,7 @@ namespace SovereignWorkshop.Weaver.Services
 
         // Splits a very long paragraph text into sub-chunks not exceeding charBudget.
         // Attempts to split at nearest whitespace before the budget; falls back to fixed-size slices.
-        internal static List<string> SplitLongParagraph(string paragraph, int charBudget)
+        public static List<string> SplitLongParagraph(string paragraph, int charBudget)
         {
             var result = new List<string>();
             int idx = 0;

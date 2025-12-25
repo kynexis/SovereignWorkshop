@@ -2,12 +2,12 @@ using Microsoft.AspNetCore.Builder;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using SovereignWorkshop.Adapters.Adapters;
-using SovereignWorkshop.Weaver.Services;
-using SovereignWorkshop.Weaver.Interfaces;
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Adapters.Interfaces;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Librarian.Services;
+using SovereignWorkshop.Weaver.Api.Interfaces;
+using SovereignWorkshop.Weaver.Api.Services;
 
 var builder = WebApplication.CreateBuilder(args);
 
