@@ -149,6 +149,7 @@ builder.Services.AddHttpClient("LlamaServer.Weaver", client =>
                    ?? builder.Configuration["LlamaServer:Archivist:LibrarianEndpoint"]
                    ?? "http://localhost:8081";
     client.BaseAddress = new Uri(endpoint);
+    client.Timeout = TimeSpan.FromMinutes(10);
 });
 
 builder.Services.AddEndpointsApiExplorer();

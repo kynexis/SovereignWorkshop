@@ -19,16 +19,17 @@ namespace SovereignWorkshop.Weaver.Api.Services
         private readonly ISummarizer _summarizer;
         private readonly ILibrarianClient _librarianClient;
         private readonly ILogger<BatchProcessor> _logger;
-
-        // tuneable per-instance or via configuration (10k tokens default -> chars heuristic)
-        private const int DefaultTokenChunkSize = 30_000;
+        private readonly IBackgroundTaskQueue _bgQueue;
+        
+        private const int DefaultTokenChunkSize = 25_000;
 
         public BatchProcessor(ISummarizer summarizer, ILibrarianClient librarianClient,
-            ILogger<BatchProcessor> logger)
+            ILogger<BatchProcessor> logger, IBackgroundTaskQueue bgQueue)
         {
             _summarizer = summarizer ?? throw new ArgumentNullException(nameof(summarizer));
             _librarianClient = librarianClient ?? throw new ArgumentNullException(nameof(librarianClient));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+            _bgQueue = bgQueue ?? throw new ArgumentNullException(nameof(bgQueue));
         }
 
         public async Task<OperationStatusDto> StartMigrationAsync(string volumeContent,
@@ -79,48 +80,72 @@ namespace SovereignWorkshop.Weaver.Api.Services
                         }
                     };
 
-                    var (summaryText, tokenCount) =
-                        await _summarizer.SummarizeBatchAsync(fakeMessages, null, ct).ConfigureAwait(false);
-
-                    if (string.IsNullOrWhiteSpace(summaryText))
+                    // Enqueue the summarization+intake as a background scoped task so slot-bound requests are serialized.
+                    // This prevents overlapping POSTs targeting the same slot on the llama-server (which would cancel in-flight tasks).
+                    try
                     {
-                        _logger.LogWarning("BatchProcessor: summarizer returned empty result for chunk {Index}", i + 1);
+                        var chunkIndex = i + 1;
+                        await _bgQueue.EnqueueScopedAsync(async (sp, ctScoped) =>
+                        {
+                            try
+                            {
+                                // call summarizer in background scope
+                                var (summaryTextBg, tokenCountBg) =
+                                    await _summarizer.SummarizeBatchAsync(fakeMessages, null, ctScoped).ConfigureAwait(false);
+
+                                if (string.IsNullOrWhiteSpace(summaryTextBg))
+                                {
+                                    _logger.LogWarning("BatchProcessor (BG): summarizer returned empty result for chunk {Index}", chunkIndex);
+                                    return;
+                                }
+
+                                var intake = new IntakeRequest
+                                {
+                                    SummaryCandidate = summaryTextBg,
+                                    CollectionName = !string.IsNullOrWhiteSpace(collectionNameHint)
+                                        ? collectionNameHint
+                                        : $"migration-{DateTime.UtcNow:yyyyMMddHHmmss}",
+                                    SourceId = null
+                                };
+
+                                try
+                                {
+                                    var resp = await _librarianClient.IntakeAsync(intake, ctScoped).ConfigureAwait(false);
+                                    if (!resp.IsSuccessStatusCode)
+                                    {
+                                        _logger.LogWarning(
+                                            "BatchProcessor (BG): Librarian intake returned non-success {Status} for chunk {Index}",
+                                            resp.StatusCode, chunkIndex);
+                                    }
+                                    else
+                                    {
+                                        _logger.LogInformation("BatchProcessor (BG): Librarian accepted chunk {Index}", chunkIndex);
+                                        // Note: we cannot mutate the outer collectionsTouched/createdChunkCount safely here without concurrency controls.
+                                        // If you need aggregated counts stored back into the OperationStatusDto, consider persisting progress somewhere shared.
+                                    }
+                                }
+                                catch (Exception exL)
+                                {
+                                    _logger.LogError(exL, "BatchProcessor (BG): Librarian intake failed for chunk {Index}", chunkIndex);
+                                }
+                            }
+                            catch (OperationCanceledException) when (ctScoped.IsCancellationRequested)
+                            {
+                                _logger.LogInformation("BatchProcessor (BG): background summarization cancelled for chunk {Index}", chunkIndex);
+                            }
+                            catch (Exception exBg)
+                            {
+                                _logger.LogError(exBg, "BatchProcessor (BG): unexpected error while processing chunk {Index}", chunkIndex);
+                                try { _bgQueue.ReportError(exBg); } catch { }
+                            }
+                        }).ConfigureAwait(false);
+
+                        // We enqueued the work — leave op progress reporting to reflect queued progress.
+                        _logger.LogInformation("BatchProcessor: enqueued background summarization for chunk {Index}", i + 1);
                     }
-                    else
+                    catch (Exception exEnq)
                     {
-                        // Build intake request and POST to Librarian (fire-and-wait to ensure ingestion queued)
-                        var intake = new IntakeRequest
-                        {
-                            SummaryCandidate = summaryText,
-                            CollectionName = !string.IsNullOrWhiteSpace(collectionNameHint)
-                                ? collectionNameHint
-                                : $"migration-{DateTime.UtcNow:yyyyMMddHHmmss}",
-                            SourceId = null
-                        };
-
-                        try
-                        {
-                            var resp = await _librarianClient.IntakeAsync(intake, ct).ConfigureAwait(false);
-                            if (!resp.IsSuccessStatusCode)
-                            {
-                                _logger.LogWarning(
-                                    "BatchProcessor: Librarian intake returned non-success {Status} for chunk {Index}",
-                                    resp.StatusCode, i + 1);
-                            }
-                            else
-                            {
-                                _logger.LogInformation("BatchProcessor: Librarian accepted chunk {Index}", i + 1);
-                                // record that we touched this collection and increment chunk count
-                                if (!string.IsNullOrWhiteSpace(intake.CollectionName))
-                                    collectionsTouched.Add(intake.CollectionName);
-                                createdChunkCount++;
-                            }
-                        }
-                        catch (Exception ex)
-                        {
-                            _logger.LogError(ex, "BatchProcessor: Librarian intake failed for chunk {Index}", i + 1);
-                            // proceed (we don't fail the whole batch immediately; mark progress)
-                        }
+                        _logger.LogError(exEnq, "BatchProcessor: failed to enqueue background summarization for chunk {Index}", i + 1);
                     }
 
                     var pct = (int)Math.Floor(((i + 1) / (double)total) * 100.0);
