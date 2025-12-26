@@ -28,7 +28,15 @@ var llmSettings = builder.Configuration.GetSection("LLMSettings").Get<LlmSetting
 builder.Services.AddSingleton(llmSettings);
 
 // Always-available local LlamaServer adapter registration (doesn't require cloud env vars)
-builder.Services.AddScoped<ILLMClient, LlamaServerAdapter>();
+builder.Services.AddScoped<ILLMClient>(sp =>
+{
+    var httpFactory = sp.GetRequiredService<IHttpClientFactory>();
+    var logger = sp.GetRequiredService<ILogger<LlamaServerAdapter>>();
+    var cfg = sp.GetRequiredService<IConfiguration>();
+    // Use the Weaver-specific named HttpClient which is configured below ("LlamaServer.Weaver")
+    return new LlamaServerAdapter(httpFactory, logger, cfg, clientName: "LlamaServer.Weaver");
+});
+
 
 // Conditionally register cloud adapters only when requested by LLMSettings.
 // This prevents the Weaver host from failing at runtime when cloud env vars are missing.
