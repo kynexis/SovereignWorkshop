@@ -4,6 +4,7 @@ using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Core.Models.Weaver;
+using SovereignWorkshop.Librarian.Services;
 using SovereignWorkshop.Weaver.Api.Interfaces;
 
 namespace SovereignWorkshop.Weaver.Api.Services
@@ -19,17 +20,17 @@ namespace SovereignWorkshop.Weaver.Api.Services
         private readonly ISummarizer _summarizer;
         private readonly ILibrarianClient _librarianClient;
         private readonly ILogger<BatchProcessor> _logger;
-        private readonly IBackgroundTaskQueue _bgQueue;
+        private readonly ISlotQueueManager _slotQueueManager;
         
         private const int DefaultTokenChunkSize = 25_000;
 
         public BatchProcessor(ISummarizer summarizer, ILibrarianClient librarianClient,
-            ILogger<BatchProcessor> logger, IBackgroundTaskQueue bgQueue)
+            ILogger<BatchProcessor> logger, ISlotQueueManager slotQueueManager)
         {
             _summarizer = summarizer ?? throw new ArgumentNullException(nameof(summarizer));
             _librarianClient = librarianClient ?? throw new ArgumentNullException(nameof(librarianClient));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-            _bgQueue = bgQueue ?? throw new ArgumentNullException(nameof(bgQueue));
+            _slotQueueManager = slotQueueManager ?? throw new ArgumentNullException(nameof(slotQueueManager));
         }
 
         public async Task<OperationStatusDto> StartMigrationAsync(string volumeContent,
@@ -85,7 +86,8 @@ namespace SovereignWorkshop.Weaver.Api.Services
                     try
                     {
                         var chunkIndex = i + 1;
-                        await _bgQueue.EnqueueScopedAsync(async (sp, ctScoped) =>
+                        // Enqueue into slot 1's queue (weaver/decision slot) with Normal priority.
+                        await _slotQueueManager.EnqueueScopedAsync(1, async (sp, ctScoped) =>
                         {
                             try
                             {
@@ -110,7 +112,8 @@ namespace SovereignWorkshop.Weaver.Api.Services
 
                                 try
                                 {
-                                    var resp = await _librarianClient.IntakeAsync(intake, ctScoped).ConfigureAwait(false);
+                                    var resp = await _librarianClient.IntakeAsync(intake, ctScoped)
+                                        .ConfigureAwait(false);
                                     if (!resp.IsSuccessStatusCode)
                                     {
                                         _logger.LogWarning(
@@ -136,9 +139,8 @@ namespace SovereignWorkshop.Weaver.Api.Services
                             catch (Exception exBg)
                             {
                                 _logger.LogError(exBg, "BatchProcessor (BG): unexpected error while processing chunk {Index}", chunkIndex);
-                                try { _bgQueue.ReportError(exBg); } catch { }
                             }
-                        }).ConfigureAwait(false);
+                        }, SlotQueuePriority.Normal).ConfigureAwait(false);
 
                         // We enqueued the work — leave op progress reporting to reflect queued progress.
                         _logger.LogInformation("BatchProcessor: enqueued background summarization for chunk {Index}", i + 1);
