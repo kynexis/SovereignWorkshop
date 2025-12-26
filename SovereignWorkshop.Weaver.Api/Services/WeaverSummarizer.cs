@@ -6,6 +6,7 @@ using SovereignWorkshop.Adapters.Interfaces;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.LLM;
+using SovereignWorkshop.Librarian.Services;
 
 namespace SovereignWorkshop.Weaver.Api.Services;
 
@@ -19,6 +20,7 @@ public class WeaverSummarizer : ISummarizer
 {
     private readonly ITokenCountingClient? _tokenCountingClient;
     private readonly ILLMClient _llmClient;
+    private readonly ISlotQueueManager? _slotQueueManager;
     private readonly ILogger<WeaverSummarizer> _logger;
     private readonly AdapterMappingHelper.AdapterDefaults _adapterDefaults;
     private readonly string? _weaverPromptPath;
@@ -26,12 +28,13 @@ public class WeaverSummarizer : ISummarizer
     private string? _cachedPromptText;
     private string? _cachedGrammarText;
 
-    public WeaverSummarizer(ITokenCountingClient? tokenCountingClient, ILLMClient? llmClient, ILogger<WeaverSummarizer>? logger, IConfiguration? configuration)
+    public WeaverSummarizer(ITokenCountingClient? tokenCountingClient, ILLMClient? llmClient, ISlotQueueManager? slotQueueManager, ILogger<WeaverSummarizer>? logger, IConfiguration? configuration)
     {
         _tokenCountingClient = tokenCountingClient; // optional
         _llmClient = llmClient ?? throw new ArgumentNullException(nameof(llmClient));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         var configuration1 = configuration ?? throw new ArgumentNullException(nameof(configuration));
+        _slotQueueManager = slotQueueManager;
         
         _weaverPromptPath = configuration1.GetValue<string?>("Weaver:PromptPath");
         _weaverGrammarPath = configuration1.GetValue<string?>("Weaver:GrammarPath");
@@ -105,13 +108,21 @@ public class WeaverSummarizer : ISummarizer
         return approxTokens;
     }
 
-    public async Task<(string? summary, int? tokens)> SummarizeBatchAsync(IReadOnlyList<ServerMessage>? batch, string? conversationId, CancellationToken cancellationToken = default)
+    public async Task<(string? summary, int? tokens)> SummarizeBatchAsync(IReadOnlyList<ServerMessage>? batch,
+        string? conversationId, CancellationToken cancellationToken = default)
     {
         if (batch == null || batch.Count == 0) return (null, null);
 
+        // Only include messages that have at least one non-empty text part. Messages composed solely of attachments
+        // or empty text should be ignored for summarization.
+        var meaningfulMessages = batch
+            .Where(m => m.Contents.Any(p => !string.IsNullOrWhiteSpace(p.Text)))
+            .ToList();
+
         var historyText = string.Join(
             Environment.NewLine + Environment.NewLine,
-            batch.Select(m => $"{m.SemanticRole}: {string.Join(" ", m.Contents.Select(p => p.Text).Where(t => !string.IsNullOrWhiteSpace(t)))}")
+            meaningfulMessages.Select(m =>
+                $"{m.SemanticRole}: {string.Join(" ", m.Contents.Select(p => p.Text).Where(t => !string.IsNullOrWhiteSpace(t)))}")
         );
 
         if (string.IsNullOrWhiteSpace(historyText)) return (null, null);
@@ -255,10 +266,33 @@ public class WeaverSummarizer : ISummarizer
 
         try
         {
-            // Call through to the configured ILLMClient. Many adapters will respect ModelSettings.Prompt values.
-            var resp = await _llmClient.GetResponseAsync(llmRequest, cancellationToken).ConfigureAwait(false);
-            var summary = resp.Content;
+            // If a SlotQueueManager is available, enqueue the LLM call into slot 1 and await the result.
+            string? summary = null;
+            if (_slotQueueManager != null)
+            {
+                var tcs = new TaskCompletionSource<LLMResponse?>(TaskCreationOptions.RunContinuationsAsynchronously);
+                await _slotQueueManager.EnqueueScopedAsync(1, async (sp, ctScoped) =>
+                {
+                    try
+                    {
+                        var resp = await _llmClient.GetResponseAsync(llmRequest, ctScoped).ConfigureAwait(false);
+                        tcs.TrySetResult(resp);
+                    }
+                    catch (Exception exInner)
+                    {
+                        tcs.TrySetException(exInner);
+                    }
+                }, SlotQueuePriority.Normal, cancellationToken).ConfigureAwait(false);
 
+                var llmResp = await tcs.Task.ConfigureAwait(false);
+                summary = llmResp?.Content;
+            }
+            else
+            {
+                // No slot manager available - fallback to direct call
+                var resp = await _llmClient.GetResponseAsync(llmRequest, cancellationToken).ConfigureAwait(false);
+                summary = resp.Content;
+            }
             int? tokenCount = null;
             try
             {

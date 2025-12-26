@@ -3,6 +3,7 @@ using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Core.Models.LLM;
+using SovereignWorkshop.Librarian.Services;
 using SovereignWorkshop.Weaver.Api.Interfaces;
 
 namespace SovereignWorkshop.Weaver.Api.Services
@@ -10,14 +11,16 @@ namespace SovereignWorkshop.Weaver.Api.Services
     public class ContextSynthesizer : IContextSynthesizer
     {
         private readonly ILLMClient _clientAdapter;
+        private readonly ISlotQueueManager? _slotQueueManager;
         private readonly ILogger<ContextSynthesizer> _logger;
         private readonly ILibrarianClient? _librarianClient;
         private readonly bool _useExternalLibrarian;
         private readonly int _retrieveTimeoutSeconds;
 
-        public ContextSynthesizer(ILLMClient clientAdapter, ILogger<ContextSynthesizer> logger, IConfiguration configuration, ILibrarianClient? librarianClient = null)
+        public ContextSynthesizer(ILLMClient clientAdapter, ISlotQueueManager? slotQueueManager, ILogger<ContextSynthesizer> logger, IConfiguration configuration, ILibrarianClient? librarianClient = null)
         {
             _clientAdapter = clientAdapter ?? throw new ArgumentNullException(nameof(clientAdapter));
+            _slotQueueManager = slotQueueManager;
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _librarianClient = librarianClient;
             _useExternalLibrarian = configuration.GetValue<bool?>("Librarian:UseExternalLibrarian") ?? true;
@@ -158,8 +161,32 @@ namespace SovereignWorkshop.Weaver.Api.Services
                     }
                 };
 
-                var llmResult = await _clientAdapter.GetResponseAsync(llmRequest, ct).ConfigureAwait(false);
-                var processedContentFallback = llmResult.Content;
+                string? processedContentFallback = null;
+                if (_slotQueueManager != null)
+                {
+                    var tcs = new TaskCompletionSource<LLMResponse?>(TaskCreationOptions
+                        .RunContinuationsAsynchronously);
+                    await _slotQueueManager.EnqueueAsync(0, async (ctScoped) =>
+                    {
+                        try
+                        {
+                            var r = await _clientAdapter.GetResponseAsync(llmRequest, ctScoped).ConfigureAwait(false);
+                            tcs.TrySetResult(r);
+                        }
+                        catch (Exception ie)
+                        {
+                            tcs.TrySetException(ie);
+                        }
+                    }, SlotQueuePriority.High, ct).ConfigureAwait(false);
+
+                    var rr = await tcs.Task.ConfigureAwait(false);
+                    processedContentFallback = rr?.Content;
+                }
+                else
+                {
+                    var llmResult = await _clientAdapter.GetResponseAsync(llmRequest, ct).ConfigureAwait(false);
+                    processedContentFallback = llmResult.Content;
+                }
 
                 if (string.IsNullOrWhiteSpace(processedContentFallback))
                 {

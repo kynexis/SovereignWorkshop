@@ -6,6 +6,7 @@ using SovereignWorkshop.Adapters.Interfaces;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.LLM;
+using SovereignWorkshop.Librarian.Services;
 using SovereignWorkshop.Weaver.Api.Interfaces;
 
 namespace SovereignWorkshop.Weaver.Api.Services;
@@ -17,17 +18,19 @@ public class SessionSummarizer : ISessionSummarizer
 {
     private readonly ITokenCountingClient? _tokenCountingClient;
     private readonly ILLMClient _llmClient;
+    private readonly ISlotQueueManager? _slotQueueManager;
     private readonly ILogger<SessionSummarizer> _logger;
     private readonly AdapterMappingHelper.AdapterDefaults _adapterDefaults;
     private readonly string? _promptPath;
     private string? _cachedPromptText;
 
-    public SessionSummarizer(ITokenCountingClient? tokenCountingClient, ILLMClient? llmClient, ILogger<SessionSummarizer> logger, IConfiguration configuration)
+    public SessionSummarizer(ITokenCountingClient? tokenCountingClient, ILLMClient? llmClient, ISlotQueueManager? slotQueueManager, ILogger<SessionSummarizer> logger, IConfiguration configuration)
     {
         _tokenCountingClient = tokenCountingClient; // optional
         _llmClient = llmClient ?? throw new ArgumentNullException(nameof(llmClient));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         var configuration1 = configuration ?? throw new ArgumentNullException(nameof(configuration));
+        _slotQueueManager = slotQueueManager;
         
         _promptPath = configuration1.GetValue<string?>("SessionSummarizer:PromptPath");
 
@@ -164,8 +167,32 @@ public class SessionSummarizer : ISessionSummarizer
 
         try
         {
-            var resp = await _llmClient.GetResponseAsync(llmRequest, cancellationToken).ConfigureAwait(false);
-            var summary = resp.Content;
+            // Declare summary in outer scope so it's available after the conditional branch
+            string? summary = null;
+            if (_slotQueueManager != null)
+            {
+                var tcs = new TaskCompletionSource<LLMResponse?>(TaskCreationOptions.RunContinuationsAsynchronously);
+                await _slotQueueManager.EnqueueScopedAsync(1, async (sp, ctScoped) =>
+                {
+                    try
+                    {
+                        var resp = await _llmClient.GetResponseAsync(llmRequest, ctScoped).ConfigureAwait(false);
+                        tcs.TrySetResult(resp);
+                    }
+                    catch (Exception iex)
+                    {
+                        tcs.TrySetException(iex);
+                    }
+                }, SlotQueuePriority.Normal, cancellationToken).ConfigureAwait(false);
+
+                var llmResp = await tcs.Task.ConfigureAwait(false);
+                summary = llmResp?.Content;
+            }
+            else
+            {
+                var resp = await _llmClient.GetResponseAsync(llmRequest, cancellationToken).ConfigureAwait(false);
+                summary = resp.Content;
+            }
 
             int? tokenCount = null;
             try
