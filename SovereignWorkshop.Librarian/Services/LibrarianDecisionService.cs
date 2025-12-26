@@ -346,7 +346,7 @@ namespace SovereignWorkshop.Librarian.Services
                         TopK = 25,
                         Grammar = _cachedGrammarText,
                         Thinking = true,
-                        SlotId = 0,
+                        SlotId = 1,
                         // Ask the model to stop after END_DECISION marker to avoid long trailing filler
                         Stop = new[] { "END_DECISION" },
                         // Explicitly request no prompt caching by default.
