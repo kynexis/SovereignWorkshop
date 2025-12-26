@@ -8,6 +8,7 @@ using SovereignWorkshop.Adapters.Interfaces;
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Configuration;
 using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Librarian.Services;
 using SovereignWorkshop.Utils.Http;
 using SovereignWorkshop.Weaver.Api.Interfaces;
 using SovereignWorkshop.Weaver.Api.Services;
@@ -86,7 +87,36 @@ else
     });
 }
 
-// OpenAiEmbeddingGenerator (only register if needed by your flow; keep harmless registration)
+// register IEmbeddingProvider to point to the concrete adapter chosen by LLMSettings.
+// This is required because OpenAiEmbeddingGenerator depends on IEmbeddingProvider.
+builder.Services.AddScoped<IEmbeddingProvider>(sp =>
+{
+    var cfg = sp.GetRequiredService<IConfiguration>();
+    var settings = cfg.GetSection("LLMSettings").Get<LlmSettings>() ?? new LlmSettings();
+
+    if (settings.UseLocalLlm)
+    {
+        // When using a local LlamaServer, prefer the direct LlamaServerEmbeddingProvider (no Semantic Kernel).
+        return sp.GetRequiredService<LlamaServerEmbeddingProvider>();
+    }
+
+    if (settings.UseVertexAi)
+    {
+        return sp.GetRequiredService<VertexClientAdapter>();
+    }
+
+    if (settings.UseGemini)
+    {
+        return sp.GetRequiredService<GeminiClientAdapter>();
+    }
+
+    // If nothing configured, prefer a failing explicit message rather than returning OpenAiEmbeddingGenerator
+    // which would create a dependency loop.
+    throw new InvalidOperationException(
+        "No embedding provider configured for IEmbeddingProvider. Set UseVertexAI/UseGemini/UseLocalLLM in LLMSettings.");
+});
+
+// Register concrete generator after provider to avoid startup validation failures.
 builder.Services.AddScoped<OpenAiEmbeddingGenerator>();
 
 // Register ITokenCountingClient for Weaver host to use for token counting.
