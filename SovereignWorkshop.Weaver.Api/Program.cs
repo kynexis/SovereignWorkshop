@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.VisualBasic.CompilerServices;
 using SovereignWorkshop.Adapters;
+using SovereignWorkshop.Adapters.Helpers;
 using SovereignWorkshop.Adapters.Interfaces;
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Configuration;
@@ -89,7 +90,7 @@ else
 builder.Services.AddScoped<OpenAiEmbeddingGenerator>();
 
 // Register ITokenCountingClient for Weaver host to use for token counting.
-builder.Services.AddScoped<ITokenCountingClient>();
+builder.Services.AddSingleton<ITokenCountingClient, TokenCountingClient>();
 
 // Register other Weaver services that do not require cloud creds
 builder.Services.AddScoped<ISummarizer, WeaverSummarizer>();
