@@ -11,6 +11,7 @@ using Moq;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.Librarian;
+using SovereignWorkshop.Librarian.Services;
 using SovereignWorkshop.Tests.Helpers;
 using SovereignWorkshop.Weaver.Api.Services;
 using Xunit;
@@ -128,16 +129,28 @@ namespace SovereignWorkshop.Tests.Weaver
             });
 
             var loggerMock = new Mock<ILogger<BatchProcessor>>();
-            var bgQueueMock = new Mock<IBackgroundTaskQueue>();
+            var slotQueueMock = new Mock<ISlotQueueManager>();
             // EnqueueScopedAsync will be awaited by the BatchProcessor; set up a simple successful completion.
-            bgQueueMock.Setup(q => q.EnqueueScopedAsync(It.IsAny<Func<IServiceProvider, CancellationToken, Task>>()))
-                .Returns<Func<IServiceProvider, CancellationToken, Task>>(work => Task.CompletedTask);
-            var processor = new BatchProcessor(summarizerMock.Object, librarianMock.Object, loggerMock.Object,
-                bgQueueMock.Object);
+            slotQueueMock.Setup(q => q.EnqueueScopedAsync(
+                    It.IsAny<int>(),
+                    It.IsAny<Func<IServiceProvider, CancellationToken, Task>>(),
+                    It.IsAny<SlotQueuePriority>(),
+                    It.IsAny<CancellationToken>()))
+                .Returns<int, Func<IServiceProvider, CancellationToken, Task>, SlotQueuePriority,
+                    CancellationToken>(async (slot, work, pri, ct) =>
+                {
+                    // Execute the queued scoped work inline for the unit test so summarizer / librarian are invoked.
+                    // The work delegate in BatchProcessor does not use the IServiceProvider parameter (it captures dependencies),
+                    // so it's safe to pass null here.
+                    await work(null!, ct).ConfigureAwait(false);
+                });
 
+            var processor = new BatchProcessor(summarizerMock.Object, librarianMock.Object, loggerMock.Object,
+                slotQueueMock.Object);
 
             // Act
-            var result = await processor.StartMigrationAsync(SmallVolume, collectionNameHint: "test-collection", ct: CancellationToken.None);
+            var result = await processor.StartMigrationAsync(SmallVolume, collectionNameHint: "test-collection",
+                ct: CancellationToken.None);
 
             // Assert
             Assert.NotNull(result);
@@ -165,14 +178,20 @@ namespace SovereignWorkshop.Tests.Weaver
             });
 
             var loggerMock = new Mock<ILogger<BatchProcessor>>();
-            var bgQueueMock = new Mock<IBackgroundTaskQueue>();
-            bgQueueMock.Setup(q => q.EnqueueScopedAsync(It.IsAny<Func<IServiceProvider, CancellationToken, Task>>()))
-                .Returns<Func<IServiceProvider, CancellationToken, Task>>(work => Task.CompletedTask);
+            var slotQueueMock = new Mock<ISlotQueueManager>();
+            slotQueueMock.Setup(q => q.EnqueueScopedAsync(
+                    It.IsAny<int>(),
+                    It.IsAny<Func<IServiceProvider, CancellationToken, Task>>(),
+                    It.IsAny<SlotQueuePriority>(),
+                    It.IsAny<CancellationToken>()))
+                .Returns<int, Func<IServiceProvider, CancellationToken, Task>, SlotQueuePriority,
+                    CancellationToken>(async (slot, work, pri, ct) => { await work(null!, ct).ConfigureAwait(false); });
             var processor = new BatchProcessor(summarizerMock.Object, librarianMock.Object, loggerMock.Object,
-                bgQueueMock.Object);
+                slotQueueMock.Object);
 
             // Act
-            var result = await processor.StartMigrationAsync(SmallVolume, collectionNameHint: null, ct: CancellationToken.None);
+            var result =
+                await processor.StartMigrationAsync(SmallVolume, collectionNameHint: null, ct: CancellationToken.None);
 
             // Assert
             Assert.NotNull(result);
