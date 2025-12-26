@@ -12,6 +12,7 @@ using SovereignWorkshop.Adapters.Interfaces;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.LLM;
+using SovereignWorkshop.Librarian.Services;
 using SovereignWorkshop.Weaver.Api.Services;
 using Xunit;
 
@@ -22,6 +23,7 @@ namespace SovereignWorkshop.Tests.Chat
         private readonly Mock<ITokenCountingClient> _mockTokenCountingClient;
         private readonly Mock<ILLMClient> _mockLlmClient;
         private readonly Mock<ILogger<WeaverSummarizer>> _mockLogger;
+        private readonly Mock<ISlotQueueManager> _slotQueueMock;
         private readonly IConfiguration _defaultConfiguration;
         private readonly WeaverSummarizer _defaultSummarizer;
         private readonly string _tempFilePath;
@@ -32,6 +34,15 @@ namespace SovereignWorkshop.Tests.Chat
             _mockTokenCountingClient = new Mock<ITokenCountingClient>();
             _mockLlmClient = new Mock<ILLMClient>();
             _mockLogger = new Mock<ILogger<WeaverSummarizer>>();
+            _slotQueueMock = new Mock<ISlotQueueManager>();
+
+            // Execute queued scoped work inline so tests exercise summarizer path synchronously.
+            _slotQueueMock
+                .Setup(q => q.EnqueueScopedAsync(It.IsAny<int>(),
+                    It.IsAny<Func<IServiceProvider, CancellationToken, Task>>(), It.IsAny<SlotQueuePriority>(),
+                    It.IsAny<CancellationToken>()))
+                .Returns<int, Func<IServiceProvider, CancellationToken, Task>, SlotQueuePriority,
+                    CancellationToken>(async (slot, work, pri, ct) => { await work(null!, ct).ConfigureAwait(false); });
             
             var inMemorySettings = new Dictionary<string, string?>
             {
@@ -49,6 +60,7 @@ namespace SovereignWorkshop.Tests.Chat
             _defaultSummarizer = new WeaverSummarizer(
                 _mockTokenCountingClient.Object,
                 _mockLlmClient.Object,
+                _slotQueueMock.Object,
                 _mockLogger.Object,
                 _defaultConfiguration);
 
@@ -79,7 +91,8 @@ namespace SovereignWorkshop.Tests.Chat
                 .Build();
             return new WeaverSummarizer(
                 _mockTokenCountingClient.Object,
-                _mockLlmClient.Object,
+                _mockLlmClient.Object, 
+                _slotQueueMock.Object,
                 _mockLogger.Object,
                 config);
         }
@@ -91,7 +104,8 @@ namespace SovereignWorkshop.Tests.Chat
         {
             Assert.Throws<ArgumentNullException>(() => new WeaverSummarizer(
                 _mockTokenCountingClient.Object,
-                null,
+                null, 
+                _slotQueueMock.Object,
                 _mockLogger.Object,
                 _defaultConfiguration));
         }
@@ -101,7 +115,8 @@ namespace SovereignWorkshop.Tests.Chat
         {
             Assert.Throws<ArgumentNullException>(() => new WeaverSummarizer(
                 _mockTokenCountingClient.Object,
-                _mockLlmClient.Object,
+                _mockLlmClient.Object, 
+                _slotQueueMock.Object,
                 null,
                 _defaultConfiguration));
         }
@@ -112,6 +127,7 @@ namespace SovereignWorkshop.Tests.Chat
             Assert.Throws<ArgumentNullException>(() => new WeaverSummarizer(
                 _mockTokenCountingClient.Object,
                 _mockLlmClient.Object,
+                _slotQueueMock.Object,
                 _mockLogger.Object,
                 null));
         }

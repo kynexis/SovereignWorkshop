@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.LLM;
+using SovereignWorkshop.Librarian.Services;
 using SovereignWorkshop.Tests.Helpers;
 using SovereignWorkshop.Weaver.Api.Services;
 using Xunit;
@@ -33,7 +34,19 @@ namespace SovereignWorkshop.Tests.Weaver
             var librarianMock = SharedMocks.CreateLibrarianClientMock();
             var cfg = SharedMocks.CreateConfiguration();
             var logger = new NullLogger<ContextSynthesizer>();
-            var synthesizer = new ContextSynthesizer(llmMock.Object, logger, cfg, librarianMock.Object);
+            var slotQueueManager = new Mock<ISlotQueueManager>();
+
+            // Ensure enqueued work runs inline in the test so the synthesizer's TCS is completed.
+            slotQueueManager
+                .Setup(q => q.EnqueueAsync(It.IsAny<int>(), It.IsAny<Func<CancellationToken, Task>>(),
+                    It.IsAny<SlotQueuePriority>(), It.IsAny<CancellationToken>()))
+                .Returns<int, Func<CancellationToken, Task>, SlotQueuePriority, CancellationToken>(async (slot, work,
+                    pri, ct) =>
+                {
+                    await work(ct).ConfigureAwait(false);
+                });
+            
+            var synthesizer = new ContextSynthesizer(llmMock.Object, slotQueueManager.Object, logger, cfg, librarianMock.Object);
 
             // Act
             var result = await synthesizer.ProcessAndInjectContextAsync(
