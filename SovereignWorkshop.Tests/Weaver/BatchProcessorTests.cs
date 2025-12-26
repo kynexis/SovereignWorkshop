@@ -120,8 +120,7 @@ namespace SovereignWorkshop.Tests.Weaver
             summarizerMock
                 .Setup(s => s.SummarizeBatchAsync(It.IsAny<IReadOnlyList<ServerMessage>>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(summaryResult);
-
-            var llmClientMock = SharedMocks.CreateLlmClientMock();
+            
             var librarianMock = SharedMocks.CreateLibrarianClientMock(mock =>
             {
                 mock.Setup(l => l.IntakeAsync(It.IsAny<IntakeRequest>(), It.IsAny<CancellationToken>()))
