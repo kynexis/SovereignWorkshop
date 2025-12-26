@@ -140,7 +140,7 @@ namespace SovereignWorkshop.Weaver.Api.Services
                             {
                                 _logger.LogError(exBg, "BatchProcessor (BG): unexpected error while processing chunk {Index}", chunkIndex);
                             }
-                        }, SlotQueuePriority.Normal).ConfigureAwait(false);
+                        }, SlotQueuePriority.Normal, ct).ConfigureAwait(false);
 
                         // We enqueued the work — leave op progress reporting to reflect queued progress.
                         _logger.LogInformation("BatchProcessor: enqueued background summarization for chunk {Index}", i + 1);
