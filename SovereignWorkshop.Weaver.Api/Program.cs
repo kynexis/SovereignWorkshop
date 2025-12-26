@@ -23,6 +23,9 @@ builder.Services.AddControllers();
 // If you keep them in separate library, reference the library and register here just like in your original Program.cs
 builder.Services.AddScoped<IBackgroundTaskQueue, BackgroundTaskQueue>();
 
+// Register SlotQueueManager for per-slot prioritized queues (singleton)
+builder.Services.AddSingleton<ISlotQueueManager, SlotQueueManager>();
+
 // Bind LLM settings once so we can conditionally register adapters based on configuration
 var llmSettings = builder.Configuration.GetSection("LLMSettings").Get<LlmSettings>() ?? new LlmSettings();
 builder.Services.AddSingleton(llmSettings);

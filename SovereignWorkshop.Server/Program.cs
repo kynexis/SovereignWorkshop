@@ -106,6 +106,10 @@ builder.Services.AddScoped<IAttachmentStore, EfAttachmentStore>();
 builder.Services.AddScoped<ISessionRepository, EfSessionRepository>();
 
 builder.Services.AddSingleton<IBackgroundTaskQueue>(sp => new BackgroundTaskQueue(sp));
+
+// Register SlotQueueManager for per-slot prioritized queues (singleton)
+builder.Services.AddSingleton<ISlotQueueManager, SlotQueueManager>();
+
 builder.Services.AddSingleton<IDiagnosticsService, DiagnosticsService>();
 builder.Services.AddHostedService<SessionPersistenceWorker>();
 
