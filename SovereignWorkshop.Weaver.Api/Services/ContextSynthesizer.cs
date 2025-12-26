@@ -1,5 +1,3 @@
-// Language: csharp
-
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
@@ -22,7 +20,7 @@ namespace SovereignWorkshop.Weaver.Api.Services
             _clientAdapter = clientAdapter ?? throw new ArgumentNullException(nameof(clientAdapter));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _librarianClient = librarianClient;
-            _useExternalLibrarian = configuration?.GetValue<bool?>("Librarian:UseExternalLibrarian") ?? false;
+            _useExternalLibrarian = configuration.GetValue<bool?>("Librarian:UseExternalLibrarian") ?? true;
             _retrieveTimeoutSeconds = configuration?.GetValue<int?>("Librarian:RetrieveTimeoutSeconds") ?? 8;
         }
 
@@ -47,7 +45,7 @@ namespace SovereignWorkshop.Weaver.Api.Services
 
                         var rr = new RetrieveRequest
                         {
-                            Query = userQuery ?? string.Empty,
+                            Query = userQuery,
                             TopK = modelSettings?.ContextSynthesis is null ? 5 : (modelSettings.ContextSynthesis?.MaxOutputTokens is { } mt ? Math.Min(10, Math.Max(1, mt / 100)) : 5),
                             MinRelevanceScore = minRelevance,
                             CollectionNames = prioritizedCollectionNames // Use the prioritized list
@@ -84,9 +82,9 @@ namespace SovereignWorkshop.Weaver.Api.Services
             {
                 foreach (var m in currentConversation.Reverse().Take(8))
                 {
-                    if (string.IsNullOrWhiteSpace(m?.SemanticRole)) continue;
+                    if (string.IsNullOrWhiteSpace(m.SemanticRole)) continue;
                     if (string.Equals(m.SemanticRole, "system", StringComparison.OrdinalIgnoreCase)) continue;
-                    var join = string.Join(" ", m.Contents?.Select(p => p.Text ?? string.Empty) ?? Enumerable.Empty<string>()).Trim();
+                    var join = string.Join(" ", m.Contents.Select(p => p.Text ?? string.Empty)).Trim();
                     if (!string.IsNullOrWhiteSpace(join))
                         recentTexts.Add(join);
                 }
@@ -127,7 +125,7 @@ namespace SovereignWorkshop.Weaver.Api.Services
                 // Fallback function: call the ILLMClient for synthesis
                 var userPayloadFallback = $"Context: {string.Join("\n---\n", normalized)}";
 
-                if (attachmentDescriptions != null && attachmentDescriptions.Any())
+                if (attachmentDescriptions.Any())
                 {
                     userPayloadFallback += $"\n--- Attachments ---\n{string.Join("\n---\n", attachmentDescriptions)}";
                 }
@@ -148,13 +146,20 @@ namespace SovereignWorkshop.Weaver.Api.Services
                         Prompt = new PromptSettings
                         {
                             Temperature = synthTemperature,
-                            MaxTokens = synthMaxTokens
+                            TopP = 0.95f,
+                            MaxTokens = synthMaxTokens,
+                            TopK = 40,
+                            FrequencyPenalty = 1.1f,
+                            Stream = false,
+                            CachePrompt = false,
+                            Thinking = true,
+                            SlotId = 0
                         }
                     }
                 };
 
                 var llmResult = await _clientAdapter.GetResponseAsync(llmRequest, ct).ConfigureAwait(false);
-                var processedContentFallback = llmResult?.Content ?? string.Empty;
+                var processedContentFallback = llmResult.Content;
 
                 if (string.IsNullOrWhiteSpace(processedContentFallback))
                 {
