@@ -128,7 +128,13 @@ namespace SovereignWorkshop.Tests.Weaver
             });
 
             var loggerMock = new Mock<ILogger<BatchProcessor>>();
-            var processor = new BatchProcessor(summarizerMock.Object, librarianMock.Object, loggerMock.Object);
+            var bgQueueMock = new Mock<IBackgroundTaskQueue>();
+            // EnqueueScopedAsync will be awaited by the BatchProcessor; set up a simple successful completion.
+            bgQueueMock.Setup(q => q.EnqueueScopedAsync(It.IsAny<Func<IServiceProvider, CancellationToken, Task>>()))
+                .Returns<Func<IServiceProvider, CancellationToken, Task>>(work => Task.CompletedTask);
+            var processor = new BatchProcessor(summarizerMock.Object, librarianMock.Object, loggerMock.Object,
+                bgQueueMock.Object);
+
 
             // Act
             var result = await processor.StartMigrationAsync(SmallVolume, collectionNameHint: "test-collection", ct: CancellationToken.None);
@@ -157,9 +163,13 @@ namespace SovereignWorkshop.Tests.Weaver
                 mock.Setup(l => l.IntakeAsync(It.IsAny<IntakeRequest>(), It.IsAny<CancellationToken>()))
                     .Throws(new InvalidOperationException("Intake should not be called when summarizer returns empty."));
             });
-            
+
             var loggerMock = new Mock<ILogger<BatchProcessor>>();
-            var processor = new BatchProcessor(summarizerMock.Object, librarianMock.Object, loggerMock.Object);
+            var bgQueueMock = new Mock<IBackgroundTaskQueue>();
+            bgQueueMock.Setup(q => q.EnqueueScopedAsync(It.IsAny<Func<IServiceProvider, CancellationToken, Task>>()))
+                .Returns<Func<IServiceProvider, CancellationToken, Task>>(work => Task.CompletedTask);
+            var processor = new BatchProcessor(summarizerMock.Object, librarianMock.Object, loggerMock.Object,
+                bgQueueMock.Object);
 
             // Act
             var result = await processor.StartMigrationAsync(SmallVolume, collectionNameHint: null, ct: CancellationToken.None);
