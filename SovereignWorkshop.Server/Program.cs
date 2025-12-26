@@ -398,14 +398,31 @@ builder.Services.AddScoped<MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>
     return sp.GetRequiredService<OpenAiEmbeddingGenerator>();
 });
 
-// Token counting, codex, attachments, MCP service, policies, memory
+
+// Register ITokenCountingClient so it maps to the concrete adapter chosen by LLMSettings.
+// If using a local LLM (LlamaServer), we prefer using the ILLMClient's CountTokensForMessagesAsync instead of adapter-specific counting.
 builder.Services.AddScoped<ITokenCountingClient>(sp =>
 {
     var cfg = sp.GetRequiredService<IConfiguration>();
     var settings = cfg.GetSection("LLMSettings").Get<LlmSettings>() ?? new LlmSettings();
-    return settings.UseVertexAi
-        ? sp.GetRequiredService<VertexClientAdapter>()
-        : sp.GetRequiredService<GeminiClientAdapter>();
+
+    if (settings.UseLocalLlm)
+    {
+        // Local LLM: LlamaServerAdapter can provide vendor-specific counts or you can rely on ILLMClient responses.
+        // If your LlamaServerAdapter doesn't implement ITokenCountingClient, return a simple helper that delegates to ILLMClient.
+        var llm = sp.GetRequiredService<ILLMClient>();
+        if (llm is ITokenCountingClient llmAsTokenCounter) return llmAsTokenCounter;
+
+        // Fallback: return a TokenCountingClient helper (stateless, uses reflection fallback).
+        return sp.GetRequiredService<TokenCountingClient>();
+    }
+
+    // For cloud providers prefer their adapters which implement ITokenCountingClient
+    if (settings.UseVertexAi) return sp.GetRequiredService<VertexClientAdapter>();
+    if (settings.UseGemini) return sp.GetRequiredService<GeminiClientAdapter>();
+
+    // Default fallback: TokenCountingClient approximation
+    return sp.GetRequiredService<TokenCountingClient>();
 });
 
 // Register a local adapter implementation as IContextWeaver that delegates to the remote Weaver API.
