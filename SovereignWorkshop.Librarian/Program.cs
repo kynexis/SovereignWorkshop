@@ -134,6 +134,9 @@ builder.Services.AddHostedService<CollectionCacheWarmup>();
 builder.Services.AddSingleton<IBackgroundTaskQueue>(sp => new BackgroundTaskQueue(sp));
 builder.Services.AddHostedService<BackgroundTaskQueueWorker>();
 
+// Register SlotQueueManager for per-slot prioritized queues (singleton)
+builder.Services.AddSingleton<ISlotQueueManager, SlotQueueManager>(); // <-- LlamaServer slot queue manager
+
 // NEW: register the one-shot recovery hosted service (run in background after host starts)
 builder.Services.AddHostedService<RecoveryHostedService>();
 
