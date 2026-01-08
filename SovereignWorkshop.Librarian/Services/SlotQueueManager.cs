@@ -115,32 +115,47 @@ namespace SovereignWorkshop.Librarian.Services
                     {
                         // got high-priority work
                     }
+                    else if (normalReader.TryRead(out work))
+                    {
+                        // got normal-priority work
+                    }
                     else
                     {
-                        // Await either a high item or a normal item, favoring high if it becomes available first.
-                        var readHigh = highReader.WaitToReadAsync(token);
-                        var readNormal = normalReader.WaitToReadAsync(token);
-                        var winner = await Task.WhenAny(readHigh.AsTask(), readNormal.AsTask()).ConfigureAwait(false);
+                        // Wait for either channel to have data. Capture tasks once so comparisons work reliably.
+                        var highAvailableTask = highReader.WaitToReadAsync(token).AsTask();
+                        var normalAvailableTask = normalReader.WaitToReadAsync(token).AsTask();
 
-                        if (winner == readHigh.AsTask())
+                        var winner = await Task.WhenAny(highAvailableTask, normalAvailableTask).ConfigureAwait(false);
+
+                        if (winner == highAvailableTask)
                         {
+                            // high became available first (or already available) - try to read it
                             if (highReader.TryRead(out work))
                             {
-                                // take high
+                                _logger.LogDebug("SlotQueueManager: slot {SlotId} dequeued HIGH work.", slotId);
                             }
                         }
                         else
                         {
+                            // normal became available first - try to read it
                             if (normalReader.TryRead(out work))
                             {
-                                // take normal
+                                _logger.LogDebug("SlotQueueManager: slot {SlotId} dequeued NORMAL work.", slotId);
+                            }
+                            else
+                            {
+                                // As a final attempt, check high again (favor high if it was inserted between Wait and TryRead)
+                                if (highReader.TryRead(out work))
+                                {
+                                    _logger.LogDebug("SlotQueueManager: slot {SlotId} dequeued HIGH work (after normal check).", slotId);
+                                }
                             }
                         }
                     }
 
                     if (work == null)
                     {
-                        // No work observed (likely cancellation) - loop will check token and continue/exit
+                        // No work observed (likely cancellation or spurious), pause briefly and continue
                         await Task.Delay(50, token).ConfigureAwait(false);
                         continue;
                     }
@@ -149,7 +164,9 @@ namespace SovereignWorkshop.Librarian.Services
                     {
                         // Execute the work with a linked cancellation token so it respects slot shutdown.
                         using var linked = CancellationTokenSource.CreateLinkedTokenSource(token);
+                        _logger.LogDebug("SlotQueueManager: slot {SlotId} executing work.", slotId);
                         await work(linked.Token).ConfigureAwait(false);
+                        _logger.LogDebug("SlotQueueManager: slot {SlotId} completed work.", slotId);
                     }
                     catch (OperationCanceledException) when (token.IsCancellationRequested)
                     {
