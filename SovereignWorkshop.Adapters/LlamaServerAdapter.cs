@@ -203,11 +203,11 @@ namespace SovereignWorkshop.Adapters
 
             try
             {
-                _logger.LogDebug("LlamaServerAdapter: POST /v1/chat/completions keys={Keys}",
-                    string.Join(",", pruned.Keys));
+                string endpoint = "/v1/chat/completions";
+                _logger.LogDebug("LlamaServerAdapter: about to POST to endpoint={Endpoint} base={Base} keys={Keys}",
+                    endpoint, Client.BaseAddress, string.Join(",", pruned.Keys));
                 var start = DateTime.UtcNow;
                 // Use the chat completions endpoint and messages array always (chat-style)
-                string endpoint = "/v1/chat/completions";
                 using var req = new HttpRequestMessage(HttpMethod.Post, endpoint)
                 {
                     Content = JsonContent.Create(pruned,
@@ -215,12 +215,13 @@ namespace SovereignWorkshop.Adapters
                 };
                 var resp = await Client.SendAsync(req, cancellationToken).ConfigureAwait(false);
                 var duration = DateTime.UtcNow - start;
-                _logger.LogDebug("LlamaServerAdapter: request took {Ms} ms", (int)duration.TotalMilliseconds);
+                _logger.LogDebug("LlamaServerAdapter: request took {Ms} ms (status={Status})", (int)duration.TotalMilliseconds, resp.StatusCode);
 
                 if (!resp.IsSuccessStatusCode)
                 {
                     _logger.LogWarning("LlamaServerAdapter: non-success {Status} from server", resp.StatusCode);
                     var rawErr = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                    _logger.LogDebug("LlamaServerAdapter: non-success body preview: {Preview}", rawErr?.Length > 500 ? rawErr.Substring(0, 500) + "..." : rawErr);
                     return new LLMResponse { Content = string.Empty };
                 }
 

@@ -271,20 +271,34 @@ public class WeaverSummarizer : ISummarizer
             if (_slotQueueManager != null)
             {
                 var tcs = new TaskCompletionSource<LLMResponse?>(TaskCreationOptions.RunContinuationsAsynchronously);
+                _logger.LogDebug("WeaverSummarizer: enqueuing LLM request to slot {Slot} (seed={Seed})", 1, promptSettings.Seed);
                 await _slotQueueManager.EnqueueScopedAsync(1, async (sp, ctScoped) =>
                 {
                     try
                     {
+                        _logger.LogDebug("WeaverSummarizer: slot worker invoked for seed={Seed}", promptSettings.Seed);
                         var resp = await _llmClient.GetResponseAsync(llmRequest, ctScoped).ConfigureAwait(false);
                         tcs.TrySetResult(resp);
                     }
                     catch (Exception exInner)
                     {
+                        _logger.LogError(exInner, "WeaverSummarizer: exception from _llmClient.GetResponseAsync in slot worker");
                         tcs.TrySetException(exInner);
                     }
                 }, SlotQueuePriority.Normal, cancellationToken).ConfigureAwait(false);
 
-                var llmResp = await tcs.Task.ConfigureAwait(false);
+                LLMResponse? llmResp = null;
+                try
+                {
+                    llmResp = await tcs.Task.ConfigureAwait(false);
+                    _logger.LogDebug("WeaverSummarizer: received LLM response (len={Len})", llmResp?.Content?.Length ?? 0);
+                }
+                catch (Exception exTcs)
+                {
+                    _logger.LogError(exTcs, "WeaverSummarizer: tcs.Task faulted after slot execution");
+                    throw;
+                }
+
                 summary = llmResp?.Content;
             }
             else
