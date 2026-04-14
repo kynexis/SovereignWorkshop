@@ -204,8 +204,10 @@ namespace SovereignWorkshop.Adapters
             try
             {
                 string endpoint = "/v1/chat/completions";
+                // Capture the IHttpClientFactory-created client once to avoid multiple CreateClient calls during logging / sending.
+                var client = Client;
                 _logger.LogDebug("LlamaServerAdapter: about to POST to endpoint={Endpoint} base={Base} keys={Keys}",
-                    endpoint, Client.BaseAddress, string.Join(",", pruned.Keys));
+                    endpoint, client.BaseAddress, string.Join(",", pruned.Keys));
                 var start = DateTime.UtcNow;
                 // Use the chat completions endpoint and messages array always (chat-style)
                 using var req = new HttpRequestMessage(HttpMethod.Post, endpoint)
@@ -213,10 +215,10 @@ namespace SovereignWorkshop.Adapters
                     Content = JsonContent.Create(pruned,
                         options: new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase })
                 };
-                var resp = await Client.SendAsync(req, cancellationToken).ConfigureAwait(false);
+                var resp = await client.SendAsync(req, cancellationToken).ConfigureAwait(false);
                 var duration = DateTime.UtcNow - start;
                 _logger.LogDebug("LlamaServerAdapter: request took {Ms} ms (status={Status})", (int)duration.TotalMilliseconds, resp.StatusCode);
-
+                
                 if (!resp.IsSuccessStatusCode)
                 {
                     _logger.LogWarning("LlamaServerAdapter: non-success {Status} from server", resp.StatusCode);
@@ -501,7 +503,7 @@ namespace SovereignWorkshop.Adapters
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "LlamaServerAdapter: request failed");
+                _logger.LogError(ex, "LlamaServerAdapter: Exception while sending request to llama-server (will rethrow). BaseAddress={Base}", Client.BaseAddress);
                 throw;
             }
         }
