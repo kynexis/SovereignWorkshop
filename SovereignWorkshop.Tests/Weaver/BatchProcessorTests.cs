@@ -8,6 +8,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Moq;
+using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.Librarian;
@@ -138,11 +139,14 @@ namespace SovereignWorkshop.Tests.Weaver
                 .Returns<int, Func<IServiceProvider, CancellationToken, Task>, SlotQueuePriority,
                     CancellationToken>(async (slot, work, pri, ct) =>
                 {
-                    // Execute the queued scoped work inline for the unit test so summarizer / librarian are invoked.
-                    // The work delegate in BatchProcessor does not use the IServiceProvider parameter (it captures dependencies),
-                    // so it's safe to pass null here.
-                    await work(null!, ct).ConfigureAwait(false);
+                    // Create a fake IServiceProvider that returns the mocks when GetRequiredService<T>() is called.
+                    var spMock = new Mock<IServiceProvider>();
+                    spMock.Setup(sp => sp.GetService(typeof(ISummarizer))).Returns(summarizerMock.Object);
+                    spMock.Setup(sp => sp.GetService(typeof(ILibrarianClient))).Returns(librarianMock.Object);
+                    // Some code paths may call GetRequiredService<T>() extension; provide required behavior via GetService above.
+                    await work(spMock.Object, ct).ConfigureAwait(false);
                 });
+
 
             var processor = new BatchProcessor(summarizerMock.Object, librarianMock.Object, loggerMock.Object,
                 slotQueueMock.Object);
@@ -184,7 +188,16 @@ namespace SovereignWorkshop.Tests.Weaver
                     It.IsAny<SlotQueuePriority>(),
                     It.IsAny<CancellationToken>()))
                 .Returns<int, Func<IServiceProvider, CancellationToken, Task>, SlotQueuePriority,
-                    CancellationToken>(async (slot, work, pri, ct) => { await work(null!, ct).ConfigureAwait(false); });
+                    CancellationToken>(async (slot, work, pri, ct) =>
+                {
+                    // Provide a fake IServiceProvider so the queued delegate can resolve scoped services.
+                    var spMock = new Mock<IServiceProvider>();
+                    spMock.Setup(sp => sp.GetService(typeof(ISummarizer))).Returns(summarizerMock.Object);
+                    spMock.Setup(sp => sp.GetService(typeof(ILibrarianClient))).Returns(librarianMock.Object);
+                    // Execute the queued work with the fake provider
+                    await work(spMock.Object, ct).ConfigureAwait(false);
+                });
+
             var processor = new BatchProcessor(summarizerMock.Object, librarianMock.Object, loggerMock.Object,
                 slotQueueMock.Object);
 
