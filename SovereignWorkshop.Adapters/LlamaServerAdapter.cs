@@ -393,17 +393,27 @@ namespace SovereignWorkshop.Adapters
                         if (firstChoice.TryGetProperty("message", out var message) &&
                             message.ValueKind == JsonValueKind.Object)
                         {
+                            string? extracted = null;
+        
+                            // Try standard content field first
                             if (message.TryGetProperty("content", out var contentElem))
                             {
-                                var extracted = ExtractContentFromJsonElement(contentElem);
-                                if (!string.IsNullOrWhiteSpace(extracted))
-                                    return new LLMResponse
-                                    {
-                                        Content = extracted,
-                                        Metadata = meta.Where(kv => kv.Value != null)
-                                            .ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty)
-                                    };
+                                extracted = ExtractContentFromJsonElement(contentElem);
                             }
+
+                            // FALLBACK: If content was empty or missing, grab the thought-stream block!
+                            if (string.IsNullOrWhiteSpace(extracted) && message.TryGetProperty("reasoning_content", out var reasoningElem))
+                            {
+                                extracted = ExtractContentFromJsonElement(reasoningElem);
+                            }
+
+                            if (!string.IsNullOrWhiteSpace(extracted))
+                                return new LLMResponse
+                                {
+                                    Content = extracted,
+                                    Metadata = meta.Where(kv => kv.Value != null)
+                                        .ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty)
+                                };
                         }
 
                         // choices[0].delta.content (streaming partial)
@@ -615,6 +625,11 @@ namespace SovereignWorkshop.Adapters
                                 if (delta.TryGetProperty("content", out var dcontent) && dcontent.ValueKind == JsonValueKind.String)
                                 {
                                     deltaText = dcontent.GetString();
+                                }
+                                // FALLBACK: Grab streaming thought tokens so the chat UI stays alive!
+                                else if (delta.TryGetProperty("reasoning_content", out var dread) && dread.ValueKind == JsonValueKind.String)
+                                {
+                                    deltaText = dread.GetString();
                                 }
                                 else if (delta.TryGetProperty("message", out var m) && m.ValueKind == JsonValueKind.Object &&
                                          m.TryGetProperty("content", out var mcont) && mcont.ValueKind == JsonValueKind.String)
