@@ -8,5 +8,5 @@ namespace SovereignWorkshop.Core.Interfaces;
 public interface ISummarizer
 {
     Task<int> CountTokensForMessagesAsync(IEnumerable<ServerMessage> messages, string? conversationId, CancellationToken cancellationToken = default);
-    Task<(string? summary, int? tokens)> SummarizeBatchAsync(IReadOnlyList<ServerMessage> batch, string? conversationId, CancellationToken cancellationToken = default);
+    Task<(string? summary, int? tokens)> SummarizeBatchAsync(IReadOnlyList<ServerMessage> batch, string? conversationId, bool skipSlotQueue = false, CancellationToken cancellationToken = default);
 }
