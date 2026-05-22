@@ -109,7 +109,7 @@ public class WeaverSummarizer : ISummarizer
     }
 
     public async Task<(string? summary, int? tokens)> SummarizeBatchAsync(IReadOnlyList<ServerMessage>? batch,
-        string? conversationId, CancellationToken cancellationToken = default)
+        string? conversationId, bool skipSlotQueue = false, CancellationToken cancellationToken = default)
     {
         if (batch == null || batch.Count == 0) return (null, null);
 
@@ -266,12 +266,19 @@ public class WeaverSummarizer : ISummarizer
 
         try
         {
-            // If a SlotQueueManager is available, enqueue the LLM call into slot 1 and await the result.
+            // If caller requested to skip internal slot queueing OR if a SlotQueueManager is not available,
+            // call the ILLMClient directly. Otherwise enqueue into the slot manager (normal behavior for direct callers).
             string? summary = null;
-            if (_slotQueueManager != null)
+            if (skipSlotQueue || _slotQueueManager == null)
+            {
+                var resp = await _llmClient.GetResponseAsync(llmRequest, cancellationToken).ConfigureAwait(false);
+                summary = resp?.Content;
+            }
+            else
             {
                 var tcs = new TaskCompletionSource<LLMResponse?>(TaskCreationOptions.RunContinuationsAsynchronously);
-                _logger.LogDebug("WeaverSummarizer: enqueuing LLM request to slot {Slot} (seed={Seed})", 1, promptSettings.Seed);
+                _logger.LogDebug("WeaverSummarizer: enqueuing LLM request to slot {Slot} (seed={Seed})", 1,
+                    promptSettings.Seed);
                 await _slotQueueManager.EnqueueScopedAsync(1, async (sp, ctScoped) =>
                 {
                     try
@@ -282,30 +289,12 @@ public class WeaverSummarizer : ISummarizer
                     }
                     catch (Exception exInner)
                     {
-                        _logger.LogError(exInner, "WeaverSummarizer: exception from _llmClient.GetResponseAsync in slot worker");
                         tcs.TrySetException(exInner);
                     }
                 }, SlotQueuePriority.Normal, cancellationToken).ConfigureAwait(false);
 
-                LLMResponse? llmResp = null;
-                try
-                {
-                    llmResp = await tcs.Task.ConfigureAwait(false);
-                    _logger.LogDebug("WeaverSummarizer: received LLM response (len={Len})", llmResp?.Content?.Length ?? 0);
-                }
-                catch (Exception exTcs)
-                {
-                    _logger.LogError(exTcs, "WeaverSummarizer: tcs.Task faulted after slot execution");
-                    throw;
-                }
-
+                var llmResp = await tcs.Task.ConfigureAwait(false);
                 summary = llmResp?.Content;
-            }
-            else
-            {
-                // No slot manager available - fallback to direct call
-                var resp = await _llmClient.GetResponseAsync(llmRequest, cancellationToken).ConfigureAwait(false);
-                summary = resp.Content;
             }
             int? tokenCount = null;
             try

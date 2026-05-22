@@ -94,10 +94,12 @@ namespace SovereignWorkshop.Weaver.Api.Services
                                 // Resolve scoped services from the provided IServiceProvider instead of using captured instances.
                                 var summarizer = sp.GetRequiredService<ISummarizer>();
                                 var librarianClient = sp.GetRequiredService<ILibrarianClient>();
-                                
+
                                 // call summarizer in background scope
+                                // We're already running inside the slot worker for slot 1, so tell the summarizer to skip internal slot enqueueing
                                 var (summaryTextBg, tokenCountBg) =
-                                    await summarizer.SummarizeBatchAsync(fakeMessages, null, ctScoped).ConfigureAwait(false);
+                                    await summarizer.SummarizeBatchAsync(fakeMessages, null, skipSlotQueue: true,
+                                        cancellationToken: ctScoped).ConfigureAwait(false);
 
                                 if (string.IsNullOrWhiteSpace(summaryTextBg))
                                 {

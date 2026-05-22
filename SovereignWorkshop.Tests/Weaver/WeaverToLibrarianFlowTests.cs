@@ -25,7 +25,11 @@ namespace SovereignWorkshop.Tests.Weaver
             // Arrange
             var summarizerMock = new Mock<ISummarizer>(MockBehavior.Strict);
             summarizerMock
-                .Setup(s => s.SummarizeBatchAsync(It.IsAny<IReadOnlyList<ServerMessage>>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .Setup(s => s.SummarizeBatchAsync(
+                    It.IsAny<IReadOnlyList<ServerMessage>>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<bool>(),
+                    It.IsAny<CancellationToken>()))
                 .ReturnsAsync((GenesisJson, 10000));
 
             var librarianMock = new Mock<SovereignWorkshop.Core.Clients.ILibrarianClient>(MockBehavior.Strict);
@@ -67,7 +71,9 @@ namespace SovereignWorkshop.Tests.Weaver
 
             // Assert
             librarianMock.Verify();
-            summarizerMock.Verify();
+            summarizerMock.Verify(s => s.SummarizeBatchAsync(It.IsAny<IReadOnlyList<ServerMessage>>(), 
+                It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.AtLeastOnce);
+
         }
     }
 }

@@ -93,7 +93,7 @@ namespace SovereignWorkshop.Weaver.Api.Services
                     int? archivedTokenCount = null;
                     try
                     {
-                        var (summaryText, tokenCount) = await _summarizer.SummarizeBatchAsync(toArchive, conversationId, ct).ConfigureAwait(false);
+                        var (summaryText, tokenCount) = await _summarizer.SummarizeBatchAsync(toArchive, conversationId, cancellationToken: ct).ConfigureAwait(false);
                         batchSummary = summaryText;
                         archivedTokenCount = tokenCount;
                     }

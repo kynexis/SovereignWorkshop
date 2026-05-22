@@ -141,7 +141,11 @@ builder.Services.AddScoped<IContextSynthesizer, ContextSynthesizer>();
 builder.Services.AddScoped<IContextWeaver, ContextWeaver>();
 
 // Register ILibrarianClient if Weaver needs to call Librarian directly (or allow host to be configured)
-builder.Services.AddHttpClient("Librarian.Intake");
+var librarianBase = builder.Configuration["Librarian:BaseUrl"] ?? "http://archivist:5000";
+builder.Services.AddHttpClient("Librarian.Intake", client =>
+{
+    client.BaseAddress = new Uri(librarianBase);
+});
 builder.Services.AddScoped<ILibrarianClient, LibrarianClient>();
 
 // Configure the HttpClient for the LlamaServerAdapter to point to the VL model llama-server for Weaver.

@@ -23,9 +23,12 @@ namespace SovereignWorkshop.Tests.Weaver
     {
         private static readonly string SmallVolume = string.Join("\n", new[]
         {
-            JsonSerializer.Serialize(new { SemanticRole = "user", Contents = new[] { new { Text = "First paragraph." } } }),
-            JsonSerializer.Serialize(new { SemanticRole = "user", Contents = new[] { new { Text = "Second paragraph." } } }),
-            JsonSerializer.Serialize(new { SemanticRole = "user", Contents = new[] { new { Text = "Third paragraph." } } })
+            JsonSerializer.Serialize(new
+                { SemanticRole = "user", Contents = new[] { new { Text = "First paragraph." } } }),
+            JsonSerializer.Serialize(new
+                { SemanticRole = "user", Contents = new[] { new { Text = "Second paragraph." } } }),
+            JsonSerializer.Serialize(new
+                { SemanticRole = "user", Contents = new[] { new { Text = "Third paragraph." } } })
         });
 
         [Fact]
@@ -98,7 +101,7 @@ namespace SovereignWorkshop.Tests.Weaver
             var expected7 = new List<string> { "1234567890", "ABCDEFGHIJ" };
             var result7 = BatchProcessor.SplitLongParagraph(paragraph7, charBudget);
             Assert.Equal(expected7, result7);
-            
+
             // Test 8: Multiple whitespace characters
             var paragraph8 = "word1    word2";
             var expected8 = new List<string> { "word1", "word2" };
@@ -119,9 +122,13 @@ namespace SovereignWorkshop.Tests.Weaver
             var summarizerMock = new Mock<ISummarizer>(MockBehavior.Strict);
             (string? summary, int? tokens) summaryResult = ("canonical summary", 100);
             summarizerMock
-                .Setup(s => s.SummarizeBatchAsync(It.IsAny<IReadOnlyList<ServerMessage>>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .Setup(s => s.SummarizeBatchAsync(
+                    It.IsAny<IReadOnlyList<ServerMessage>>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<bool>(),
+                    It.IsAny<CancellationToken>()))
                 .ReturnsAsync(summaryResult);
-            
+
             var librarianMock = SharedMocks.CreateLibrarianClientMock(mock =>
             {
                 mock.Setup(l => l.IntakeAsync(It.IsAny<IntakeRequest>(), It.IsAny<CancellationToken>()))
@@ -159,8 +166,10 @@ namespace SovereignWorkshop.Tests.Weaver
             Assert.NotNull(result);
             Assert.Equal("Succeeded", result.State);
             Assert.Equal(100, result.PercentComplete);
-            librarianMock.Verify(l => l.IntakeAsync(It.IsAny<IntakeRequest>(), It.IsAny<CancellationToken>()), Times.AtLeastOnce);
-            summarizerMock.Verify(s => s.SummarizeBatchAsync(It.IsAny<IReadOnlyList<ServerMessage>>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.AtLeastOnce);
+            librarianMock.Verify(l => l.IntakeAsync(It.IsAny<IntakeRequest>(), It.IsAny<CancellationToken>()),
+                Times.AtLeastOnce);
+            summarizerMock.Verify(s => s.SummarizeBatchAsync(It.IsAny<IReadOnlyList<ServerMessage>>(),
+                It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.AtLeastOnce);
         }
 
         [Fact]
@@ -170,14 +179,19 @@ namespace SovereignWorkshop.Tests.Weaver
             var summarizerMock = new Mock<ISummarizer>(MockBehavior.Strict);
             (string? summary, int? tokens) emptyResult = (null, null);
             summarizerMock
-                .Setup(s => s.SummarizeBatchAsync(It.IsAny<IReadOnlyList<ServerMessage>>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()))
+                .Setup(s => s.SummarizeBatchAsync(
+                    It.IsAny<IReadOnlyList<ServerMessage>>(),
+                    It.IsAny<string?>(),
+                    It.IsAny<bool>(),
+                    It.IsAny<CancellationToken>()))
                 .ReturnsAsync(emptyResult);
 
             var llmClientMock = SharedMocks.CreateLlmClientMock();
             var librarianMock = SharedMocks.CreateLibrarianClientMock(mock =>
             {
                 mock.Setup(l => l.IntakeAsync(It.IsAny<IntakeRequest>(), It.IsAny<CancellationToken>()))
-                    .Throws(new InvalidOperationException("Intake should not be called when summarizer returns empty."));
+                    .Throws(new InvalidOperationException(
+                        "Intake should not be called when summarizer returns empty."));
             });
 
             var loggerMock = new Mock<ILogger<BatchProcessor>>();
@@ -209,43 +223,59 @@ namespace SovereignWorkshop.Tests.Weaver
             Assert.NotNull(result);
             Assert.Equal("Succeeded", result.State);
             Assert.Equal(100, result.PercentComplete);
-                        summarizerMock.Verify(s => s.SummarizeBatchAsync(It.IsAny<IReadOnlyList<ServerMessage>>(), It.IsAny<string?>(), It.IsAny<CancellationToken>()), Times.AtLeastOnce);
-                        librarianMock.Verify(l => l.IntakeAsync(It.IsAny<IntakeRequest>(), It.IsAny<CancellationToken>()), Times.Never);
-                    }
-            
-                    [Fact]
-                    public void ParseJsonlMessages_HandlesMalformedLines()
-                    {
-                        // Arrange
-                        var jsonlContent = string.Join("\n", new[]
-                        {
-                            JsonSerializer.Serialize(new { SemanticRole = "user", Contents = new[] { new { Text = "Valid message 1." } } }),
-                            "this is not json", // Malformed line
-                            JsonSerializer.Serialize(new { semanticRole = "assistant", Contents = new[] { new { Text = "Valid message 2 with different casing." } } }),
-                            "{ \"SemanticRole\": \"system\", \"Contents\": [ { \"Text\": \"Valid message 3.\" } }", // Malformed JSON, missing bracket
-                            JsonSerializer.Serialize(new { SemanticRole = "user", Contents = new[] { new { Text = "" } } }), // Valid JSON, but empty text content
-                            JsonSerializer.Serialize(new { SemanticRole = "user", Text = "Valid message 4 with top-level text." }), // Older format with top-level Text
-                            "   ", // Empty line with whitespace
-                            JsonSerializer.Serialize(new { SemanticRole = "user", Contents = new object[] { new { AttachmentId = "123" } } }) // Valid JSON, but no text content
-                        });
-            
-                        // Act
-                        var result = BatchProcessor.ParseJsonlMessages(jsonlContent);
-            
-                        // Assert
-                        Assert.NotNull(result);
-                        Assert.Equal(3, result.Count); // Expecting 3 valid messages to be parsed
-            
-                        Assert.Equal("user", result[0].SemanticRole);
-                        Assert.Equal("Valid message 1.", result[0].Contents.First().Text);
-            
-                        Assert.Equal("assistant", result[1].SemanticRole);
-                        Assert.Equal("Valid message 2 with different casing.", result[1].Contents.First().Text);
-            
-                                    Assert.Equal("user", result[2].SemanticRole);
-                                    Assert.Equal("Valid message 4 with top-level text.", result[2].Contents.First().Text);            
-                                    Assert.Equal("user", result[2].SemanticRole);
-                                    Assert.Equal("Valid message 4 with top-level text.", result[2].Contents.First().Text);                    }
-                }
-            }
-            
+            summarizerMock.Verify(s => s.SummarizeBatchAsync(It.IsAny<IReadOnlyList<ServerMessage>>(),
+                It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.AtLeastOnce);
+            librarianMock.Verify(l => l.IntakeAsync(It.IsAny<IntakeRequest>(), It.IsAny<CancellationToken>()),
+                Times.Never);
+        }
+
+        [Fact]
+        public void ParseJsonlMessages_HandlesMalformedLines()
+        {
+            // Arrange
+            var jsonlContent = string.Join("\n", new[]
+            {
+                JsonSerializer.Serialize(new
+                    { SemanticRole = "user", Contents = new[] { new { Text = "Valid message 1." } } }),
+                "this is not json", // Malformed line
+                JsonSerializer.Serialize(new
+                {
+                    semanticRole = "assistant",
+                    Contents = new[] { new { Text = "Valid message 2 with different casing." } }
+                }),
+                "{ \"SemanticRole\": \"system\", \"Contents\": [ { \"Text\": \"Valid message 3.\" } }", // Malformed JSON, missing bracket
+                JsonSerializer.Serialize(new
+                {
+                    SemanticRole = "user", Contents = new[] { new { Text = "" } }
+                }), // Valid JSON, but empty text content
+                JsonSerializer.Serialize(new
+                {
+                    SemanticRole = "user", Text = "Valid message 4 with top-level text."
+                }), // Older format with top-level Text
+                "   ", // Empty line with whitespace
+                JsonSerializer.Serialize(new
+                {
+                    SemanticRole = "user", Contents = new object[] { new { AttachmentId = "123" } }
+                }) // Valid JSON, but no text content
+            });
+
+            // Act
+            var result = BatchProcessor.ParseJsonlMessages(jsonlContent);
+
+            // Assert
+            Assert.NotNull(result);
+            Assert.Equal(3, result.Count); // Expecting 3 valid messages to be parsed
+
+            Assert.Equal("user", result[0].SemanticRole);
+            Assert.Equal("Valid message 1.", result[0].Contents.First().Text);
+
+            Assert.Equal("assistant", result[1].SemanticRole);
+            Assert.Equal("Valid message 2 with different casing.", result[1].Contents.First().Text);
+
+            Assert.Equal("user", result[2].SemanticRole);
+            Assert.Equal("Valid message 4 with top-level text.", result[2].Contents.First().Text);
+            Assert.Equal("user", result[2].SemanticRole);
+            Assert.Equal("Valid message 4 with top-level text.", result[2].Contents.First().Text);
+        }
+    }
+}

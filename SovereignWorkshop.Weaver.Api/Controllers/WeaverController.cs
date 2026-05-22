@@ -185,7 +185,7 @@ namespace SovereignWorkshop.Weaver.Api.Controllers
                     }
                 };
 
-                var (summaryText, tokenCount) = await _weaverSummarizer.SummarizeBatchAsync(fakeMessages, volumeDto?.ConversationId, ct).ConfigureAwait(false);
+                var (summaryText, tokenCount) = await _weaverSummarizer.SummarizeBatchAsync(fakeMessages, volumeDto?.ConversationId, cancellationToken: ct).ConfigureAwait(false);
 
                 // If summary produced, call Librarian intake
                 if (!string.IsNullOrWhiteSpace(summaryText))
