@@ -125,7 +125,8 @@ namespace SovereignWorkshop.Weaver.Api.Controllers
             }
         }
 
-
+        // TODO: Migrate Weaver to direct EF Core connection to ApplicationDbContext to avoid network transfer of chat logs. Change the Server to call the LOCAL weaver endpoint.
+        
         // POST /api/v1/weaver/weave/volume
         // Accept either a JSON representation of ArchiveVolumeDto (with Lines) or raw JSONL text in the request body.
         // This endpoint will run the summarization/weave pipeline for the volume and then call Librarian.IntakeAsync as needed.

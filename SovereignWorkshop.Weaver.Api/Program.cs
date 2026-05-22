@@ -152,9 +152,7 @@ builder.Services.AddScoped<ILibrarianClient, LibrarianClient>();
 // This uses a dedicated config key so the Weaver host can be configured independently of the Librarian.
 builder.Services.AddHttpClient("LlamaServer.Weaver", client =>
 {
-    var endpoint = builder.Configuration["Weaver:Endpoint"]
-                   ?? builder.Configuration["LlamaServer:Archivist:LibrarianEndpoint"]
-                   ?? "http://localhost:8081";
+    var endpoint = builder.Configuration["Weaver:Endpoint"] ?? "http://localhost:8080";
     client.BaseAddress = new Uri(endpoint);
     client.Timeout = TimeSpan.FromMinutes(10);
 });
