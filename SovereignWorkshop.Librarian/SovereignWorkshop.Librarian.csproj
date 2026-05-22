@@ -40,12 +40,11 @@
       <ProjectReference Include="..\SovereignWorkshop.Core\SovereignWorkshop.Core.csproj" />
     </ItemGroup>
 
-    <ItemGroup>
-        <!-- Prevent library project appsettings files from being copied into other projects' publish outputs -->
+    <ItemGroup Condition="'$(Configuration)' == 'Release'">
+        <!-- Prevent library project appsettings files from being copied into other projects' publish outputs for release builds-->
         <Content Update="appsettings.json;appsettings.Development.json">
             <CopyToOutputDirectory>Never</CopyToOutputDirectory>
             <CopyToPublishDirectory>Never</CopyToPublishDirectory>
-            <Pack>false</Pack>
         </Content>
     </ItemGroup>
 
