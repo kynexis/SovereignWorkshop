@@ -7,12 +7,12 @@ The project uses a .NET (C#) backend with SignalR and a React (TypeScript) front
 ## Key Technologies
 
 *   **Backend:** .NET 8, ASP.NET Core, SignalR, Entity Framework Core
-*   **AI Orchestration:** Semantic Kernel (for LLM abstraction, plugins, and memory)
+*   **AI Orchestration:** Custom built adapters (for LLM abstraction, plugins, and memory) *Dropped Semantic Kernel/Microsoft Extensions AI
 *   **Resilience:** Polly (v7) for transient fault handling and API call protection
 *   **Frontend:** React, TypeScript, Vite, Zustand, SignalR Client
 *   **Database:** SQLite (default, easily configurable)
-*   **AI Models / Providers:** Google Gemini, Vertex AI, OpenAI-compatible local LLMs (e.g., Ollama/KoboldCpp), and kernel-backed local models
-*   **Adapters:** VertexClientAdapter, GeminiClientAdapter, KernelClientAdapter (used for both local kernel-backed flows and OpenAI-compatible endpoints)
+*   **AI Models / Providers:** Primary llama.cpp with Qwen Models. Google Gemini, Vertex AI, OpenAI-compatible local LLMs (e.g., Ollama/KoboldCpp), and kernel-backed local models
+*   **Adapters:** VertexClientAdapter, GeminiClientAdapter, KernelClientAdapter, LlamaServerAdapter, OllamaAdapter (used for both local kernel-backed flows and OpenAI-compatible endpoints)
 *   **Embedding Generators:** Provider-specific generators (e.g., OpenAiEmbeddingGenerator, KernelEmbeddingGenerator, VertexEmbeddingGenerator, GeminiEmbeddingGenerator)
 *   **Vector Database:** ChromaDB
 
