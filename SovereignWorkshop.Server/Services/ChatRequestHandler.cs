@@ -230,16 +230,27 @@ namespace SovereignWorkshop.Server.Services
             var linkedCollectionNames = new List<string>();
             if (session != null)
             {
-                // Add explicit session collection for current chat
+                // 1) Add explicit session collection for current chat
                 linkedCollectionNames.Add($"session_{sessionDataDto.Id}");
 
-                // Add all explicitly linked collections
+                // 2) Add the Primary Linked Collection (from SessionEntity fields)
+                if (session.CollectionId.HasValue && !string.IsNullOrWhiteSpace(session.CachedCollectionName))
+                {
+                    if (!linkedCollectionNames.Contains(session.CachedCollectionName))
+                    {
+                        linkedCollectionNames.Add(session.CachedCollectionName);
+                    }
+                }
+
+                // 3) Add all collections from the SessionCollectionLinks table
                 foreach (var link in session.CollectionLinks)
                 {
-                    // Ensure unique and prefer 'warm' collections later in prioritization if applicable.
-                    if (!linkedCollectionNames.Contains(link.CollectionId.ToString()))
+                    // Note: If you don't have the Name in the link table yet, 
+                    // you might need to use the GUID, but Librarian usually prefers Names.
+                    var identifier = link.CollectionId.ToString();
+                    if (!linkedCollectionNames.Contains(identifier))
                     {
-                        linkedCollectionNames.Add(link.CollectionId.ToString());
+                        linkedCollectionNames.Add(identifier);
                     }
                 }
             }
