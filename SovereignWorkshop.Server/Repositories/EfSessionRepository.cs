@@ -50,6 +50,7 @@ public class EfSessionRepository : ISessionRepository
     {
         var e = await _db.Sessions
             .Include(s => s.Attachments) // Include attachments
+            .Include(s => s.CollectionLinks) // load linked collections
             .FirstOrDefaultAsync(s => s.Id == id);
 
         if (e == null) return null;
