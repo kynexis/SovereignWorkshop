@@ -13,7 +13,7 @@ public record SynthRequest
 
     public string? SessionId { get; init; }
 
-    // prioritized collection names (session/{id} should be first)
+    // prioritized collection names (session_{id} should be first)
     public List<string>? CollectionNames { get; init; }
 
     // RecentMessages: short list of the most recent chat lines (user/assistant) from System A to help with local dedupe/filtering.

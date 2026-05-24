@@ -31,8 +31,8 @@ namespace SovereignWorkshop.Weaver.Api.Services
         {
             // Ensure the current session's own collection is always prioritized at the very beginning of the list.
             var prioritizedCollectionNames = new List<string>();
-            prioritizedCollectionNames.Add($"session/{sessionId}"); // Highest priority
-            prioritizedCollectionNames.AddRange(linkedCollectionNames.Where(name => !name.Equals($"session/{sessionId}", StringComparison.OrdinalIgnoreCase)));
+            prioritizedCollectionNames.Add($"session_{sessionId}"); // Highest priority
+            prioritizedCollectionNames.AddRange(linkedCollectionNames.Where(name => !name.Equals($"session_{sessionId}", StringComparison.OrdinalIgnoreCase)));
 
             if (_useExternalLibrarian && (rawContextChunks.Count == 0))
             {

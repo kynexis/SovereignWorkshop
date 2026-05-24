@@ -130,8 +130,11 @@ builder.Services.AddScoped<IEmbeddingProvider>(sp =>
 // Register concrete generator after provider to avoid startup validation failures.
 builder.Services.AddScoped<OpenAiEmbeddingGenerator>();
 
+// Register concrete TokenCountingClient so factory code that does GetRequiredService<TokenCountingClient>() succeeds.
+builder.Services.AddScoped<TokenCountingClient>();
+
 // Register ITokenCountingClient for Weaver host to use for token counting.
-builder.Services.AddSingleton<ITokenCountingClient, TokenCountingClient>();
+builder.Services.AddSingleton<ITokenCountingClient, TokenCountingClient>(); // Why are there two TokenCountingClient registrations? I have no idea.
 
 // Register other Weaver services that do not require cloud creds
 builder.Services.AddScoped<ISummarizer, WeaverSummarizer>();
@@ -140,13 +143,31 @@ builder.Services.AddScoped<IBatchProcessor, BatchProcessor>();
 builder.Services.AddScoped<IContextSynthesizer, ContextSynthesizer>();
 builder.Services.AddScoped<IContextWeaver, ContextWeaver>();
 
+// TODO: Add HTTP Polly policies for Weaver API calls (When package manager works)
+
 // Register ILibrarianClient if Weaver needs to call Librarian directly (or allow host to be configured)
 var librarianBase = builder.Configuration["Librarian:BaseUrl"] ?? "http://archivist:5000";
+
+// Ensure the named HttpClients that LibrarianClient expects are registered so
+// LibrarianClient.CreateClient("Librarian.Retrieve"/"Librarian.Intake") returns configured clients.
+builder.Services.AddHttpClient("Librarian.Retrieve", client =>
+{
+    client.BaseAddress = new Uri(librarianBase);
+    client.Timeout = TimeSpan.FromSeconds(60);
+});
 builder.Services.AddHttpClient("Librarian.Intake", client =>
 {
     client.BaseAddress = new Uri(librarianBase);
+    client.Timeout = TimeSpan.FromSeconds(60);
 });
-builder.Services.AddScoped<ILibrarianClient, LibrarianClient>();
+
+// Replace typed-client registration with a factory that constructs LibrarianClient using IHttpClientFactory
+builder.Services.AddScoped<ILibrarianClient>(sp =>
+{
+    var httpFactory = sp.GetRequiredService<IHttpClientFactory>();
+    var logger = sp.GetRequiredService<ILogger<LibrarianClient>>();
+    return new LibrarianClient(httpFactory, logger);
+});
 
 // Configure the HttpClient for the LlamaServerAdapter to point to the VL model llama-server for Weaver.
 // This uses a dedicated config key so the Weaver host can be configured independently of the Librarian.

@@ -13,7 +13,7 @@ public class MessageEntity
     [Key]
     public Guid Id { get; set; }
 
-    // The session/conversation id this message belongs to
+    // The session_conversation id this message belongs to
     public Guid SessionId { get; set; }
 
     public string SemanticRole { get; set; } = string.Empty;

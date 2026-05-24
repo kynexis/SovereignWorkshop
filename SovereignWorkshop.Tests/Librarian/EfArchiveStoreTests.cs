@@ -35,9 +35,9 @@ namespace SovereignWorkshop.Tests.Librarian
             var store = new EfArchiveStore(db, new NullLogger<EfArchiveStore>());
 
             // Create
-            var info = await store.CreateArchiveVolumeAsync("session/abc", CancellationToken.None);
+            var info = await store.CreateArchiveVolumeAsync("session_abc", CancellationToken.None);
             Assert.NotEqual(Guid.Empty, info.VolumeId);
-            Assert.Equal("session/abc", info.ConversationId);
+            Assert.Equal("session_abc", info.ConversationId);
 
             // Append lines
             await store.AppendToVolumeAsync(info.VolumeId, "{\"line\":1}", CancellationToken.None);
@@ -46,7 +46,7 @@ namespace SovereignWorkshop.Tests.Librarian
             // Verify persisted
             var vol = await db.Set<ArchiveVolumeDto>().FirstOrDefaultAsync(v => v.Id == info.VolumeId);
             Assert.NotNull(vol);
-            Assert.Equal("session/abc", vol!.ConversationId);
+            Assert.Equal("session_abc", vol!.ConversationId);
 
             var lines = await db.Set<ArchiveLineDto>().Where(l => l.VolumeId == info.VolumeId).OrderBy(l => l.Sequence).ToListAsync();
             Assert.Equal(2, lines.Count);

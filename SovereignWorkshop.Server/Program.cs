@@ -46,6 +46,7 @@ builder.Logging.SetMinimumLevel(LogLevel.Debug);
 // builder.Logging.AddFilter("Microsoft.AspNetCore.Server.Kestrel", LogLevel.Debug);
 builder.Logging.AddFilter("Microsoft.AspNetCore.Http.Connections", LogLevel.Debug);
 
+builder.Services.AddHttpResiliencePolicies();
 
 builder.Services.AddSingleton<WorkshopModeService>();
 
@@ -402,6 +403,7 @@ builder.Services.AddScoped<MEA.IEmbeddingGenerator<string, MEA.Embedding<float>>
     return sp.GetRequiredService<OpenAiEmbeddingGenerator>();
 });
 
+builder.Services.AddScoped<TokenCountingClient>();
 
 // Register ITokenCountingClient so it maps to the concrete adapter chosen by LLMSettings.
 // If using a local LLM (LlamaServer), we prefer using the ILLMClient's CountTokensForMessagesAsync instead of adapter-specific counting.
@@ -487,7 +489,6 @@ builder.Services.AddSingleton<ToolRegistryService>(sp =>
     var logger = sp.GetRequiredService<ILogger<ToolRegistryService>>();
     return new ToolRegistryService(scopeFactory, logger);
 });
-builder.Services.AddHttpResiliencePolicies();
 
 builder.Services.Configure<ScalarOptions>(options =>
 {

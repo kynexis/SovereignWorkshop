@@ -54,7 +54,7 @@ public class SessionSummaryService : ISessionSummaryService
                 return;
             }
 
-            var collectionName = $"session/{summary.SessionId}";
+            var collectionName = $"session_{summary.SessionId}";
 
             var vectorRecords = new List<VectorRecord>();
             for (int i = 0; i < chunks.Count; i++)

@@ -66,7 +66,7 @@ public class ChatContextInjectionTests
         };
 
         // Seed the in-memory ApplicationDbContext so ChatRequestHandler's DB lookup finds the session
-        // and builds linkedCollectionNames (including "session/{id}").
+        // and builds linkedCollectionNames (including "session_{id}").
         await appDbContext.Sessions.AddAsync(new SessionEntity
         {
             Id = sessionInternal.Id,
@@ -164,14 +164,14 @@ public class ChatContextInjectionTests
         Assert.NotNull(capturedSynthRequest);
         Assert.Contains("hello", capturedSynthRequest!.UserQuery ?? string.Empty);
 
-        // Collection name: accept "session/{id}" OR raw session id OR any entry containing the session id substring
+        // Collection name: accept "session_{id}" OR raw session id OR any entry containing the session id substring
         var sessionIdStr = sessionId.ToString();
         Assert.NotNull(capturedSynthRequest.CollectionNames);
         Assert.True(
-            capturedSynthRequest.CollectionNames.Any(n => string.Equals(n, $"session/{sessionIdStr}", StringComparison.OrdinalIgnoreCase))
+            capturedSynthRequest.CollectionNames.Any(n => string.Equals(n, $"session_{sessionIdStr}", StringComparison.OrdinalIgnoreCase))
             || capturedSynthRequest.CollectionNames.Any(n => string.Equals(n, sessionIdStr, StringComparison.OrdinalIgnoreCase))
             || capturedSynthRequest.CollectionNames.Any(n => n.Contains(sessionIdStr)),
-            $"Expected SynthRequest.CollectionNames to include session id (either 'session/{{id}}' or '{sessionIdStr}'). Actual: [{string.Join(", ", capturedSynthRequest.CollectionNames)}]"
+            $"Expected SynthRequest.CollectionNames to include session id (either 'session_{{id}}' or '{sessionIdStr}'). Actual: [{string.Join(", ", capturedSynthRequest.CollectionNames)}]"
         );
 
         // RecentMessages: assert it exists and contains the most recent user text

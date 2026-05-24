@@ -201,7 +201,7 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 | :--- | :--- | :--- | :--- |
 | **6.1** | **Establish Many-to-Many Link** | `SovereignWorkshop.Server` / `Data/Entities/` | In the **server's** `ApplicationDbContext`, create the `SessionCollectionLink` join entity (`{ SessionId, CollectionId, IsWarm }`). Generate and apply the migration. |
 | **6.2** | **Create Link Management API** | `SovereignWorkshop.Server` / `Controllers/` | Implement endpoints to allow the client to associate multiple `CollectionId`s with a `SessionId` and set their `IsWarm` status. |
-| **6.3** | **Enhance `ContextSynthesizer`** | `SovereignWorkshop.Weaver` / `Services/ContextSynthesizer.cs` | Refactor the Synthesizer to read the `SessionCollectionLink`s and construct a prioritized list of collection names to search (e.g., `[ "session/{id}", "warm-1", "cold-2" ]`), passing this list to the Librarian. |
+| **6.3** | **Enhance `ContextSynthesizer`** | `SovereignWorkshop.Weaver` / `Services/ContextSynthesizer.cs` | Refactor the Synthesizer to read the `SessionCollectionLink`s and construct a prioritized list of collection names to search (e.g., `[ "session_{id}", "warm-1", "cold-2" ]`), passing this list to the Librarian. |
 | **6.4** | **Update Librarian Retrieval Endpoint** | `SovereignWorkshop.Librarian` / `LibrarianController.cs` | Modify the `POST /api/v1/retrieve` endpoint to accept a `List<string> collectionNames` in its request body and query ChromaDB across all specified collections. |
 
 ---
@@ -214,14 +214,14 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 | :--- | :--- | :--- | :--- |
 | **6.5** | **Create `SessionSummary` Entity** | `SovereignWorkshop.Librarian` / `Data/Entities/` | In the **Librarian project**, create the `SessionSummary` entity (`{ Id, SessionId, Content, CreatedUtc }`) and update the `LibrarianDbContext`. This table holds the canonical summary text. |
 | **6.6** | **Implement Summary Intake Endpoint** | `SovereignWorkshop.Librarian` / `LibrarianController.cs` | Create the new endpoint. <br> **Route:** `[HttpPost("intake/session-summary")]` <br> **Logic:** <br> 1. Receives a `SessionId` and `Content`. <br> 2. Creates and saves a new `SessionSummary` entity. <br> 3. Immediately calls the new helper method from `LibrarianIntakeHelpers` to process this summary. |
-| **6.7** | **Implement Summary Chunking Helper** | `SovereignWorkshop.Librarian` / `Utils/LibrarianIntakeHelpers.cs` | Create a new method `ProcessSessionSummaryAsync(SessionSummary summary)`. <br> **Logic:** <br> 1. Applies a **recursive character text splitter** to `summary.Content`. <br> 2. For each chunk, generates an embedding. <br> 3. Stores the chunk vectors in ChromaDB under the collection name `session/{summary.SessionId}`. |
+| **6.7** | **Implement Summary Chunking Helper** | `SovereignWorkshop.Librarian` / `Utils/LibrarianIntakeHelpers.cs` | Create a new method `ProcessSessionSummaryAsync(SessionSummary summary)`. <br> **Logic:** <br> 1. Applies a **recursive character text splitter** to `summary.Content`. <br> 2. For each chunk, generates an embedding. <br> 3. Stores the chunk vectors in ChromaDB under the collection name `session_{summary.SessionId}`. |
 | **6.8** | **Create `SessionSummarizer` Service** | `SovereignWorkshop.Weaver` / `Services/` & `Interfaces/` | 1. Create a new `ISessionSummarizer` interface. <br> 2. Create the `SessionSummarizer` class. This class will be an adaptation of `WeaverSummarizer`. <br> 3. The core logic will be the same (formatting a transcript and calling the LLM), but it will use a **new system prompt** designed for open-ended conversational summarization. |
 | **6.9** | **Integrate Server-Side Logic via Bridge** | `SovereignWorkshop.Server` / `Services/ChatRequestHandler.cs`, `Controllers/LibrarianBridgeController.cs` | 1. In `ChatRequestHandler`, inject `ISessionSummarizer`. <br> 2. When the summarization trigger is met, call the `SessionSummarizer` to generate the summary string. <br> 3. The `ChatRequestHandler` will then call a method on the `LibrarianBridgeController`, which in turn makes the final `HttpClient` call to the Librarian's `POST /api/v1/intake/session-summary` endpoint. |
-| **6.10** | **Finalize Retrieval Hierarchy** | `SovereignWorkshop.Weaver` / `Services/ContextSynthesizer.cs` | Ensure the logic from task **6.3** is complete. When constructing the prioritized list of collections, the `ContextSynthesizer` must **always** place the `session/{sessionId}` collection name at the very beginning of the list, making it the highest priority for every retrieval operation. |
+| **6.10** | **Finalize Retrieval Hierarchy** | `SovereignWorkshop.Weaver` / `Services/ContextSynthesizer.cs` | Ensure the logic from task **6.3** is complete. When constructing the prioritized list of collections, the `ContextSynthesizer` must **always** place the `session_{sessionId}` collection name at the very beginning of the list, making it the highest priority for every retrieval operation. |
 
 ---
 
-### Phase 6.11: Intermission & Clean Up 🧹 - (Currently In Progress)
+### Phase 6.11: Intermission & Clean Up 🧹 - (In Progress)
 
 **Objective:** Finalize the implementation of the advanced session context and memory features as well as the illuminator, and clean up the codebase.
 
@@ -240,7 +240,7 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 
 ---
 
-### Phase 7: Plan/Act Mode & The Autonomous Loop (System A - 3090+3080) 💡
+### Phase 7: Plan/Act Mode & The Autonomous Loop (System A - 3090+3080) 💡 (In Progress)
 
 **Objective:** Implement the "Plan/Act" workflow. The Primary LLM (Strategist) defines the work, and an asymmetric "Observer/Artificer" agent loop executes it using the tools built in Phase 5.
 

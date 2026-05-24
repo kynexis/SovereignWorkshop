@@ -231,7 +231,7 @@ namespace SovereignWorkshop.Server.Services
             if (session != null)
             {
                 // Add explicit session collection for current chat
-                linkedCollectionNames.Add($"session/{sessionDataDto.Id}");
+                linkedCollectionNames.Add($"session_{sessionDataDto.Id}");
 
                 // Add all explicitly linked collections
                 foreach (var link in session.CollectionLinks)
