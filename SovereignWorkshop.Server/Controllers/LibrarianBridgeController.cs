@@ -114,7 +114,7 @@ public class
                 // Update existing link
                 existingLink.IsWarm = incomingLink.IsWarm;
                 _db.SessionCollectionLinks.Update(existingLink);
-                responseMessages.Add($"Updated link for collection {incomingLink.CollectionId} (IsWarm: {incomingLink.IsWarm}).");
+                responseMessages.Add($"Updated link for collection {match.Name} ({incomingLink.CollectionId}).");
             }
             else
             {
@@ -126,7 +126,7 @@ public class
                     IsWarm = incomingLink.IsWarm
                 };
                 session.CollectionLinks.Add(newLink);
-                responseMessages.Add($"Created link for collection {incomingLink.CollectionId} (IsWarm: {incomingLink.IsWarm}).");
+                responseMessages.Add($"Created link for collection {match.Name} ({incomingLink.CollectionId}).");
             }
         }
 
@@ -208,18 +208,20 @@ public class
         var session = await _db.Sessions.FindAsync(new object[] { sessionId }, ct).ConfigureAwait(false);
         if (session == null) return NotFound($"Session {sessionId} not found");
 
-        // Store the logical reference (no cross-db FK). Also store a cached display name for UI convenience.
-        session.GetType().GetProperty("CollectionId")?.SetValue(session, dto.CollectionId);
-        session.GetType().GetProperty("CachedCollectionName")?.SetValue(session,
-            string.IsNullOrWhiteSpace(dto.CachedCollectionName) ? match.Name : dto.CachedCollectionName);
+        // Store the logical reference directly. 
+        session.CollectionId = dto.CollectionId;
+        session.CachedCollectionName = string.IsNullOrWhiteSpace(dto.CachedCollectionName) 
+            ? match.Name 
+            : dto.CachedCollectionName;
 
         _db.Sessions.Update(session);
         await _db.SaveChangesAsync(ct).ConfigureAwait(false);
 
         return Ok(new
         {
-            message = $"Linked session {sessionId} to collection {dto.CollectionId}", collectionId = dto.CollectionId,
-            cachedName = session.GetType().GetProperty("CachedCollectionName")?.GetValue(session)
+            message = $"Linked session {sessionId} to collection {session.CachedCollectionName}", 
+            collectionId = session.CollectionId,
+            cachedName = session.CachedCollectionName
         });
     }
 
