@@ -232,25 +232,22 @@ namespace SovereignWorkshop.Server.Services
                         .Substring(0, Math.Min(200, combinedAttachmentDescriptions.First().Length)));
             }
 
-            // --- RAG & Context Synthesis Logic (Refactored) ---
+            // --- RAG & Raw Context Injection (Simplified) ---
+            // We bypass the Weaver synthesis entirely and inject raw Librarian chunks directly.
 
-            // 1. Gather Linked Collections
+            // 1. Gather Linked Collections (Existing logic)
             var session = await _db.Sessions.Include(s => s.CollectionLinks)
                 .FirstOrDefaultAsync(s => s.Id == sessionDataDto.Id, ct);
             var linkedCollectionNames = new List<string>();
             if (session != null)
             {
-                // Always add session collection
                 linkedCollectionNames.Add($"session_{sessionDataDto.Id}");
-
-                // Add Primary Linked Collection (if exists)
                 if (session.CollectionId.HasValue && !string.IsNullOrWhiteSpace(session.CachedCollectionName))
                 {
                     if (!linkedCollectionNames.Contains(session.CachedCollectionName))
                         linkedCollectionNames.Add(session.CachedCollectionName);
                 }
 
-                // Add all explicitly linked collections
                 foreach (var link in session.CollectionLinks)
                 {
                     var identifier = link.CollectionId.ToString();
@@ -259,178 +256,91 @@ namespace SovereignWorkshop.Server.Services
                 }
             }
 
-            // 2. Prepare Attachment Descriptions (Already done above, just using the variable)
-            // combinedAttachmentDescriptions is already populated from inline + DB
-
-            // 3. Execute Synthesis Pipeline (Sequential Fallback)
-            // We will accumulate context in 'processedContext'.
-            // We prioritize Weaver (System B) -> Librarian (Direct) -> Attachments (Local).
-
-            bool contextInjected = false;
-
-            // A. Try System B (Weaver API) - Retrieve + Synthesize in one go
-            if (_weaverApiClient != null && !contextInjected)
+            // 2. Retrieve Raw Chunks from Librarian
+            if (_librarianClient != null && linkedCollectionNames.Any())
             {
                 try
                 {
-                    var synthReq = new SynthRequest
-                    {
-                        RetrievedChunks = null, // Let Weaver handle retrieval
-                        AttachmentDescriptions =
-                            null, // Weaver handles attachments via Librarian if needed, or we pass them later
-                        UserQuery = userMessageText,
-                        SessionId = sessionDataDto.Id.ToString(),
-                        CollectionNames = linkedCollectionNames,
-                        ModelSettings = ModelSettingsMapper.Map(clientDto.modelSettings)
-                    };
-
-                    // Add recent context
-                    var recent = sessionDataDto.Messages
-                        .Where(m => !string.Equals(m.SemanticRole, "system", StringComparison.OrdinalIgnoreCase) &&
-                                    !m.IsTransient)
-                        .Reverse().Take(2)
-                        .Select(m =>
-                            string.Join(" ", m.Contents?.Select(c => c.Text) ?? Enumerable.Empty<string>()).Trim())
-                        .Where(s => !string.IsNullOrWhiteSpace(s))
-                        .ToList();
-                    if (recent.Any()) synthReq = synthReq with { RecentMessages = recent };
-
-                    var synthResp = await _weaverApiClient.SynthesizeContextAsync(synthReq, ct).ConfigureAwait(false);
-
-                    if (!string.IsNullOrWhiteSpace(synthResp.SynthesizedContext))
-                    {
-                        processedContext = synthResp.SynthesizedContext;
-                        _logger.LogInformation("Weaver (System B) synthesized context (len={Len})",
-                            processedContext.Length);
-                        contextInjected = true;
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Weaver API failed. Falling back to Librarian/Local synthesis.");
-                }
-            }
-
-            // B. Fallback: Direct Librarian Retrieval + Local Synthesis
-            // Only run if Weaver failed or returned nothing
-            if (_librarianClient != null && !contextInjected)
-            {
-                try
-                {
-                    // Determine TopK and MinRelevance
-                    int topK = 5;
                     var tryMaxOut = clientDto.modelSettings?.contextSynthesis?.maxOutputTokens ??
                                     clientDto.modelSettings?.prompt?.maxTokens;
-                    if (tryMaxOut.HasValue && tryMaxOut.Value > 0)
-                        topK = Math.Min(10, Math.Max(1, tryMaxOut.Value / 100));
+                    int topK = tryMaxOut.HasValue && tryMaxOut.Value > 0
+                        ? Math.Min(10, Math.Max(1, tryMaxOut.Value / 100))
+                        : 8;
 
-                    double? minRelevance = clientDto.modelSettings?.minRelevanceScore;
+                    _logger.LogInformation("Retrieving raw context for session {SessionId} from {Count} collections.",
+                        sessionDataDto.Id, linkedCollectionNames.Count);
 
-                    // Retrieve from Librarian
-                    var retrieveReq = new RetrieveRequest
+                    var retrieveResp = await _librarianClient.RetrieveAsync(new RetrieveRequest
                     {
                         Query = userMessageText,
                         TopK = topK,
-                        MinRelevanceScore = minRelevance,
+                        MinRelevanceScore = clientDto.modelSettings?.minRelevanceScore ?? 0.45,
                         CollectionNames = linkedCollectionNames
-                    };
+                    }, ct).ConfigureAwait(false);
 
-                    var retrieveResp = await _librarianClient.RetrieveAsync(retrieveReq, ct).ConfigureAwait(false);
-
-                    if (retrieveResp != null && retrieveResp.Contexts.Any())
+                    if (retrieveResp?.Contexts?.Any() == true || combinedAttachmentDescriptions.Any())
                     {
-                        // Synthesize locally using the retrieved chunks
-                        processedContext = await _contextSynthesizer.ProcessAndInjectContextAsync(
-                            retrieveResp.Contexts,
-                            combinedAttachmentDescriptions, // Include attachments here too
-                            userMessageText,
-                            sessionDataDto.Messages,
-                            sessionDataDto.Id,
-                            linkedCollectionNames,
-                            ModelSettingsMapper.Map(clientDto.modelSettings), ct).ConfigureAwait(false);
+                        // 3. Build a Raw Context Block
+                        var sb = new StringBuilder();
+                        sb.AppendLine("### EXOGENOUS CONTEXT (Librarian)");
+                        sb.AppendLine(
+                            "Use the following retrieved information to help answer the user query if relevant:");
 
-                        if (!string.IsNullOrWhiteSpace(processedContext))
+                        if (retrieveResp?.Contexts != null)
                         {
-                            _logger.LogInformation("Librarian + Local Synthesizer produced context (len={Len})",
-                                processedContext.Length);
-                            contextInjected = true;
+                            foreach (var chunk in retrieveResp.Contexts)
+                            {
+                                sb.AppendLine($"- {chunk.Trim()}");
+                            }
                         }
-                    }
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Librarian retrieval failed. Falling back to Attachments-only.");
-                }
-            }
 
-            // C. Fallback: Attachments Only (if no RAG context found)
-            if (!contextInjected && combinedAttachmentDescriptions.Any())
-            {
-                try
-                {
-                    processedContext = await _contextSynthesizer.ProcessAndInjectContextAsync(
-                        new List<string>(), // No chunks
-                        combinedAttachmentDescriptions,
-                        userMessageText,
-                        sessionDataDto.Messages,
-                        sessionDataDto.Id,
-                        linkedCollectionNames,
-                        ModelSettingsMapper.Map(clientDto.modelSettings), ct).ConfigureAwait(false);
+                        if (combinedAttachmentDescriptions.Any())
+                        {
+                            sb.AppendLine("\n### ATTACHMENT DESCRIPTIONS");
+                            foreach (var desc in combinedAttachmentDescriptions)
+                            {
+                                sb.AppendLine($"- {desc}");
+                            }
+                        }
 
-                    if (!string.IsNullOrWhiteSpace(processedContext))
-                    {
-                        _logger.LogInformation("Attachment-only synthesis produced context (len={Len})",
+                        processedContext = sb.ToString();
+
+                        // 4. Inject into History IMMEDIATELY
+                        var systemInjection = new ServerMessage
+                        {
+                            Id = Guid.NewGuid(),
+                            SessionId = sessionDataDto.Id,
+                            SemanticRole = (_llmSettings?.UseDeveloperRole ?? false) ? "Developer" : "System",
+                            Contents = new List<ServerMessageContentPart> { new(processedContext) },
+                            GhostIdentity = sessionDataDto.CurrentGhostIdentity,
+                            CreatedUtc = DateTime.UtcNow,
+                            DoNotSummarize = true,
+                            IsTransient = false
+                        };
+
+                        sessionDataDto.Messages.Add(systemInjection);
+                        await EnqueuePersistMessageAsync(sessionDataDto.Id, systemInjection).ConfigureAwait(false);
+
+                        _logger.LogInformation(
+                            "Raw context injected ({Len} chars). Total conversation tokens will increase, but TTFT will drop significantly.",
                             processedContext.Length);
-                        contextInjected = true;
+
+                        _diagnosticsService.LogRagOperation(new RagOperationDto
+                        {
+                            UserQuery = userMessageText,
+                            RawChunks = retrieveResp?.Contexts?.ToList() ?? new List<string>(),
+                            ProcessedContext = "[Raw Injection]"
+                        });
                     }
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogWarning(ex, "Attachment-only synthesis failed.");
+                    _logger.LogWarning(ex, "Librarian retrieval failed for session {SessionId}.", sessionDataDto.Id);
                 }
-            }
-
-            // 4. Inject into History (If we have context)
-            if (contextInjected && !string.IsNullOrWhiteSpace(processedContext))
-            {
-                var systemInjection = new ServerMessage
-                {
-                    Id = Guid.NewGuid(),
-                    SessionId = sessionDataDto.Id,
-                    SemanticRole = (_llmSettings?.UseDeveloperRole ?? false) ? "Developer" : "System",
-                    Contents = new List<ServerMessageContentPart> { new(processedContext) },
-                    GhostIdentity = sessionDataDto.CurrentGhostIdentity,
-                    CreatedUtc = DateTime.UtcNow,
-                    DoNotSummarize = true,
-                    IsTransient = false,
-                    ClientMessageId = null
-                };
-
-                // Add to in-memory history IMMEDIATELY
-                sessionDataDto.Messages.Add(systemInjection);
-
-                // Persist asynchronously (non-blocking)
-                await EnqueuePersistMessageAsync(sessionDataDto.Id, systemInjection).ConfigureAwait(false);
-
-                _logger.LogInformation("Context injected into session history for {SessionId}.", sessionDataDto.Id);
-
-                // Log Diagnostics
-                _diagnosticsService.LogRagOperation(new RagOperationDto
-                {
-                    UserQuery = userMessageText,
-                    RawChunks = new List<string> { "Context retrieved and synthesized" }, // Simplified for log
-                    ProcessedContext = processedContext
-                });
-            }
-            else if (!contextInjected)
-            {
-                _logger.LogDebug("No context synthesized for session {SessionId}. Proceeding with base conversation.",
-                    sessionDataDto.Id);
             }
 
             // --- Agentic Loop ---
-            // At this point, sessionDataDto.Messages is fully populated with the injected context (if any).
-            // The LLMRequestBuilder will see the full history.
+            // The history (sessionDataDto.Messages) now contains the raw context block.
             ServerMessage? assistantDto = null;
             const int maxTurns = 5;
             int turn = 0;
