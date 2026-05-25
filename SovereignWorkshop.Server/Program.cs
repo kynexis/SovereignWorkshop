@@ -44,7 +44,7 @@ builder.Logging.SetMinimumLevel(LogLevel.Debug);
 // Add selective filters so we get verbose SignalR/Kestrel logs without noise for all namespaces
 // builder.Logging.AddFilter("Microsoft.AspNetCore.SignalR", LogLevel.Debug);
 // builder.Logging.AddFilter("Microsoft.AspNetCore.Server.Kestrel", LogLevel.Debug);
-builder.Logging.AddFilter("Microsoft.AspNetCore.Http.Connections", LogLevel.Debug);
+// builder.Logging.AddFilter("Microsoft.AspNetCore.Http.Connections", LogLevel.Debug);
 
 builder.Services.AddHttpResiliencePolicies();
 

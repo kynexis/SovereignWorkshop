@@ -61,8 +61,18 @@ namespace SovereignWorkshop.Adapters
             var messages = new List<Dictionary<string, object?>>();
             foreach (var m in request.History)
             {
-                // Normalize roles: server expects "system", "user", "assistant", etc.
+                // Normalize roles: llama-server strictly expects "system", "user", "assistant"
                 var role = (m.Role ?? "user").ToLowerInvariant();
+                    
+                // Map extended roles to standard LLM roles
+                role = role switch
+                {
+                    "developer" or "system" => "system",
+                    "assistant" or "model" => "assistant",
+                    "error" or "diagnostics" or "notification" => "system", // Treat metadata roles as system context
+                    _ => "user"
+                };
+                
                 var content = m.Content ?? string.Empty;
 
                 var imageMatch = ImageMarkerRegex.Match(content);
@@ -99,9 +109,6 @@ namespace SovereignWorkshop.Adapters
             body["model"] = p?.Metadata != null && p.Metadata.TryGetValue("model", out var md)
                 ? md
                 : _config["LlamaServer:Local:ChatModel"];
-
-            // Keep a fallback "prompt" for providers which still support that field (but primary payload is messages)
-            body["prompt"] = prompt;
 
             // Map reasoning / thinking preferences into llama-server parameters.
             // Prefer an explicit ReasoningEffort string if provided; otherwise derive from Thinking boolean.

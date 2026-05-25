@@ -7,9 +7,7 @@ namespace SovereignWorkshop.Utils;
 
 public static class LLMRequestBuilder
 {
-    // Build canonical LLMRequest from incoming create/request DTO + persisted session messages.
-
-    // Add optional injectedContext and toolsXml parameters
+    // Existing signature kept for backward compatibility
     public static LLMRequest BuildFromClientDto(
         ClientRequestDto incomingClient,
         IEnumerable<ServerMessage> sessionMessages,
@@ -19,115 +17,101 @@ public static class LLMRequestBuilder
         ModelSettings? overrides = null,
         bool useDeveloperRole = false)
     {
-        // Build ModelSettings from client DTO
+        // Delegate to the new chunks-aware overload for unified behavior
+        var single = string.IsNullOrWhiteSpace(injectedContext) ? null : new[] { injectedContext! };
+        return BuildFromClientDto(incomingClient, sessionMessages, single, toolsXml, functionDefinitionsJson, overrides,
+            useDeveloperRole);
+    }
+
+    // New overload: accept optional list of injected context chunks
+    public static LLMRequest BuildFromClientDto(
+        ClientRequestDto incomingClient,
+        IEnumerable<ServerMessage> sessionMessages,
+        IEnumerable<string>? injectedContextChunks = null,
+        string? toolsXml = null,
+        string? functionDefinitionsJson = null,
+        ModelSettings? overrides = null,
+        bool useDeveloperRole = false)
+    {
         var derivedSettings = overrides ?? BuildModelSettingsFromClientDto(incomingClient);
 
         var llm = new LLMRequest
         {
             ModelSettings = derivedSettings,
-            // Attach function definitions (convenience) and also expose via Metadata for adapters
             FunctionDefinitionsJson = functionDefinitionsJson,
             Metadata = !string.IsNullOrWhiteSpace(functionDefinitionsJson)
                 ? new Dictionary<string, object> { { "function_definitions", functionDefinitionsJson } }
                 : null
         };
-        
-        var systemPrompt = new StringBuilder();
-        
-        // Prepend tools if provided
+
+        // 1) Initialize our single, unified system prompt builder
+        var unifiedSystemPrompt = new StringBuilder();
+
+        // 2) Append tools and system instructions if they exist
         if (!string.IsNullOrWhiteSpace(toolsXml))
+            unifiedSystemPrompt.AppendLine(toolsXml);
+
+        if (!string.IsNullOrWhiteSpace(incomingClient.systemInstructions))
+            unifiedSystemPrompt.AppendLine(incomingClient.systemInstructions);
+
+        // 3) Append the ephemeral context chunks directly into this single system block
+        if (injectedContextChunks != null && injectedContextChunks.Any())
         {
-            systemPrompt.AppendLine(toolsXml);
+            unifiedSystemPrompt.AppendLine("\n### EXOGENOUS CONTEXT (Librarian)");
+            unifiedSystemPrompt.AppendLine(
+                "Use the following retrieved information to help answer the user query if relevant:");
+
+            foreach (var chunk in injectedContextChunks)
+            {
+                if (string.IsNullOrWhiteSpace(chunk)) continue;
+                unifiedSystemPrompt.AppendLine($"- {chunk.Trim()}");
+            }
         }
 
-        // Append system instructions if present on the client DTO
-        if (!string.IsNullOrWhiteSpace(incomingClient.systemInstructions))
-        {
-            systemPrompt.AppendLine(incomingClient.systemInstructions);
-        }
-        
-        if (systemPrompt.Length > 0)
+        // 4) Insert EXACTLY ONE system/developer message at the absolute start of history
+        if (unifiedSystemPrompt.Length > 0)
         {
             llm.History.Add(new LLMMessage
             {
-                // Role selection is configurable: use "developer" when useDeveloperRole==true, otherwise "system"
                 Role = MessageMapper.ToLlmRole(useDeveloperRole ? "developer" : "system"),
-                Content = systemPrompt.ToString()
+                Content = unifiedSystemPrompt.ToString().Trim()
             });
         }
 
-        // add session messages (filter IsForModel)
-        foreach (var msg in sessionMessages.Where(m => m.IsForModel))
+        // 5) Map the remaining non-system messages (User / Assistant chat history)
+        foreach (var msg in sessionMessages.Where(m =>
+                 {
+                     var mapped = MessageMapper.ToLlmRole(m.SemanticRole);
+                     return !(string.Equals(mapped, "system", StringComparison.OrdinalIgnoreCase)
+                              || string.Equals(mapped, "developer", StringComparison.OrdinalIgnoreCase))
+                            && m.IsForModel;
+                 }))
         {
-            // Do not add system messages from history if we already constructed one
-            if (string.Equals(msg.SemanticRole, "System", StringComparison.OrdinalIgnoreCase) && systemPrompt.Length > 0)
-            {
-                continue;
-            }
-            
             llm.History.Add(new LLMMessage
             {
                 Role = MessageMapper.ToLlmRole(msg.SemanticRole),
-                // Build content composed of textual parts plus attachment markers so the LLM is aware of attachments.
                 Content = string.Join(" ", msg.Contents.Select(c =>
                 {
-                    // Prefer textual label if available
                     var textPart = string.IsNullOrWhiteSpace(c.Text) ? null : c.Text.Trim();
 
-                    // If the content part references a saved attachment, append an attachment marker.
                     if (!string.IsNullOrWhiteSpace(c.AttachmentId))
                     {
-                        // c.Text often holds the filename; include that if present.
                         var name = !string.IsNullOrWhiteSpace(textPart) ? textPart : "(attachment)";
                         return $"{name} [Attachment:{c.AttachmentId}|{c.MediaType ?? "unknown"}]";
                     }
 
-                    // If inline DataUri is still present (not expected after processing) include a marker
                     if (!string.IsNullOrWhiteSpace(c.DataUri))
-                    {
                         return $"{(textPart ?? "(inline attachment)")} [InlineAttachment:{(c.MediaType ?? "unknown")}]";
-                    }
 
-                    // fallback to plain text or empty string
                     return textPart ?? string.Empty;
                 }).Where(s => !string.IsNullOrEmpty(s)))
             });
         }
 
-        // NOTE: Do NOT append incomingClient.contents here — sessionMessages already contains the persisted user message.
-        // Appending both would duplicate user text in history.
-
-        // Inject synthesized context if provided by the caller (ChatController). LLMRequestBuilder is the single
-        // canonical place to add the injected system instruction to the history, and it will avoid duplication
-        // if a matching system message is already present in sessionMessages.
-        if (!string.IsNullOrWhiteSpace(injectedContext))
-        {
-            var injectedText = $"[Retrieved Context]\n{injectedContext.Trim()}";
-
-            // Check whether sessionMessages already contains an equivalent system message (by text).
-            bool alreadyExists = sessionMessages.Any(m =>
-                string.Equals(m.SemanticRole, "System", StringComparison.OrdinalIgnoreCase)
-                && string.Equals(
-                    string.Join(" ",
-                        m.Contents?.Select(c => c.Text).Where(t => !string.IsNullOrEmpty(t)) ??
-                        Enumerable.Empty<string>()),
-                    injectedContext.Trim(),
-                    StringComparison.OrdinalIgnoreCase)
-            );
-
-            if (!alreadyExists)
-            {
-                llm.History.Add(new LLMMessage
-                {
-                    Role = MessageMapper.ToLlmRole("system"),
-                    Content = injectedText
-                });
-            }
-        }
-
         return llm;
     }
 
+    // existing helper unchanged
     private static ModelSettings BuildModelSettingsFromClientDto(ClientRequestDto dto)
     {
         return new ModelSettings

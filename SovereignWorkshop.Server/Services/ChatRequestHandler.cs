@@ -232,10 +232,10 @@ namespace SovereignWorkshop.Server.Services
                         .Substring(0, Math.Min(200, combinedAttachmentDescriptions.First().Length)));
             }
 
-            // --- RAG & Raw Context Injection (Simplified) ---
+            // --- RAG & Raw Context Injection (Turn-Ephemeral) ---
             // We bypass the Weaver synthesis entirely and inject raw Librarian chunks directly.
 
-            // 1. Gather Linked Collections (Existing logic)
+            // 1. Gather Linked Collections
             var session = await _db.Sessions.Include(s => s.CollectionLinks)
                 .FirstOrDefaultAsync(s => s.Id == sessionDataDto.Id, ct);
             var linkedCollectionNames = new List<string>();
@@ -257,81 +257,38 @@ namespace SovereignWorkshop.Server.Services
             }
 
             // 2. Retrieve Raw Chunks from Librarian
+            List<string> turnContextChunks = new List<string>();
             if (_librarianClient != null && linkedCollectionNames.Any())
             {
                 try
                 {
-                    var tryMaxOut = clientDto.modelSettings?.contextSynthesis?.maxOutputTokens ??
-                                    clientDto.modelSettings?.prompt?.maxTokens;
-                    int topK = tryMaxOut.HasValue && tryMaxOut.Value > 0
-                        ? Math.Min(10, Math.Max(1, tryMaxOut.Value / 100))
-                        : 8;
-
-                    _logger.LogInformation("Retrieving raw context for session {SessionId} from {Count} collections.",
-                        sessionDataDto.Id, linkedCollectionNames.Count);
-
                     var retrieveResp = await _librarianClient.RetrieveAsync(new RetrieveRequest
                     {
                         Query = userMessageText,
-                        TopK = topK,
+                        TopK = 3,
                         MinRelevanceScore = clientDto.modelSettings?.minRelevanceScore ?? 0.45,
                         CollectionNames = linkedCollectionNames
                     }, ct).ConfigureAwait(false);
 
-                    if (retrieveResp?.Contexts?.Any() == true || combinedAttachmentDescriptions.Any())
+                    if (retrieveResp?.Contexts?.Any() == true)
                     {
-                        // 3. Build a Raw Context Block
-                        var sb = new StringBuilder();
-                        sb.AppendLine("### EXOGENOUS CONTEXT (Librarian)");
-                        sb.AppendLine(
-                            "Use the following retrieved information to help answer the user query if relevant:");
-
-                        if (retrieveResp?.Contexts != null)
-                        {
-                            foreach (var chunk in retrieveResp.Contexts)
-                            {
-                                sb.AppendLine($"- {chunk.Trim()}");
-                            }
-                        }
-
-                        if (combinedAttachmentDescriptions.Any())
-                        {
-                            sb.AppendLine("\n### ATTACHMENT DESCRIPTIONS");
-                            foreach (var desc in combinedAttachmentDescriptions)
-                            {
-                                sb.AppendLine($"- {desc}");
-                            }
-                        }
-
-                        processedContext = sb.ToString();
-
-                        // 4. Inject into History IMMEDIATELY
-                        var systemInjection = new ServerMessage
-                        {
-                            Id = Guid.NewGuid(),
-                            SessionId = sessionDataDto.Id,
-                            SemanticRole = (_llmSettings?.UseDeveloperRole ?? false) ? "Developer" : "System",
-                            Contents = new List<ServerMessageContentPart> { new(processedContext) },
-                            GhostIdentity = sessionDataDto.CurrentGhostIdentity,
-                            CreatedUtc = DateTime.UtcNow,
-                            DoNotSummarize = true,
-                            IsTransient = false
-                        };
-
-                        sessionDataDto.Messages.Add(systemInjection);
-                        await EnqueuePersistMessageAsync(sessionDataDto.Id, systemInjection).ConfigureAwait(false);
-
-                        _logger.LogInformation(
-                            "Raw context injected ({Len} chars). Total conversation tokens will increase, but TTFT will drop significantly.",
-                            processedContext.Length);
-
-                        _diagnosticsService.LogRagOperation(new RagOperationDto
-                        {
-                            UserQuery = userMessageText,
-                            RawChunks = retrieveResp?.Contexts?.ToList() ?? new List<string>(),
-                            ProcessedContext = "[Raw Injection]"
-                        });
+                        // Collect the raw chunks strictly for this request lifecycle
+                        turnContextChunks.AddRange(retrieveResp.Contexts.Select(c => c.Trim()));
                     }
+        
+                    if (combinedAttachmentDescriptions.Any())
+                    {
+                        // If you want attachment descriptions flattened too, treat them as chunks
+                        turnContextChunks.AddRange(combinedAttachmentDescriptions);
+                    }
+
+                    // Log it for tracking, but DO NOT save to sessionDataDto.Messages or the DB
+                    _diagnosticsService.LogRagOperation(new RagOperationDto
+                    {
+                        UserQuery = userMessageText,
+                        RawChunks = turnContextChunks,
+                        ProcessedContext = "[Turn-Ephemeral Flattened Injection]"
+                    });
                 }
                 catch (Exception ex)
                 {
@@ -359,13 +316,12 @@ namespace SovereignWorkshop.Server.Services
                 // Mode1/3 -> Qwen3-style tool block
                 toolsXml = _toolRegistryService.GetToolsForSystemPrompt();
             }
-
+            
             var llmRequest = LLMRequestBuilder.BuildFromClientDto(
                 clientDto with { systemInstructions = effectiveSystemInstruction },
                 sessionDataDto.Messages,
-                processedContext,
-                toolsXml,
-                overrides: null,
+                injectedContextChunks: turnContextChunks, // Pass them here!
+                toolsXml: toolsXml,
                 useDeveloperRole: _llmSettings?.UseDeveloperRole ?? false);
 
             // If the target model uses OpenAI/GPT-OSS function calling, attach the functionDefinitions to
