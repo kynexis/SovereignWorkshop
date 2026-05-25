@@ -61,7 +61,7 @@ namespace SovereignWorkshop.Librarian.Services
             _decisionQueue = decisionQueue ?? throw new ArgumentNullException(nameof(decisionQueue));
 
             // Read tuning values from configuration with sensible fallbacks
-            _queryTopK = _configuration.GetValue<int?>("Librarian:IntakeTopK") ?? 10;
+            _queryTopK = _configuration.GetValue<int?>("Librarian:IntakeTopK") ?? 3;
             // TODO: Change naming convention MinRelevanceScore -> MinSimilarityScore
             _minRelevance = _configuration.GetValue<double?>("Codex:MinRelevanceScore") ?? 0.75;
             // Auto-accept threshold: if Layer1 sees a candidate extremely dissimilar (<= this),

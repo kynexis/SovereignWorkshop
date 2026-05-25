@@ -262,7 +262,7 @@ namespace SovereignWorkshop.Librarian.Services
                     if (!string.IsNullOrWhiteSpace(chromaCollectionId))
                     {
                         // use same IntakeTopK as configured
-                        var topK = _cfg.GetValue<int?>("Librarian:IntakeTopK") ?? 10;
+                        var topK = _cfg.GetValue<int?>("Librarian:IntakeTopK") ?? 3;
                         var qres = await _chroma
                             .QueryEmbeddingsAsync(chromaCollectionId, qvec, topK, null, cancellationToken)
                             .ConfigureAwait(false);

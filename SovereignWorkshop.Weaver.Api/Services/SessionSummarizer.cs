@@ -37,7 +37,7 @@ public class SessionSummarizer : ISessionSummarizer
         var defaultTemp = configuration1.GetValue<float?>("SessionSummarizer:DefaultTemperature") ?? 0.6f;
         var defaultTopP = configuration1.GetValue<float?>("SessionSummarizer:DefaultTopP") ?? 0.9f;
         var defaultMaxTokens = configuration1.GetValue<int?>("SessionSummarizer:DefaultMaxTokens") ?? 4096;
-        var defaultTopK = configuration1.GetValue<int?>("SessionSummarizer:DefaultTopK") ?? 30;
+        var defaultTopK = configuration1.GetValue<int?>("SessionSummarizer:DefaultTopK") ?? 25;
         _adapterDefaults = new AdapterMappingHelper.AdapterDefaults(defaultTemp, defaultTopP, defaultMaxTokens, defaultTopK);
     }
 
