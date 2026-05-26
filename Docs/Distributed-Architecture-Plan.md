@@ -191,8 +191,6 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 
 ### Phase 6.A: Multi-Collection Linking & Prioritization - COMPLETED
 
-*(Tasks 6.1 - 6.4 remain unchanged as they were correct)*
-
 | Task ID | Task Description | Key Components | Acceptance Criteria |
 | :--- | :--- | :--- | :--- |
 | **6.1** | **Establish Many-to-Many Link** | `SovereignWorkshop.Server` / `Data/Entities/` | In the **server's** `ApplicationDbContext`, create the `SessionCollectionLink` join entity (`{ SessionId, CollectionId, IsWarm }`). Generate and apply the migration. |
@@ -280,7 +278,7 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
     - Update frontend UI to support displaying multi collections and unlinking.
     - Implement Heat based system (Reference `Heat-Based-Short-Term-Memory.md`)
 * Phase 7:
-    - Refactor ModeSwitcher logic.
+    - Refactor ModeSwitcher logic to better align with new models.
     
 ---
 
