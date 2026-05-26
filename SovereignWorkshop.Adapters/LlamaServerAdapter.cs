@@ -64,7 +64,7 @@ namespace SovereignWorkshop.Adapters
             {
                 // Normalize roles: llama-server strictly expects "system", "user", "assistant"
                 var role = (m.Role ?? "user").ToLowerInvariant();
-                    
+
                 // Map extended roles to standard LLM roles
                 role = role switch
                 {
@@ -73,7 +73,7 @@ namespace SovereignWorkshop.Adapters
                     "error" or "diagnostics" or "notification" => "system", // Treat metadata roles as system context
                     _ => "user"
                 };
-                
+
                 var content = m.Content ?? string.Empty;
 
                 var imageMatch = ImageMarkerRegex.Match(content);
@@ -225,13 +225,15 @@ namespace SovereignWorkshop.Adapters
                 };
                 var resp = await client.SendAsync(req, cancellationToken).ConfigureAwait(false);
                 var duration = DateTime.UtcNow - start;
-                _logger.LogDebug("LlamaServerAdapter: request took {Ms} ms (status={Status})", (int)duration.TotalMilliseconds, resp.StatusCode);
-                
+                _logger.LogDebug("LlamaServerAdapter: request took {Ms} ms (status={Status})",
+                    (int)duration.TotalMilliseconds, resp.StatusCode);
+
                 if (!resp.IsSuccessStatusCode)
                 {
                     _logger.LogWarning("LlamaServerAdapter: non-success {Status} from server", resp.StatusCode);
                     var rawErr = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                    _logger.LogDebug("LlamaServerAdapter: non-success body preview: {Preview}", rawErr?.Length > 500 ? rawErr.Substring(0, 500) + "..." : rawErr);
+                    _logger.LogDebug("LlamaServerAdapter: non-success body preview: {Preview}",
+                        rawErr?.Length > 500 ? rawErr.Substring(0, 500) + "..." : rawErr);
                     return new LLMResponse { Content = string.Empty };
                 }
 
@@ -402,7 +404,7 @@ namespace SovereignWorkshop.Adapters
                             message.ValueKind == JsonValueKind.Object)
                         {
                             string? extracted = null;
-        
+
                             // Try standard content field first
                             if (message.TryGetProperty("content", out var contentElem))
                             {
@@ -410,7 +412,8 @@ namespace SovereignWorkshop.Adapters
                             }
 
                             // FALLBACK: If content was empty or missing, grab the thought-stream block!
-                            if (string.IsNullOrWhiteSpace(extracted) && message.TryGetProperty("reasoning_content", out var reasoningElem))
+                            if (string.IsNullOrWhiteSpace(extracted) &&
+                                message.TryGetProperty("reasoning_content", out var reasoningElem))
                             {
                                 extracted = ExtractContentFromJsonElement(reasoningElem);
                             }
@@ -521,12 +524,15 @@ namespace SovereignWorkshop.Adapters
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "LlamaServerAdapter: Exception while sending request to llama-server (will rethrow). BaseAddress={Base}", Client.BaseAddress);
+                _logger.LogError(ex,
+                    "LlamaServerAdapter: Exception while sending request to llama-server (will rethrow). BaseAddress={Base}",
+                    Client.BaseAddress);
                 throw;
             }
         }
 
-        public async IAsyncEnumerable<string> StreamChatAsync(LLMRequest request, [EnumeratorCancellation] CancellationToken ct = default)
+        public async IAsyncEnumerable<string> StreamChatAsync(LLMRequest request,
+            [EnumeratorCancellation] CancellationToken ct = default)
         {
             var client = _httpFactory.CreateClient(_clientName);
             var endpoint = $"{client.BaseAddress?.ToString().TrimEnd('/')}/v1/chat/completions";
@@ -539,8 +545,8 @@ namespace SovereignWorkshop.Adapters
             };
 
             // 2. Re-create the snake_case payload mapping payload exactly as your adapter handles it
-            var responseFormat = request.ModelSettings?.Prompt?.ResponseFormat?.ToLowerInvariant() == "json" 
-                ? new { type = "json_object" } 
+            var responseFormat = request.ModelSettings?.Prompt?.ResponseFormat?.ToLowerInvariant() == "json"
+                ? new { type = "json_object" }
                 : null;
 
             var requestBody = new
@@ -549,7 +555,7 @@ namespace SovereignWorkshop.Adapters
                 {
                     role = m.Role,
                     // Mirroring your exact image formatting/marker extraction system
-                    content = ProcessMessageContentWithImages(m.Content) 
+                    content = ProcessMessageContentWithImages(m.Content)
                 }).ToList(),
                 temperature = request.ModelSettings?.Prompt?.Temperature ?? 0.2,
                 top_p = request.ModelSettings?.Prompt?.TopP ?? 0.95,
@@ -559,8 +565,8 @@ namespace SovereignWorkshop.Adapters
                 max_tokens = request.ModelSettings?.Prompt?.MaxTokens ?? -1,
                 stream = true, // Hard-enforced for SSE line evaluation
                 stop = request.ModelSettings?.Prompt?.Stop ?? [],
-                grammar = !string.IsNullOrWhiteSpace(request.ModelSettings?.Prompt?.Grammar) 
-                    ? request.ModelSettings.Prompt.Grammar 
+                grammar = !string.IsNullOrWhiteSpace(request.ModelSettings?.Prompt?.Grammar)
+                    ? request.ModelSettings.Prompt.Grammar
                     : null,
                 response_format = responseFormat
             };
@@ -571,7 +577,8 @@ namespace SovereignWorkshop.Adapters
             };
 
             // Use ResponseHeadersRead to begin reading immediately without buffering the whole response block
-            using var response = await client.SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, ct).ConfigureAwait(false);
+            using var response = await client.SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, ct)
+                .ConfigureAwait(false);
 
             if (!response.IsSuccessStatusCode)
             {
@@ -580,8 +587,9 @@ namespace SovereignWorkshop.Adapters
                 yield break;
             }
 
+            // Offload reading to a buffered stream to bypass IIS / Kestrel network buffering
             using var networkStream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-            using var streamReader = new StreamReader(networkStream);
+            using var streamReader = new StreamReader(networkStream, System.Text.Encoding.UTF8, true, 1024, true);
 
             while (!streamReader.EndOfStream)
             {
@@ -589,7 +597,7 @@ namespace SovereignWorkshop.Adapters
                 var line = await streamReader.ReadLineAsync(ct).ConfigureAwait(false);
 
                 if (string.IsNullOrWhiteSpace(line)) continue;
-                
+
                 // Handle llama-server terminal SSE signal stream block
                 if (line.StartsWith("data: [DONE]", StringComparison.OrdinalIgnoreCase)) break;
 
@@ -603,15 +611,13 @@ namespace SovereignWorkshop.Adapters
                         using var jsonDocument = JsonDocument.Parse(jsonPayload);
                         var rootElement = jsonDocument.RootElement;
 
-                        if (rootElement.TryGetProperty("choices", out var choicesArray) && 
-                            choicesArray.ValueKind == JsonValueKind.Array && 
+                        if (rootElement.TryGetProperty("choices", out var choicesArray) &&
+                            choicesArray.ValueKind == JsonValueKind.Array &&
                             choicesArray.GetArrayLength() > 0)
                         {
                             var deltaElement = choicesArray[0].GetProperty("delta");
 
-                            // CRITICAL: Check 'content' first. By only looking for 'content' tokens, 
-                            // we completely ignore 'reasoning_content' tokens emitted by Qwen 3.5.
-                            if (deltaElement.TryGetProperty("content", out var contentProperty) && 
+                            if (deltaElement.TryGetProperty("content", out var contentProperty) &&
                                 contentProperty.ValueKind == JsonValueKind.String)
                             {
                                 targetContentToken = contentProperty.GetString();
@@ -620,7 +626,6 @@ namespace SovereignWorkshop.Adapters
                     }
                     catch (JsonException)
                     {
-                        // Soft warning log so erratic trailing data streams don't panic or drop the connection loop
                         _logger.LogWarning("Failed parsing target data token frame line payload: {Line}", line);
                     }
 
@@ -631,7 +636,7 @@ namespace SovereignWorkshop.Adapters
                 }
             }
         }
-        
+
         // Simple internal helper method to match your image payload mapping implementation
         private static string ProcessMessageContentWithImages(string content)
         {
