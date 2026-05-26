@@ -126,6 +126,7 @@ public static class LLMRequestBuilder
                 MaxTokens = dto.modelSettings?.prompt?.maxTokens,
                 Stream = dto.modelSettings?.prompt?.stream,
                 Stop = dto.modelSettings?.prompt?.stop,
+                ResponseFormat = dto.modelSettings?.prompt?.responseFormat,
                 Verbosity = dto.modelSettings?.prompt?.verbosity,
                 ReasoningEffort = dto.modelSettings?.prompt?.reasoningEffort,
                 Metadata = dto.modelSettings?.prompt?.metadata != null

@@ -83,6 +83,11 @@ public class KernelClientAdapter : ILLMClient, IEmbeddingProvider
         return new LLMResponse { Content = result.Content };
     }
 
+    public IAsyncEnumerable<string> StreamChatAsync(LLMRequest request, CancellationToken ct = default)
+    {
+        throw new NotImplementedException();
+    }
+
     public Task<int> CountTokensForMessagesAsync(IEnumerable<ServerMessage> messages, string? conversationId,
         CancellationToken cancellationToken = default)
     {

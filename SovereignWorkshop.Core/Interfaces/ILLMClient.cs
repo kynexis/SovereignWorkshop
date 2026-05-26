@@ -20,6 +20,8 @@ namespace SovereignWorkshop.Core.Interfaces
         Task<LLMResponse> GetResponseAsync(
             LLMRequest request,
             CancellationToken cancellationToken = default);
+        
+        IAsyncEnumerable<string> StreamChatAsync(LLMRequest request, CancellationToken ct = default);
 
         Task<int> CountTokensForMessagesAsync(IEnumerable<ServerMessage> messages, string? conversationId, CancellationToken cancellationToken = default);
     }

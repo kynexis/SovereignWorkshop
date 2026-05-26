@@ -12,6 +12,7 @@ public sealed record PromptSettings
     public int? Seed { get; init; }
     public bool? Stream { get; init; }
     public string[]? Stop { get; init; }
+    public string? ResponseFormat { get; init; }
     public string? Verbosity { get; init; }
     public string? ReasoningEffort { get; init; }
     public string? Grammar { get; init; }

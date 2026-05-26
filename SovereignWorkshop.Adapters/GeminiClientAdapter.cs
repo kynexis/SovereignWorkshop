@@ -331,6 +331,11 @@ public sealed class GeminiClientAdapter : ITokenCountingClient, ILLMClient, IEmb
         return GoogleResponseConverter.ToLlmResponse(response);
     }
 
+    public IAsyncEnumerable<string> StreamChatAsync(LLMRequest request, CancellationToken ct = default)
+    {
+        throw new NotImplementedException();
+    }
+
     /// <summary>
     /// Convenience helper that returns a ServerMessage assistant DTO directly
     /// (useful for controllers that want to persist/broadcast the assistant message).

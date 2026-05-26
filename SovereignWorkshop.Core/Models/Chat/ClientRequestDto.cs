@@ -28,6 +28,7 @@ public sealed record ClientRequestDto
 
 public sealed record ClientPromptSettings
 {
+    public string? responseFormat { get; init; }
     public float? temperature { get; init; }
     public float? topP { get; init; }
     public int? topK { get; init; }

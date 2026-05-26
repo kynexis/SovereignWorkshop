@@ -32,8 +32,8 @@ namespace SovereignWorkshop.Tests.Adapters
 
             var inMemorySettings = new Dictionary<string, string?>
             {
-                {"LlamaServer:Local:ChatModel", "llama-model"},
-                {"LlamaServer:Local:Endpoint", "http://localhost:8080"}
+                { "LlamaServer:Local:ChatModel", "llama-model" },
+                { "LlamaServer:Local:Endpoint", "http://localhost:8080" }
             };
             _configuration = new ConfigurationBuilder()
                 .AddInMemoryCollection(inMemorySettings)
@@ -64,19 +64,22 @@ namespace SovereignWorkshop.Tests.Adapters
         [Fact]
         public void Constructor_ThrowsArgumentNullException_ForNullHttpClientFactory()
         {
-            Assert.Throws<ArgumentNullException>(() => new LlamaServerAdapter(null, _mockLogger.Object, _configuration));
+            Assert.Throws<ArgumentNullException>(() =>
+                new LlamaServerAdapter(null, _mockLogger.Object, _configuration));
         }
 
         [Fact]
         public void Constructor_ThrowsArgumentNullException_ForNullLogger()
         {
-            Assert.Throws<ArgumentNullException>(() => new LlamaServerAdapter(_mockHttpClientFactory.Object, null, _configuration));
+            Assert.Throws<ArgumentNullException>(() =>
+                new LlamaServerAdapter(_mockHttpClientFactory.Object, null, _configuration));
         }
 
         [Fact]
         public void Constructor_ThrowsArgumentNullException_ForNullConfiguration()
         {
-            Assert.Throws<ArgumentNullException>(() => new LlamaServerAdapter(_mockHttpClientFactory.Object, _mockLogger.Object, null));
+            Assert.Throws<ArgumentNullException>(() =>
+                new LlamaServerAdapter(_mockHttpClientFactory.Object, _mockLogger.Object, null));
         }
 
         [Fact]
@@ -90,16 +93,16 @@ namespace SovereignWorkshop.Tests.Adapters
         public async Task GetResponseAsync_ParsesChatCompletionsStyleResponse()
         {
             var jsonResponse = """
-            {
-                "choices": [
-                    {
-                        "message": {
-                            "content": "Hello from Llama!"
-                        }
-                    }
-                ]
-            }
-            """;
+                               {
+                                   "choices": [
+                                       {
+                                           "message": {
+                                               "content": "Hello from Llama!"
+                                           }
+                                       }
+                                   ]
+                               }
+                               """;
             SetupHttpClient(jsonResponse);
             var adapter = CreateAdapter();
             var request = new LLMRequest { History = new List<LLMMessage>() };
@@ -108,23 +111,23 @@ namespace SovereignWorkshop.Tests.Adapters
 
             Assert.Equal("Hello from Llama!", response.Content);
         }
-        
+
         [Fact]
         public async Task GetResponseAsync_ParsesChatCompletionsStyleResponse_WithTextInsideContent()
         {
             var jsonResponse = """
-            {
-                "choices": [
-                    {
-                        "message": {
-                            "content": {
-                                "text": "Hello from Llama with text!"
-                            }
-                        }
-                    }
-                ]
-            }
-            """;
+                               {
+                                   "choices": [
+                                       {
+                                           "message": {
+                                               "content": {
+                                                   "text": "Hello from Llama with text!"
+                                               }
+                                           }
+                                       }
+                                   ]
+                               }
+                               """;
             SetupHttpClient(jsonResponse);
             var adapter = CreateAdapter();
             var request = new LLMRequest { History = new List<LLMMessage>() };
@@ -138,14 +141,14 @@ namespace SovereignWorkshop.Tests.Adapters
         public async Task GetResponseAsync_ParsesOutputsStyleResponse()
         {
             var jsonResponse = """
-            {
-                "outputs": [
-                    {
-                        "text": "Llama outputs this."
-                    }
-                ]
-            }
-            """;
+                               {
+                                   "outputs": [
+                                       {
+                                           "text": "Llama outputs this."
+                                       }
+                                   ]
+                               }
+                               """;
             SetupHttpClient(jsonResponse);
             var adapter = CreateAdapter();
             var request = new LLMRequest { History = new List<LLMMessage>() };
@@ -159,10 +162,10 @@ namespace SovereignWorkshop.Tests.Adapters
         public async Task GetResponseAsync_ParsesLegacyGeneratedFieldResponse()
         {
             var jsonResponse = """
-            {
-                "generated": "Legacy generated text."
-            }
-            """;
+                               {
+                                   "generated": "Legacy generated text."
+                               }
+                               """;
             SetupHttpClient(jsonResponse);
             var adapter = CreateAdapter();
             var request = new LLMRequest { History = new List<LLMMessage>() };
@@ -342,7 +345,7 @@ namespace SovereignWorkshop.Tests.Adapters
             await adapter.GetResponseAsync(request);
             Assert.StartsWith("/think\nInitial system message.", request.History[0].Content);
         }
-        
+
         [Fact]
         public async Task GetResponseAsync_PrependsNoThinkToken_WhenRequiresThinkTokenTrueAndThinkingFalse()
         {
@@ -369,151 +372,100 @@ namespace SovereignWorkshop.Tests.Adapters
         }
 
 
-
-        // --- StreamResponseAsync Tests ---
+        // --- StreamChatAsync Tests ---
         [Fact]
-        public async Task StreamResponseAsync_ThrowsArgumentNullException_ForNullRequest()
-        {
-            var adapter = CreateAdapter();
-            await Assert.ThrowsAsync<ArgumentNullException>(() => adapter.StreamResponseAsync(null, _ => Task.CompletedTask, _ => Task.CompletedTask));
-        }
-
-        [Fact]
-        public async Task StreamResponseAsync_ThrowsArgumentNullException_ForNullOnDelta()
-        {
-            var adapter = CreateAdapter();
-            var request = new LLMRequest { History = new List<LLMMessage>() };
-            await Assert.ThrowsAsync<ArgumentNullException>(() => adapter.StreamResponseAsync(request, null, _ => Task.CompletedTask));
-        }
-
-        [Fact]
-        public async Task StreamResponseAsync_ThrowsArgumentNullException_ForNullOnComplete()
-        {
-            var adapter = CreateAdapter();
-            var request = new LLMRequest { History = new List<LLMMessage>() };
-            await Assert.ThrowsAsync<ArgumentNullException>(() => adapter.StreamResponseAsync(request, _ => Task.CompletedTask, null));
-        }
-
-        [Fact]
-        public async Task StreamResponseAsync_ThrowsInvalidOperationException_OnNonSuccessStatusCode()
-        {
-            SetupHttpClient("Error during streaming", HttpStatusCode.InternalServerError);
-            var adapter = CreateAdapter();
-            var request = new LLMRequest { History = new List<LLMMessage>() };
-
-            await Assert.ThrowsAsync<InvalidOperationException>(() =>
-                adapter.StreamResponseAsync(request, _ => Task.CompletedTask, _ => Task.CompletedTask));
-        }
-
-        [Fact]
-        public async Task StreamResponseAsync_CallsOnDeltaAndOnComplete_ForValidStream()
+        public async Task StreamChatAsync_ReturnsTokens_ForValidStream()
         {
             var sseContent = """
-            data: {"choices":[{"delta":{"content":"Hello"}}]}
+                             data: {"choices":[{"delta":{"content":"Hello"}}]}
 
-            data: {"choices":[{"delta":{"content":" world"}}]}
+                             data: {"choices":[{"delta":{"content":" world"}}]}
 
-            data: [DONE]
+                             data: [DONE]
 
-            """;
+                             """;
             SetupHttpClient(sseContent);
             var adapter = CreateAdapter();
             var request = new LLMRequest { History = new List<LLMMessage>() };
 
-            var deltas = new List<string>();
-            string? finalComplete = null;
+            var tokens = new List<string>();
+            await foreach (var token in adapter.StreamChatAsync(request))
+            {
+                tokens.Add(token);
+            }
 
-            await adapter.StreamResponseAsync(
-                request,
-                delta =>
-                {
-                    deltas.Add(delta);
-                    return Task.CompletedTask;
-                },
-                complete =>
-                {
-                    finalComplete = complete;
-                    return Task.CompletedTask;
-                });
-
-            Assert.Collection(deltas,
-                d => Assert.Equal("Hello", d),
-                d => Assert.Equal(" world", d));
-            Assert.Equal("Hello world", finalComplete);
+            Assert.Collection(tokens,
+                t => Assert.Equal("Hello", t),
+                t => Assert.Equal(" world", t));
         }
-        
+
         [Fact]
-        public async Task StreamResponseAsync_HandlesChoicesMessageContentFormat()
+        public async Task StreamChatAsync_HandlesMissingContentDelta()
         {
             var sseContent = """
-            data: {"choices":[{"message":{"content":"Hello"}}]}
-
-            data: {"choices":[{"message":{"content":" world"}}]}
-
-            data: [DONE]
-
-            """;
+                             data: {"choices":[{"delta":{"role":"assistant"}}]}
+                             data: {"choices":[{"delta":{"content":"Content after role"}}]}
+                             data: [DONE]
+                             """;
             SetupHttpClient(sseContent);
             var adapter = CreateAdapter();
             var request = new LLMRequest { History = new List<LLMMessage>() };
 
-            var deltas = new List<string>();
-            string? finalComplete = null;
+            var tokens = new List<string>();
+            await foreach (var token in adapter.StreamChatAsync(request))
+            {
+                tokens.Add(token);
+            }
 
-            await adapter.StreamResponseAsync(
-                request,
-                delta =>
-                {
-                    deltas.Add(delta);
-                    return Task.CompletedTask;
-                },
-                complete =>
-                {
-                    finalComplete = complete;
-                    return Task.CompletedTask;
-                });
-
-            Assert.Collection(deltas,
-                d => Assert.Equal("Hello", d),
-                d => Assert.Equal(" world", d));
-            Assert.Equal("Hello world", finalComplete);
+            Assert.Single(tokens);
+            Assert.Equal("Content after role", tokens[0]);
         }
 
         [Fact]
-        public async Task StreamResponseAsync_HandlesOutputsDeltaContentFormat()
+        public async Task StreamChatAsync_StopsAtDoneSignal()
         {
             var sseContent = """
-            data: {"outputs":[{"delta":{"content":"Part1"}}]}
-
-            data: {"outputs":[{"delta":{"content":"Part2"}}]}
-
-            data: [DONE]
-
-            """;
+                             data: {"choices":[{"delta":{"content":"Part 1"}}]}
+                             data: [DONE]
+                             data: {"choices":[{"delta":{"content":"Part 2"}}]}
+                             """;
             SetupHttpClient(sseContent);
             var adapter = CreateAdapter();
             var request = new LLMRequest { History = new List<LLMMessage>() };
 
-            var deltas = new List<string>();
-            string? finalComplete = null;
+            var tokens = new List<string>();
+            await foreach (var token in adapter.StreamChatAsync(request))
+            {
+                tokens.Add(token);
+            }
 
-            await adapter.StreamResponseAsync(
-                request,
-                delta =>
-                {
-                    deltas.Add(delta);
-                    return Task.CompletedTask;
-                },
-                complete =>
-                {
-                    finalComplete = complete;
-                    return Task.CompletedTask;
-                });
+            Assert.Single(tokens);
+            Assert.Equal("Part 1", tokens[0]);
+        }
 
-            Assert.Collection(deltas,
-                d => Assert.Equal("Part1", d),
-                d => Assert.Equal("Part2", d));
-            Assert.Equal("Part1Part2", finalComplete);
+        [Fact]
+        public async Task StreamChatAsync_LogsErrorAndYieldsBreak_OnNonSuccessStatusCode()
+        {
+            SetupHttpClient("Internal Server Error", HttpStatusCode.InternalServerError);
+            var adapter = CreateAdapter();
+            var request = new LLMRequest { History = new List<LLMMessage>() };
+
+            var tokens = new List<string>();
+            await foreach (var token in adapter.StreamChatAsync(request))
+            {
+                tokens.Add(token);
+            }
+
+            Assert.Empty(tokens);
+            _mockLogger.Verify(
+                x => x.Log(
+                    LogLevel.Error,
+                    It.IsAny<EventId>(),
+                    It.Is<It.IsAnyType>((v, t) =>
+                        v.ToString()!.Contains("Llama-server streaming interface error body")),
+                    It.IsAny<Exception>(),
+                    It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
+                Times.Once);
         }
 
         // --- StripMarkdownFences Tests ---
@@ -544,8 +496,16 @@ namespace SovereignWorkshop.Tests.Adapters
             var adapter = CreateAdapter();
             var messages = new List<ServerMessage>
             {
-                new ServerMessage { Contents = new List<ServerMessageContentPart> { new ServerMessageContentPart { Text = "This is a test message." } } },
-                new ServerMessage { Contents = new List<ServerMessageContentPart> { new ServerMessageContentPart { Text = "Another message here." } } }
+                new ServerMessage
+                {
+                    Contents = new List<ServerMessageContentPart>
+                        { new ServerMessageContentPart { Text = "This is a test message." } }
+                },
+                new ServerMessage
+                {
+                    Contents = new List<ServerMessageContentPart>
+                        { new ServerMessageContentPart { Text = "Another message here." } }
+                }
             };
             var expectedCharacters = "This is a test message.".Length + "Another message here.".Length;
             var expectedTokens = (int)Math.Ceiling(expectedCharacters / 4.0);
@@ -586,11 +546,11 @@ namespace SovereignWorkshop.Tests.Adapters
             };
 
             var result = await adapter.CountTokensForMessagesAsync(messages, "conv123");
-            
+
             // Only attachment messages or empty text messages result in 0 length for token counting
-            Assert.Equal(0, result); 
+            Assert.Equal(0, result);
         }
-        
+
         [Fact]
         public async Task GetResponseAsync_UnescapesOuterQuotedJsonAndExtractsInnerText()
         {

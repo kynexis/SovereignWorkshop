@@ -332,6 +332,11 @@ public sealed class VertexClientAdapter : ITokenCountingClient, ILLMClient, IEmb
         return GoogleResponseConverter.ToLlmResponse(response);
     }
 
+    public IAsyncEnumerable<string> StreamChatAsync(LLMRequest request, CancellationToken ct = default)
+    {
+        throw new NotImplementedException();
+    }
+
 
     /// <summary>
     /// Convenience helper returning a ServerMessage assistant DTO directly (like Gemini adapter).
