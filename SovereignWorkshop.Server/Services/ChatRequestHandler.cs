@@ -275,7 +275,7 @@ namespace SovereignWorkshop.Server.Services
                         // Collect the raw chunks strictly for this request lifecycle
                         turnContextChunks.AddRange(retrieveResp.Contexts.Select(c => c.Trim()));
                     }
-        
+
                     if (combinedAttachmentDescriptions.Any())
                     {
                         // If you want attachment descriptions flattened too, treat them as chunks
@@ -299,14 +299,14 @@ namespace SovereignWorkshop.Server.Services
             // --- Agentic Loop ---
             // Qwen3.5-style tool block
             var toolsXml = _toolRegistryService.GetToolsForSystemPrompt();
-            
+
             var llmRequest = LLMRequestBuilder.BuildFromClientDto(
                 clientDto with { systemInstructions = effectiveSystemInstruction },
                 sessionDataDto.Messages,
                 injectedContextChunks: turnContextChunks, // Pass them here!
                 toolsXml: toolsXml,
                 useDeveloperRole: _llmSettings?.UseDeveloperRole ?? false);
-            
+
             string fullContent;
             try
             {
@@ -328,7 +328,12 @@ namespace SovereignWorkshop.Server.Services
                         await _hub.Clients.Group(sessionDataDto.Id.ToString())
                             .SendAsync("ReceiveToken", token, sessionDataDto.Id.ToString(), ct)
                             .ConfigureAwait(false);
+
+                        // YIELD: Tiny break to ensure the SignalR pipe flushes the packet to the client
+                        // without waiting for the entire LLM generation to complete.
+                        await Task.Yield();
                     }
+
                     fullContent = tokenBuilder.ToString();
                 }
                 else
@@ -352,38 +357,23 @@ namespace SovereignWorkshop.Server.Services
                     ClientMessageId = clientMessageId
                 };
                 await EnqueuePersistMessageAsync(sessionDataDto.Id, errMsg).ConfigureAwait(false);
-                await _hub.Clients.All.SendAsync("MessageAdded", errMsg, sessionDataDto.Id.ToString(), clientMessageId, ct);
+                await _hub.Clients.Group(sessionDataDto.Id.ToString()).SendAsync("MessageAdded", errMsg, sessionDataDto.Id.ToString(), clientMessageId, ct);
                 return new ChatHubAck(sessionDataDto.Id, sessionDataDto.Name, clientMessageId);
             }
 
-            // 3. Instantiate clean assistant message payload from full text (No gpt-oss channel filters)
+            // 3. Instantiate clean assistant message payload from full text
             var assistantDto = CreateAssistantDto(sessionDataDto.Id, fullContent, sessionDataDto.CurrentGhostIdentity);
 
             // 4. Save completed record to DB and finalize
             sessionDataDto.Messages.Add(assistantDto);
             await EnqueuePersistMessageAsync(sessionDataDto.Id, assistantDto).ConfigureAwait(false);
 
-            // 5. Final sync state push
-            await _hub.Clients.All.SendAsync("MessageAdded", assistantDto, sessionDataDto.Id.ToString(), clientMessageId, ct);
+            // 5. Final sync state push - ONLY to the session group
+            await _hub.Clients.Group(sessionDataDto.Id.ToString()).SendAsync("MessageAdded", assistantDto, sessionDataDto.Id.ToString(), clientMessageId, ct);
 
             // --- End Agentic Loop ---
 
-            // Process and persist the assistant's response
-            if (assistantDto != null)
             {
-                string.Join(" ", assistantDto.Contents.Select(c => c.Text));
-                sessionDataDto.Messages.Add(assistantDto);
-                await EnqueuePersistMessageAsync(sessionDataDto.Id, assistantDto).ConfigureAwait(false);
-                try
-                {
-                    await _hub.Clients.All.SendAsync("MessageAdded", assistantDto, sessionDataDto.Id.ToString(),
-                        assistantDto.ClientMessageId, ct).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogWarning(ex, "Broadcasting assistant message via SignalR failed.");
-                }
-
                 // Optionally trigger ContextWeaver based on token count
                 const int weaverTokenThreshold = 90_000;
                 try
@@ -620,7 +610,7 @@ namespace SovereignWorkshop.Server.Services
         {
             try
             {
-                await _hub.Clients.All.SendAsync("MessageAdded", user, user.SessionId.ToString(), user.ClientMessageId,
+                await _hub.Clients.Group(user.SessionId.ToString()).SendAsync("MessageAdded", user, user.SessionId.ToString(), user.ClientMessageId,
                     ct).ConfigureAwait(false);
             }
             catch (Exception ex)

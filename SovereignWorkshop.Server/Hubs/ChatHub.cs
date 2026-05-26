@@ -15,30 +15,59 @@ public class ChatHub : Hub
     private readonly IMcpService _mcpService;
     private readonly ISessionRepository _sessionRepository;
     private readonly ToolExecutionPolicyProvider _policyProvider;
+    private readonly IServiceScopeFactory _scopeFactory;
     private readonly ChatRequestHandler _chatRequestHandler;
 
     public ChatHub(ILogger<ChatHub> logger, IMcpService mcpService, ISessionRepository sessionRepository,
-        ToolExecutionPolicyProvider policyProvider, ChatRequestHandler chatRequestHandler)
+        ToolExecutionPolicyProvider policyProvider, ChatRequestHandler chatRequestHandler, IServiceScopeFactory scopeFactory)
     {
         _logger = logger;
         _mcpService = mcpService;
         _sessionRepository = sessionRepository;
         _policyProvider = policyProvider;
         _chatRequestHandler = chatRequestHandler;
+        _scopeFactory = scopeFactory;
     }
-
+    
+    public async Task JoinSessionGroup(string sessionId)
+    {
+        if (!string.IsNullOrWhiteSpace(sessionId))
+        {
+            await Groups.AddToGroupAsync(Context.ConnectionId, sessionId);
+            _logger.LogDebug("Connection {Conn} joined session group {SessionId}", Context.ConnectionId, sessionId);
+        }
+    }
+    
     // allow clients to send a full chat request via SignalR. Returns a lightweight ack.
     public async Task<object> SendChat(ClientRequestDto clientDto)
     {
-        // Delegate to the ChatRequestHandler which mirrors the old ChatController flow.
-        // We return a small ack object containing sessionId, sessionName and clientMessageId to preserve client behaviors.
-        var ct = Context.ConnectionAborted;
-        var ack = await _chatRequestHandler.ProcessClientRequestAsync(clientDto, ct).ConfigureAwait(false);
+        var sessionId = clientDto.sessionId;
+        if (!string.IsNullOrWhiteSpace(sessionId))
+        {
+            await Groups.AddToGroupAsync(Context.ConnectionId, sessionId);
+        }
+
+        // Capture the scope factory to create a new scope in the background
+        _ = Task.Run(async () => 
+        {
+            using var scope = _scopeFactory.CreateScope();
+            try 
+            {
+                // Resolve a FRESH handler from the new scope
+                var handler = scope.ServiceProvider.GetRequiredService<ChatRequestHandler>();
+                await handler.ProcessClientRequestAsync(clientDto, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Background chat processing failed for session {SessionId}", sessionId);
+            }
+        });
+
         return new
         {
-            sessionId = ack.SessionId.ToString(),
-            sessionName = ack.SessionName,
-            clientMessageId = ack.ClientMessageId
+            sessionId = sessionId,
+            sessionName = "Processing...",
+            clientMessageId = clientDto.clientMessageId
         };
     }
 
