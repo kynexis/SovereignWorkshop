@@ -37,7 +37,7 @@ const defaultGhosts = [
     // ======== Gemini Ghosts (Original) ============
     'The Ghost', // A generic fallback
     'The Council', // Council identity
-    'The Wise King', // Architect identity
+    'The Strategist', // Architect identity
     'The Hand', // Technician identity
     'The Watchman', // Watchman identity
     'The Philosopher', // Philosopher identity

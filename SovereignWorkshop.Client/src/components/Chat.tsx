@@ -3,7 +3,7 @@ import { useChatStore } from '../store/chatStore'
 import { ChatHeader } from './ChatHeader'
 import { ChatWindow } from './ChatWindow'
 import { MessageInput } from './MessageInput'
-import { startHub, stopHub } from '../services/hub'
+import {getHub, startHub, stopHub} from '../services/hub'
 import { sendChat, buildCreateMessageRequest } from '../services/api'
 import { useSettingsStore } from '../store/settingsStore'
 import type {MessageDto, UiMessage, ClientAttachment, ChatHubAck} from '../types/chat'
@@ -27,6 +27,17 @@ export default function Chat() {
     const hubInitialized = useRef(false)
 
     useEffect(() => {
+        const syncGroup = async () => {
+            const hub = getHub();
+            if (hub.state === 'Connected' && currentSessionId) {
+                console.log(`[SignalR] Joining group for session: ${currentSessionId}`);
+                await hub.invoke('JoinSessionGroup', currentSessionId);
+            }
+        };
+        void syncGroup();
+    }, [currentSessionId]);
+
+    useEffect(() => {
         if (hubInitialized.current) {
             return;
         }
@@ -35,103 +46,60 @@ export default function Chat() {
         const initHub = async () => {
             try {
                 const onMessageAdded = async (dto: MessageDto, sessionId: string) => {
-                    // DEBUG: log every MessageAdded received for troubleshooting rendering issues
-                    console.debug('[Hub] MessageAdded received:', { id: dto.id, clientMessageId: dto.clientMessageId, sessionId, semanticRole: dto.semanticRole, contentsCount: dto.contents?.length });
+                    console.log('[SignalR] MessageAdded received:', dto);
 
-                    const store = useChatStore.getState();
+                    const state = useChatStore.getState();
 
-                    // If this is the first message of a new session, adopt the session ID
-                    if (store.currentSessionId === null && sessionId) {
-                        console.debug('[Hub] Adopting session id from first server message:', sessionId);
-                        store.setCurrentSessionId(sessionId);
-                        store.setIsSessionSaved(true);
+                    // Prevent duplicating the user's optimistic message
+                    if (dto.semanticRole === 'User' && state.messages.some(m => m.id === dto.clientMessageId)) {
+                        return;
                     }
 
-                    // Only process messages for the current session
-                    if (sessionId === store.currentSessionId) {
-                        if (dto.clientMessageId) {
-                            // Check if this is an update to an optimistically rendered message
-                            const existingMessage = store.messages.find(m => m.raw?.clientMessageId === dto.clientMessageId);
-                            if (existingMessage) {
-                                console.debug('[Hub] Updating optimistic message by clientMessageId:', dto.clientMessageId, '-> server id', dto.id);
-                                // Update the existing message with the server-generated ID and full DTO
-                                const mapped = mapDtoToUi(dto);
-                                store.updateMessageByClientMessageId(dto.clientMessageId, dto.id, mapped.text, dto);
-                            } else if (!store.messages.some(m => m.id === dto.id)) {
-                                console.debug('[Hub] Adding server message (no optimistic match) id:', dto.id);
-                                // If not an optimistic update and not already in store, add it
-                                store.addDtoMessage(dto);
-                            } else {
-                                console.debug('[Hub] Message already present by id:', dto.id);
-                            }
-                        } else if (!store.messages.some(m => m.id === dto.id)) {
-                            console.debug('[Hub] Adding server message without clientMessageId (likely assistant) id:', dto.id);
-                            // If no clientMessageId, and not already in store, add it (e.g., assistant message)
-                            store.addDtoMessage(dto);
-                            store.setLastSavedMessageCount(store.lastSavedMessageCount + 1);
-                        } else {
-                            console.debug('[Hub] Message without clientMessageId already present id:', dto.id);
-                        }
-                        store.setLastActivityTime(Date.now());
-                    } else {
-                        // DEBUG: message is for a different session than currently active
-                        console.debug('[Hub] Ignoring MessageAdded for different session. messageSession:', sessionId, 'currentSession:', store.currentSessionId, 'messageId:', dto.id);
-                    }
-                }
+                    // Cleanup streaming placeholder
+                    useChatStore.setState((state) => ({
+                        messages: state.messages.filter((m) => !m.id.startsWith('stream-active-'))
+                    }));
+
+                    useChatStore.getState().addDtoMessage(dto);
+                    useChatStore.getState().setIsSending(false);
+                };
 
                 const onMessageReceived = (user: string, message: string) => {
-                    const store = useChatStore.getState();
-                    const m: UiMessage = { id: newId(), role: 'developer', text: `${user}: ${message}`, createdAt: new Date().toISOString(), doNotSummarize: true }
-                    store.addUiMessage(m)
-                    store.setLastActivityTime(Date.now())
-                }
+                    console.log(`[SignalR] Legacy raw message from ${user}: ${message}`);
+                };
 
-                const onMessageUpdated = (dto: MessageDto, sessionId: string) => {
-                    const store = useChatStore.getState();
-                    if (sessionId === store.currentSessionId) {
-                        // Use the mapper to extract full concatenated text instead of only the first part
-                        const mapped = mapDtoToUi(dto);
-                        store.updateMessage(dto.id, mapped.text)
-                        store.setLastActivityTime(Date.now())
-                    }
-                }
+                const onMessageUpdated = (dto: any, sessionId: string) => {
+                    console.log('[SignalR] Message updated frame:', dto);
+                };
+
                 const onMessageDeleted = (messageId: string, sessionId: string) => {
-                    const store = useChatStore.getState();
-                    if (sessionId === store.currentSessionId) {
-                        store.removeMessage(messageId)
-                        store.setLastActivityTime(Date.now())
-                    }
-                }
+                    useChatStore.getState().removeMessage(messageId);
+                };
 
-                // Partial streaming handler: append deltas to the optimistic assistant message by clientMessageId
-                const onPartial = (sessionId: string, clientMessageId: string | null, delta: string) => {
-                    const store = useChatStore.getState();
-                    if (!store.currentSessionId) return;
-                    if (sessionId !== store.currentSessionId) return;
+                const onInitializeStream = (sessionId: string) => {
+                    console.log('[SignalR] Stream Initializing for session:', sessionId);
+                    useChatStore.getState().initializeStreamLocal(sessionId);
+                };
 
-                    // hub.ts may forward structured analysis envelope as a JSON string:
-                    // JSON.stringify({ kind: 'analysis', text: '...' })
-                    // Try to parse that and route to analysis buffer; otherwise treat as final/partial text.
-                    try {
-                        const parsed = JSON.parse(delta);
-                        if (parsed && parsed.kind === 'analysis' && typeof parsed.text === 'string') {
-                            store.appendAnalysisPartial(clientMessageId, parsed.text);
-                            return;
-                        }
-                    } catch {
-                        // not JSON => fall through to plain-text handling
-                    }
+                const onReceiveToken = (token: string, sessionId: string) => {
+                    console.log(`[SignalR] Token received for ${sessionId}: ${token}`);
+                    useChatStore.getState().receiveTokenLocal(token, sessionId);
+                };
+                
+                await startHub(
+                    onMessageAdded,
+                    onMessageReceived,
+                    onMessageUpdated,
+                    onMessageDeleted,
+                    onInitializeStream,
+                    onReceiveToken
+                );
 
-                    // Default: append plain-text streaming chunk to the message final buffer
-                    store.updateMessagePartial(clientMessageId, delta);
-                }
-
-                await startHub(onMessageAdded, onMessageReceived, onMessageUpdated, onMessageDeleted, onPartial)
-
-            } catch (e) {
-                console.error('Failed to start hub or manage session', e)
+                console.log('SignalR framework connected successfully.');
+            } catch (err) {
+                console.error('SignalR structural binding failed:', err);
             }
-        }
+        };
 
         void initHub()
         return () => {
@@ -148,18 +116,31 @@ export default function Chat() {
             return;
         }
 
-        const clientMessageId = newId()
+        // OPTIMISTIC SESSION ID: If there is no active session, create a prospective UUID now
+        // so we can join its SignalR group before sending the message.
+        const targetSessionId = currentSessionId || newId();
+        const clientMessageId = newId();
+
+        if (!currentSessionId) {
+            const store = useChatStore.getState();
+            store.setCurrentSessionId(targetSessionId);
+            const hub = getHub();
+            if (hub.state === 'Connected') {
+                console.log(`[SignalR] Pre-joining optimistic group: ${targetSessionId}`);
+                await hub.invoke('JoinSessionGroup', targetSessionId);
+            }
+        }
 
         // Optimistically add user message to UI
         const userMessage: UiMessage = {
-            id: clientMessageId, // Use clientMessageId as a temporary ID
+            id: clientMessageId,
             role: 'user',
             text: text,
             createdAt: new Date().toISOString(),
             isTransient: false,
             doNotSummarize: false,
-            raw: { // Add a raw DTO with clientMessageId for later matching
-                id: clientMessageId, // Temporary ID
+            raw: {
+                id: clientMessageId,
                 semanticRole: 'User',
                 contents: [{ text: text }],
                 createdUtc: new Date().toISOString(),
@@ -174,11 +155,11 @@ export default function Chat() {
         sendingCounterRef.current += 1
         if (sendingCounterRef.current === 1) setIsSending(true)
         try {
-            const req = await buildCreateMessageRequest(text, attachments, currentSessionId || undefined, clientMessageId);
+            // Pass targetSessionId instead of currentSessionId
+            const req = await buildCreateMessageRequest(text, attachments, targetSessionId, clientMessageId);
             const res = await sendChat(req) as ChatHubAck;
 
-            // If server returned a sessionId, adopt it and mark session saved.
-            if (res && res.sessionId && res.sessionId !== useChatStore.getState().currentSessionId) {
+            if (res && res.sessionId) {
                 const store = useChatStore.getState()
                 store.setCurrentSessionId(res.sessionId)
                 store.setIsSessionSaved(true)
@@ -195,14 +176,11 @@ export default function Chat() {
                 errorMessage = `Error: ${e.message}`;
             }
             useChatStore.getState().addUiMessage({ id: newId(), role: 'error', text: errorMessage, createdAt: new Date().toISOString(), doNotSummarize: true, isTransient: false });
+            setIsSending(false); // Only set false on actual error
         } finally {
-
-            try {
-                sendingCounterRef.current = Math.max(0, sendingCounterRef.current - 1);
-                if (sendingCounterRef.current === 0) setIsSending(false);
-            } catch {
-                setIsSending(false);
-            }
+            sendingCounterRef.current = Math.max(0, sendingCounterRef.current - 1);
+            // Only stop the spinner if the counter hit zero and we aren't waiting for a stream
+            // (Though usually counter is enough)
         }
     }
 

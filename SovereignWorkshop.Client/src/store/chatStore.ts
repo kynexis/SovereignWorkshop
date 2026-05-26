@@ -12,8 +12,6 @@ export type ChatState = {
     isSending: boolean
     lastActivityTime: number
     codexContent: string | null
-    // New: maps to hold streaming analysis text (keyed by clientMessageId)
-    analysisByClientId: Record<string, string>
 }
 
 const initialState: ChatState = {
@@ -25,7 +23,6 @@ const initialState: ChatState = {
     isSending: false,
     lastActivityTime: 0,
     codexContent: null,
-    analysisByClientId: {}
 }
 
 export type ChatActions = {
@@ -42,12 +39,11 @@ export type ChatActions = {
     setCodexContent: (content: string | null) => void
     resetSession: () => void
     updateMessage: (messageId: string, newText: string) => void
-    updateMessagePartial: (clientMessageId: string | null, delta: string) => void
-    appendAnalysisPartial: (clientMessageId: string | null, delta: string) => void
-    clearAnalysis: (clientMessageId: string | null) => void
     updateMessageByClientMessageId: (clientMessageId: string, newId: string, newText: string, rawDto: MessageDto) => void
     removeMessage: (messageId: string) => void
     createAndSaveSessionFromCurrent: (name: string) => Promise<string | null>
+    initializeStreamLocal: (sessionId: string) => void
+    receiveTokenLocal: (token: string, sessionId: string) => void
 }
 
 export type ChatStore = ChatState & ChatActions
@@ -168,65 +164,6 @@ export const useChatStore = create<ChatStore>((set, get) => ({
             return { messages: updated }
         }),
 
-    // Append analysis partials into dedicated map (does not alter main message text)
-    appendAnalysisPartial: (clientMessageId: string | null, delta: string) =>
-        set((state) => {
-            if (!clientMessageId) return { analysisByClientId: state.analysisByClientId }
-            const copy = { ...(state.analysisByClientId || {}) }
-            copy[clientMessageId] = (copy[clientMessageId] ?? '') + (delta ?? '')
-            return { analysisByClientId: copy }
-        }),
-
-    // Clear analysis buffer when stream completes or message finalized
-    clearAnalysis: (clientMessageId: string | null) =>
-        set((state) => {
-            if (!clientMessageId) return { analysisByClientId: state.analysisByClientId }
-            const copy = { ...(state.analysisByClientId || {}) }
-            delete copy[clientMessageId]
-            return { analysisByClientId: copy }
-        }),
-
-    // Append partial streaming text to the message identified by clientMessageId.
-    // If the message does not exist yet, this is a no-op (the placeholder should be created by server broadcast).
-    updateMessagePartial: (clientMessageId: string | null, delta: string) =>
-        set((state) => {
-            if (!clientMessageId) return { messages: state.messages }
-
-            // Find the best target message to update:
-            // 1) assistant placeholder with matching clientMessageId
-            // 2) message whose id equals clientMessageId (fallback)
-            // 3) any message with raw.clientMessageId matching (last resort)
-            const idx = state.messages.findIndex(m =>
-                m.role === 'assistant' && m.raw?.clientMessageId === clientMessageId
-            );
-
-            let updated: UiMessage[];
-            if (idx !== -1) {
-                // update that assistant message
-                updated = state.messages.map((m, i) =>
-                    i === idx ? { ...m, text: (m.text ?? '') + (delta ?? '') } : m
-                );
-            } else {
-                // fallback: find by id === clientMessageId
-                const idxById = state.messages.findIndex(m => m.id === clientMessageId);
-                if (idxById !== -1) {
-                    updated = state.messages.map((m, i) =>
-                        i === idxById ? { ...m, text: (m.text ?? '') + (delta ?? '') } : m
-                    );
-                } else {
-                    // last resort: any message with raw.clientMessageId
-                    updated = state.messages.map((m) =>
-                        (m.raw?.clientMessageId === clientMessageId)
-                            ? { ...m, text: (m.text ?? '') + (delta ?? '') }
-                            : m
-                    );
-                }
-            }
-
-            updated.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
-            return { messages: updated }
-        }),
-
     updateMessageByClientMessageId: (clientMessageId, newId, newText, rawDto) =>
         set((state) => {
             const updated = state.messages.map((m) =>
@@ -243,6 +180,44 @@ export const useChatStore = create<ChatStore>((set, get) => ({
             const filtered = state.messages.filter((m) => m.id !== messageId)
             filtered.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
             return { messages: filtered }
+        }),
+
+    initializeStreamLocal: (sessionId: string) =>
+        set((state) => {
+            // Check if there's already a transient placeholder to avoid double injection
+            const alreadyHasPlaceholder = state.messages.some(
+                (m) => m.isTransient && m.id.startsWith('stream-active-')
+            );
+            if (alreadyHasPlaceholder) return { messages: state.messages };
+
+            const streamPlaceholder: UiMessage = {
+                id: `stream-active-${Date.now()}`,
+                role: 'assistant',
+                text: '',
+                createdAt: new Date().toISOString(),
+                isTransient: true,
+                doNotSummarize: true
+            };
+
+            // Explicitly return a new array to trigger React reactivity
+            return {
+                messages: [...state.messages, streamPlaceholder]
+            };
+        }),
+
+    receiveTokenLocal: (token: string, sessionId: string) =>
+        set((state) => {
+            const streamMsgIdx = state.messages.findIndex(m => m.isTransient && m.id.startsWith('stream-active-'));
+            if (streamMsgIdx === -1) return { messages: state.messages };
+
+            const updatedMessages = [...state.messages];
+            // CLONE the message object to force React to re-render the specific MessageBubble
+            updatedMessages[streamMsgIdx] = {
+                ...updatedMessages[streamMsgIdx],
+                text: (updatedMessages[streamMsgIdx].text ?? '') + token
+            };
+
+            return { messages: updatedMessages };
         }),
 
     createAndSaveSessionFromCurrent: async (name: string) => {

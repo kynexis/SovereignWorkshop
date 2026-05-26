@@ -38,47 +38,35 @@ export async function startHub(
     onMessageReceived: (user: string, message: string) => void,
     onMessageUpdated: (dto: any, sessionId: string) => void,
     onMessageDeleted: (messageId: string, sessionId: string) => void,
-    onMessagePartial?: (sessionId: string, clientMessageId: string | null, delta: string) => void
+    onInitializeStream: (sessionId: string) => void,
+    onReceiveToken: (token: string, sessionId: string) => void
 ) {
     const conn = getHub()
 
     // Register handlers
-    conn.on('MessageAdded', onMessageAdded)
-    conn.on('MessageReceived', onMessageReceived)
-    conn.on('MessageUpdated', onMessageUpdated)
-    conn.on('MessageDeleted', onMessageDeleted)
-    
-    // Partial streaming updates (delta chunks)
-    // Partial streaming updates (delta chunks)
-    if (onMessagePartial) {
-        conn.on('MessagePartial', (sessionId: string, clientMessageId: string | null, delta: string) => {
-            try {
-                // Try to parse structured JSON delta (newer models may emit {"type":"analysis"|"final"|"partial","text":"..."})
-                let parsed: any = null;
-                try {
-                    parsed = JSON.parse(delta);
-                } catch {
-                    parsed = null;
-                }
+    // 1. Wire up the single-turn text chunk collectors
+    conn.on('InitializeStream', (sessionId: string) => {
+        console.log('[SignalR] Initializing new text stream chunk frame.');
+        onInitializeStream(sessionId);
+    });
 
-                if (parsed && typeof parsed === 'object' && typeof parsed.type === 'string' && typeof parsed.text === 'string') {
-                    // Route structured delta: for "analysis" deliver analysis text, otherwise treat as partial/final text
-                    if (parsed.type === 'analysis') {
-                        // deliver analysis text as delta (handler should decide what to do)
-                        onMessagePartial(sessionId, clientMessageId, JSON.stringify({ kind: 'analysis', text: parsed.text }));
-                    } else {
-                        // final / partial -> deliver plain text as before
-                        onMessagePartial(sessionId, clientMessageId, parsed.text);
-                    }
-                } else {
-                    // Plain-text delta (legacy)
-                    onMessagePartial(sessionId, clientMessageId, delta)
-                }
-            } catch (err) {
-                console.warn('onMessagePartial handler threw', err)
-            }
-        })
-    }
+    conn.on('ReceiveToken', (token: string, sessionId: string) => {
+        onReceiveToken(token, sessionId);
+    });
+
+    // Keep your legacy event tracking hooks running alongside
+    conn.on('MessageAdded', (dto: any, sessionId: string, clientMessageId?: string) => {
+        onMessageAdded(dto, sessionId, clientMessageId)
+    })
+    conn.on('MessageReceived', (user: string, message: string) => {
+        onMessageReceived(user, message)
+    })
+    conn.on('MessageUpdated', (dto: any, sessionId: string) => {
+        onMessageUpdated(dto, sessionId)
+    })
+    conn.on('MessageDeleted', (messageId: string, sessionId: string) => {
+        onMessageDeleted(messageId, sessionId)
+    })
 
     if (conn.state === signalR.HubConnectionState.Connected) return
 
