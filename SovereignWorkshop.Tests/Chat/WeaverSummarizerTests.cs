@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using Mscc.GenerativeAI;
 using SovereignWorkshop.Adapters.Interfaces;
+using SovereignWorkshop.Core;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.LLM;
@@ -298,7 +299,7 @@ namespace SovereignWorkshop.Tests.Chat
             await summarizerWithConfig.SummarizeBatchAsync(batch, "convId");
 
             _mockLlmClient.Verify(x => x.GetResponseAsync(It.Is<LLMRequest>(req => 
-                req.History.Any(msg => msg.Role == "system" && msg.Content.Contains("Configured prompt content"))), 
+                req.History.Any(msg => msg.Role == "system" && msg.Content.ToString().Contains("Configured prompt content") == true)), 
                 It.IsAny<CancellationToken>()), Times.Once);
         }
         
@@ -322,7 +323,7 @@ namespace SovereignWorkshop.Tests.Chat
             await summarizerWithConfig.SummarizeBatchAsync(batch, "convId");
 
             _mockLlmClient.Verify(x => x.GetResponseAsync(It.Is<LLMRequest>(req => 
-                req.History.Any(msg => msg.Role == "system" && msg.Content.Contains("Docs prompt content"))), 
+                req.History.Any(msg => msg.Role == "system" && msg.Content.ToString().Contains("Docs prompt content") == true)), 
                 It.IsAny<CancellationToken>()), Times.Once);
         }
 
@@ -341,7 +342,7 @@ namespace SovereignWorkshop.Tests.Chat
             await summarizerWithConfig.SummarizeBatchAsync(batch, "convId");
 
             _mockLlmClient.Verify(x => x.GetResponseAsync(It.Is<LLMRequest>(req => 
-                req.History.Any(msg => msg.Role == "system" && msg.Content.Contains("You are The Weaver, the Royal Historian of the Sovereign Workshop."))), 
+                req.History.Any(msg => msg.Role == "system" && msg.Content.ToString().Contains("You are The Weaver, the Royal Historian of the Sovereign Workshop.") == true)), 
                 It.IsAny<CancellationToken>()), Times.Once);
         }
 

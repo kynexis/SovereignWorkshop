@@ -149,7 +149,10 @@ public class ChatContextInjectionTests
         );
 
         // Act
-        await chatHandler.ProcessClientRequestAsync(clientDto, CancellationToken.None);
+        await foreach (ChatStreamItem chatStreamItem in chatHandler.StreamClientRequestAsync(clientDto, CancellationToken.None))
+        {
+            ChatStreamItem streamItem = chatStreamItem;
+        }
 
         // Assert
         var systemMessages = appendedMessages

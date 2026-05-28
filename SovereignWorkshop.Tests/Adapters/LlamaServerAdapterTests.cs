@@ -1,3 +1,4 @@
+
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -343,7 +344,7 @@ namespace SovereignWorkshop.Tests.Adapters
             // This test needs a way to inspect the outgoing request content.
             // For now, we'll verify no exception and assume the logic is called.
             await adapter.GetResponseAsync(request);
-            Assert.StartsWith("/think\nInitial system message.", request.History[0].Content);
+            Assert.StartsWith("/think\nInitial system message.", request.History[0].Content?.ToString());
         }
 
         [Fact]
@@ -368,7 +369,7 @@ namespace SovereignWorkshop.Tests.Adapters
             };
 
             await adapter.GetResponseAsync(request);
-            Assert.StartsWith("/no_think\nInitial system message.", request.History[0].Content);
+            Assert.StartsWith("/no_think\nInitial system message.", request.History[0].Content?.ToString());
         }
 
 

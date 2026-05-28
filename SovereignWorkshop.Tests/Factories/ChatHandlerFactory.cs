@@ -17,8 +17,6 @@ using SovereignWorkshop.Server.Services;
 using SovereignWorkshop.Core.Configuration;
 using SovereignWorkshop.Weaver.Api.Interfaces;
 
-// Add this using directive
-
 namespace SovereignWorkshop.Tests.Factories;
 
 public class ChatHandlerFactory
@@ -62,6 +60,16 @@ public class ChatHandlerFactory
 
         var finalLogger = logger ?? new NullLogger<ChatRequestHandler>();
 
+        // Mock the SignalR hub so that _hub.Clients.Group(...).SendAsync(...) does not throw NullReferenceException.
+        var groupClientsMock = new Mock<IClientProxy>(MockBehavior.Loose);
+        groupClientsMock.Setup(g => g.SendCoreAsync(It.IsAny<string>(), It.IsAny<object[]>(), It.IsAny<System.Threading.CancellationToken>()))
+            .Returns(Task.CompletedTask);
+
+        var clientsMock = new Mock<IHubClients>(MockBehavior.Loose);
+        var hubMock = new Mock<IHubContext<ChatHub>>(MockBehavior.Loose);
+        hubMock.Setup(h => h.Clients).Returns(clientsMock.Object);
+        clientsMock.Setup(h => h.Group(It.IsAny<string>())).Returns(groupClientsMock.Object);
+
         // Provide sensible default mocks for librarian & weaver clients when tests don't supply them.
         var librarianClientFinal = librarianClient ?? SharedMocks.CreateLibrarianClientMock().Object;
         var weaverClientFinal = weaverApiClient ?? SharedMocks.CreateWeaverApiClientMock().Object;
@@ -70,7 +78,7 @@ public class ChatHandlerFactory
             llm,
             finalLogger,
             sessionRepo,
-            Mock.Of<IHubContext<ChatHub>>(),
+            hubMock.Object,
             attachments,
             new AttachmentsOptions { BasePath = "." },
             bgQueue,
