@@ -18,5 +18,5 @@ public class LLMRequest
 public class LLMMessage
 {
     public string Role { get; set; } = string.Empty;
-    public string Content { get; set; } = string.Empty;
+    public object Content { get; set; } = string.Empty;
 }
