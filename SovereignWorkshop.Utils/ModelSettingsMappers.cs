@@ -32,7 +32,9 @@ public static class ModelSettingsMapper
                     ReasoningEffort = client.prompt.reasoningEffort,
                     Grammar = client.prompt.grammar,
                     Metadata = client.prompt.metadata,
-                    Thinking = client.prompt.thinking
+                    // Maps the new enableThinking property, falling back to legacy thinking if needed
+                    Thinking = client.prompt.enableThinking ?? client.prompt.thinking,
+                    ReasoningBudgetTokens = client.prompt.reasoningBudgetTokens
                 }
                 : null,
             Tools = client.tools is not null

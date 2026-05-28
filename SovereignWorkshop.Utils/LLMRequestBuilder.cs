@@ -183,7 +183,10 @@ public static class LLMRequestBuilder
                 ReasoningEffort = dto.modelSettings?.prompt?.reasoningEffort,
                 Metadata = dto.modelSettings?.prompt?.metadata != null
                     ? new Dictionary<string, string>(dto.modelSettings.prompt.metadata)
-                    : null
+                    : null,
+                
+                Thinking = dto.modelSettings?.prompt?.enableThinking ?? dto.modelSettings?.prompt?.thinking,
+                ReasoningBudgetTokens = dto.modelSettings?.prompt?.reasoningBudgetTokens
             },
             Tools = new ToolSettings
             {

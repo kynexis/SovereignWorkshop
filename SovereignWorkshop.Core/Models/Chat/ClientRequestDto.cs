@@ -40,12 +40,13 @@ public sealed record ClientPromptSettings
     public bool? stream { get; init; }
     public string[]? stop { get; init; }
     public string? verbosity { get; init; }
-    public string? reasoningEffort { get; init; }
+    public string? reasoningEffort { get; init; } // Keep for openAI fallback
     public string? grammar { get; init; }
     public Dictionary<string,string>? metadata { get; init; }
-    // Optional, provider-agnostic flag to request a "thinking" mode. Adapters may map this
-    // to provider-specific flags (for example, toggling "no_think" on qwen models).
+    // provider-agnostic flag to request a "thinking" mode. Adapters may map this
     public bool? thinking { get; init; }
+    public bool? enableThinking { get; init; }
+    public int? reasoningBudgetTokens { get; init; }
 }
 
 public sealed record ClientToolSettings

@@ -44,12 +44,13 @@ namespace SovereignWorkshop.Adapters
             if (request == null) throw new ArgumentNullException(nameof(request));
 
             // Safely evaluate Content object for system prompt construction
-            var systemObj = request.History.FirstOrDefault(m => string.Equals(m.Role, "system", StringComparison.OrdinalIgnoreCase))?.Content;
+            var systemObj = request.History
+                .FirstOrDefault(m => string.Equals(m.Role, "system", StringComparison.OrdinalIgnoreCase))?.Content;
             var system = systemObj is string sysStr ? sysStr : (systemObj?.ToString() ?? string.Empty);
 
             var others = request.History
                 .Where(m => !string.Equals(m.Role, "system", StringComparison.OrdinalIgnoreCase))
-                .Select(m => 
+                .Select(m =>
                 {
                     var contentStr = m.Content is string s ? s : (m.Content?.ToString() ?? string.Empty);
                     return $"{(m.Role ?? "user").ToUpperInvariant()}: {contentStr}";
@@ -88,7 +89,10 @@ namespace SovereignWorkshop.Adapters
                         contentPayload = new List<object>
                         {
                             new { type = "text", text = textContent },
-                            new { type = "image_url", image_url = new { url = $"data:image/jpeg;base64,{base64Image}" } }
+                            new
+                            {
+                                type = "image_url", image_url = new { url = $"data:image/jpeg;base64,{base64Image}" }
+                            }
                         };
                     }
                     else
@@ -108,8 +112,6 @@ namespace SovereignWorkshop.Adapters
                     { "content", contentPayload }
                 });
             }
-            
-            
 
 
             // Attach messages array
@@ -121,20 +123,22 @@ namespace SovereignWorkshop.Adapters
                 : _config["LlamaServer:Local:ChatModel"];
 
             // Map reasoning / thinking preferences
-           var templateKwargs = new Dictionary<string, object?>();
+            var templateKwargs = new Dictionary<string, object?>();
 
             if (p?.Thinking != null)
             {
-                // The standard Jinja key for Qwen 3.5/3.6 is "enable_thinking", not "thinking"
                 templateKwargs["enable_thinking"] = p.Thinking.Value;
 
-                // Qwen 3.6 introduces "preserve_thinking" to maintain reasoning history across multi-turn chats.
-                // Recommended to be true when thinking is active, but we can also make it configurable via Metadata.
+                // simple mapping: true -> "high", false -> "low" for external/OpenAI-compatible endpoints
+                body["reasoning_effort"] = p.Thinking.Value ? "high" : "low";
+
+                // Set preserve_thinking for agentic multi-turn chats (Qwen 3.6+)
                 bool preserveThinking = true;
                 if (p.Metadata != null && p.Metadata.TryGetValue("preserve_thinking", out var ptFlag))
                 {
                     preserveThinking = string.Equals(ptFlag, "true", StringComparison.OrdinalIgnoreCase);
                 }
+
                 templateKwargs["preserve_thinking"] = p.Thinking.Value && preserveThinking;
             }
 
@@ -143,15 +147,31 @@ namespace SovereignWorkshop.Adapters
                 body["chat_template_kwargs"] = templateKwargs;
             }
 
+            // Map or override the sampler budget
+            if (p?.Thinking == false)
+            {
+                // If thinking is disabled, explicitly force the budget to 0.
+                // This tells the llama.cpp sampler not to allocate a reasoning sampler.
+                body["reasoning_budget_tokens"] = 0;
+                body["thinking_budget_tokens"] = 0; // Fallback key
+            }
+            else if (p?.ReasoningBudgetTokens != null)
+            {
+                body["reasoning_budget_tokens"] = p.ReasoningBudgetTokens.Value;
+                body["thinking_budget_tokens"] = p.ReasoningBudgetTokens.Value;
+            }
+
             // In newer llama.cpp builds, reasoning budget is standardized as "reasoning_budget_tokens" 
-            if (p?.Metadata != null && p.Metadata.TryGetValue("reasoning_budget_tokens", out var budgetStr) && int.TryParse(budgetStr, out var budget))
+            if (p?.Metadata != null && p.Metadata.TryGetValue("reasoning_budget_tokens", out var budgetStr) &&
+                int.TryParse(budgetStr, out var budget))
             {
                 body["reasoning_budget_tokens"] = budget;
             }
-            else if (p?.Metadata != null && p.Metadata.TryGetValue("thinking_budget_tokens", out var thinkBudgetStr) && int.TryParse(thinkBudgetStr, out var thinkBudget))
+            else if (p?.Metadata != null && p.Metadata.TryGetValue("thinking_budget_tokens", out var thinkBudgetStr) &&
+                     int.TryParse(thinkBudgetStr, out var thinkBudget))
             {
                 // Fallback support for older/alternative server wrappers
-                body["thinking_budget_tokens"] = thinkBudget; 
+                body["thinking_budget_tokens"] = thinkBudget;
             }
 
             // Map reasoning_format. Setting this to "none" returns raw text with <think> tags,
@@ -185,7 +205,8 @@ namespace SovereignWorkshop.Adapters
                 if (request.History != null && request.History.Count > 0 && string.Equals(request.History[0].Role,
                         "system", StringComparison.OrdinalIgnoreCase))
                 {
-                    request.History[0].Content = token + "\n" + (request.History[0].Content?.ToString() ?? string.Empty);
+                    request.History[0].Content =
+                        token + "\n" + (request.History[0].Content?.ToString() ?? string.Empty);
                 }
                 else
                 {
@@ -206,8 +227,7 @@ namespace SovereignWorkshop.Adapters
             body["stream"] = p?.Stream;
             body["seed"] = p?.Seed;
             body["stop"] = p?.Stop;
-            // Map CachePrompt/SlotId from PromptSettings if provided; otherwise omit defaults so payload stays compact.
-            // cache_prompt defaults to false, slot_id defaults to 0 when caller doesn't set them.
+            // llama-server settings
             body["cache_prompt"] = p?.CachePrompt ?? false;
             body["slot_id"] = p?.SlotId;
 
@@ -243,7 +263,7 @@ namespace SovereignWorkshop.Adapters
                 _logger.LogDebug("LlamaServerAdapter: about to POST to endpoint={Endpoint} base={Base} keys={Keys}",
                     endpoint, client.BaseAddress, string.Join(",", pruned.Keys));
                 var start = DateTime.UtcNow;
-                
+
                 using var req = new HttpRequestMessage(HttpMethod.Post, endpoint)
                 {
                     Content = JsonContent.Create(pruned,
@@ -357,9 +377,9 @@ namespace SovereignWorkshop.Adapters
                     {
                         // non-fatal
                     }
-                    
+
                     // TODO: This handling of alternative chat shapes is legacy and should be refactored/removed
-                    
+
                     //  Handle alternative chat shapes used by some OSS chat templates (e.g. gpt-oss)
                     //  - root-level "messages": [{ role: "...", content: <string|object|array> }, ...]
                     //  - root-level "output" or "outputs": [{ "type": "message", "content": ... }, ...]
@@ -557,36 +577,77 @@ namespace SovereignWorkshop.Adapters
                 Prompt = (request.ModelSettings.Prompt ?? new PromptSettings()) with { Stream = true }
             };
 
-            // 2. Re-create the snake_case payload mapping payload exactly as your adapter handles it
-            var responseFormat = request.ModelSettings?.Prompt?.ResponseFormat?.ToLowerInvariant() == "json"
+            var p = request.ModelSettings?.Prompt;
+
+            // 2. Map response format
+            var responseFormat = p?.ResponseFormat?.ToLowerInvariant() == "json"
                 ? new { type = "json_object" }
                 : null;
 
-            var requestBody = new
+            // 3. Assemble chat template kwargs
+            var templateKwargs = new Dictionary<string, object?>();
+            if (p?.Thinking != null)
             {
-                messages = request.History.Select(m => new
+                templateKwargs["enable_thinking"] = p.Thinking.Value;
+
+                bool preserveThinking = true;
+                if (p.Metadata != null && p.Metadata.TryGetValue("preserve_thinking", out var ptFlag))
                 {
-                    role = m.Role,
-                    content = ProcessMessageContentWithImages(m.Content) // Now processes object
-                }).ToList(),
-                temperature = request.ModelSettings?.Prompt?.Temperature ?? 0.2,
-                top_p = request.ModelSettings?.Prompt?.TopP ?? 0.95,
-                top_k = request.ModelSettings?.Prompt?.TopK ?? 40,
-                presence_penalty = request.ModelSettings?.Prompt?.PresencePenalty ?? 0.0,
-                frequency_penalty = request.ModelSettings?.Prompt?.FrequencyPenalty ?? 0.0,
-                max_tokens = request.ModelSettings?.Prompt?.MaxTokens ?? -1,
-                stream = true,
-                stop = request.ModelSettings?.Prompt?.Stop ?? [],
-                grammar = !string.IsNullOrWhiteSpace(request.ModelSettings?.Prompt?.Grammar)
-                    ? request.ModelSettings.Prompt.Grammar
-                    : null,
-                response_format = responseFormat
-            };
+                    preserveThinking = string.Equals(ptFlag, "true", StringComparison.OrdinalIgnoreCase);
+                }
+
+                templateKwargs["preserve_thinking"] = p.Thinking.Value && preserveThinking;
+            }
+
+            // 4. Assemble dynamic request dictionary
+            var requestBody = new Dictionary<string, object?>();
+
+            requestBody["messages"] = request.History.Select(m => new
+            {
+                // Normalize roles exactly like GetResponseAsync
+                role = (m.Role ?? "user").ToLowerInvariant() switch
+                {
+                    "developer" or "system" => "system",
+                    "assistant" or "model" => "assistant",
+                    "error" or "diagnostics" or "notification" => "system",
+                    _ => "user"
+                },
+                content = ProcessMessageContentWithImages(m.Content)
+            }).ToList();
+
+            requestBody["temperature"] = p?.Temperature ?? 0.2;
+            requestBody["top_p"] = p?.TopP ?? 0.95;
+            requestBody["top_k"] = p?.TopK ?? 40;
+            requestBody["presence_penalty"] = p?.PresencePenalty ?? 0.0;
+            requestBody["frequency_penalty"] = p?.FrequencyPenalty ?? 0.0;
+            requestBody["max_tokens"] = p?.MaxTokens ?? -1;
+            requestBody["stream"] = true;
+            requestBody["stop"] = p?.Stop ?? Array.Empty<string>();
+            requestBody["grammar"] = !string.IsNullOrWhiteSpace(p?.Grammar) ? p.Grammar : null;
+            requestBody["response_format"] = responseFormat;
+
+            if (templateKwargs.Count > 0)
+            {
+                requestBody["chat_template_kwargs"] = templateKwargs;
+            }
+
+            // Explicit budget overrides to satisfy the sampler logic
+            if (p?.Thinking == false)
+            {
+                requestBody["reasoning_budget_tokens"] = 0;
+                requestBody["thinking_budget_tokens"] = 0;
+            }
+            else if (p?.ReasoningBudgetTokens != null)
+            {
+                requestBody["reasoning_budget_tokens"] = p.ReasoningBudgetTokens.Value;
+                requestBody["thinking_budget_tokens"] = p.ReasoningBudgetTokens.Value;
+            }
 
             using var httpRequest = new HttpRequestMessage(HttpMethod.Post, endpoint)
             {
                 Content = JsonContent.Create(requestBody)
             };
+
 
             // Use ResponseHeadersRead to begin reading immediately without buffering the whole response block
             using var response = await client.SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, ct)
@@ -618,7 +679,7 @@ namespace SovereignWorkshop.Adapters
                     var jsonPayload = line.Substring(6).Trim();
                     // LOGGING: Check if tokens are actually arriving from Llama-server
                     // _logger.LogDebug("Streaming JSON: {Payload}", jsonPayload);
-                    
+
                     string? targetContentToken = null;
 
                     try
@@ -671,6 +732,7 @@ namespace SovereignWorkshop.Adapters
                         new { type = "image_url", image_url = new { url = $"data:image/jpeg;base64,{base64Image}" } }
                     };
                 }
+
                 return contentStr;
             }
 

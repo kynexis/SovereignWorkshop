@@ -17,15 +17,14 @@ public sealed record PromptSettings
     public string? ReasoningEffort { get; init; }
     public string? Grammar { get; init; }
     public Dictionary<string,string>? Metadata { get; init; }
-    // Optional, provider-agnostic flag to request a "thinking" mode. Adapters may map this
-    // to provider-specific flags (for example, toggling "no_think" on qwen models).
+    // Maps to enableThinking / client toggles
     public bool? Thinking { get; init; }
+
+    // NEW: First-class property for server budget tracking
+    public int? ReasoningBudgetTokens { get; init; }
     
     // provider-agnostic flags that some adapters (llama-server) support:
-    // Request that the server not cache prompt-derived state for this call (snake-case: cache_prompt).
     public bool? CachePrompt { get; init; }
-
-    // slot id for adapters that support parallel slots (snake-case: slot_id).
     public int? SlotId { get; init; }
 }
 
