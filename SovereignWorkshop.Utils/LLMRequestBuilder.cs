@@ -17,13 +17,11 @@ public static class LLMRequestBuilder
         ModelSettings? overrides = null,
         bool useDeveloperRole = false)
     {
-        // Delegate to the new chunks-aware overload for unified behavior
         var single = string.IsNullOrWhiteSpace(injectedContext) ? null : new[] { injectedContext! };
-        return BuildFromClientDto(incomingClient, sessionMessages, single, toolsXml, functionDefinitionsJson, overrides,
-            useDeveloperRole);
+        return BuildFromClientDto(incomingClient, sessionMessages, single, toolsXml, functionDefinitionsJson, overrides, useDeveloperRole, null);
     }
 
-    // New overload: accept optional list of injected context chunks
+    // Modernized multi-modal and chunk-aware overload
     public static LLMRequest BuildFromClientDto(
         ClientRequestDto incomingClient,
         IEnumerable<ServerMessage> sessionMessages,
@@ -31,7 +29,8 @@ public static class LLMRequestBuilder
         string? toolsXml = null,
         string? functionDefinitionsJson = null,
         ModelSettings? overrides = null,
-        bool useDeveloperRole = false)
+        bool useDeveloperRole = false,
+        Dictionary<string, (string MediaType, string Base64)>? imageBase64Map = null)
     {
         var derivedSettings = overrides ?? BuildModelSettingsFromClientDto(incomingClient);
 
@@ -44,22 +43,20 @@ public static class LLMRequestBuilder
                 : null
         };
 
-        // 1) Initialize our single, unified system prompt builder
+        // 1) System prompt initialization
         var unifiedSystemPrompt = new StringBuilder();
 
-        // 2) Append tools and system instructions if they exist
         if (!string.IsNullOrWhiteSpace(toolsXml))
             unifiedSystemPrompt.AppendLine(toolsXml);
 
         if (!string.IsNullOrWhiteSpace(incomingClient.systemInstructions))
             unifiedSystemPrompt.AppendLine(incomingClient.systemInstructions);
 
-        // 3) Append the ephemeral context chunks directly into this single system block
+        // Append exogenous context chunks directly into the system block
         if (injectedContextChunks != null && injectedContextChunks.Any())
         {
             unifiedSystemPrompt.AppendLine("\n### EXOGENOUS CONTEXT (Librarian)");
-            unifiedSystemPrompt.AppendLine(
-                "Use the following retrieved information to help answer the user query if relevant:");
+            unifiedSystemPrompt.AppendLine("Use the following retrieved information to help answer the user query if relevant:");
 
             foreach (var chunk in injectedContextChunks)
             {
@@ -68,7 +65,7 @@ public static class LLMRequestBuilder
             }
         }
 
-        // 4) Insert EXACTLY ONE system/developer message at the absolute start of history
+        // Insert exactly one system message at the absolute start of history
         if (unifiedSystemPrompt.Length > 0)
         {
             llm.History.Add(new LLMMessage
@@ -78,7 +75,7 @@ public static class LLMRequestBuilder
             });
         }
 
-        // 5) Map the remaining non-system messages (User / Assistant chat history)
+        // 2) Map remaining chat messages
         foreach (var msg in sessionMessages.Where(m =>
                  {
                      var mapped = MessageMapper.ToLlmRole(m.SemanticRole);
@@ -87,31 +84,86 @@ public static class LLMRequestBuilder
                             && m.IsForModel;
                  }))
         {
+            var contentPartsList = new List<object>();
+            bool hasImages = false;
+
+            foreach (var c in msg.Contents)
+            {
+                var textPart = string.IsNullOrWhiteSpace(c.Text) ? null : c.Text.Trim();
+
+                // If the part references a pre-loaded image, convert to native OpenAI multimodal payload
+                if (!string.IsNullOrWhiteSpace(c.AttachmentId) &&
+                    imageBase64Map != null &&
+                    imageBase64Map.TryGetValue(c.AttachmentId, out var imageData))
+                {
+                    hasImages = true;
+                    contentPartsList.Add(new
+                    {
+                        type = "image_url",
+                        image_url = new
+                        {
+                            url = $"data:{imageData.MediaType};base64,{imageData.Base64}"
+                        }
+                    });
+
+                    if (!string.IsNullOrWhiteSpace(textPart))
+                    {
+                        contentPartsList.Add(new { type = "text", text = textPart });
+                    }
+                }
+                // If it is any other attachment (such as text/code documents), expose the extracted contents inline
+                else if (!string.IsNullOrWhiteSpace(c.AttachmentId))
+                {
+                    var name = !string.IsNullOrWhiteSpace(textPart) ? textPart : "Document";
+                    var extLabel = $"[File Attachment: {name}]";
+                    
+                    if (!string.IsNullOrWhiteSpace(c.Description))
+                    {
+                        extLabel += $"\n\n--- Contents of {name} ---\n{c.Description}\n-----------------------------";
+                    }
+
+                    contentPartsList.Add(new { type = "text", text = extLabel });
+                }
+                // Regular inline text block
+                else
+                {
+                    if (!string.IsNullOrWhiteSpace(textPart))
+                    {
+                        contentPartsList.Add(new { type = "text", text = textPart });
+                    }
+                    else if (!string.IsNullOrWhiteSpace(c.DataUri))
+                    {
+                        // Fallback for remaining base64 markup
+                        contentPartsList.Add(new { type = "text", text = $"[InlineAttachment: {c.MediaType ?? "unknown"}]" });
+                    }
+                }
+            }
+
+            // Determine final payload type based on whether the message has images
+            object finalContent;
+            if (hasImages)
+            {
+                // Standard polymorphic OpenAI part list
+                finalContent = contentPartsList;
+            }
+            else
+            {
+                // Fallback to text string for backwards compatibility with non-multimodal pipelines
+                finalContent = string.Join("\n\n", contentPartsList
+                    .Select(p => p.GetType().GetProperty("text")?.GetValue(p) as string)
+                    .Where(s => !string.IsNullOrEmpty(s)));
+            }
+
             llm.History.Add(new LLMMessage
             {
                 Role = MessageMapper.ToLlmRole(msg.SemanticRole),
-                Content = string.Join(" ", msg.Contents.Select(c =>
-                {
-                    var textPart = string.IsNullOrWhiteSpace(c.Text) ? null : c.Text.Trim();
-
-                    if (!string.IsNullOrWhiteSpace(c.AttachmentId))
-                    {
-                        var name = !string.IsNullOrWhiteSpace(textPart) ? textPart : "(attachment)";
-                        return $"{name} [Attachment:{c.AttachmentId}|{c.MediaType ?? "unknown"}]";
-                    }
-
-                    if (!string.IsNullOrWhiteSpace(c.DataUri))
-                        return $"{(textPart ?? "(inline attachment)")} [InlineAttachment:{(c.MediaType ?? "unknown")}]";
-
-                    return textPart ?? string.Empty;
-                }).Where(s => !string.IsNullOrEmpty(s)))
+                Content = finalContent
             });
         }
 
         return llm;
     }
 
-    // existing helper unchanged
     private static ModelSettings BuildModelSettingsFromClientDto(ClientRequestDto dto)
     {
         return new ModelSettings
