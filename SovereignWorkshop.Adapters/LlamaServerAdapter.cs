@@ -121,31 +121,63 @@ namespace SovereignWorkshop.Adapters
                 : _config["LlamaServer:Local:ChatModel"];
 
             // Map reasoning / thinking preferences
+           var templateKwargs = new Dictionary<string, object?>();
+
+            if (p?.Thinking != null)
+            {
+                // The standard Jinja key for Qwen 3.5/3.6 is "enable_thinking", not "thinking"
+                templateKwargs["enable_thinking"] = p.Thinking.Value;
+
+                // Qwen 3.6 introduces "preserve_thinking" to maintain reasoning history across multi-turn chats.
+                // Recommended to be true when thinking is active, but we can also make it configurable via Metadata.
+                bool preserveThinking = true;
+                if (p.Metadata != null && p.Metadata.TryGetValue("preserve_thinking", out var ptFlag))
+                {
+                    preserveThinking = string.Equals(ptFlag, "true", StringComparison.OrdinalIgnoreCase);
+                }
+                templateKwargs["preserve_thinking"] = p.Thinking.Value && preserveThinking;
+            }
+
+            if (templateKwargs.Count > 0)
+            {
+                body["chat_template_kwargs"] = templateKwargs;
+            }
+
+            // In newer llama.cpp builds, reasoning budget is standardized as "reasoning_budget_tokens" 
+            if (p?.Metadata != null && p.Metadata.TryGetValue("reasoning_budget_tokens", out var budgetStr) && int.TryParse(budgetStr, out var budget))
+            {
+                body["reasoning_budget_tokens"] = budget;
+            }
+            else if (p?.Metadata != null && p.Metadata.TryGetValue("thinking_budget_tokens", out var thinkBudgetStr) && int.TryParse(thinkBudgetStr, out var thinkBudget))
+            {
+                // Fallback support for older/alternative server wrappers
+                body["thinking_budget_tokens"] = thinkBudget; 
+            }
+
+            // Map reasoning_format. Setting this to "none" returns raw text with <think> tags,
+            // which avoids server-side stripping/regex parsing issues during streaming.
+            if (p?.Metadata != null && p.Metadata.TryGetValue("reasoning_format", out var format))
+            {
+                body["reasoning_format"] = format;
+            }
+            else
+            {
+                // Default safe fallback for local raw rendering
+                body["reasoning_format"] = "none";
+            }
+
+            // Keep the standard reasoning_effort on the top-level body only if you are routing
+            // to external OpenAI endpoints or specialized models that support it natively.
             if (!string.IsNullOrWhiteSpace(p?.ReasoningEffort))
             {
                 body["reasoning_effort"] = p!.ReasoningEffort;
             }
             else if (p?.Thinking != null)
             {
-                // simple mapping: true -> "high", false -> "low"
-                // TODO: Update reasoning_effort mapping to be Minimal, Low, Medium, High
                 body["reasoning_effort"] = p!.Thinking.Value ? "high" : "low";
             }
 
-            var templateKwargs = new Dictionary<string, object?>();
-            if (p?.Thinking != null)
-            {
-                templateKwargs["thinking"] = p.Thinking.Value;
-            }
-            else if (!string.IsNullOrWhiteSpace(p?.ReasoningEffort))
-            {
-                templateKwargs["reasoning_effort"] = p!.ReasoningEffort;
-            }
-
-            if (templateKwargs.Count > 0) body["chat_template_kwargs"] = templateKwargs;
-
-            // Optional fallback: if a provider/model requires explicit prompt tokens, prepend to system message.
-            // Use Metadata["requires_think_token"] = "true" on configuration to enable this behavior.
+            // Optional fallback: manual prompt injection for models that do not use Jinja templates
             if (p?.Metadata != null && p.Metadata.TryGetValue("requires_think_token", out var reqFlag) &&
                 reqFlag == "true" && p.Thinking.HasValue)
             {
