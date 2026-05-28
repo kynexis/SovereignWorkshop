@@ -15,7 +15,7 @@ export const ControlPanel: React.FC = () => {
     const [sessions, setSessions] = useState<SessionSummary[]>([]);
     const [mode, setMode] = useState<string>('Mode1');
 
-    // Hooks for settings state
+    // 1. Destructure the properties from useSettingsStore:
     const {
         temperature,
         topP,
@@ -29,7 +29,9 @@ export const ControlPanel: React.FC = () => {
         toggleDeveloperMode,
         systemInstructions,
         set,
-        isGeminiEnabled: legacyFlag, // keep in case other parts still write it
+        enableThinking,
+        reasoningBudgetTokens,
+        isGeminiEnabled: legacyFlag,
         isVertexAiEnabled: legacyFlag2
     } = useSettingsStore()
 
@@ -55,7 +57,6 @@ export const ControlPanel: React.FC = () => {
     const [synthMaxTokens, setSynthMaxTokens] = useState<number>((useSettingsStore.getState() as any).contextSynthesisMaxOutputTokens ?? 1500);
     const [synthInjectedBudget, setSynthInjectedBudget] = useState<number | undefined>((useSettingsStore.getState() as any).contextSynthesisInjectedBudget ?? undefined);
     const [synthStyle, setSynthStyle] = useState<string>((useSettingsStore.getState() as any).contextSynthesisStyle ?? 'concise');
-    const [reasoningEffort, setReasoningEffort] = useState<string | undefined>((useSettingsStore.getState() as any).reasoningEffort);
     
     // Mode switching logic
     useEffect(() => {
@@ -81,11 +82,6 @@ export const ControlPanel: React.FC = () => {
             alert('Failed to set mode');
         }
     }
-    
-    // Persist to settings store when changed
-    useEffect(() => {
-        set('reasoningEffort' as any, reasoningEffort as any);
-    }, [reasoningEffort]);
     
     // Persist synthesis settings to store whenever changed so api builder can read them
     useEffect(() => {
@@ -217,18 +213,38 @@ export const ControlPanel: React.FC = () => {
                         Streaming Mode
                     </label>
                 </div>
-                <div>
-                    <label style={{ marginLeft: 12 }}>
-                        Reasoning Effort:
-                        <select value={reasoningEffort ?? 'none'} onChange={(e) => setReasoningEffort(e.target.value === 'none' ? undefined : e.target.value)}>
-                            <option value="none">None</option>
-                            <option value="low">Low</option>
-                            <option value="medium">Medium</option>
-                            <option value="high">High</option>
-                        </select>
+
+                <div style={{ marginTop: 12 }}>
+                    <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
+                        <input
+                            type="checkbox"
+                            checked={enableThinking}
+                            onChange={(e) => set('enableThinking', e.target.checked)}
+                        />
+                        <strong>Enable Thinking (Reasoning)</strong>
                     </label>
                 </div>
 
+                {enableThinking && (
+                    <div style={{ marginTop: 8, paddingLeft: 20 }}>
+                        <label style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+                            <span>Reasoning Budget Tokens:</span>
+                            <input
+                                type="number"
+                                min={0}
+                                max={16384}
+                                value={reasoningBudgetTokens ?? ''}
+                                onChange={(e) => set('reasoningBudgetTokens', e.target.value ? Number(e.target.value) : undefined)}
+                                style={{ width: 120 }}
+                                placeholder="e.g. 1024"
+                            />
+                            <span style={{ fontSize: 11, color: 'gray' }}>
+                Limit thinking loops on the server. Leave blank for server default.
+            </span>
+                        </label>
+                    </div>
+                )}
+                
                 <div>
                     <label>Temperature: {temperature.toFixed(2)}</label>
                     <input type="range" min="0" max="2" step="0.01" value={temperature}

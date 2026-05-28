@@ -16,6 +16,10 @@ type SettingsState = {
     settingsLoaded: boolean;
     streamingMode: boolean
 
+    // Qwen Thinking Settings
+    enableThinking: boolean
+    reasoningBudgetTokens?: number
+
     // typed fields for context synthesis settings (client -> server)
     minRelevanceScore: number;
     contextSynthesisTemperature: number
@@ -28,7 +32,6 @@ type SettingsState = {
     toggleDeveloperMode: () => void
     isGeminiEnabled: boolean // legacy flag; remove in future
     isVertexAiEnabled: boolean // legacy flag; remove in future
-    
 }
 
 const defaultGhosts = [
@@ -73,8 +76,12 @@ export const useSettingsStore = create<SettingsState>()(
             isGeminiEnabled: false,
             isVertexAiEnabled: false,
 
+            // defaults for thinking settings
+            enableThinking: false,
+            reasoningBudgetTokens: 1024,
+
             // defaults for synthesis settings
-            contextSynthesisTemperature: 0.15,
+            contextSynthesisTemperature: 0.45,
             contextSynthesisMaxOutputTokens: 1500,
             contextSynthesisInjectedBudget: undefined,
             contextSynthesisStyle: 'concise',
@@ -87,7 +94,7 @@ export const useSettingsStore = create<SettingsState>()(
             toggleDeveloperMode: () => set((state) => ({ developerMode: !state.developerMode })),
         }),
         {
-            name: 'settings-storage', // unique name
+            name: 'settings-storage',
         }
     )
 )

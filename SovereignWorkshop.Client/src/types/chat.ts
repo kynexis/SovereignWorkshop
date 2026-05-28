@@ -35,6 +35,9 @@ export interface ClientPromptSettings {
     grammar?: string;
     metadata?: Record<string,string>;
     thinking?: boolean;
+    // For Qwen/llama-server dynamic reasoning configurations
+    enableThinking?: boolean;
+    reasoningBudgetTokens?: number;
 }
 
 export interface ClientToolSettings {
