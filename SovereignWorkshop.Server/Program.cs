@@ -236,31 +236,6 @@ if (initialLlmSettings.UseVertexAi)
             model,
             logger: logger, apiKey: null);
     });
-
-    // Vertex adapter
-    builder.Services.AddScoped<VertexClientAdapter>(sp =>
-    {
-        var cfg = sp.GetRequiredService<IConfiguration>();
-        var logger = sp.GetRequiredService<ILogger<VertexClientAdapter>>();
-        var projectId = cfg.GetValue<string?>("GeminiChat:GcpProjectId") ?? cfg.GetValue<string?>("GCP_PROJECT_ID");
-        var region = cfg.GetValue<string?>("GeminiChat:GcpRegion") ?? cfg.GetValue<string?>("GCP_REGION");
-        var model = cfg.GetValue<string?>("GeminiChat:Model");
-        var mainHttpClientFactory = sp.GetRequiredService<IHttpClientFactory>();
-        var resilientFactory = new ResilientHttpClientFactory(mainHttpClientFactory, "VertexResilientClient");
-        var vertexEmbeddingGenerator = sp.GetRequiredService<VertexEmbeddingGenerator>();
-        var attachmentStoreV = sp.GetRequiredService<IAttachmentStore>();
-        var attachOptsV = sp.GetRequiredService<AttachmentsOptions>();
-
-        if (string.IsNullOrWhiteSpace(projectId) || string.IsNullOrWhiteSpace(region))
-        {
-            // Defensive: avoid constructing adapter with missing essential configuration.
-            throw new InvalidOperationException(
-                "Vertex client requested (UseVertexAi=true) but GCP_PROJECT_ID or GCP_REGION is not set in configuration/environment.");
-        }
-
-        return new VertexClientAdapter(projectId, region, model, logger, resilientFactory, vertexEmbeddingGenerator,
-            attachmentStoreV, attachOptsV);
-    });
 }
 else
 {
@@ -278,25 +253,6 @@ builder.Services.AddScoped<OpenAiEmbeddingGenerator>();
 
 // LlamaServer embedding provider (used when running local LlamaServer as primary)
 builder.Services.AddScoped<LlamaServerEmbeddingProvider>();
-
-// Gemini adapter
-builder.Services.AddScoped<GeminiClientAdapter>(sp =>
-{
-    var cfg = sp.GetRequiredService<IConfiguration>();
-    var logger = sp.GetRequiredService<ILogger<GeminiClientAdapter>>();
-    var apiKey = cfg.GetValue<string?>("GeminiChat:ApiKey");
-    var model = cfg.GetValue<string?>("GeminiChat:Model");
-    var mainHttpClientFactory = sp.GetRequiredService<IHttpClientFactory>();
-    var resilientFactory = new ResilientHttpClientFactory(mainHttpClientFactory, "GeminiResilientClient");
-    var geminiEmbeddingGenerator = sp.GetRequiredService<GeminiEmbeddingGenerator>();
-    var attachmentStore = sp.GetRequiredService<IAttachmentStore>();
-    var attachOpts = sp.GetRequiredService<AttachmentsOptions>();
-    return new GeminiClientAdapter(apiKey, model, logger, resilientFactory, geminiEmbeddingGenerator, attachmentStore,
-        attachOpts);
-});
-
-// SK adapter (kernel/local)
-builder.Services.AddScoped<KernelClientAdapter>();
 
 // Add LlamaServerChatAdapter (direct HTTP adapter) so we can target LlamaServer endpoints with explicit request-body mapping.
 builder.Services.AddScoped<LlamaServerAdapter>(sp =>
@@ -317,8 +273,6 @@ builder.Services.AddScoped<ILLMClient>(sp =>
     var cfg = sp.GetRequiredService<IConfiguration>();
     var settings = cfg.GetSection("LLMSettings").Get<LlmSettings>() ?? new LlmSettings();
     if (settings.UseLocalLlm) return sp.GetRequiredService<LlamaServerAdapter>();
-    if (settings.UseVertexAi) return sp.GetRequiredService<VertexClientAdapter>();
-    if (settings.UseGemini) return sp.GetRequiredService<GeminiClientAdapter>();
     throw new InvalidOperationException("No LLM provider configured.");
 });
 
@@ -337,12 +291,12 @@ builder.Services.AddScoped<IEmbeddingProvider>(sp =>
 
     if (settings.UseVertexAi)
     {
-        return sp.GetRequiredService<VertexClientAdapter>();
+        // return sp.GetRequiredService<VertexClientAdapter>();
     }
 
     if (settings.UseGemini)
     {
-        return sp.GetRequiredService<GeminiClientAdapter>();
+        // return sp.GetRequiredService<GeminiClientAdapter>();
     }
 
     // If nothing configured, prefer a failing explicit message rather than returning OpenAiEmbeddingGenerator
@@ -424,8 +378,8 @@ builder.Services.AddScoped<ITokenCountingClient>(sp =>
     }
 
     // For cloud providers prefer their adapters which implement ITokenCountingClient
-    if (settings.UseVertexAi) return sp.GetRequiredService<VertexClientAdapter>();
-    if (settings.UseGemini) return sp.GetRequiredService<GeminiClientAdapter>();
+    // if (settings.UseVertexAi) return sp.GetRequiredService<VertexClientAdapter>();
+    // if (settings.UseGemini) return sp.GetRequiredService<GeminiClientAdapter>();
 
     // Default fallback: TokenCountingClient approximation
     return sp.GetRequiredService<TokenCountingClient>();

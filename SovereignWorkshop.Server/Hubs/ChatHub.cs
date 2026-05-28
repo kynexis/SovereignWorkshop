@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Newtonsoft.Json;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Chat;
@@ -37,29 +38,57 @@ public class ChatHub : Hub
             _logger.LogDebug("Connection {Conn} joined session group {SessionId}", Context.ConnectionId, sessionId);
         }
     }
+
+    /// <summary>
+    /// High-performance stream endpoint returning structured stream events directly to the caller.
+    /// Manages backpressure natively and terminates execution if the client connection drops.
+    /// </summary>
+    public async IAsyncEnumerable<ChatStreamItem> StreamChat(
+        ClientRequestDto clientDto, 
+        [EnumeratorCancellation] CancellationToken cancellationToken)
+    {
+        var sessionId = clientDto.sessionId;
+        if (!string.IsNullOrWhiteSpace(sessionId))
+        {
+            await Groups.AddToGroupAsync(Context.ConnectionId, sessionId).ConfigureAwait(false);
+        }
+
+        var handler = Context.GetHttpContext()?.RequestServices.GetService<ChatRequestHandler>() 
+                      ?? _chatRequestHandler;
+
+        // Use the native SignalR streaming protocol
+        var stream = handler.StreamClientRequestAsync(clientDto, cancellationToken);
+            
+        await foreach (var item in stream.WithCancellation(cancellationToken).ConfigureAwait(false))
+        {
+            yield return item;
+        }
+    }
     
-    // allow clients to send a full chat request via SignalR. Returns a lightweight ack.
+    // Legacy support fallback: Drains the IAsyncEnumerable stream to maintain compatibility with older clients.
     public async Task<object> SendChat(ClientRequestDto clientDto)
     {
         var sessionId = clientDto.sessionId;
         if (!string.IsNullOrWhiteSpace(sessionId))
         {
-            await Groups.AddToGroupAsync(Context.ConnectionId, sessionId);
+            await Groups.AddToGroupAsync(Context.ConnectionId, sessionId).ConfigureAwait(false);
         }
 
-        // Capture the scope factory to create a new scope in the background
         _ = Task.Run(async () => 
         {
             using var scope = _scopeFactory.CreateScope();
             try 
             {
-                // Resolve a FRESH handler from the new scope
                 var handler = scope.ServiceProvider.GetRequiredService<ChatRequestHandler>();
-                await handler.ProcessClientRequestAsync(clientDto, CancellationToken.None).ConfigureAwait(false);
+                // Draining the stream will execute the exact same persistence and group broadcast side effects
+                await foreach (var _ in handler.StreamClientRequestAsync(clientDto, CancellationToken.None).ConfigureAwait(false))
+                {
+                    // No action needed; just draining the stream
+                }
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Background chat processing failed for session {SessionId}", sessionId);
+                _logger.LogError(ex, "Background legacy processing failed for session {SessionId}", sessionId);
             }
         });
 
@@ -71,22 +100,16 @@ public class ChatHub : Hub
         };
     }
 
-    // Example: send partial streaming updates (if you implement token streaming)
     public async Task StreamToken(string conversationId, string token)
     {
-        await Clients.Group(conversationId).SendAsync("Token", token);
+        await Clients.Group(conversationId).SendAsync("Token", token).ConfigureAwait(false);
     }
     
-    // Placeholder / minimal MCP integration:
-    // The frontend can call this hub method to request a tool execution.
-    // The hub invokes IMcpService.ExecuteToolAsync(toolName, payloadJson) and then:
-    //  - persists the result as a tool/system message (via ISessionRepository)
-    //  - broadcasts the persisted message to all connected clients (MessageAdded)
-    public async Task ExecuteTool(string toolName, string payloadJson, Guid? sessionId = null) // Added sessionId
+    public async Task ExecuteTool(string toolName, string payloadJson, Guid? sessionId = null)
     {
         if (string.IsNullOrWhiteSpace(toolName))
         {
-            await Clients.Caller.SendAsync("ToolResult", new { ok = false, error = "toolName required" });
+            await Clients.Caller.SendAsync("ToolResult", new { ok = false, error = "toolName required" }).ConfigureAwait(false);
             return;
         }
 
@@ -95,8 +118,7 @@ public class ChatHub : Hub
         string resultJson;
         try
         {
-            // Execute with the shared policy
-            resultJson = await _policyProvider.ToolExecutionPolicy.ExecuteAsync(ct => _mcpService.ExecuteToolAsync(toolName, payloadJson ?? string.Empty, ct), Context.ConnectionAborted);
+            resultJson = await _policyProvider.ToolExecutionPolicy.ExecuteAsync(ct => _mcpService.ExecuteToolAsync(toolName, payloadJson ?? string.Empty, ct), Context.ConnectionAborted).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -104,7 +126,6 @@ public class ChatHub : Hub
             resultJson = JsonConvert.SerializeObject(new { ok = false, error = ex.Message });
         }
 
-        // Build a tool message DTO to persist and broadcast.
         var toolMessage = new ServerMessage
         {
             Id = Guid.NewGuid(),
@@ -118,24 +139,22 @@ public class ChatHub : Hub
             CreatedUtc = DateTime.UtcNow
         };
 
-        // Retrieve or create session
         SessionEntityDto? sessionEntity;
-        SessionInternalDto sessionDataDto; // Fully qualify the type
+        SessionInternalDto sessionDataDto;
 
         if (sessionId.HasValue)
         {
-            sessionEntity = await _sessionRepository.GetByIdAsync(sessionId.Value);
+            sessionEntity = await _sessionRepository.GetByIdAsync(sessionId.Value).ConfigureAwait(false);
             if (sessionEntity == null)
             {
-                // If session not found, create a new one
-                sessionDataDto = new SessionInternalDto // Fully qualify
+                sessionDataDto = new SessionInternalDto
                 {
                     Id = sessionId.Value,
                     Name = $"session-{DateTime.UtcNow:yyyyMMddHHmmss}",
                     CreatedUtc = DateTime.UtcNow,
-                    Messages = new List<ServerMessage>() // Direct assignment
+                    Messages = new List<ServerMessage>()
                 };
-                sessionEntity = await _sessionRepository.CreateAsync(sessionDataDto);
+                sessionEntity = await _sessionRepository.CreateAsync(sessionDataDto).ConfigureAwait(false);
             }
             else
             {
@@ -144,38 +163,30 @@ public class ChatHub : Hub
         }
         else
         {
-            // Create a new session if no sessionId is provided
-            sessionDataDto = new SessionInternalDto // Fully qualify
+            sessionDataDto = new SessionInternalDto
             {
                 Id = Guid.NewGuid(),
                 Name = $"session-{DateTime.UtcNow:yyyyMMddHHmmss}",
                 CreatedUtc = DateTime.UtcNow,
-                Messages = new List<ServerMessage>() // Direct assignment
+                Messages = new List<ServerMessage>()
             };
-            sessionEntity = await _sessionRepository.CreateAsync(sessionDataDto);
+            sessionEntity = await _sessionRepository.CreateAsync(sessionDataDto).ConfigureAwait(false);
         }
 
-        // Add tool message to session
         sessionDataDto.Messages.Add(toolMessage);
 
         try
         {
-            // Persist the tool result so it becomes part of session history.
-            // Use AppendMessageAsync instead of UpdateAsync
-            await _sessionRepository.AppendMessageAsync(sessionDataDto.Id, toolMessage);
-
+            await _sessionRepository.AppendMessageAsync(sessionDataDto.Id, toolMessage).ConfigureAwait(false);
             string sessionIdString = sessionDataDto.Id.ToString();
 
-            // Broadcast to all clients (or choose a group/connection as needed)
-            await Clients.All.SendAsync("MessageAdded", toolMessage, sessionIdString);
-            // Also send a direct ToolResult event to the caller for immediate UI feedback
-            await Clients.Caller.SendAsync("ToolResult", toolMessage, sessionIdString);
+            await Clients.All.SendAsync("MessageAdded", toolMessage, sessionIdString).ConfigureAwait(false);
+            await Clients.Caller.SendAsync("ToolResult", toolMessage, sessionIdString).ConfigureAwait(false);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed persisting/broadcasting tool message for {ToolName}", toolName);
-            // Still return the raw result to the caller so the UI sees the outcome.
-            await Clients.Caller.SendAsync("ToolResult", new { ok = false, error = "Failed to persist tool result", details = ex.Message });
+            await Clients.Caller.SendAsync("ToolResult", new { ok = false, error = "Failed to persist tool result", details = ex.Message }).ConfigureAwait(false);
         }
     }
 }
