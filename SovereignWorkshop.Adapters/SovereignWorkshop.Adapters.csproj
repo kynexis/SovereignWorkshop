@@ -17,4 +17,10 @@
       <ProjectReference Include="..\SovereignWorkshop.Core\SovereignWorkshop.Core.csproj" />
     </ItemGroup>
 
+    <ItemGroup>
+      <Compile Remove="GeminiClientAdapter.cs" />
+      <Compile Remove="KernelClientAdapter.cs" />
+      <Compile Remove="VertexClientAdapter.cs" />
+    </ItemGroup>
+
 </Project>

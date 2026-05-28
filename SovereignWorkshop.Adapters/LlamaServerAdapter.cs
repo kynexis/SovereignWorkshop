@@ -43,13 +43,17 @@ namespace SovereignWorkshop.Adapters
         {
             if (request == null) throw new ArgumentNullException(nameof(request));
 
-            // Build a single prompt string: system + user/assistant lines
-            var system =
-                request.History.FirstOrDefault(m => string.Equals(m.Role, "system", StringComparison.OrdinalIgnoreCase))
-                    ?.Content ?? string.Empty;
+            // Safely evaluate Content object for system prompt construction
+            var systemObj = request.History.FirstOrDefault(m => string.Equals(m.Role, "system", StringComparison.OrdinalIgnoreCase))?.Content;
+            var system = systemObj is string sysStr ? sysStr : (systemObj?.ToString() ?? string.Empty);
+
             var others = request.History
                 .Where(m => !string.Equals(m.Role, "system", StringComparison.OrdinalIgnoreCase))
-                .Select(m => $"{(m.Role ?? "user").ToUpperInvariant()}: {m.Content}");
+                .Select(m => 
+                {
+                    var contentStr = m.Content is string s ? s : (m.Content?.ToString() ?? string.Empty);
+                    return $"{(m.Role ?? "user").ToUpperInvariant()}: {contentStr}";
+                });
             var prompt = (system + "\n\n" + string.Join("\n\n", others)).Trim();
 
             var p = request.ModelSettings?.Prompt;
@@ -58,14 +62,12 @@ namespace SovereignWorkshop.Adapters
             var body = new Dictionary<string, object?>();
 
             // Prefer constructing a "messages" array for chat/completions endpoints.
-            // Map canonical LLMRequest.History -> messages[{role, content}] to avoid sending the entire JSON as raw prompt.
             var messages = new List<Dictionary<string, object?>>();
             foreach (var m in request.History)
             {
                 // Normalize roles: llama-server strictly expects "system", "user", "assistant"
                 var role = (m.Role ?? "user").ToLowerInvariant();
 
-                // Map extended roles to standard LLM roles
                 role = role switch
                 {
                     "developer" or "system" => "system",
@@ -74,25 +76,30 @@ namespace SovereignWorkshop.Adapters
                     _ => "user"
                 };
 
-                var content = m.Content ?? string.Empty;
-
-                var imageMatch = ImageMarkerRegex.Match(content);
-
                 object contentPayload;
-                if (imageMatch.Success)
+                if (m.Content is string contentStr)
                 {
-                    var base64Image = imageMatch.Groups["base64"].Value;
-                    var textContent = ImageMarkerRegex.Replace(content, "").Trim();
-
-                    contentPayload = new List<object>
+                    var imageMatch = ImageMarkerRegex.Match(contentStr);
+                    if (imageMatch.Success)
                     {
-                        new { type = "text", text = textContent },
-                        new { type = "image_url", image_url = new { url = $"data:image/jpeg;base64,{base64Image}" } }
-                    };
+                        var base64Image = imageMatch.Groups["base64"].Value;
+                        var textContent = ImageMarkerRegex.Replace(contentStr, "").Trim();
+
+                        contentPayload = new List<object>
+                        {
+                            new { type = "text", text = textContent },
+                            new { type = "image_url", image_url = new { url = $"data:image/jpeg;base64,{base64Image}" } }
+                        };
+                    }
+                    else
+                    {
+                        contentPayload = contentStr;
+                    }
                 }
                 else
                 {
-                    contentPayload = content;
+                    // Already formatted natively (e.g., standard multi-modal object lists)
+                    contentPayload = m.Content ?? string.Empty;
                 }
 
                 messages.Add(new Dictionary<string, object?>
@@ -101,18 +108,19 @@ namespace SovereignWorkshop.Adapters
                     { "content", contentPayload }
                 });
             }
+            
+            
 
 
             // Attach messages array
             body["messages"] = messages;
 
-            // model selection (keep as before)
+            // model selection
             body["model"] = p?.Metadata != null && p.Metadata.TryGetValue("model", out var md)
                 ? md
                 : _config["LlamaServer:Local:ChatModel"];
 
-            // Map reasoning / thinking preferences into llama-server parameters.
-            // Prefer an explicit ReasoningEffort string if provided; otherwise derive from Thinking boolean.
+            // Map reasoning / thinking preferences
             if (!string.IsNullOrWhiteSpace(p?.ReasoningEffort))
             {
                 body["reasoning_effort"] = p!.ReasoningEffort;
@@ -120,27 +128,19 @@ namespace SovereignWorkshop.Adapters
             else if (p?.Thinking != null)
             {
                 // simple mapping: true -> "high", false -> "low"
+                // TODO: Update reasoning_effort mapping to be Minimal, Low, Medium, High
                 body["reasoning_effort"] = p!.Thinking.Value ? "high" : "low";
             }
 
-            // Provide chat_template_kwargs as a flexible place for model-specific flags.
-            // Some llama-server variants / frontends accept chat_template_kwargs to configure thinking.
             var templateKwargs = new Dictionary<string, object?>();
-            // Priority:
-            // 1) If explicit Thinking flag provided by client, use it.
-            // 2) Else if ReasoningEffort provided, include it (do not override thinking).
             if (p?.Thinking != null)
             {
-                // Explicit client request to enable/disable thinking -> forward it.
                 templateKwargs["thinking"] = p.Thinking.Value;
             }
             else if (!string.IsNullOrWhiteSpace(p?.ReasoningEffort))
             {
-                // Client requested an explicit reasoning effort string (e.g. "high"/"low") -> forward it.
                 templateKwargs["reasoning_effort"] = p!.ReasoningEffort;
             }
-            // Do not inject a default thinking=false. If callers want to explicitly disable thinking,
-            // they should set PromptSettings.Thinking = false so the intention is explicit.
 
             if (templateKwargs.Count > 0) body["chat_template_kwargs"] = templateKwargs;
 
@@ -150,20 +150,15 @@ namespace SovereignWorkshop.Adapters
                 reqFlag == "true" && p.Thinking.HasValue)
             {
                 var token = p.Thinking.Value ? "/think" : "/no_think";
-                // Prepend to the first system message (if exists) or to a new system message at the beginning.
                 if (request.History != null && request.History.Count > 0 && string.Equals(request.History[0].Role,
                         "system", StringComparison.OrdinalIgnoreCase))
                 {
-                    // mutate the first history item content (safe: LLMRequest usually built per-call)
-                    request.History[0].Content = token + "\n" + request.History[0].Content;
+                    request.History[0].Content = token + "\n" + (request.History[0].Content?.ToString() ?? string.Empty);
                 }
                 else
                 {
-                    // insert a system token message at start
                     var tokenMsg = new LLMMessage { Role = "system", Content = token };
-                    // Prepend the new message to the existing history list
                     request.History.Insert(0, tokenMsg);
-                    // rebuild messages array to pick up changed history below (if necessary)
                 }
             }
 
@@ -195,7 +190,6 @@ namespace SovereignWorkshop.Adapters
             {
                 try
                 {
-                    // Try to read grammar file if metadata points to a path
                     var text = await File.ReadAllTextAsync(gp, cancellationToken).ConfigureAwait(false);
                     if (!string.IsNullOrWhiteSpace(text)) body["grammar"] = text;
                 }
@@ -217,7 +211,7 @@ namespace SovereignWorkshop.Adapters
                 _logger.LogDebug("LlamaServerAdapter: about to POST to endpoint={Endpoint} base={Base} keys={Keys}",
                     endpoint, client.BaseAddress, string.Join(",", pruned.Keys));
                 var start = DateTime.UtcNow;
-                // Use the chat completions endpoint and messages array always (chat-style)
+                
                 using var req = new HttpRequestMessage(HttpMethod.Post, endpoint)
                 {
                     Content = JsonContent.Create(pruned,
@@ -239,7 +233,7 @@ namespace SovereignWorkshop.Adapters
 
                 var raw = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
-                // LOGGING ADDITION: surface the raw response so we can debug empty/whitespace outcomes.
+                // LOGGING: surface the raw response so we can debug empty/whitespace outcomes.
                 try
                 {
                     var preview = raw?.Length > 200 ? raw.Substring(0, 200) + "..." : raw;
@@ -255,19 +249,16 @@ namespace SovereignWorkshop.Adapters
                 // Best-effort: strip common fences and try to extract generated string from JSON shapes
                 var cleaned = StripMarkdownFences(raw);
 
-                // Defensive: if the cleaned string is itself a quoted JSON string (double-serialized),
-                // unescape it so sequences like "\n" become actual newlines before further processing.
                 var trimmed = cleaned?.Trim() ?? string.Empty;
                 if (trimmed.Length >= 2 && trimmed[0] == '"' && trimmed[^1] == '"')
                 {
                     try
                     {
-                        // Deserialize the outer JSON string to unescape sequences
                         trimmed = JsonSerializer.Deserialize<string>(trimmed) ?? string.Empty;
                     }
                     catch
                     {
-                        // ignore - leave trimmed as-is if it can't be deserialized to a string
+                        // ignore - leave trimmed as-is
                     }
                 }
 
@@ -291,7 +282,6 @@ namespace SovereignWorkshop.Adapters
                         _logger.LogDebug(logEx, "LlamaServerAdapter: failed to log raw/cleaned fallback preview");
                     }
 
-                    // Return raw (trimmed) to give callers something to parse / persist for debugging.
                     return new LLMResponse { Content = raw?.Trim() ?? string.Empty };
                 }
 
@@ -333,16 +323,17 @@ namespace SovereignWorkshop.Adapters
                     }
                     catch
                     {
-                        // non-fatal: if extraction fails, continue without metadata
+                        // non-fatal
                     }
-
-                    // NEW: handle alternative chat shapes used by some OSS chat templates (e.g. gpt-oss)
+                    
+                    // TODO: This handling of alternative chat shapes is legacy and should be refactored/removed
+                    
+                    //  Handle alternative chat shapes used by some OSS chat templates (e.g. gpt-oss)
                     //  - root-level "messages": [{ role: "...", content: <string|object|array> }, ...]
                     //  - root-level "output" or "outputs": [{ "type": "message", "content": ... }, ...]
                     if (doc.RootElement.TryGetProperty("messages", out var messagesRoot) &&
                         messagesRoot.ValueKind == JsonValueKind.Array && messagesRoot.GetArrayLength() > 0)
                     {
-                        // Prefer the last assistant/user message in messages array
                         for (int i = messagesRoot.GetArrayLength() - 1; i >= 0; i--)
                         {
                             var msgElem = messagesRoot[i];
@@ -364,7 +355,6 @@ namespace SovereignWorkshop.Adapters
                     if (doc.RootElement.TryGetProperty("output", out var outputRoot) &&
                         outputRoot.ValueKind == JsonValueKind.Array && outputRoot.GetArrayLength() > 0)
                     {
-                        // Some templates wrap assistant messages inside outputs array
                         foreach (var outElem in outputRoot.EnumerateArray())
                         {
                             if (outElem.ValueKind != JsonValueKind.Object) continue;
@@ -399,19 +389,16 @@ namespace SovereignWorkshop.Adapters
                     if (choicesElem.ValueKind == JsonValueKind.Array && choicesElem.GetArrayLength() > 0)
                     {
                         var firstChoice = choicesElem[0];
-                        // choices[0].message.content (string/object/array)
                         if (firstChoice.TryGetProperty("message", out var message) &&
                             message.ValueKind == JsonValueKind.Object)
                         {
                             string? extracted = null;
 
-                            // Try standard content field first
                             if (message.TryGetProperty("content", out var contentElem))
                             {
                                 extracted = ExtractContentFromJsonElement(contentElem);
                             }
 
-                            // FALLBACK: If content was empty or missing, grab the thought-stream block!
                             if (string.IsNullOrWhiteSpace(extracted) &&
                                 message.TryGetProperty("reasoning_content", out var reasoningElem))
                             {
@@ -427,7 +414,6 @@ namespace SovereignWorkshop.Adapters
                                 };
                         }
 
-                        // choices[0].delta.content (streaming partial)
                         if (firstChoice.TryGetProperty("delta", out var delta) &&
                             delta.ValueKind == JsonValueKind.Object &&
                             delta.TryGetProperty("content", out var deltaContent))
@@ -441,7 +427,6 @@ namespace SovereignWorkshop.Adapters
                                 };
                         }
 
-                        // choices[0].text (fallback)
                         if (firstChoice.TryGetProperty("text", out var textFallback) &&
                             textFallback.ValueKind == JsonValueKind.String)
                         {
@@ -454,7 +439,6 @@ namespace SovereignWorkshop.Adapters
                         }
                     }
 
-                    // 2) outputs[0].text (some servers)
                     if (doc.RootElement.TryGetProperty("outputs", out var outputs) &&
                         outputs.ValueKind == JsonValueKind.Array && outputs.GetArrayLength() > 0)
                     {
@@ -470,7 +454,6 @@ namespace SovereignWorkshop.Adapters
                         }
                     }
 
-                    // 3) legacy / results / generated fields
                     if (doc.RootElement.TryGetProperty("results", out var results) &&
                         results.ValueKind == JsonValueKind.Array && results.GetArrayLength() > 0)
                     {
@@ -513,12 +496,10 @@ namespace SovereignWorkshop.Adapters
                                 .ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty)
                         };
 
-                    // Fallback: return cleaned raw body
                     return new LLMResponse { Content = cleaned };
                 }
                 catch (JsonException)
                 {
-                    // Not JSON => return cleaned text
                     return new LLMResponse { Content = cleaned };
                 }
             }
@@ -554,8 +535,7 @@ namespace SovereignWorkshop.Adapters
                 messages = request.History.Select(m => new
                 {
                     role = m.Role,
-                    // Mirroring your exact image formatting/marker extraction system
-                    content = ProcessMessageContentWithImages(m.Content)
+                    content = ProcessMessageContentWithImages(m.Content) // Now processes object
                 }).ToList(),
                 temperature = request.ModelSettings?.Prompt?.Temperature ?? 0.2,
                 top_p = request.ModelSettings?.Prompt?.TopP ?? 0.95,
@@ -563,7 +543,7 @@ namespace SovereignWorkshop.Adapters
                 presence_penalty = request.ModelSettings?.Prompt?.PresencePenalty ?? 0.0,
                 frequency_penalty = request.ModelSettings?.Prompt?.FrequencyPenalty ?? 0.0,
                 max_tokens = request.ModelSettings?.Prompt?.MaxTokens ?? -1,
-                stream = true, // Hard-enforced for SSE line evaluation
+                stream = true,
                 stop = request.ModelSettings?.Prompt?.Stop ?? [],
                 grammar = !string.IsNullOrWhiteSpace(request.ModelSettings?.Prompt?.Grammar)
                     ? request.ModelSettings.Prompt.Grammar
@@ -588,8 +568,8 @@ namespace SovereignWorkshop.Adapters
             }
 
             // Offload reading to a buffered stream to bypass IIS / Kestrel network buffering
-            using var networkStream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-            using var streamReader = new StreamReader(networkStream, System.Text.Encoding.UTF8, true, 1024, true);
+            await using var networkStream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            using var streamReader = new StreamReader(networkStream, System.Text.Encoding.UTF8, true, 4096, true);
 
             while (!streamReader.EndOfStream)
             {
@@ -604,6 +584,9 @@ namespace SovereignWorkshop.Adapters
                 if (line.StartsWith("data: ", StringComparison.OrdinalIgnoreCase))
                 {
                     var jsonPayload = line.Substring(6).Trim();
+                    // LOGGING: Check if tokens are actually arriving from Llama-server
+                    // _logger.LogDebug("Streaming JSON: {Payload}", jsonPayload);
+                    
                     string? targetContentToken = null;
 
                     try
@@ -637,11 +620,29 @@ namespace SovereignWorkshop.Adapters
             }
         }
 
-        // Simple internal helper method to match your image payload mapping implementation
-        private static string ProcessMessageContentWithImages(string content)
+        // Updated helper method signature to process generic object contents cleanly
+        private static object ProcessMessageContentWithImages(object? content)
         {
-            if (string.IsNullOrWhiteSpace(content)) return string.Empty;
-            // Just returning raw content as a baseline matching your structural layout 
+            if (content == null) return string.Empty;
+
+            if (content is string contentStr)
+            {
+                var imageMatch = ImageMarkerRegex.Match(contentStr);
+                if (imageMatch.Success)
+                {
+                    var base64Image = imageMatch.Groups["base64"].Value;
+                    var textContent = ImageMarkerRegex.Replace(contentStr, "").Trim();
+
+                    return new List<object>
+                    {
+                        new { type = "text", text = textContent },
+                        new { type = "image_url", image_url = new { url = $"data:image/jpeg;base64,{base64Image}" } }
+                    };
+                }
+                return contentStr;
+            }
+
+            // Already formatted as a structured list/array by LLMRequestBuilder
             return content;
         }
 
@@ -658,17 +659,13 @@ namespace SovereignWorkshop.Adapters
         private static string StripMarkdownFences(string s)
         {
             if (string.IsNullOrWhiteSpace(s)) return s ?? string.Empty;
-            // remove ```json ... ``` or ``` ... ``` fences
             var trimmed = s.Trim();
             if ((trimmed.StartsWith("```json") || trimmed.StartsWith("```")) && trimmed.Contains("```"))
             {
-                // find first newline after opening fence
                 var firstNewline = trimmed.IndexOf('\n');
                 if (firstNewline >= 0)
                 {
-                    // remove the opening fence line
                     var withoutOpen = trimmed.Substring(firstNewline + 1);
-                    // remove trailing fence if present
                     var closingFence = withoutOpen.LastIndexOf("```");
                     if (closingFence >= 0)
                     {
@@ -725,7 +722,6 @@ namespace SovereignWorkshop.Adapters
                     return sbParts.ToString().Trim();
                 }
 
-                // Last resort: return raw JSON text of the object
                 return contentElem.GetRawText();
             }
 
@@ -761,7 +757,6 @@ namespace SovereignWorkshop.Adapters
                 return sb.ToString().Trim();
             }
 
-            // fallback: raw text
             return contentElem.GetRawText();
         }
     }
