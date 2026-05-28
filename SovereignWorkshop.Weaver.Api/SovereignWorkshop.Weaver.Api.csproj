@@ -17,8 +17,13 @@
     <ItemGroup>
       <ProjectReference Include="..\SovereignWorkshop.Adapters\SovereignWorkshop.Adapters.csproj" />
       <ProjectReference Include="..\SovereignWorkshop.Core\SovereignWorkshop.Core.csproj" />
-      <ProjectReference Include="..\SovereignWorkshop.Librarian\SovereignWorkshop.Librarian.csproj" />
       <ProjectReference Include="..\SovereignWorkshop.Utils\SovereignWorkshop.Utils.csproj" />
+    </ItemGroup>
+
+    <ItemGroup Condition="'$(Configuration)' == 'Release'">
+        <Content Update="appsettings.Development.json">
+            <CopyToPublishDirectory>Never</CopyToPublishDirectory>
+        </Content>
     </ItemGroup>
 
 </Project>

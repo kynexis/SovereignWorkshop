@@ -1,8 +1,4 @@
-using System;
-using System.Threading;
-using System.Threading.Tasks;
-
-namespace SovereignWorkshop.Librarian.Services
+namespace SovereignWorkshop.Core
 {
     public enum SlotQueuePriority
     {

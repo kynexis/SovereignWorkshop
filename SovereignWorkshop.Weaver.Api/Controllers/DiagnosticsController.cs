@@ -1,7 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Logging;
+using SovereignWorkshop.Core;
 using SovereignWorkshop.Core.Interfaces;
-using SovereignWorkshop.Librarian.Services;
 
 namespace SovereignWorkshop.Weaver.Api.Controllers
 {

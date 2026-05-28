@@ -5,14 +5,14 @@ using Microsoft.VisualBasic.CompilerServices;
 using SovereignWorkshop.Adapters;
 using SovereignWorkshop.Adapters.Helpers;
 using SovereignWorkshop.Adapters.Interfaces;
+using SovereignWorkshop.Core;
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Configuration;
 using SovereignWorkshop.Core.Interfaces;
-using SovereignWorkshop.Librarian.Services;
 using SovereignWorkshop.Utils.Http;
 using SovereignWorkshop.Weaver.Api.Interfaces;
 using SovereignWorkshop.Weaver.Api.Services;
-using BackgroundTaskQueue = SovereignWorkshop.Librarian.Services.BackgroundTaskQueue;
+using BackgroundTaskQueue = SovereignWorkshop.Core.BackgroundTaskQueue;
 
 var builder = WebApplication.CreateBuilder(args);
 

@@ -10,7 +10,6 @@
     <ItemGroup>
         <PackageReference Include="Markdig" Version="0.43.0" />
         
-        <!-- Aligned to standard .NET 8 servicing patches -->
         <PackageReference Include="Microsoft.AspNetCore.OpenApi" Version="8.0.22"/>
         <PackageReference Include="Microsoft.EntityFrameworkCore" Version="8.0.14" />
         <PackageReference Include="Microsoft.EntityFrameworkCore.Design" Version="8.0.14">
@@ -38,10 +37,8 @@
     </ItemGroup>
 
     <ItemGroup Condition="'$(Configuration)' == 'Release'">
-        <!-- Prevent library project appsettings files from being copied into other projects' publish outputs for release builds-->
-        <Content Update="appsettings.json;appsettings.Development.json">
-            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-            <CopyToPublishDirectory>Always</CopyToPublishDirectory>
+        <Content Update="appsettings.Development.json">
+            <CopyToPublishDirectory>Never</CopyToPublishDirectory>
         </Content>
     </ItemGroup>
 

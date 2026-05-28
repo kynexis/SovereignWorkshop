@@ -3,10 +3,10 @@ using System.Text;
 using Mscc.GenerativeAI;
 using SovereignWorkshop.Adapters.Helpers;
 using SovereignWorkshop.Adapters.Interfaces;
+using SovereignWorkshop.Core;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.LLM;
-using SovereignWorkshop.Librarian.Services;
 using SovereignWorkshop.Weaver.Api.Interfaces;
 
 namespace SovereignWorkshop.Weaver.Api.Services;

@@ -1,13 +1,9 @@
-using System;
 using System.Collections.Concurrent;
-using System.Collections.Generic;
-using System.Threading;
 using System.Threading.Channels;
-using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using SovereignWorkshop.Core.Interfaces;
 
-namespace SovereignWorkshop.Librarian.Services
+namespace SovereignWorkshop.Core
 {
     // Channel-backed background queue for enqueuing delegates.
     public class BackgroundTaskQueue : IBackgroundTaskQueue, IDisposable

@@ -1,13 +1,9 @@
-using System;
 using System.Collections.Concurrent;
-using System.Collections.Generic;
-using System.Threading;
 using System.Threading.Channels;
-using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 
-namespace SovereignWorkshop.Librarian.Services
+namespace SovereignWorkshop.Core
 {
     // Per-slot queue manager: each slot has two bounded channels (high/normal) and a single consumer Task.
     // High-priority items are drained before normal items. Each slot worker runs sequentially.
