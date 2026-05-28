@@ -62,127 +62,35 @@ namespace SovereignWorkshop.Adapters
             // Build request body with snake_case fields expected by llama-server
             var body = new Dictionary<string, object?>();
 
-            // Prefer constructing a "messages" array for chat/completions endpoints.
-            var messages = new List<Dictionary<string, object?>>();
-            foreach (var m in request.History)
+            // Assemble message payload using normalized roles and multi-modal handlers
+            body["messages"] = request.History.Select(m => new Dictionary<string, object?>
             {
-                // Normalize roles: llama-server strictly expects "system", "user", "assistant"
-                var role = (m.Role ?? "user").ToLowerInvariant();
+                { "role", NormalizeRole(m.Role) },
+                { "content", ProcessMessageContentWithImages(m.Content) }
+            }).ToList();
 
-                role = role switch
-                {
-                    "developer" or "system" => "system",
-                    "assistant" or "model" => "assistant",
-                    "error" or "diagnostics" or "notification" => "system", // Treat metadata roles as system context
-                    _ => "user"
-                };
-
-                object contentPayload;
-                if (m.Content is string contentStr)
-                {
-                    var imageMatch = ImageMarkerRegex.Match(contentStr);
-                    if (imageMatch.Success)
-                    {
-                        var base64Image = imageMatch.Groups["base64"].Value;
-                        var textContent = ImageMarkerRegex.Replace(contentStr, "").Trim();
-
-                        contentPayload = new List<object>
-                        {
-                            new { type = "text", text = textContent },
-                            new
-                            {
-                                type = "image_url", image_url = new { url = $"data:image/jpeg;base64,{base64Image}" }
-                            }
-                        };
-                    }
-                    else
-                    {
-                        contentPayload = contentStr;
-                    }
-                }
-                else
-                {
-                    // Already formatted natively (e.g., standard multi-modal object lists)
-                    contentPayload = m.Content ?? string.Empty;
-                }
-
-                messages.Add(new Dictionary<string, object?>
-                {
-                    { "role", role },
-                    { "content", contentPayload }
-                });
-            }
-
-
-            // Attach messages array
-            body["messages"] = messages;
-
-            // model selection
+            // Model selection
             body["model"] = p?.Metadata != null && p.Metadata.TryGetValue("model", out var md)
                 ? md
                 : _config["LlamaServer:Local:ChatModel"];
 
-            // Map reasoning / thinking preferences
-            var templateKwargs = new Dictionary<string, object?>();
-
-            if (p?.Thinking != null)
-            {
-                templateKwargs["enable_thinking"] = p.Thinking.Value;
-
-                // simple mapping: true -> "high", false -> "low" for external/OpenAI-compatible endpoints
-                body["reasoning_effort"] = p.Thinking.Value ? "high" : "low";
-
-                // Set preserve_thinking for agentic multi-turn chats (Qwen 3.6+)
-                bool preserveThinking = true;
-                if (p.Metadata != null && p.Metadata.TryGetValue("preserve_thinking", out var ptFlag))
-                {
-                    preserveThinking = string.Equals(ptFlag, "true", StringComparison.OrdinalIgnoreCase);
-                }
-
-                templateKwargs["preserve_thinking"] = p.Thinking.Value && preserveThinking;
-            }
-
+            // Map template parameters
+            var templateKwargs = BuildChatTemplateKwargs(p);
             if (templateKwargs.Count > 0)
             {
                 body["chat_template_kwargs"] = templateKwargs;
             }
 
-            // Map or override the sampler budget
-            if (p?.Thinking == false)
-            {
-                // If thinking is disabled, explicitly force the budget to 0.
-                // This tells the llama.cpp sampler not to allocate a reasoning sampler.
-                body["reasoning_budget_tokens"] = 0;
-                body["thinking_budget_tokens"] = 0; // Fallback key
-            }
-            else if (p?.ReasoningBudgetTokens != null)
-            {
-                body["reasoning_budget_tokens"] = p.ReasoningBudgetTokens.Value;
-                body["thinking_budget_tokens"] = p.ReasoningBudgetTokens.Value;
-            }
+            // Map and enforce sampler budget
+            ApplyReasoningBudget(body, p);
 
-            // In newer llama.cpp builds, reasoning budget is standardized as "reasoning_budget_tokens" 
-            if (p?.Metadata != null && p.Metadata.TryGetValue("reasoning_budget_tokens", out var budgetStr) &&
-                int.TryParse(budgetStr, out var budget))
-            {
-                body["reasoning_budget_tokens"] = budget;
-            }
-            else if (p?.Metadata != null && p.Metadata.TryGetValue("thinking_budget_tokens", out var thinkBudgetStr) &&
-                     int.TryParse(thinkBudgetStr, out var thinkBudget))
-            {
-                // Fallback support for older/alternative server wrappers
-                body["thinking_budget_tokens"] = thinkBudget;
-            }
-
-            // Map reasoning_format. Setting this to "none" returns raw text with <think> tags,
-            // which avoids server-side stripping/regex parsing issues during streaming.
+            // Map reasoning_format
             if (p?.Metadata != null && p.Metadata.TryGetValue("reasoning_format", out var format))
             {
                 body["reasoning_format"] = format;
             }
             else
             {
-                // Default safe fallback for local raw rendering
                 body["reasoning_format"] = "none";
             }
 
@@ -215,22 +123,19 @@ namespace SovereignWorkshop.Adapters
                 }
             }
 
-            // Standard generation params
+            // Standard generation parameters
             body["temperature"] = p?.Temperature;
             body["top_p"] = p?.TopP;
             body["top_k"] = p?.TopK;
             body["frequency_penalty"] = p?.FrequencyPenalty;
             body["presence_penalty"] = p?.PresencePenalty;
             body["thinking"] = p?.Thinking;
-            body["reasoning_effort"] = p?.ReasoningEffort;
             body["max_tokens"] = p?.NumPredict ?? p?.MaxTokens;
             body["stream"] = p?.Stream;
             body["seed"] = p?.Seed;
             body["stop"] = p?.Stop;
-            // llama-server settings
             body["cache_prompt"] = p?.CachePrompt ?? false;
             body["slot_id"] = p?.SlotId;
-
 
             // Include grammar if provided
             if (!string.IsNullOrWhiteSpace(p?.Grammar))
@@ -258,7 +163,6 @@ namespace SovereignWorkshop.Adapters
             try
             {
                 string endpoint = "/v1/chat/completions";
-                // Capture the IHttpClientFactory-created client once to avoid multiple CreateClient calls during logging / sending.
                 var client = Client;
                 _logger.LogDebug("LlamaServerAdapter: about to POST to endpoint={Endpoint} base={Base} keys={Keys}",
                     endpoint, client.BaseAddress, string.Join(",", pruned.Keys));
@@ -285,7 +189,6 @@ namespace SovereignWorkshop.Adapters
 
                 var raw = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
 
-                // LOGGING: surface the raw response so we can debug empty/whitespace outcomes.
                 try
                 {
                     var preview = raw?.Length > 200 ? raw.Substring(0, 200) + "..." : raw;
@@ -298,9 +201,7 @@ namespace SovereignWorkshop.Adapters
                     _logger.LogDebug(logEx, "LlamaServerAdapter: failed to log raw response preview");
                 }
 
-                // Best-effort: strip common fences and try to extract generated string from JSON shapes
                 var cleaned = StripMarkdownFences(raw);
-
                 var trimmed = cleaned?.Trim() ?? string.Empty;
                 if (trimmed.Length >= 2 && trimmed[0] == '"' && trimmed[^1] == '"')
                 {
@@ -314,12 +215,9 @@ namespace SovereignWorkshop.Adapters
                     }
                 }
 
-                // Collapse excessive blank lines to avoid massive newline-only payloads.
                 trimmed = Regex.Replace(trimmed, @"(\r?\n){3,}", "\n\n");
                 cleaned = trimmed;
 
-                // DIAGNOSTIC/FALLBACK: if cleaned is empty (e.g. fence stripping removed content or trimming left nothing),
-                // log both raw and cleaned previews and return the raw body as a fallback so callers can inspect it.
                 if (string.IsNullOrWhiteSpace(cleaned))
                 {
                     try
@@ -378,66 +276,7 @@ namespace SovereignWorkshop.Adapters
                         // non-fatal
                     }
 
-                    // TODO: This handling of alternative chat shapes is legacy and should be refactored/removed
-
-                    //  Handle alternative chat shapes used by some OSS chat templates (e.g. gpt-oss)
-                    //  - root-level "messages": [{ role: "...", content: <string|object|array> }, ...]
-                    //  - root-level "output" or "outputs": [{ "type": "message", "content": ... }, ...]
-                    if (doc.RootElement.TryGetProperty("messages", out var messagesRoot) &&
-                        messagesRoot.ValueKind == JsonValueKind.Array && messagesRoot.GetArrayLength() > 0)
-                    {
-                        for (int i = messagesRoot.GetArrayLength() - 1; i >= 0; i--)
-                        {
-                            var msgElem = messagesRoot[i];
-                            if (msgElem.ValueKind != JsonValueKind.Object) continue;
-                            if (msgElem.TryGetProperty("content", out var contentElem))
-                            {
-                                var extracted = ExtractContentFromJsonElement(contentElem);
-                                if (!string.IsNullOrWhiteSpace(extracted))
-                                    return new LLMResponse
-                                    {
-                                        Content = extracted,
-                                        Metadata = meta.Where(kv => kv.Value != null)
-                                            .ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty)
-                                    };
-                            }
-                        }
-                    }
-
-                    if (doc.RootElement.TryGetProperty("output", out var outputRoot) &&
-                        outputRoot.ValueKind == JsonValueKind.Array && outputRoot.GetArrayLength() > 0)
-                    {
-                        foreach (var outElem in outputRoot.EnumerateArray())
-                        {
-                            if (outElem.ValueKind != JsonValueKind.Object) continue;
-                            if (outElem.TryGetProperty("content", out var contentElem))
-                            {
-                                var extracted = ExtractContentFromJsonElement(contentElem);
-                                if (!string.IsNullOrWhiteSpace(extracted))
-                                    return new LLMResponse
-                                    {
-                                        Content = extracted,
-                                        Metadata = meta.Where(kv => kv.Value != null)
-                                            .ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty)
-                                    };
-                            }
-                            else if (outElem.TryGetProperty("message", out var messageElem) &&
-                                     messageElem.ValueKind == JsonValueKind.Object &&
-                                     messageElem.TryGetProperty("content", out var msgContent))
-                            {
-                                var extracted = ExtractContentFromJsonElement(msgContent);
-                                if (!string.IsNullOrWhiteSpace(extracted))
-                                    return new LLMResponse
-                                    {
-                                        Content = extracted,
-                                        Metadata = meta.Where(kv => kv.Value != null)
-                                            .ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty)
-                                    };
-                            }
-                        }
-                    }
-
-                    // 1) chat-completions style: choices[0].message.content or choices[0].message.content.text
+                    // Standard chat-completions extraction: choices[0].message.content, message.reasoning_content, delta.content, or text
                     if (choicesElem.ValueKind == JsonValueKind.Array && choicesElem.GetArrayLength() > 0)
                     {
                         var firstChoice = choicesElem[0];
@@ -491,63 +330,6 @@ namespace SovereignWorkshop.Adapters
                         }
                     }
 
-                    if (doc.RootElement.TryGetProperty("outputs", out var outputs) &&
-                        outputs.ValueKind == JsonValueKind.Array && outputs.GetArrayLength() > 0)
-                    {
-                        var out0 = outputs[0];
-                        if (out0.TryGetProperty("text", out var text0) && text0.ValueKind == JsonValueKind.String)
-                            return new LLMResponse { Content = text0.GetString() ?? cleaned };
-                        if (out0.TryGetProperty("message", out var msg0) && msg0.ValueKind == JsonValueKind.Object &&
-                            msg0.TryGetProperty("content", out var c0))
-                        {
-                            var extracted = ExtractContentFromJsonElement(c0);
-                            if (!string.IsNullOrWhiteSpace(extracted))
-                                return new LLMResponse { Content = extracted };
-                        }
-                    }
-
-                    if (doc.RootElement.TryGetProperty("results", out var results) &&
-                        results.ValueKind == JsonValueKind.Array && results.GetArrayLength() > 0)
-                    {
-                        var first = results[0];
-                        if (first.TryGetProperty("content", out var contentElem))
-                        {
-                            var contentStr = contentElem.ValueKind == JsonValueKind.String
-                                ? contentElem.GetString()
-                                : contentElem.ToString();
-                            return new LLMResponse { Content = contentStr ?? cleaned };
-                        }
-
-                        if (first.TryGetProperty("generated", out var gen))
-                            return new LLMResponse { Content = gen.GetString() ?? cleaned };
-                        if (first.TryGetProperty("text", out var textElem))
-                            return new LLMResponse { Content = textElem.GetString() ?? cleaned };
-                    }
-
-                    if (doc.RootElement.TryGetProperty("result", out var resultElem))
-                    {
-                        if (resultElem.ValueKind == JsonValueKind.String)
-                            return new LLMResponse { Content = resultElem.GetString() ?? cleaned };
-                        if (resultElem.ValueKind == JsonValueKind.Array && resultElem.GetArrayLength() > 0)
-                        {
-                            var it = resultElem[0];
-                            if (it.ValueKind == JsonValueKind.String)
-                                return new LLMResponse { Content = it.GetString() ?? cleaned };
-                            if (it.TryGetProperty("generated", out var g))
-                                return new LLMResponse { Content = g.GetString() ?? cleaned };
-                        }
-                    }
-
-                    if (doc.RootElement.TryGetProperty("generated", out var generatedElem))
-                        return new LLMResponse { Content = generatedElem.GetString() ?? cleaned };
-                    if (doc.RootElement.TryGetProperty("generated_text", out var genTextElem))
-                        return new LLMResponse
-                        {
-                            Content = genTextElem.GetString() ?? cleaned,
-                            Metadata = meta.Where(kv => kv.Value != null)
-                                .ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty)
-                        };
-
                     return new LLMResponse { Content = cleaned };
                 }
                 catch (JsonException)
@@ -570,7 +352,7 @@ namespace SovereignWorkshop.Adapters
             var client = _httpFactory.CreateClient(_clientName);
             var endpoint = $"{client.BaseAddress?.ToString().TrimEnd('/')}/v1/chat/completions";
 
-            // 1. Correctly handle init-only records using with expressions
+            // Establish settings overrides
             request.ModelSettings ??= new ModelSettings { Prompt = new PromptSettings() };
             request.ModelSettings = request.ModelSettings with
             {
@@ -578,41 +360,16 @@ namespace SovereignWorkshop.Adapters
             };
 
             var p = request.ModelSettings?.Prompt;
-
-            // 2. Map response format
             var responseFormat = p?.ResponseFormat?.ToLowerInvariant() == "json"
                 ? new { type = "json_object" }
                 : null;
 
-            // 3. Assemble chat template kwargs
-            var templateKwargs = new Dictionary<string, object?>();
-            if (p?.Thinking != null)
-            {
-                templateKwargs["enable_thinking"] = p.Thinking.Value;
-
-                bool preserveThinking = true;
-                if (p.Metadata != null && p.Metadata.TryGetValue("preserve_thinking", out var ptFlag))
-                {
-                    preserveThinking = string.Equals(ptFlag, "true", StringComparison.OrdinalIgnoreCase);
-                }
-
-                templateKwargs["preserve_thinking"] = p.Thinking.Value && preserveThinking;
-            }
-
-            // 4. Assemble dynamic request dictionary
             var requestBody = new Dictionary<string, object?>();
 
-            requestBody["messages"] = request.History.Select(m => new
+            requestBody["messages"] = request.History.Select(m => new Dictionary<string, object?>
             {
-                // Normalize roles exactly like GetResponseAsync
-                role = (m.Role ?? "user").ToLowerInvariant() switch
-                {
-                    "developer" or "system" => "system",
-                    "assistant" or "model" => "assistant",
-                    "error" or "diagnostics" or "notification" => "system",
-                    _ => "user"
-                },
-                content = ProcessMessageContentWithImages(m.Content)
+                { "role", NormalizeRole(m.Role) },
+                { "content", ProcessMessageContentWithImages(m.Content) }
             }).ToList();
 
             requestBody["temperature"] = p?.Temperature ?? 0.2;
@@ -626,30 +383,21 @@ namespace SovereignWorkshop.Adapters
             requestBody["grammar"] = !string.IsNullOrWhiteSpace(p?.Grammar) ? p.Grammar : null;
             requestBody["response_format"] = responseFormat;
 
+            // Map and add chat template parameters
+            var templateKwargs = BuildChatTemplateKwargs(p);
             if (templateKwargs.Count > 0)
             {
                 requestBody["chat_template_kwargs"] = templateKwargs;
             }
 
-            // Explicit budget overrides to satisfy the sampler logic
-            if (p?.Thinking == false)
-            {
-                requestBody["reasoning_budget_tokens"] = 0;
-                requestBody["thinking_budget_tokens"] = 0;
-            }
-            else if (p?.ReasoningBudgetTokens != null)
-            {
-                requestBody["reasoning_budget_tokens"] = p.ReasoningBudgetTokens.Value;
-                requestBody["thinking_budget_tokens"] = p.ReasoningBudgetTokens.Value;
-            }
+            // Map and enforce sampler budget
+            ApplyReasoningBudget(requestBody, p);
 
             using var httpRequest = new HttpRequestMessage(HttpMethod.Post, endpoint)
             {
                 Content = JsonContent.Create(requestBody)
             };
 
-
-            // Use ResponseHeadersRead to begin reading immediately without buffering the whole response block
             using var response = await client.SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, ct)
                 .ConfigureAwait(false);
 
@@ -660,7 +408,6 @@ namespace SovereignWorkshop.Adapters
                 yield break;
             }
 
-            // Offload reading to a buffered stream to bypass IIS / Kestrel network buffering
             await using var networkStream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
             using var streamReader = new StreamReader(networkStream, System.Text.Encoding.UTF8, true, 4096, true);
 
@@ -670,16 +417,11 @@ namespace SovereignWorkshop.Adapters
                 var line = await streamReader.ReadLineAsync(ct).ConfigureAwait(false);
 
                 if (string.IsNullOrWhiteSpace(line)) continue;
-
-                // Handle llama-server terminal SSE signal stream block
                 if (line.StartsWith("data: [DONE]", StringComparison.OrdinalIgnoreCase)) break;
 
                 if (line.StartsWith("data: ", StringComparison.OrdinalIgnoreCase))
                 {
                     var jsonPayload = line.Substring(6).Trim();
-                    // LOGGING: Check if tokens are actually arriving from Llama-server
-                    // _logger.LogDebug("Streaming JSON: {Payload}", jsonPayload);
-
                     string? targetContentToken = null;
 
                     try
@@ -712,8 +454,65 @@ namespace SovereignWorkshop.Adapters
                 }
             }
         }
+        
+        // HELPER METHODS          
 
-        // Updated helper method signature to process generic object contents cleanly
+        private static string NormalizeRole(string? rawRole)
+        {
+            var role = (rawRole ?? "user").ToLowerInvariant();
+            return role switch
+            {
+                "developer" or "system" => "system",
+                "assistant" or "model" => "assistant",
+                "error" or "diagnostics" or "notification" => "system",
+                _ => "user"
+            };
+        }
+
+        private static Dictionary<string, object?> BuildChatTemplateKwargs(PromptSettings? p)
+        {
+            var templateKwargs = new Dictionary<string, object?>();
+            if (p?.Thinking != null)
+            {
+                templateKwargs["enable_thinking"] = p.Thinking.Value;
+
+                bool preserveThinking = true;
+                if (p.Metadata != null && p.Metadata.TryGetValue("preserve_thinking", out var ptFlag))
+                {
+                    preserveThinking = string.Equals(ptFlag, "true", StringComparison.OrdinalIgnoreCase);
+                }
+
+                templateKwargs["preserve_thinking"] = p.Thinking.Value && preserveThinking;
+            }
+            return templateKwargs;
+        }
+
+        private static void ApplyReasoningBudget(Dictionary<string, object?> body, PromptSettings? p)
+        {
+            if (p?.Thinking == false)
+            {
+                // Forces sampler shutdown for standard completion behaviors
+                body["reasoning_budget_tokens"] = 0;
+                body["thinking_budget_tokens"] = 0;
+            }
+            else if (p?.ReasoningBudgetTokens != null)
+            {
+                body["reasoning_budget_tokens"] = p.ReasoningBudgetTokens.Value;
+                body["thinking_budget_tokens"] = p.ReasoningBudgetTokens.Value;
+            }
+            else if (p?.Metadata != null)
+            {
+                if (p.Metadata.TryGetValue("reasoning_budget_tokens", out var budgetStr) && int.TryParse(budgetStr, out var budget))
+                {
+                    body["reasoning_budget_tokens"] = budget;
+                }
+                else if (p.Metadata.TryGetValue("thinking_budget_tokens", out var thinkBudgetStr) && int.TryParse(thinkBudgetStr, out var thinkBudget))
+                {
+                    body["thinking_budget_tokens"] = thinkBudget;
+                }
+            }
+        }
+
         private static object ProcessMessageContentWithImages(object? content)
         {
             if (content == null) return string.Empty;
@@ -736,11 +535,9 @@ namespace SovereignWorkshop.Adapters
                 return contentStr;
             }
 
-            // Already formatted as a structured list/array by LLMRequestBuilder
             return content;
         }
 
-        // Simple heuristic token counter fallback
         public Task<int> CountTokensForMessagesAsync(IEnumerable<ServerMessage>? messages, string? conversationId,
             CancellationToken cancellationToken = default)
         {
@@ -773,8 +570,6 @@ namespace SovereignWorkshop.Adapters
             return trimmed;
         }
 
-
-        // Helper to centralize extraction logic (handles string/object/array shapes)
         private static string ExtractContentFromJsonElement(JsonElement contentElem)
         {
             if (contentElem.ValueKind == JsonValueKind.String)
@@ -789,7 +584,6 @@ namespace SovereignWorkshop.Adapters
                     contentProp.ValueKind == JsonValueKind.String)
                     return contentProp.GetString() ?? string.Empty;
 
-                // Some OSS shapes use {"parts": [ ... ]} or nested "content" object
                 if (contentElem.TryGetProperty("parts", out var partsProp) &&
                     partsProp.ValueKind == JsonValueKind.Array)
                 {
