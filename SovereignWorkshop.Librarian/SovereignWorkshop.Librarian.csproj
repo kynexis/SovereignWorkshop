@@ -40,8 +40,8 @@
     <ItemGroup Condition="'$(Configuration)' == 'Release'">
         <!-- Prevent library project appsettings files from being copied into other projects' publish outputs for release builds-->
         <Content Update="appsettings.json;appsettings.Development.json">
-            <CopyToOutputDirectory>Never</CopyToOutputDirectory>
-            <CopyToPublishDirectory>Never</CopyToPublishDirectory>
+            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+            <CopyToPublishDirectory>Always</CopyToPublishDirectory>
         </Content>
     </ItemGroup>
 
