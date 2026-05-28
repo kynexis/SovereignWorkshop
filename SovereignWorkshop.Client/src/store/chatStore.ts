@@ -184,11 +184,10 @@ export const useChatStore = create<ChatStore>((set, get) => ({
 
     initializeStreamLocal: (sessionId: string) =>
         set((state) => {
-            // Check if there's already a transient placeholder to avoid double injection
-            const alreadyHasPlaceholder = state.messages.some(
-                (m) => m.isTransient && m.id.startsWith('stream-active-')
-            );
-            if (alreadyHasPlaceholder) return { messages: state.messages };
+            // Check if there's already a transient placeholder
+            if (state.messages.some(m => m.isTransient && m.id.startsWith('stream-active-'))) {
+                return state;
+            }
 
             const streamPlaceholder: UiMessage = {
                 id: `stream-active-${Date.now()}`,
@@ -208,13 +207,14 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     receiveTokenLocal: (token: string, sessionId: string) =>
         set((state) => {
             const streamMsgIdx = state.messages.findIndex(m => m.isTransient && m.id.startsWith('stream-active-'));
-            if (streamMsgIdx === -1) return { messages: state.messages };
+            if (streamMsgIdx === -1) return state; // Return original state if no update
 
             const updatedMessages = [...state.messages];
-            // CLONE the message object to force React to re-render the specific MessageBubble
+            const targetMsg = updatedMessages[streamMsgIdx];
+
             updatedMessages[streamMsgIdx] = {
-                ...updatedMessages[streamMsgIdx],
-                text: (updatedMessages[streamMsgIdx].text ?? '') + token
+                ...targetMsg,
+                text: (targetMsg.text ?? '') + token
             };
 
             return { messages: updatedMessages };

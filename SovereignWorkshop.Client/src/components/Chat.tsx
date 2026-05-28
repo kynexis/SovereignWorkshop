@@ -4,7 +4,7 @@ import { ChatHeader } from './ChatHeader'
 import { ChatWindow } from './ChatWindow'
 import { MessageInput } from './MessageInput'
 import {getHub, startHub, stopHub} from '../services/hub'
-import { sendChat, buildCreateMessageRequest } from '../services/api'
+import { sendChat, streamChat, buildCreateMessageRequest } from '../services/api'
 import { useSettingsStore } from '../store/settingsStore'
 import type {MessageDto, UiMessage, ClientAttachment, ChatHubAck} from '../types/chat'
 import { mapDtoToUi } from '../types/mappers'
@@ -109,7 +109,7 @@ export default function Chat() {
 
     async function handleSend(text: string, attachments: ClientAttachment[]) {
         const { setIsSending, currentSessionId, addUiMessage, updateMessageByClientMessageId } = useChatStore.getState();
-        const { settingsLoaded } = useSettingsStore.getState();
+        const { settingsLoaded, streamingMode } = useSettingsStore.getState();
 
         if (!settingsLoaded) {
             addUiMessage({ id: newId(), role: 'diagnostics', text: "Settings are still loading, please wait...", createdAt: new Date().toISOString(), doNotSummarize: true, isTransient: true });
@@ -151,20 +151,85 @@ export default function Chat() {
             }
         };
         addUiMessage(userMessage);
-
+        
         sendingCounterRef.current += 1
         if (sendingCounterRef.current === 1) setIsSending(true)
         try {
             // Pass targetSessionId instead of currentSessionId
             const req = await buildCreateMessageRequest(text, attachments, targetSessionId, clientMessageId);
-            const res = await sendChat(req) as ChatHubAck;
 
-            if (res && res.sessionId) {
-                const store = useChatStore.getState()
-                store.setCurrentSessionId(res.sessionId)
-                store.setIsSessionSaved(true)
-                store.setSessionName(res.sessionName || `Session ${res.sessionId.substring(0, 8)}`)
-                store.setLastSavedMessageCount(store.messages.length)
+            if (streamingMode) {
+                let tokenBuffer = "";
+                let lastUpdateTime = 0;
+                const UPDATE_INTERVAL = 100;
+
+                await streamChat(
+                    req,
+                    (item) => {
+                        const store = useChatStore.getState();
+
+                        // Normalize type to lowercase to avoid case-sensitivity issues
+                        const itemType = item.type?.toLowerCase();
+
+                        // 1. Handle Metadata/Ack first to ensure session context
+                        if (itemType === 'ack' && item.ack) {
+                            store.initializeStreamLocal(targetSessionId);
+                            const res = item.ack as ChatHubAck;
+                            store.setCurrentSessionId(res.sessionId);
+                            store.setIsSessionSaved(true);
+                            store.setSessionName(res.sessionName || `Session ${res.sessionId.substring(0, 8)}`);
+                        }
+                        // 2. Handle Tokens
+                        else if (itemType === 'token' && item.token) {
+                            // Optional: Log token arrivals for debugging
+                            console.log(`[Stream] Token received: "${item.token}"`);
+
+                            // Ensure bubble exists before we start buffering
+                            if (!store.messages.some(m => m.isTransient && m.id.startsWith('stream-active-'))) {
+                                store.initializeStreamLocal(targetSessionId);
+                            }
+
+                            tokenBuffer += item.token;
+
+                            const now = Date.now();
+                            if (now - lastUpdateTime > UPDATE_INTERVAL || lastUpdateTime === 0) {
+                                store.receiveTokenLocal(tokenBuffer, targetSessionId);
+                                tokenBuffer = "";
+                                lastUpdateTime = now;
+                            }
+                        }
+                        // 3. Handle Final Message (if applicable)
+                        else if (itemType === 'message' && item.message) {
+                            // Cleanup placeholder BEFORE adding final DTO to avoid flicker
+                            useChatStore.setState((state) => ({
+                                messages: state.messages.filter((m) => !m.id.startsWith('stream-active-'))
+                            }));
+                            store.addDtoMessage(item.message);
+                        }
+                    },
+                    () => {
+                        // Flush remaining tokens on completion
+                        if (tokenBuffer.length > 0) {
+                            useChatStore.getState().receiveTokenLocal(tokenBuffer, targetSessionId);
+                        }
+                        useChatStore.getState().setIsSending(false);
+                        sendingCounterRef.current = Math.max(0, sendingCounterRef.current - 1);
+                    },
+                    (err) => {
+                        console.error("Streaming error:", err);
+                        setIsSending(false);
+                    }
+                );
+            } else {
+                const res = await sendChat(req) as ChatHubAck;
+
+                if (res && res.sessionId) {
+                    const store = useChatStore.getState()
+                    store.setCurrentSessionId(res.sessionId)
+                    store.setIsSessionSaved(true)
+                    store.setSessionName(res.sessionName || `Session ${res.sessionId.substring(0, 8)}`)
+                    store.setLastSavedMessageCount(store.messages.length)
+                }
             }
 
         } catch (e: any) {

@@ -43,8 +43,7 @@ export async function startHub(
 ) {
     const conn = getHub()
 
-    // Register handlers
-    // 1. Wire up the single-turn text chunk collectors
+    // Register passive event handlers for background synchronization
     conn.on('InitializeStream', (sessionId: string) => {
         console.log('[SignalR] Initializing new text stream chunk frame.');
         onInitializeStream(sessionId);
@@ -54,7 +53,6 @@ export async function startHub(
         onReceiveToken(token, sessionId);
     });
 
-    // Keep your legacy event tracking hooks running alongside
     conn.on('MessageAdded', (dto: any, sessionId: string, clientMessageId?: string) => {
         onMessageAdded(dto, sessionId, clientMessageId)
     })
@@ -90,15 +88,53 @@ export async function startHub(
 }
 
 export async function stopHub() {
-  if (connection) await connection.stop()
+    if (connection) await connection.stop()
 }
 
-// helper to invoke the SendChat hub method from other client code.
-// Ensures the connection is started before invoking. This keeps the client-side send path purely SignalR.
+/**
+ * Initiates an IAsyncEnumerable stream with the SignalR backend.
+ * Returns an ISubscription object. Call `.dispose()` on it to abort the stream
+ * (which propagates a CancellationToken immediately up to the server-side model generator).
+ */
+export async function streamChatViaHub(
+    clientDto: any,
+    callbacks: {
+        onNext: (item: {
+            type: string;
+            token?: string;
+            message?: any;
+            ack?: any;
+            clientMessageId?: string;
+        }) => void;
+        onComplete: () => void;
+        onError: (err: any) => void;
+    }
+) {
+    const conn = getHub()
+
+    if (conn.state !== signalR.HubConnectionState.Connected) {
+        try {
+            await conn.start()
+            console.log('SignalR started (streamChatViaHub fallback).')
+        } catch (err) {
+            console.error('Failed to start SignalR connection in streamChatViaHub.', err)
+            throw err
+        }
+    }
+
+    // Call .stream on the IAsyncEnumerable hub endpoint instead of invoking it
+    const stream = conn.stream('StreamChat', clientDto)
+    // Expose the subscription so the UI context can unsubscribe/dispose of it on demand
+    return stream.subscribe({
+        next: (item: any) => callbacks.onNext(item),
+        complete: () => callbacks.onComplete(),
+        error: (err: any) => callbacks.onError(err)
+    })
+}
+
+// Keep legacy fallback for compatibility
 export async function sendChatViaHub(clientDto: any) {
     const conn = getHub()
-    // If not connected, start the connection. startHub normally registers handlers and starts the connection,
-    // but in case caller invoked this before startHub completed, ensure connection is running.
     if (conn.state !== signalR.HubConnectionState.Connected) {
         try {
             await conn.start()
@@ -109,8 +145,6 @@ export async function sendChatViaHub(clientDto: any) {
         }
     }
 
-    // Invoke the hub method implemented server-side: SendChat(ClientRequestDto)
-    // The server returns a lightweight ack object { sessionId, sessionName, clientMessageId }
     const ack = await conn.invoke('SendChat', clientDto)
     return ack
 }

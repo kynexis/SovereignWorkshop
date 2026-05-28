@@ -7,7 +7,7 @@ import styles from './MessageBubble.module.css'
 import { ThinkBubble } from './ThinkBubble'
 import { useChatStore } from '../store/chatStore'
 
-export const MessageBubble: React.FC<{ msg: UiMessage }> = ({ msg }) => {
+export const MessageBubble: React.FC<{ msg: UiMessage }> = React.memo(({ msg }) => {
     const isUser = msg.role === 'user'
     const isAssistant = msg.role === 'assistant'
     const isSystem = msg.role === 'system'
@@ -65,14 +65,7 @@ export const MessageBubble: React.FC<{ msg: UiMessage }> = ({ msg }) => {
 
     // local helper to avoid duplicating markdown rendering logic
     function renderMarkdownOrPre(content: string | null) {
-        let contentStr = ''
-        try {
-            if (content == null) contentStr = ''
-            else if (typeof content === 'string') contentStr = content
-            else contentStr = JSON.stringify(content)
-        } catch {
-            contentStr = typeof content === 'string' ? content ?? '' : JSON.stringify(content)
-        }
+        let contentStr = content ?? '';
 
         const looksLikeJson = contentStr.trim().startsWith('{') || contentStr.trim().startsWith('[')
         if (looksLikeJson) {
@@ -83,9 +76,14 @@ export const MessageBubble: React.FC<{ msg: UiMessage }> = ({ msg }) => {
             <ReactMarkdown
                 remarkPlugins={[remarkGfm]}
                 rehypePlugins={[rehypeHighlight]}
+                // Disabling expensive features during active streaming can help if lag persists
+                skipHtml={true}
             >
                 {contentStr}
             </ReactMarkdown>
         )
     }
-}
+}, (prev, next) => {
+    // Custom comparison: Only re-render if the text or ID changed
+    return prev.msg.text === next.msg.text && prev.msg.id === next.msg.id;
+});

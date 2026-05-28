@@ -1,17 +1,17 @@
 import axios from 'axios'
 import type {
-    ClientRequestDto,
-    MessageDto,
+    ChatHubAck,
     ClientAttachment,
-    MessageContentPartDto,
-    SessionRequest,
-    SessionResponse,
     ClientModelSettings,
-    ChatHubAck
+    ClientRequestDto,
+    MessageContentPartDto,
+    MessageDto,
+    SessionRequest,
+    SessionResponse
 } from '../types/chat'
-import { useSettingsStore } from '../store/settingsStore'
-import { useGeminiStore } from '../store/geminiStore'
-import {sendChatViaHub} from "./hub";
+import {useSettingsStore} from '../store/settingsStore'
+import {useGeminiStore} from '../store/geminiStore'
+import {sendChatViaHub, streamChatViaHub} from "./hub";
 
 const baseURL = import.meta.env.VITE_API_BASE_URL || ''
 
@@ -37,35 +37,20 @@ export async function buildCreateMessageRequest(
 ): Promise<ClientRequestDto> {
     const contents: MessageContentPartDto[] = [{ text }]
 
-    // Attachments: iterate and produce appropriate content parts.
+    // Attachments: iterate and produce uniform content parts for all media types.
     for (const attachment of attachments || []) {
-        const lowerType = (attachment.type || '').toLowerCase();
-        const textual = lowerType.startsWith('text/') ||
-            /\.(md|markdown|cs|ts|js|json|xml|txt|html|css)$/i.test(attachment.name);
-
-        if (textual) {
-            try {
-                // Read file text directly and send as a plain text part so pure-text models can consume it.
-                const fileText = await attachment.file.text();
-                contents.push({
-                    text: fileText,
-                    mediaType: attachment.type || 'text/plain',
-                    dataUri: null
-                });
-                continue; // next attachment
-            } catch (err) {
-                // If reading as text fails (e.g. binary disguised as text), fall back to base64 path below.
-                console.warn('Failed to read text file client-side, falling back to base64 dataUri', err);
-            }
+        try {
+            // Uniformly encode as base64 data URI so the file goes through physical server storage.
+            // This keeps the user chat message visual representation clean.
+            const base64 = await fileToBase64(attachment.file);
+            contents.push({
+                dataUri: base64,
+                mediaType: attachment.type || 'text/plain',
+                text: attachment.file.name
+            });
+        } catch (err) {
+            console.error('Failed to parse file upload client-side:', err);
         }
-
-        // Non-textual: encode as base64 data URI to preserve media
-        const base64 = await fileToBase64(attachment.file);
-        contents.push({
-            dataUri: base64,
-            mediaType: attachment.type,
-            text: attachment.file.name
-        });
     }
 
     // normalize role: if UI used "system" treat it as "developer" for models that expect developer role
@@ -127,6 +112,31 @@ export async function sendChat(req: ClientRequestDto) {
     // Assistant reply will be delivered via MessageAdded broadcast.
     const ack = await sendChatViaHub(req)
     return ack as ChatHubAck;
+}
+
+export async function streamChat(
+    req: ClientRequestDto,
+    onNext: (item: any) => void,
+    onComplete: () => void,
+    onError: (err: any) => void
+) {
+    // Ensures modelSettings.prompt.stream is enabled for streaming endpoint
+    const requestWithStream = {
+        ...req,
+        modelSettings: {
+            ...req.modelSettings,
+            prompt: {
+                ...req.modelSettings?.prompt,
+                stream: true
+            }
+        }
+    };
+
+    return await streamChatViaHub(requestWithStream, {
+        onNext,
+        onComplete,
+        onError
+    });
 }
 
 // --- MODE SWITCHING ---
