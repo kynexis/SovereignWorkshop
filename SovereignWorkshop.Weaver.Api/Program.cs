@@ -65,27 +65,6 @@ if (llmSettings.UseVertexAi)
         return new VertexEmbeddingGenerator(httpFactory, projectId, region, model, logger: logger, apiKey: null);
     });
 
-    builder.Services.AddScoped<VertexClientAdapter>(sp =>
-    {
-        var cfg = sp.GetRequiredService<IConfiguration>();
-        var logger = sp.GetRequiredService<ILogger<VertexClientAdapter>>();
-        var projectId = cfg.GetValue<string?>("GeminiChat:GcpProjectId") ?? cfg.GetValue<string?>("GCP_PROJECT_ID");
-        var region = cfg.GetValue<string?>("GeminiChat:GcpRegion") ?? cfg.GetValue<string?>("GCP_REGION");
-        var model = cfg.GetValue<string?>("GeminiChat:Model");
-        var mainHttpClientFactory = sp.GetRequiredService<IHttpClientFactory>();
-        var resilientFactory = new ResilientHttpClientFactory(mainHttpClientFactory, "VertexResilientClient");
-        var vertexEmbeddingGenerator = sp.GetRequiredService<VertexEmbeddingGenerator>();
-        var attachmentStoreV = sp.GetRequiredService<IAttachmentStore>();
-        var attachOptsV = sp.GetRequiredService<AttachmentsOptions>();
-
-        if (string.IsNullOrWhiteSpace(projectId) || string.IsNullOrWhiteSpace(region))
-        {
-            throw new InvalidOperationException("Vertex client requested (UseVertexAi=true) but GCP_PROJECT_ID or GCP_REGION is not set in configuration/environment.");
-        }
-
-        return new VertexClientAdapter(projectId, region, model, logger, resilientFactory, vertexEmbeddingGenerator, attachmentStoreV, attachOptsV);
-    });
-
 }
 else
 {
@@ -113,12 +92,12 @@ builder.Services.AddScoped<IEmbeddingProvider>(sp =>
 
     if (settings.UseVertexAi)
     {
-        return sp.GetRequiredService<VertexClientAdapter>();
+        // return sp.GetRequiredService<VertexClientAdapter>();
     }
 
     if (settings.UseGemini)
     {
-        return sp.GetRequiredService<GeminiClientAdapter>();
+        // return sp.GetRequiredService<GeminiClientAdapter>();
     }
 
     // If nothing configured, prefer a failing explicit message rather than returning OpenAiEmbeddingGenerator
