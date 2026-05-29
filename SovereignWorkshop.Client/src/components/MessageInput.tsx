@@ -1,4 +1,5 @@
-import React, { useEffect, useRef, useState } from 'react'
+
+import React, { useEffect, useRef, useState, useCallback } from 'react'
 import { ClientAttachment } from '../types/chat'
 import EmojiPicker, { EmojiClickData } from 'emoji-picker-react'
 
@@ -8,12 +9,27 @@ type Props = {
     disabled?: boolean
 }
 
+// Shared helper: convert a File[] into ClientAttachment[] and append them
+function createAttachments(files: File[]): ClientAttachment[] {
+    return Array.from(files).map((file) => ({
+        id: Date.now().toString() + Math.random().toString(36).substring(2),
+        file,
+        name: file.name,
+        size: file.size,
+        type: file.type,
+    }))
+}
+
 export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled }) => {
     const [text, setText] = useState('')
     const [attachedFiles, setAttachedFiles] = useState<ClientAttachment[]>([])
     const fileRef = useRef<HTMLInputElement | null>(null)
     const textareaRef = useRef<HTMLTextAreaElement | null>(null)
     const [showEmojiPicker, setShowEmojiPicker] = useState(false)
+    const [isDragging, setIsDragging] = useState(false)
+
+    // Track drag count so we only exit highlight when the last dragleave fires
+    const dragCounter = useRef(0)
 
     const submit = async () => {
         if (!text.trim() && attachedFiles.length === 0) return
@@ -21,7 +37,7 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
             await onSend(text, attachedFiles)
             setText('')
             setAttachedFiles([])
-            setShowEmojiPicker(false) // Close picker after sending
+            setShowEmojiPicker(false)
         } catch (e) {
             console.error('send failed', e)
         }
@@ -31,18 +47,16 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
         fileRef.current?.click()
     }
 
+    // --- File processing (shared by picker, drag, and paste) ---
+    const addFiles = useCallback((attachments: ClientAttachment[]) => {
+        setAttachedFiles((prev) => [...prev, ...attachments])
+        onPickFiles?.(attachments)
+    }, [onPickFiles])
+
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         if (e.target.files) {
-            const newAttachments: ClientAttachment[] = Array.from(e.target.files).map((file) => ({
-                id: Date.now().toString() + Math.random().toString(36).substring(2), // Unique ID
-                file,
-                name: file.name,
-                size: file.size,
-                type: file.type,
-            }))
-            setAttachedFiles((prev) => [...prev, ...newAttachments])
-            onPickFiles?.(newAttachments)
-            e.target.value = '' // Clear the input so the same file can be selected again
+            addFiles(createAttachments(Array.from(e.target.files)))
+            e.target.value = '' // Clear so the same file can be re-selected
         }
     }
 
@@ -50,17 +64,68 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
         setAttachedFiles((prev) => prev.filter((att) => att.id !== id))
     }
 
-    const onEmojiClick = (emojiData: EmojiClickData) => {
-        const { selectionStart, selectionEnd } = textareaRef.current!;
-        const newText = text.substring(0, selectionStart) + emojiData.emoji + text.substring(selectionEnd);
-        setText(newText);
-        setShowEmojiPicker(false);
-    };
+    // --- Drag & Drop ---
+    const handleDragEnter = (e: React.DragEvent) => {
+        e.preventDefault()
+        e.stopPropagation()
+        dragCounter.current++
+        setIsDragging(true)
+    }
 
-    // Keyboard handling:
-    // - Enter => newline
-    // - Shift+Enter => newline
-    // - Ctrl+Enter => send (Linux/Windows)
+    const handleDragLeave = (e: React.DragEvent) => {
+        e.preventDefault()
+        e.stopPropagation()
+        dragCounter.current--
+        if (dragCounter.current === 0) {
+            setIsDragging(false)
+        }
+    }
+
+    const handleDragOver = (e: React.DragEvent) => {
+        e.preventDefault()   // Required to allow drop
+        e.dataTransfer.dropEffect = 'copy'
+    }
+
+    const handleDrop = (e: React.DragEvent) => {
+        e.preventDefault()
+        e.stopPropagation()
+        dragCounter.current = 0
+        setIsDragging(false)
+
+        if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+            addFiles(createAttachments(Array.from(e.dataTransfer.files)))
+        }
+    }
+
+    // --- Clipboard Paste ---
+    useEffect(() => {
+        const el = textareaRef.current
+        if (!el) return
+
+        const handlePaste = (e: ClipboardEvent) => {
+            // Only intercept if the clipboard contains files (e.g. screenshots)
+            // Let the browser handle normal text paste naturally.
+            if (!e.clipboardData || e.clipboardData.items.length === 0) return
+
+            const files: File[] = []
+            for (const item of e.clipboardData.items) {
+                const file = item.getAsFile?.()
+                if (file) {
+                    files.push(file)
+                }
+            }
+
+            if (files.length > 0) {
+                e.preventDefault()   // Don't paste raw binary into the textarea
+                addFiles(createAttachments(files))
+            }
+        }
+
+        el.addEventListener('paste', handlePaste)
+        return () => el.removeEventListener('paste', handlePaste)
+    }, [addFiles])
+
+    // --- Keyboard handling ---
     useEffect(() => {
         const el = textareaRef.current
         if (!el) return
@@ -69,11 +134,22 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
                 e.preventDefault()
                 void submit()
             }
-            // Allow Enter/Shift+Enter to insert newline naturally (do nothing)
         }
         el.addEventListener('keydown', onKeyDown)
         return () => el.removeEventListener('keydown', onKeyDown)
     }, [text, attachedFiles, disabled])
+
+    const onEmojiClick = (emojiData: EmojiClickData) => {
+        const { selectionStart, selectionEnd } = textareaRef.current!
+        const newText = text.substring(0, selectionStart) + emojiData.emoji + text.substring(selectionEnd)
+        setText(newText)
+        setShowEmojiPicker(false)
+    }
+
+    // Dynamic border style: highlight when dragging files over the input
+    const containerBorder = isDragging
+        ? '2px dashed #60a5fa'
+        : '1px solid rgba(255,255,255,0.03)'
 
     return (
         <div className="p-3 border-t message-input" style={{ borderTop: '1px solid rgba(255,255,255,0.03)' }}>
@@ -96,20 +172,33 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
                     </ul>
                 </div>
             )}
-            {/* Container that visually groups textarea and controls so the controls appear "inside" the input area */}
-            <div style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 8 }}>
-                            <textarea
-                                ref={textareaRef}
-                                className="flex-1 p-3 rounded"
-                                rows={3}
-                                placeholder="Enter your message..."
-                                value={text}
-                                onChange={(e) => setText(e.target.value)}
-                                disabled={disabled}
-                                style={{ background: '#0f1113', color: '#e6eef8', border: '1px solid rgba(255,255,255,0.03)', borderRadius: 8, paddingBottom: 44 /* leave room for controls row */ }}
-                            />
+            {/* Drop zone: the entire input container accepts drag & drop */}
+            <div
+                style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 8 }}
+                onDragEnter={handleDragEnter}
+                onDragLeave={handleDragLeave}
+                onDragOver={handleDragOver}
+                onDrop={handleDrop}
+            >
+                <textarea
+                    ref={textareaRef}
+                    className="flex-1 p-3 rounded"
+                    rows={3}
+                    placeholder="Enter your message..."
+                    value={text}
+                    onChange={(e) => setText(e.target.value)}
+                    disabled={disabled}
+                    style={{
+                        background: isDragging ? '#141820' : '#0f1113',
+                        color: '#e6eef8',
+                        border: containerBorder,
+                        borderRadius: 8,
+                        paddingBottom: 44,
+                        transition: 'background 0.15s, border 0.15s',
+                    }}
+                />
 
-                {/* Controls row shown inside the textarea container (visually) */}
+                {/* Controls row */}
                 <div
                     style={{
                         position: 'absolute',
@@ -137,7 +226,7 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
                             border: 'none',
                             fontSize: 18,
                             lineHeight: 1,
-                            cursor: 'pointer'
+                            cursor: 'pointer',
                         }}
                     >
                         +
@@ -159,7 +248,7 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
                             border: 'none',
                             fontSize: 18,
                             lineHeight: 1,
-                            cursor: 'pointer'
+                            cursor: 'pointer',
                         }}
                     >
                         😊
@@ -173,6 +262,5 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
                 </div>
             )}
         </div>
-
     )
 }
