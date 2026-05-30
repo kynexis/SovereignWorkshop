@@ -1,7 +1,7 @@
 using Microsoft.SemanticKernel;
 using MEA = Microsoft.Extensions.AI;
 
-namespace SovereignWorkshop.Adapters;
+namespace SovereignWorkshop.Adapters.Embeddings;
 
 /// <summary>
 /// Provides a wrapper around the Kernel-registered MEA<IEmbeddingGenerator/>, ensuring that it is DI-resolvable.

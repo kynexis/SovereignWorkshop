@@ -8,6 +8,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Adapters;
+using SovereignWorkshop.Adapters.Embeddings;
 using SovereignWorkshop.Core;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Librarian.Chroma;

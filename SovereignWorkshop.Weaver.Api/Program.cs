@@ -3,6 +3,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.VisualBasic.CompilerServices;
 using SovereignWorkshop.Adapters;
+using SovereignWorkshop.Adapters.Embeddings;
 using SovereignWorkshop.Adapters.Helpers;
 using SovereignWorkshop.Adapters.Interfaces;
 using SovereignWorkshop.Core;

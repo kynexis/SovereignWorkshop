@@ -9,6 +9,7 @@ using Polly;
 using Scalar.AspNetCore;
 using SovereignWorkshop.Adapters;
 using SovereignWorkshop.Adapters.Converters;
+using SovereignWorkshop.Adapters.Embeddings;
 using SovereignWorkshop.Adapters.Helpers;
 using SovereignWorkshop.Adapters.Interfaces;
 using SovereignWorkshop.Core;

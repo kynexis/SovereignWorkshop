@@ -4,7 +4,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Interfaces;
 
-namespace SovereignWorkshop.Adapters
+namespace SovereignWorkshop.Adapters.Embeddings
 {
     public class LlamaServerEmbeddingProvider : IEmbeddingProvider
     {
