@@ -260,19 +260,20 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 **Major Code Changes**
 * Microsoft.Extensions.AI + Semantic Kernel - Deprecated in favor of custom abstraction and vendor agnostic layer (LLMClient) with adapters.
 * `ContextSynthesizer` - Deprecated to simplify RAG injection and make chat a responsive experience. 
+* `LlamaServerAdapter` & `ChatRequestHandler` - Streaming overhaul using `IAsyncEnumerable` over SignalR.
+* `SovereignWorkshop.Illuminator` - Deprecated in favor of Qwen3.5 models integrated vision capabilities. Attachment pipeline simplification.
+* `ModeSwitcher` - Deprecated due to one model instance (Qwen3.6 27B) being used for all roles (Strategist/Weaver/
 
 **Model Changes**
-* Qwen3.5 9B - Strategist+Weaver - Chat and context injection prioritized for speed. Two slots, ~200k context each.
-* Qwen3.5 27B - Observer+Artificer - Two slots, ~100k context each.
+* Qwen3.6 27B - Strategist+Weaver & Observer+Artificer - Chat and context injection prioritized for speed. Three slots, ~100k context each.
 * Qwen3.5 4B + 2B Reranker - Librarian
 
 ---
 
 ### TODOs based on Priority:
 
-* Fix Streaming on `LlamaServerAdapter`
-* `SovereignWorkshop.Illuminator` - Deprecate in favor of Qwen3.5 models integrated vision capabilities. Attachment pipeline simplification.
 * Implement logic in code for 2B reranker on System B to improve retrieved chunk relevance.
+* Refactor embedding and reranking on SystemB to use `TeiEmbeddingProvider` (Text Embeddings Inference) instead of `LlamaServerEmbeddingProvider`.
 * Short Term memory collection + multi collection links:
     - When a session is deleted, also delete the related short term session collection that was created.
     - Update frontend UI to support displaying multi collections and unlinking.
