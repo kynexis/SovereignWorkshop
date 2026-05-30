@@ -296,6 +296,12 @@ namespace SovereignWorkshop.Adapters
                                 extracted = ExtractContentFromJsonElement(reasoningElem);
                             }
 
+                            // Strip markdown fences from the extracted content (not the raw JSON)
+                            if (!string.IsNullOrWhiteSpace(extracted))
+                            {
+                                extracted = StripMarkdownFences(extracted);
+                            }
+
                             if (!string.IsNullOrWhiteSpace(extracted))
                                 return new LLMResponse
                                 {
