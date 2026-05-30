@@ -56,7 +56,6 @@ namespace SovereignWorkshop.Server.Services
         private readonly ILibrarianClient? _librarianClient;
         private readonly IWeaverApiClient? _weaverApiClient;
         private readonly IContextWeaver _contextWeaver;
-        private readonly IContextSynthesizer _contextSynthesizer;
         private readonly IDiagnosticsService _diagnosticsService;
         private readonly IMcpService _mcpService;
         private readonly ToolRegistryService _toolRegistryService;
@@ -73,7 +72,7 @@ namespace SovereignWorkshop.Server.Services
             ISessionRepository sessionRepo, IHubContext<ChatHub> hub,
             IAttachmentStore attachmentStore, AttachmentsOptions attachOpts, IBackgroundTaskQueue bgQueue,
             IServiceScopeFactory scopeFactory, ApplicationDbContext db, IServiceProvider serviceProvider,
-            IContextWeaver contextWeaver, IContextSynthesizer contextSynthesizer,
+            IContextWeaver contextWeaver,
             IDiagnosticsService diagnosticsService,
             IAttachmentProcessor attachmentProcessor,
             IMcpService mcpService,
@@ -97,7 +96,6 @@ namespace SovereignWorkshop.Server.Services
             _librarianClient = serviceProvider.GetService(typeof(ILibrarianClient)) as ILibrarianClient;
             _weaverApiClient = weaverApiClient ?? throw new ArgumentNullException(nameof(weaverApiClient));
             _contextWeaver = contextWeaver;
-            _contextSynthesizer = contextSynthesizer;
             _diagnosticsService = diagnosticsService;
             _mcpService = mcpService;
             _toolRegistryService = toolRegistryService;
@@ -194,6 +192,7 @@ namespace SovereignWorkshop.Server.Services
             // RAG: Retrieve context from Collections
             var userMessageText =
                 string.Join(" ", clientDto.contents?.Select(c => c.Text) ?? Enumerable.Empty<string>());
+            string? synthesizedContext = null;
             List<string> turnContextChunks = new List<string>();
 
             // Gather attachment descriptions early
@@ -237,7 +236,8 @@ namespace SovereignWorkshop.Server.Services
                 }
             }
 
-            // 2. Retrieve Raw Chunks from Librarian
+            // 2. Retrieve, Rerank, and Synthesize context from Librarian (System B)
+            // Pipeline: ChromaDB (top 20) -> Reranker (top 5) -> 4B Synthesis -> Inject
             if (_librarianClient != null && linkedCollectionNames.Any())
             {
                 try
@@ -245,16 +245,26 @@ namespace SovereignWorkshop.Server.Services
                     var retrieveResp = await _librarianClient.RetrieveAsync(new RetrieveRequest
                     {
                         Query = userMessageText,
-                        TopK = 3,
+                        TopK = 20,               // Retrieve 20 chunks for reranking
+                        TopKReranked = 5,        // Keep top 5 after reranking
                         MinRelevanceScore = clientDto.modelSettings?.minRelevanceScore ?? 0.45,
-                        CollectionNames = linkedCollectionNames
+                        CollectionNames = linkedCollectionNames,
+                        Synthesize = true         // Enable 4B model synthesis on System B
                     }, ct).ConfigureAwait(false);
 
-                    if (retrieveResp?.Contexts?.Any() == true)
+                    // Use synthesized context if available (primary injection)
+                    if (!string.IsNullOrWhiteSpace(retrieveResp?.SynthesizedContext))
+                    {
+                        synthesizedContext = retrieveResp.SynthesizedContext.Trim();
+                        turnContextChunks.Add(synthesizedContext);
+                    }
+                    // Fall back to raw reranked chunks if synthesis was not performed
+                    else if (retrieveResp?.Contexts?.Any() == true)
                     {
                         turnContextChunks.AddRange(retrieveResp.Contexts.Select(c => c.Trim()));
                     }
 
+                    // Append attachment descriptions to context
                     if (combinedAttachmentDescriptions.Any())
                     {
                         turnContextChunks.AddRange(combinedAttachmentDescriptions);
@@ -263,8 +273,8 @@ namespace SovereignWorkshop.Server.Services
                     _diagnosticsService.LogRagOperation(new RagOperationDto
                     {
                         UserQuery = userMessageText,
-                        RawChunks = turnContextChunks,
-                        ProcessedContext = "[Turn-Ephemeral Flattened Injection]"
+                        RawChunks = retrieveResp?.Contexts ?? turnContextChunks,
+                        ProcessedContext = synthesizedContext ?? "[Turn-Ephemeral Flattened Injection]"
                     });
                 }
                 catch (Exception ex)

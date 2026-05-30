@@ -122,6 +122,12 @@ builder.Services.AddScoped<ILibrarianDecisionService, LibrarianDecisionService>(
 // Register Session Summary Service
 builder.Services.AddScoped<ISessionSummaryService, SessionSummaryService>();
 
+// Register Reranker Service (2B model on System B)
+builder.Services.AddScoped<IRerankerService, RerankerService>();
+
+// Register Librarian Context Synthesizer (4B model on System B)
+builder.Services.AddScoped<LibrarianContextSynthesizer>();
+
 // Register the background worker which will create a scope and run the LibrarianService queue loop.
 // The worker is a singleton hosted service that resolves a scoped ILibrarianService inside a scope.
 builder.Services.AddHostedService<LibrarianBackgroundWorker>();

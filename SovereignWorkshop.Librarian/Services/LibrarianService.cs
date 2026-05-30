@@ -28,6 +28,8 @@ namespace SovereignWorkshop.Librarian.Services
         private readonly IChunker _chunker;
 
         private readonly int _layer1ChunkCheckLimit;
+        private readonly IRerankerService _rerankerService;
+        private readonly ILibrarianContextSynthesizer _contextSynthesizer;
 
         // In-memory cache for collectionName -> collectionId (UUID). Avoids repeated GetOrCreate calls.
         private readonly ConcurrentDictionary<string, string> _collectionIdCache =
@@ -49,7 +51,8 @@ namespace SovereignWorkshop.Librarian.Services
 
         public LibrarianService(IChromaClient chroma, IEmbeddingProvider embeddingProvider,
             ILogger<LibrarianService> logger, IConfiguration configuration,
-            LibrarianRepository repo, IIntakeQueue intakeQueue, IChunker chunker, IDecisionQueue decisionQueue)
+            LibrarianRepository repo, IIntakeQueue intakeQueue, IChunker chunker, IDecisionQueue decisionQueue,
+            IRerankerService rerankerService, ILibrarianContextSynthesizer contextSynthesizer)
         {
             _chroma = chroma ?? throw new ArgumentNullException(nameof(chroma));
             _embeddingProvider = embeddingProvider ?? throw new ArgumentNullException(nameof(embeddingProvider));
@@ -59,6 +62,8 @@ namespace SovereignWorkshop.Librarian.Services
             _intakeQueue = intakeQueue ?? throw new ArgumentNullException(nameof(intakeQueue));
             _chunker = chunker ?? throw new ArgumentNullException(nameof(chunker));
             _decisionQueue = decisionQueue ?? throw new ArgumentNullException(nameof(decisionQueue));
+            _rerankerService = rerankerService ?? throw new ArgumentNullException(nameof(rerankerService));
+            _contextSynthesizer = contextSynthesizer ?? throw new ArgumentNullException(nameof(contextSynthesizer));
 
             // Read tuning values from configuration with sensible fallbacks
             _queryTopK = _configuration.GetValue<int?>("Librarian:IntakeTopK") ?? 3;
@@ -293,6 +298,7 @@ namespace SovereignWorkshop.Librarian.Services
                 
                 response.CollectionName = string.Join(", ", collectionNames);
 
+                // Step 1: Generate query embedding and retrieve raw chunks from ChromaDB
                 var generated = await _embeddingProvider
                     .GenerateEmbeddingsAsync(new[] { request.Query ?? string.Empty }, EmbeddingType.Query,
                         cancellationToken).ConfigureAwait(false);
@@ -317,6 +323,7 @@ namespace SovereignWorkshop.Librarian.Services
                         continue;
                     }
 
+                    // Retrieve TopK chunks (default 20) for reranking
                     var queryResult =
                         await _chroma.QueryEmbeddingsAsync(collection.Id, queryVec, request.TopK, null, cancellationToken);
 
@@ -365,11 +372,74 @@ namespace SovereignWorkshop.Librarian.Services
                     }
                 }
 
-                response.Contexts = allContexts
+                var dedupedContexts = allContexts
                     .Where(c => !string.IsNullOrWhiteSpace(c))
                     .Select(c => c.Trim())
                     .Distinct(StringComparer.OrdinalIgnoreCase)
                     .ToList();
+
+                _logger.LogInformation(
+                    "Retrieve: retrieved {Count} raw chunks from ChromaDB (TopK={TopK})",
+                    dedupedContexts.Count, request.TopK);
+
+                // Step 2: Rerank chunks using 2B reranker model
+                var rerankedChunks = new List<string>();
+                if (dedupedContexts.Count > 0)
+                {
+                    try
+                    {
+                        var rerankResults = await _rerankerService.RerankAsync(
+                            request.Query,
+                            dedupedContexts,
+                            request.TopKReranked,
+                            cancellationToken).ConfigureAwait(false);
+
+                        // Take top N chunks after reranking
+                        rerankedChunks = rerankResults
+                            .Take(request.TopKReranked)
+                            .Select(r => r.Text)
+                            .ToList();
+
+                        _logger.LogInformation(
+                            "Retrieve: reranked {RawCount} chunks -> {RerankedCount} top chunks (TopKReranked={TopKReranked})",
+                            dedupedContexts.Count, rerankedChunks.Count, request.TopKReranked);
+                    }
+                    catch (Exception exRerank)
+                    {
+                        _logger.LogWarning(exRerank,
+                            "Retrieve: reranking failed; falling back to raw deduplicated chunks (taking first {TopKReranked})",
+                            request.TopKReranked);
+                        rerankedChunks = dedupedContexts.Take(request.TopKReranked).ToList();
+                    }
+                }
+
+                // Step 3: Synthesize using Librarian 4B model if requested
+                if (request.Synthesize && rerankedChunks.Count > 0)
+                {
+                    try
+                    {
+                        var synthesisResult = await _contextSynthesizer.SynthesizeAsync(
+                            rerankedChunks,
+                            cancellationToken).ConfigureAwait(false);
+
+                        response.SynthesizedContext = synthesisResult.SynthesizedContext;
+                        
+                        _logger.LogInformation(
+                            "Retrieve: synthesis complete ({Chunks} chunks -> ~{Tokens} tokens in {Ms}ms)",
+                            synthesisResult.ChunksProcessed,
+                            synthesisResult.EstimatedTokens,
+                            synthesisResult.LatencyMs);
+                    }
+                    catch (Exception exSynth)
+                    {
+                        _logger.LogWarning(exSynth,
+                            "Retrieve: synthesis failed; falling back to raw chunks joined as context.");
+                        response.SynthesizedContext = string.Join("\n\n---\n\n", rerankedChunks);
+                    }
+                }
+
+                // Always populate raw Contexts list with reranked chunks for backwards compatibility
+                response.Contexts = rerankedChunks;
             }
             catch (Exception ex)
             {

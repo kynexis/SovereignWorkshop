@@ -389,7 +389,6 @@ builder.Services.AddScoped<ITokenCountingClient>(sp =>
 // Register a local adapter implementation as IContextWeaver that delegates to the remote Weaver API.
 // This adapter is lightweight and only depends on IWeaverApiClient + ILogger, so it avoids pulling in full Weaver-host dependencies.
 builder.Services.AddScoped<IContextWeaver, ContextWeaverAdapter>();
-builder.Services.AddScoped<IContextSynthesizer, ContextSynthesizerAdapter>();
 builder.Services.AddScoped<ISessionSummarizer, SessionSummarizer>();
 
 builder.Services.AddScoped<ChatRequestHandler>(sp =>
@@ -405,7 +404,6 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
     var db = sp.GetRequiredService<ApplicationDbContext>();
     var serviceProvider = sp.GetRequiredService<IServiceProvider>();
     var contextWeaver = sp.GetRequiredService<IContextWeaver>();
-    var contextSynthesizer = sp.GetRequiredService<IContextSynthesizer>();
     var diagnosticsService = sp.GetRequiredService<IDiagnosticsService>();
     var attachmentProcessor = sp.GetRequiredService<IAttachmentProcessor>();
     var mcpService = sp.GetRequiredService<IMcpService>();
@@ -418,7 +416,7 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
 
     return new ChatRequestHandler(
         chatClient, logger, sessionRepo, hub, attachmentStore, attachOpts,
-        bgQueue, scopeFactory, db, serviceProvider, contextWeaver, contextSynthesizer,
+        bgQueue, scopeFactory, db, serviceProvider, contextWeaver,
         diagnosticsService, attachmentProcessor, mcpService, toolRegistryService, sessionSummarizer,
         settings, librarianClient, weaverApiClient, modeService);
 });

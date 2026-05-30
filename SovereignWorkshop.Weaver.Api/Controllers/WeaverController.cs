@@ -13,116 +13,21 @@ namespace SovereignWorkshop.Weaver.Api.Controllers
     [Route("api/v1/weaver")]
     public class WeaverController : ControllerBase
     {
-        private readonly IContextSynthesizer _synthesizer;
         private readonly ISummarizer _weaverSummarizer;
         private readonly ISessionSummarizer _sessionSummarizer;
         private readonly ILibrarianClient _librarianClient;
         private readonly ILogger<WeaverController> _logger;
 
         public WeaverController(
-            IContextSynthesizer synthesizer,
             ISummarizer weaverSummarizer,
             ISessionSummarizer sessionSummarizer,
             ILibrarianClient librarianClient,
             ILogger<WeaverController> logger)
         {
-            _synthesizer = synthesizer ?? throw new ArgumentNullException(nameof(synthesizer));
             _weaverSummarizer = weaverSummarizer ?? throw new ArgumentNullException(nameof(weaverSummarizer));
             _sessionSummarizer = sessionSummarizer ?? throw new ArgumentNullException(nameof(sessionSummarizer));
             _librarianClient = librarianClient ?? throw new ArgumentNullException(nameof(librarianClient));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        }
-
-        // POST /api/v1/weaver/synthesize
-        // Accepts a SynthRequest: either RetrievedChunks is provided OR CollectionNames+UserQuery are provided.
-        // Returns SynthResponse containing a single synthesized context string ready to inject into chat.
-        [HttpPost("synthesize")]
-        public async Task<IActionResult> SynthesizeContext([FromBody] SynthRequest request, CancellationToken ct = default)
-        {
-            if (request == null) return BadRequest("Missing request body.");
-
-            List<string> chunks = new();
-            try
-            {
-                // If caller provided retrieved chunks, use them; otherwise ask Librarian to retrieve.
-                if (request.RetrievedChunks != null && request.RetrievedChunks.Any())
-                {
-                    chunks = request.RetrievedChunks!;
-                }
-                else
-                {
-                    // Build a RetrieveRequest using provided collection names and query.
-                    var rr = new RetrieveRequest
-                    {
-                        Query = request.UserQuery ?? string.Empty,
-                        CollectionNames = request.CollectionNames ?? new List<string>(),
-                        TopK = 5
-                    };
-
-                    var retrieveResp = await _librarianClient.RetrieveAsync(rr, ct).ConfigureAwait(false);
-                    if (retrieveResp?.Contexts != null && retrieveResp.Contexts.Any())
-                    {
-                        chunks = retrieveResp.Contexts.Where(s => !string.IsNullOrWhiteSpace(s)).Select(s => s.Trim()).ToList();
-                    }
-                }
-
-                // If nothing retrieved but attachments provided, synthesizer can still incorporate attachments.
-                // TODO: Careful with VL models, might need to disable attachment injection for them.
-                var attachmentDescriptions = request.AttachmentDescriptions ?? new List<string>();
-
-                if (!chunks.Any() && (attachmentDescriptions == null || !attachmentDescriptions.Any()))
-                {
-                    // Nothing meaningful to synthesize
-                    return Ok(new SynthResponse { SynthesizedContext = string.Empty, TokenEstimate = 0, Truncated = false });
-                }
-
-                // Use the ContextSynthesizer to create a single context block.
-                // Pass an empty conversation/messages list and sessionId (if provided) as required by your synthesizer API.
-                var sessionId = Guid.TryParse(request.SessionId ?? string.Empty, out var sid) ? sid : Guid.Empty;
-
-                // If requester provided RecentMessages (simple text lines) convert them into ServerMessage objects
-                var currentConversation = new List<ServerMessage>();
-                if (request.RecentMessages != null && request.RecentMessages.Any())
-                {
-                    foreach (var text in request.RecentMessages)
-                    {
-                        currentConversation.Add(new ServerMessage
-                        {
-                            SemanticRole =
-                                "user", // We treat recent messages as neutral textual content for dedupe/filtering
-                            Contents = new List<ServerMessageContentPart>
-                                { new() { Text = text } },
-                            CreatedUtc = DateTime.UtcNow
-                        });
-                    }
-                }
-
-                var synthesized = await _synthesizer.ProcessAndInjectContextAsync(
-                    rawContextChunks: chunks,
-                    attachmentDescriptions: attachmentDescriptions,
-                    userQuery: request.UserQuery ?? string.Empty,
-                    currentConversation: currentConversation,
-                    sessionId: sessionId,
-                    linkedCollectionNames: request.CollectionNames ?? new List<string>(),
-                    modelSettings: request.ModelSettings,
-                    ct).ConfigureAwait(false);
-
-                // Optionally try to estimate tokens (simple heuristic)
-                int? tokenEstimate = synthesized?.Length > 0 ? Math.Max(1, synthesized.Length / 4) : 0;
-                var truncated = false; // synthesizer may already handle truncation; we don't enforce further here.
-
-                return Ok(new SynthResponse { SynthesizedContext = synthesized ?? string.Empty, TokenEstimate = tokenEstimate, Truncated = truncated });
-            }
-            catch (OperationCanceledException)
-            {
-                _logger.LogInformation("SynthesizeContext cancelled.");
-                return StatusCode(499);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "WeaverController.SynthesizeContext failed.");
-                return StatusCode(500, "Synthesis failed.");
-            }
         }
 
         // TODO: Migrate Weaver to direct EF Core connection to ApplicationDbContext to avoid network transfer of chat logs. Change the Server to call the LOCAL weaver endpoint.

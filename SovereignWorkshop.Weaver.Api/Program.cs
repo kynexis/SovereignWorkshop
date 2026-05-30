@@ -119,7 +119,6 @@ builder.Services.AddSingleton<ITokenCountingClient, TokenCountingClient>(); // W
 builder.Services.AddScoped<ISummarizer, WeaverSummarizer>();
 builder.Services.AddScoped<ISessionSummarizer, SessionSummarizer>();
 builder.Services.AddScoped<IBatchProcessor, BatchProcessor>();
-builder.Services.AddScoped<IContextSynthesizer, ContextSynthesizer>();
 builder.Services.AddScoped<IContextWeaver, ContextWeaver>();
 
 // TODO: Add HTTP Polly policies for Weaver API calls (When package manager works)

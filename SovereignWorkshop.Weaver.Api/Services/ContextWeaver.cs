@@ -25,7 +25,6 @@ namespace SovereignWorkshop.Weaver.Api.Services
             ILogger<ContextWeaver> logger,
             IBackgroundTaskQueue backgroundTaskQueue,
             ILLMClient clientAdapter,
-            IContextSynthesizer synthesizer,
             IConfiguration configuration,
             ILibrarianClient? librarianClient = null)
         {

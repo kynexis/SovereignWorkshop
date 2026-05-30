@@ -1,0 +1,173 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using System.Net.Http;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using SovereignWorkshop.Core.Interfaces;
+
+namespace SovereignWorkshop.Librarian.Services
+{
+    /// <summary>
+    /// Calls the dedicated reranker HTTP endpoint (llama-server hosting Qwen3-Reranker) to score chunks.
+    /// Falls back to simple TF-IDF-like keyword overlap scoring if the reranker is unavailable.
+    /// </summary>
+    public class RerankerService : IRerankerService
+    {
+        private readonly HttpClient _http;
+        private readonly ILogger<RerankerService> _logger;
+        private readonly string _endpoint;
+
+        public RerankerService(IHttpClientFactory httpClientFactory, IConfiguration configuration, ILogger<RerankerService> logger)
+        {
+            _http = httpClientFactory.CreateClient("Reranker") ?? throw new ArgumentNullException(nameof(httpClientFactory));
+            _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+            _endpoint = configuration.GetValue<string>("Librarian:RerankerEndpoint") ?? "http://localhost:8084";
+        }
+
+        public async Task<List<RerankResult>> RerankAsync(
+            string query,
+            List<string> chunks,
+            int? topK = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(query) || chunks == null || !chunks.Any())
+            {
+                return new List<RerankResult>();
+            }
+
+            try
+            {
+                // Build reranker request: send query + chunks pair for scoring
+                var requestPayload = new
+                {
+                    query = query.Trim(),
+                    chunks = chunks.Select(c => c?.Trim() ?? string.Empty).ToArray(),
+                    top_k = topK ?? chunks.Count
+                };
+
+                var json = JsonSerializer.Serialize(requestPayload, new JsonSerializerOptions
+                {
+                    PropertyNamingPolicy = JsonNamingPolicy.CamelCase
+                });
+
+                var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
+                var response = await _http.PostAsync($"{_endpoint}/v1/rerank", content, cancellationToken)
+                    .ConfigureAwait(false);
+
+                if (!response.IsSuccessStatusCode)
+                {
+                    _logger.LogWarning("Reranker returned status {Status}; falling back to keyword scoring.", response.StatusCode);
+                    return FallbackKeywordRerank(query, chunks, topK);
+                }
+
+                var responseJson = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                var results = new List<RerankResult>();
+
+                try
+                {
+                    using var doc = JsonDocument.Parse(responseJson);
+                    if (doc.RootElement.TryGetProperty("results", out var resultsElem) &&
+                        resultsElem.ValueKind == JsonValueKind.Array)
+                    {
+                        int idx = 0;
+                        foreach (var item in resultsElem.EnumerateArray())
+                        {
+                            var index = item.TryGetProperty("index", out var idxElem) ? idxElem.GetInt32() : idx;
+                            var score = item.TryGetProperty("relevance_score", out var scoreElem) ? scoreElem.GetDouble() : 0.0;
+                            var text = chunks.ElementAtOrDefault(index) ?? string.Empty;
+
+                            results.Add(new RerankResult
+                            {
+                                Index = index,
+                                Text = text,
+                                Score = score
+                            });
+                            idx++;
+                        }
+                    }
+                    else
+                    {
+                        // If response doesn't have expected shape, fall back
+                        _logger.LogDebug("Reranker response missing 'results' array; falling back.");
+                        return FallbackKeywordRerank(query, chunks, topK);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to parse reranker response; falling back to keyword scoring.");
+                    return FallbackKeywordRerank(query, chunks, topK);
+                }
+
+                // Sort by score descending
+                results = results.OrderByDescending(r => r.Score).ToList();
+
+                // Apply topK
+                if (topK.HasValue && topK.Value < results.Count)
+                {
+                    results = results.Take(topK.Value).ToList();
+                }
+
+                _logger.LogDebug("Reranker returned {Count} results for query '{Query}'", results.Count, query.Substring(0, Math.Min(50, query.Length)));
+                return results;
+            }
+            catch (HttpRequestException ex)
+            {
+                _logger.LogWarning(ex, "Reranker HTTP request failed; falling back to keyword scoring.");
+                return FallbackKeywordRerank(query, chunks, topK);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Unexpected error during reranking.");
+                return FallbackKeywordRerank(query, chunks, topK);
+            }
+        }
+
+        /// <summary>
+        /// Fallback scoring using simple keyword overlap when the reranker service is unavailable.
+        /// Scores each chunk by the number of query terms that appear in the chunk.
+        /// </summary>
+        private List<RerankResult> FallbackKeywordRerank(string query, List<string> chunks, int? topK)
+        {
+            var normalizedQuery = query.ToLowerInvariant()
+                .Replace("-", " ");
+            var queryTerms = normalizedQuery
+                .Where(c => char.IsLetterOrDigit(c) || c == ' ')
+                .ToArray();
+            var queryTermsStr = new string(queryTerms);
+            var terms = queryTermsStr.Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries)
+                .Distinct()
+                .ToHashSet();
+
+            var termCount = terms.Count;
+            var results = new List<RerankResult>();
+            for (int i = 0; i < chunks.Count; i++)
+            {
+                var chunkLower = (chunks[i] ?? string.Empty).ToLowerInvariant();
+                double score = termCount > 0
+                    ? terms.Count(t => chunkLower.Contains(t)) / termCount
+                    : 0.0;
+
+                results.Add(new RerankResult
+                {
+                    Index = i,
+                    Text = chunks[i] ?? string.Empty,
+                    Score = score
+                });
+            }
+
+            results = results.OrderByDescending(r => r.Score).ToList();
+
+            if (topK.HasValue && topK.Value < results.Count)
+            {
+                results = results.Take(topK.Value).ToList();
+            }
+
+            return results;
+        }
+    }
+}

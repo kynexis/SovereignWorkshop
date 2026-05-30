@@ -45,6 +45,7 @@
       <Compile Remove="Interfaces\IContextSynthesizer.cs" />
       <Compile Remove="Services\ContextSynthesizer.cs" />
       <Compile Remove="Services\ContextWeaver.cs" />
+      <Compile Remove="Clients\ContextSynthesizerAdapter.cs" />
     </ItemGroup>
 
     <ItemGroup>
