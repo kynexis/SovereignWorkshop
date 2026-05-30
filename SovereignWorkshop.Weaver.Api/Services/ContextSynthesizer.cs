@@ -24,7 +24,7 @@ namespace SovereignWorkshop.Weaver.Api.Services
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _librarianClient = librarianClient;
             _useExternalLibrarian = configuration.GetValue<bool?>("Librarian:UseExternalLibrarian") ?? true;
-            _retrieveTimeoutSeconds = configuration?.GetValue<int?>("Librarian:RetrieveTimeoutSeconds") ?? 8;
+            _retrieveTimeoutSeconds = configuration?.GetValue<int?>("Librarian:RetrieveTimeoutSeconds") ?? 60;
         }
 
         public async Task<string> ProcessAndInjectContextAsync(List<string> rawContextChunks, IEnumerable<string> attachmentDescriptions, string userQuery, IReadOnlyList<ServerMessage> currentConversation, Guid sessionId, List<string> linkedCollectionNames, ModelSettings? modelSettings = null, CancellationToken ct = default)
@@ -49,7 +49,7 @@ namespace SovereignWorkshop.Weaver.Api.Services
                         var rr = new RetrieveRequest
                         {
                             Query = userQuery,
-                            TopK = modelSettings?.ContextSynthesis is null ? 5 : (modelSettings.ContextSynthesis?.MaxOutputTokens is { } mt ? Math.Min(10, Math.Max(1, mt / 100)) : 5),
+                            TopK = modelSettings?.ContextSynthesis is null ? 20 : (modelSettings.ContextSynthesis?.MaxOutputTokens is { } mt ? Math.Min(10, Math.Max(1, mt / 100)) : 5),
                             MinRelevanceScore = minRelevance,
                             CollectionNames = prioritizedCollectionNames // Use the prioritized list
                         };
@@ -78,30 +78,6 @@ namespace SovereignWorkshop.Weaver.Api.Services
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .ToList();
 
-            var trimmedUserQuery = (userQuery ?? string.Empty).Trim();
-
-            var recentTexts = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-            try
-            {
-                foreach (var m in currentConversation.Reverse().Take(8))
-                {
-                    if (string.IsNullOrWhiteSpace(m.SemanticRole)) continue;
-                    if (string.Equals(m.SemanticRole, "system", StringComparison.OrdinalIgnoreCase)) continue;
-                    var join = string.Join(" ", m.Contents.Select(p => p.Text ?? string.Empty)).Trim();
-                    if (!string.IsNullOrWhiteSpace(join))
-                        recentTexts.Add(join);
-                }
-            }
-            catch
-            {
-                _logger.LogWarning("ContextSynthesizer: failed to retrieve recent conversation texts.");
-            }
-
-            normalized = normalized
-                .Where(c => !string.Equals(c, trimmedUserQuery, StringComparison.OrdinalIgnoreCase))
-                .Where(c => !recentTexts.Contains(c))
-                .ToList();
-
             if (normalized.Count == 0)
             {
                 _logger.LogDebug("ContextSynthesizer: after dedupe/filter there are no meaningful retrieved chunks -> no injection.");
@@ -109,13 +85,17 @@ namespace SovereignWorkshop.Weaver.Api.Services
             }
 
             const string goal = """
-                            You are the Synthesizer of the Sovereign Workshop.
                             
-                            Given a user's query and a list of retrieved context chunks, your goal is to create a single, concise, and relevant context block to help answer the query.
-                            You must first synthesize the chunks into a coherent narrative, then condense the result, and finally format it as a single block of text.
-                            The context for injection should be relevant to the provided messages and the user's query. It should be synthesized to flow naturally and be coherent.'
+                            "You are an expert technical synthesizer. Your task is to extract and consolidate the key facts, definitions, and code patterns from the provided context chunks into a single, dense paragraph.
                             
-                            Note: Sovereign in this context conveys autonomy and freedom rather than authority or control.
+                            Rules:
+                            
+                                Strict Fidelity: Only include information explicitly present in the source text. Do not infer, speculate, or add external knowledge.
+                            
+                                Density over Narrative: Prioritize technical accuracy and density of information over narrative flow or conversational tone. Remove fluff, greetings, and redundant examples.
+                            
+                                Structure: If multiple distinct topics are present in the chunks, separate them clearly with bullet points or short sentences within the single block. Do not use markdown headers."
+                            
                             """;
 
             var synthSettings = modelSettings?.ContextSynthesis;
@@ -132,8 +112,6 @@ namespace SovereignWorkshop.Weaver.Api.Services
                 {
                     userPayloadFallback += $"\n--- Attachments ---\n{string.Join("\n---\n", attachmentDescriptions)}";
                 }
-
-                userPayloadFallback += $"\n\nUser Query: {userQuery}";
 
                 var historyFallback = new List<LLMMessage>
                 {
