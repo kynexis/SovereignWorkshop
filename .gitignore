@@ -44,3 +44,4 @@ Thumbs.db
 
 # Logs
 *.log
+/SovereignWorkshop.Server/ggml-small.en.bin
