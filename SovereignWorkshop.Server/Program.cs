@@ -22,6 +22,7 @@ using SovereignWorkshop.Server.Hubs;
 using SovereignWorkshop.Server.Policies;
 using SovereignWorkshop.Server.Repositories;
 using SovereignWorkshop.Server.Services;
+using SovereignWorkshop.Server.Services.AudioProcessing;
 using SovereignWorkshop.Server.Services.BackgroundWorkers;
 using SovereignWorkshop.Server.Storage;
 using SovereignWorkshop.Utils;
@@ -254,6 +255,16 @@ builder.Services.AddScoped<OpenAiEmbeddingGenerator>();
 
 // LlamaServer embedding provider (used when running local LlamaServer as primary)
 builder.Services.AddScoped<LlamaServerEmbeddingProvider>();
+
+// PROTOTYPE CALL CENTER QA
+builder.Services.AddSingleton<LocalAudioProcessor>();
+builder.Services.AddSingleton<LocalSttEngine>(sp => 
+{
+    // Point this to where your downloaded .bin file is saved in your project structure
+    var modelPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ggml-small.en.bin");
+    return new LocalSttEngine(modelPath);
+});
+builder.Services.AddSingleton<CallCenterQaSynthesizer>();
 
 // Add LlamaServerChatAdapter (direct HTTP adapter) so we can target LlamaServer endpoints with explicit request-body mapping.
 builder.Services.AddScoped<LlamaServerAdapter>(sp =>

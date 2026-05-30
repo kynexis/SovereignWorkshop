@@ -99,13 +99,13 @@ public class McpService : IMcpService
         {
             _logger.LogWarning("All configured MCP servers failed to list tools; returning fallback list.");
             // Optional fallback to local static list if remote calls fail
-            return new List<ToolInfo>
-            {
-                new ToolInfo("echo", "Echo a payload back", new InputSchema("object", new Dictionary<string, PropertyDetails>
-                {
-                    ["message"] = new PropertyDetails("string", "ServerMessage to echo")
-                }, new List<string>{ "message" }))
-            };
+            // return new List<ToolInfo>
+            // {
+            //     new ToolInfo("echo", "Echo a payload back", new InputSchema("object", new Dictionary<string, PropertyDetails>
+            //     {
+            //         ["message"] = new PropertyDetails("string", "ServerMessage to echo")
+            //     }, new List<string>{ "message" }))
+            // };
         }
 
         return merged.Values.ToList();

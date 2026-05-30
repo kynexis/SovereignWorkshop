@@ -253,7 +253,14 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
                     >
                         😊
                     </button>
-                    <input ref={fileRef} type="file" hidden multiple onChange={handleFileChange} />
+                    <input
+                        ref={fileRef}
+                        type="file"
+                        hidden
+                        multiple
+                        accept="audio/wav,audio/x-wav,audio/*,text/*,image/*,application/pdf" // Ensure audio is highlighted
+                        onChange={handleFileChange}
+                    />
                 </div>
             </div>
             {showEmojiPicker && (
