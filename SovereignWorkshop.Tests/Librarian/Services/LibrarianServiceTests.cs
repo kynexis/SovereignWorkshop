@@ -89,7 +89,9 @@ namespace SovereignWorkshop.Tests.Librarian.Services
             LibrarianRepository? repository = null,
             IIntakeQueue? intakeQueue = null,
             IChunker? chunker = null,
-            IDecisionQueue? decisionQueue = null)
+            IDecisionQueue? decisionQueue = null,
+            IRerankerService? rerankerService = null,
+            ILibrarianContextSynthesizer? contextSynthesizer = null)
         {
             configuration ??= SharedMocks.CreateConfiguration(new Dictionary<string, string?>());
             repository ??= new LibrarianRepository(db);
@@ -98,8 +100,10 @@ namespace SovereignWorkshop.Tests.Librarian.Services
             decisionQueue ??= new DecisionQueue(10);
             chromaClient ??= new FakeChromaClient();
             embeddingProvider ??= new FakeEmbeddingProvider();
+            rerankerService ??= Mock.Of<IRerankerService>(MockBehavior.Loose);
+            contextSynthesizer ??= Mock.Of<ILibrarianContextSynthesizer>(MockBehavior.Loose);
 
-            return new LibrarianService(chromaClient, embeddingProvider, logger, configuration, repository, intakeQueue, chunker, decisionQueue);
+            return new LibrarianService(chromaClient, embeddingProvider, logger, configuration, repository, intakeQueue, chunker, decisionQueue, rerankerService, contextSynthesizer);
         }
 
         [Fact]

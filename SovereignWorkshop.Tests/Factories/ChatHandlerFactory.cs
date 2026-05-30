@@ -26,7 +26,6 @@ public class ChatHandlerFactory
         Mock<ISessionRepository>? sessionRepoMock = null,
         Mock<IBackgroundTaskQueue>? bgQueueMock = null,
         Mock<IServiceProvider>? serviceProviderMock = null,
-        Mock<IContextSynthesizer>? synthMock = null,
         Mock<IContextWeaver>? weaverMock = null,
         Mock<IAttachmentProcessor>? attachmentProcessorMock = null,
         Mock<IMcpService>? mcpServiceMock = null,
@@ -48,7 +47,6 @@ public class ChatHandlerFactory
             { typeof(ILibrarianClient), SharedMocks.CreateLibrarianClientMock().Object }
         }).Object;
         var weaver = weaverMock?.Object ?? Mock.Of<IContextWeaver>();
-        var synth = synthMock?.Object ?? SharedMocks.CreateSynthesizerMock().Object;
         var attachmentProcessor = attachmentProcessorMock?.Object ?? Mock.Of<IAttachmentProcessor>();
         var attachments = attachmentStore ?? new FakeAttachmentStore();
         var mcpService = mcpServiceMock?.Object ?? Mock.Of<IMcpService>();
@@ -86,7 +84,6 @@ public class ChatHandlerFactory
             db!,
             sp,
             weaver,
-            synth,
             Mock.Of<IDiagnosticsService>(),
             attachmentProcessor,
             mcpService,

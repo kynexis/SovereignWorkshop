@@ -60,8 +60,10 @@ public static class LibrarianServiceFactory
 
         // Use provided decisionServiceOverride or default fake/mock as needed in tests.
         var decisionQueueMock = new Mock<IDecisionQueue>(MockBehavior.Loose);
+        var rerankerMock = new Mock<IRerankerService>(MockBehavior.Loose);
+        var synthesizerMock = new Mock<ILibrarianContextSynthesizer>(MockBehavior.Loose);
 
-        var service = new LibrarianService(chroma, emb, logger, cfg, repo, new ChannelWrapper(intakeChannel), chunkerMock.Object, decisionQueueMock.Object);
+        var service = new LibrarianService(chroma, emb, logger, cfg, repo, new ChannelWrapper(intakeChannel), chunkerMock.Object, decisionQueueMock.Object, rerankerMock.Object, synthesizerMock.Object);
 
         return service;
     }

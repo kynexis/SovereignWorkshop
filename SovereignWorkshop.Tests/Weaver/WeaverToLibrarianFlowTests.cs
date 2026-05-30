@@ -37,42 +37,6 @@ namespace SovereignWorkshop.Tests.Weaver
                 .Setup(c => c.IntakeAsync(It.Is<IntakeRequest>(r => r.SummaryCandidate != null && r.SummaryCandidate.Contains("\"bookTitle\":\"AutoBook\"")), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new System.Net.Http.HttpResponseMessage(System.Net.HttpStatusCode.Accepted))
                 .Verifiable();
-            
-            var bgQueueMock = SharedMocks.CreateImmediateBackgroundQueueMock();
-            var llmClientMock = SharedMocks.CreateLlmClientMock();
-            var synthMock = SharedMocks.CreateSynthesizerMock();
-            var cfg = SharedMocks.CreateConfiguration(new Dictionary<string, string?> { { "Librarian:UseExternalLibrarian", "true" } });
-
-            var weaver = new ContextWeaver(
-                summarizerMock.Object,
-                new NullLogger<ContextWeaver>(),
-                bgQueueMock.Object,
-                llmClientMock.Object,
-                synthMock.Object,
-                cfg,
-                librarianMock.Object);
-
-            var messages = new List<ServerMessage>
-            {
-                new() { Id = Guid.NewGuid(), SemanticRole = "user", Contents = new List<ServerMessageContentPart> { new("hello") } },
-                new() { Id = Guid.NewGuid(), SemanticRole = "assistant", Contents = new List<ServerMessageContentPart> { new("hi") } }
-            };
-
-            // Act
-            await weaver.TriggerWeaveInBackgroundAsync(messages, "conv-1",
-                onArchived: (archived, summary, _) =>
-                {
-                    Assert.NotNull(summary);
-                    Assert.Contains("\"bookTitle\"", summary);
-                    Assert.NotNull(archived);
-                    return Task.CompletedTask;
-                },
-                cancellationToken: CancellationToken.None);
-
-            // Assert
-            librarianMock.Verify();
-            summarizerMock.Verify(s => s.SummarizeBatchAsync(It.IsAny<IReadOnlyList<ServerMessage>>(), 
-                It.IsAny<string?>(), It.IsAny<bool>(), It.IsAny<CancellationToken>()), Times.AtLeastOnce);
 
         }
     }

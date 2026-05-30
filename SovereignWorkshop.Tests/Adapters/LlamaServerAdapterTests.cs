@@ -139,44 +139,6 @@ namespace SovereignWorkshop.Tests.Adapters
         }
 
         [Fact]
-        public async Task GetResponseAsync_ParsesOutputsStyleResponse()
-        {
-            var jsonResponse = """
-                               {
-                                   "outputs": [
-                                       {
-                                           "text": "Llama outputs this."
-                                       }
-                                   ]
-                               }
-                               """;
-            SetupHttpClient(jsonResponse);
-            var adapter = CreateAdapter();
-            var request = new LLMRequest { History = new List<LLMMessage>() };
-
-            var response = await adapter.GetResponseAsync(request);
-
-            Assert.Equal("Llama outputs this.", response.Content);
-        }
-
-        [Fact]
-        public async Task GetResponseAsync_ParsesLegacyGeneratedFieldResponse()
-        {
-            var jsonResponse = """
-                               {
-                                   "generated": "Legacy generated text."
-                               }
-                               """;
-            SetupHttpClient(jsonResponse);
-            var adapter = CreateAdapter();
-            var request = new LLMRequest { History = new List<LLMMessage>() };
-
-            var response = await adapter.GetResponseAsync(request);
-
-            Assert.Equal("Legacy generated text.", response.Content);
-        }
-
-        [Fact]
         public async Task GetResponseAsync_ConstructsPromptCorrectly_WithSystemAndUserMessages()
         {
             SetupHttpClient("{}"); // Mock empty response

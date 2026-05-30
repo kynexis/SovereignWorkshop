@@ -177,20 +177,4 @@ public static class SharedMocks
         mock.Setup(e => e.ContentRootPath).Returns(string.IsNullOrEmpty(contentRoot) ? Directory.GetCurrentDirectory() : contentRoot);
         return mock;
     }
-    
-    public static Mock<IContextSynthesizer> CreateSynthesizerMock(string synthesizedContext = "[Synthesized Context]")
-    {
-        var mock = new Mock<IContextSynthesizer>(MockBehavior.Loose);
-        mock.Setup(s => s.ProcessAndInjectContextAsync(
-                It.IsAny<List<string>>(),
-                It.IsAny<IEnumerable<string>>(),
-                It.IsAny<string>(),
-                It.IsAny<IReadOnlyList<ServerMessage>>(),
-                It.IsAny<Guid>(), // New parameter
-                It.IsAny<List<string>>(), // New parameter
-                It.IsAny<ModelSettings?>(),
-                It.IsAny<CancellationToken>()))
-            .ReturnsAsync(synthesizedContext);
-        return mock;
-    }
 }
