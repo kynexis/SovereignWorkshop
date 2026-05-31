@@ -26,7 +26,7 @@ namespace SovereignWorkshop.Librarian.Services
         {
             _http = httpClientFactory.CreateClient("Reranker") ?? throw new ArgumentNullException(nameof(httpClientFactory));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-            _endpoint = configuration.GetValue<string>("Librarian:RerankerEndpoint") ?? "http://localhost:8084";
+            _endpoint = configuration.GetValue<string>("TEI:RerankerEndpoint") ?? "http://localhost:8083";
         }
 
         public async Task<List<RerankResult>> RerankAsync(
