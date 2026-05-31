@@ -140,6 +140,9 @@ public class ChromaClient : IChromaClient
         int? limit, CancellationToken cancellationToken)
         => await GetRecordsAsync(collectionId, ids, where, limit, cancellationToken).ConfigureAwait(false);
 
+    async Task IChromaClient.DeleteCollectionAsync(string collectionId, CancellationToken cancellationToken)
+        => await DeleteCollectionAsync(collectionId, cancellationToken).ConfigureAwait(false);
+
     public async Task UpsertEmbeddingsAsync(string collectionId, string[] ids, IReadOnlyList<float[]> embeddings,
         IReadOnlyList<Dictionary<string, object>> metadatas, CancellationToken cancellationToken = default)
     {

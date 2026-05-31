@@ -11,5 +11,6 @@ namespace SovereignWorkshop.Librarian.Chroma
         Task UpsertEmbeddingsAsync(string collectionId, string[] ids, IReadOnlyList<float[]> embeddings, IReadOnlyList<Dictionary<string, object>> metadatas, CancellationToken cancellationToken = default);
         Task<ChromaClient.ChromaQueryResult> GetRecordsAsync(string collectionId, string[] ids, object? where = null, int? limit = null, CancellationToken cancellationToken = default);
         Task<ChromaClient.ChromaQueryResult> QueryEmbeddingsAsync(string collectionId, float[] queryEmbedding, int nResults, object? where = null, CancellationToken cancellationToken = default);
+        Task DeleteCollectionAsync(string collectionId, CancellationToken cancellationToken = default);
     }
 }

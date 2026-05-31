@@ -31,6 +31,7 @@ public class LibrarianAdminController : ControllerBase
     private readonly IChunker _chunker;
     private readonly LibrarianRepository _repo;
     private readonly IDecisionQueue _decisionQueue;
+    private readonly IChromaClient _chroma;
     private readonly IBackgroundTaskQueue _bgQueue;
 
     public LibrarianAdminController(ILibrarianService service, ILogger<LibrarianController> logger,
@@ -43,6 +44,7 @@ public class LibrarianAdminController : ControllerBase
         _chunker = chunker;
         _repo = repo;
         _decisionQueue = decisionQueue;
+        _chroma = chroma ?? throw new ArgumentNullException(nameof(chroma));
         _bgQueue = bgQueue ?? throw new ArgumentNullException(nameof(bgQueue));
     }
 
@@ -235,7 +237,7 @@ public class LibrarianAdminController : ControllerBase
                         // Keep candidate-provided Id when present, otherwise derive deterministic id from canonical text+scope.
                         Id = cand.Id == Guid.Empty
                             ? LibrarianGeneralHelpers.CreateDeterministicGuid(collectionName + canonicalForChunk +
-                                $"|book:{book.Id}|part:{part.Id}")
+                                                                              $"|book:{book.Id}|part:{part.Id}")
                             : cand.Id,
                         RevelationItemId = rev.Id,
                         PartId = part.Id,
@@ -548,6 +550,55 @@ public class LibrarianAdminController : ControllerBase
         {
             _logger.LogError(ex, "EmbedCollection: failed for {CollectionName}", collectionName);
             return StatusCode(500, new { error = "Bulk embed failed", details = ex.Message });
+        }
+    }
+
+    /// Deletes all Chroma collections whose name starts with "session_".
+    /// Uses the collection name for deletion since it works more reliably with the Chroma API.
+    /// <param name="cancellationToken">A token to monitor for cancellation requests.</param>
+    /// <returns>An `IActionResult` with the count of deleted collections and any errors encountered.</returns>
+    [HttpPost("admin/delete-session-collections")]
+    public async Task<IActionResult> DeleteSessionCollections(CancellationToken cancellationToken)
+    {
+        var enabled = _db.GetService<IConfiguration>().GetValue<bool?>("Admin:EnableSeedingEndpoint") ?? false;
+        if (!enabled)
+        {
+            return StatusCode(403, new { error = "Admin endpoints disabled in configuration." });
+        }
+
+        try
+        {
+            var collections = await _chroma.ListCollectionsAsync(cancellationToken).ConfigureAwait(false);
+            var sessionCollections = collections
+                .Where(c => c.Name.StartsWith("session_", StringComparison.OrdinalIgnoreCase))
+                .ToList();
+
+            var deleted = 0;
+            var errors = new List<string>();
+
+            foreach (var col in sessionCollections)
+            {
+                try
+                {
+                    // Use the collection name for deletion as it works more reliably with the Chroma API
+                    await _chroma.DeleteCollectionAsync(col.Name, cancellationToken).ConfigureAwait(false);
+                    deleted++;
+                    _logger.LogInformation("Deleted session collection: {CollectionName} (id={CollectionId})", col.Name,
+                        col.Id);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Failed to delete session collection: {CollectionName}", col.Name);
+                    errors.Add($"{col.Name}: {ex.Message}");
+                }
+            }
+
+            return Ok(new { deleted, totalFound = sessionCollections.Count, errors });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "DeleteSessionCollections: failed");
+            return StatusCode(500, new { error = "Failed to delete session collections", details = ex.Message });
         }
     }
 }
