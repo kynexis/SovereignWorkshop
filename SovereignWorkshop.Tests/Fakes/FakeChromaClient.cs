@@ -81,4 +81,14 @@ public class FakeChromaClient : IChromaClient
         };
         return Task.FromResult(res);
     }
+
+    public Task DeleteCollectionAsync(string collectionId, CancellationToken cancellationToken = default)
+    {
+        var collection = _collections.FirstOrDefault(c => c.Id == collectionId || c.Name == collectionId);
+        if (collection != null)
+        {
+            _collections.Remove(collection);
+        }
+        return Task.CompletedTask;
+    }
 }
