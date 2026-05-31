@@ -179,15 +179,14 @@ if (!string.IsNullOrWhiteSpace(llamaServerLibrarianEndpoint))
     });
 }
 
-if (!string.IsNullOrWhiteSpace(llamaServerEmbeddingEndpoint))
+// Register TEI Embedding client (port 8082)
+var teiEmbeddingEndpoint = builder.Configuration["TEI:EmbeddingEndpoint"] ?? "http://archivist:8082";
+builder.Services.AddHttpClient("TEI.Embedding", client =>
 {
-    builder.Services.AddHttpClient("LlamaServer.Embedding", client =>
-    {
-        client.BaseAddress = new Uri(llamaServerEmbeddingEndpoint);
-        client.Timeout =
-            TimeSpan.FromSeconds(builder.Configuration.GetValue<int?>("LlamaServer:Embedding:TimeoutSeconds") ?? 300);
-    });
-}
+    client.BaseAddress = new Uri(teiEmbeddingEndpoint);
+    client.Timeout =
+        TimeSpan.FromSeconds(builder.Configuration.GetValue<int?>("TEI:TimeoutSeconds") ?? 300);
+});
 
 builder.Services.AddHttpClient("McpServer", (sp, client) =>
 {
@@ -253,8 +252,8 @@ else
 // OpenAiEmbeddingGenerator
 builder.Services.AddScoped<OpenAiEmbeddingGenerator>();
 
-// LlamaServer embedding provider (used when running local LlamaServer as primary)
-builder.Services.AddScoped<LlamaServerEmbeddingProvider>();
+// TEI embedding provider (used when running local TEI as primary)
+builder.Services.AddScoped<TeiEmbeddingProvider>();
 
 // Add LlamaServerChatAdapter (direct HTTP adapter) so we can target LlamaServer endpoints with explicit request-body mapping.
 builder.Services.AddScoped<LlamaServerAdapter>(sp =>
@@ -287,8 +286,8 @@ builder.Services.AddScoped<IEmbeddingProvider>(sp =>
 
     if (settings.UseLocalLlm)
     {
-        // When using a local LlamaServer, prefer the direct LlamaServerEmbeddingProvider (no Semantic Kernel).
-        return sp.GetRequiredService<LlamaServerEmbeddingProvider>();
+        // When using local inference, use TEI embedding provider.
+        return sp.GetRequiredService<TeiEmbeddingProvider>();
     }
 
     if (settings.UseVertexAi)

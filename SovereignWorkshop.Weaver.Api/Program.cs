@@ -78,6 +78,17 @@ else
     });
 }
 
+// Register TEI Embedding client (port 8082)
+var teiEmbeddingEndpoint = builder.Configuration["TEI:EmbeddingEndpoint"] ?? "http://localhost:8082";
+builder.Services.AddHttpClient("TEI.Embedding", client =>
+{
+    client.BaseAddress = new Uri(teiEmbeddingEndpoint);
+    client.Timeout = TimeSpan.FromSeconds(builder.Configuration.GetValue<int?>("TEI:TimeoutSeconds") ?? 300);
+});
+
+// Register TEI embedding provider
+builder.Services.AddScoped<TeiEmbeddingProvider>();
+
 // register IEmbeddingProvider to point to the concrete adapter chosen by LLMSettings.
 // This is required because OpenAiEmbeddingGenerator depends on IEmbeddingProvider.
 builder.Services.AddScoped<IEmbeddingProvider>(sp =>
@@ -87,8 +98,8 @@ builder.Services.AddScoped<IEmbeddingProvider>(sp =>
 
     if (settings.UseLocalLlm)
     {
-        // When using a local LlamaServer, prefer the direct LlamaServerEmbeddingProvider (no Semantic Kernel).
-        return sp.GetRequiredService<LlamaServerEmbeddingProvider>();
+        // When using local inference, use TEI embedding provider.
+        return sp.GetRequiredService<TeiEmbeddingProvider>();
     }
 
     if (settings.UseVertexAi)

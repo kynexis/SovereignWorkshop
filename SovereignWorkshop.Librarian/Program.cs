@@ -67,22 +67,21 @@ builder.Services.AddScoped<ILLMClient>(sp =>
     return new LlamaServerAdapter(factory, logger, cfg, clientName);
 });
 
-// Register a named embedding client that matches the name used by LlamaServerEmbeddingProvider ("LlamaServer.Embedding")
-builder.Services.AddHttpClient("LlamaServer.Archivist.Embedding", client =>
+// Register a named embedding client for TEI (Text Embeddings Inference) on port 8082
+var teiEmbeddingEndpoint = builder.Configuration["TEI:EmbeddingEndpoint"] ?? "http://localhost:8082";
+builder.Services.AddHttpClient("TEI.Embedding", client =>
 {
-    client.BaseAddress = new Uri(llamaServerEmbeddingEndpoint);
+    client.BaseAddress = new Uri(teiEmbeddingEndpoint);
     client.Timeout =
-        TimeSpan.FromSeconds(builder.Configuration.GetValue<int?>("LlamaServer:Archivist:TimeoutSeconds") ?? 300);
+        TimeSpan.FromSeconds(builder.Configuration.GetValue<int?>("TEI:TimeoutSeconds") ?? 300);
 });
 
-// Register embedding provider
+// Register TEI embedding provider
 builder.Services.AddScoped<IEmbeddingProvider>(sp =>
 {
-    // LlamaServerEmbeddingProvider expects an IHttpClientFactory in its constructor.
     var factory = sp.GetRequiredService<IHttpClientFactory>();
-    var cfg = sp.GetRequiredService<IConfiguration>();
-    var logger = sp.GetRequiredService<ILogger<LlamaServerEmbeddingProvider>>();
-    return new LlamaServerEmbeddingProvider(factory, cfg, logger);
+    var logger = sp.GetRequiredService<ILogger<TeiEmbeddingProvider>>();
+    return new TeiEmbeddingProvider(factory, logger);
 });
 
 // Register chunker for intake/chunking work
