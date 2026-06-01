@@ -1,5 +1,6 @@
 using System.Net.Http.Json;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Interfaces;
 
@@ -43,7 +44,10 @@ namespace SovereignWorkshop.Adapters.Embeddings
 
                 // TEI Response is strictly OpenAI compatible: { "data": [ { "embedding": [...] } ] }
                 var json = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                
+
+                _logger.LogDebug("TeiEmbeddingProvider: raw response (first 500 chars): '{Json}'", 
+                    json.Length > 500 ? json.Substring(0, 500) : json);
+
                 // Simple deserialization since the format is guaranteed by TEI
                 var response = JsonSerializer.Deserialize<TeiEmbeddingResponse>(json);
 
@@ -51,6 +55,10 @@ namespace SovereignWorkshop.Adapters.Embeddings
                 {
                     throw new InvalidOperationException("Failed to parse TEI embedding response.");
                 }
+
+                _logger.LogDebug("TeiEmbeddingProvider: deserialized {Count} data items, first embedding length={Len}",
+                    response.Data.Count,
+                    response.Data.Count > 0 ? response.Data[0].Embedding?.Length ?? 0 : -1);
 
                 return response.Data.Select(d => new ReadOnlyMemory<float>(d.Embedding)).ToList();
             }
@@ -64,13 +72,25 @@ namespace SovereignWorkshop.Adapters.Embeddings
         // Internal DTOs for TEI response parsing
         private class TeiEmbeddingResponse 
         { 
+            [JsonPropertyName("data")]
             public List<TeiDataItem> Data { get; set; } = new(); 
-            public long UsageTotalTokens { get; set; } // Optional, useful for logging.
+            
+            [JsonPropertyName("usage")]
+            public TeiUsage? Usage { get; set; }
+        }
+
+        private class TeiUsage
+        {
+            [JsonPropertyName("total_tokens")]
+            public long TotalTokens { get; set; }
         }
 
         private class TeiDataItem 
         { 
+            [JsonPropertyName("embedding")]
             public float[] Embedding { get; set; } = Array.Empty<float>();
+            
+            [JsonPropertyName("index")]
             public int Index { get; set; }
         }
     }
