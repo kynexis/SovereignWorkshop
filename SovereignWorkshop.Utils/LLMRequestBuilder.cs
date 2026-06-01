@@ -29,7 +29,7 @@ public static class LLMRequestBuilder
                 : null
         };
 
-        // 1) System prompt initialization
+        // 1) System prompt initialization (NO ephemeral context here — preserves KV cache stability)
         var unifiedSystemPrompt = new StringBuilder();
 
         if (!string.IsNullOrWhiteSpace(toolsXml))
@@ -37,19 +37,6 @@ public static class LLMRequestBuilder
 
         if (!string.IsNullOrWhiteSpace(incomingClient.systemInstructions))
             unifiedSystemPrompt.AppendLine(incomingClient.systemInstructions);
-
-        // Append exogenous context chunks directly into the system block
-        if (injectedContextChunks != null && injectedContextChunks.Any())
-        {
-            unifiedSystemPrompt.AppendLine("\n### EXOGENOUS CONTEXT (Librarian)");
-            unifiedSystemPrompt.AppendLine("Use the following retrieved information to help answer the user query if relevant:");
-
-            foreach (var chunk in injectedContextChunks)
-            {
-                if (string.IsNullOrWhiteSpace(chunk)) continue;
-                unifiedSystemPrompt.AppendLine($"- {chunk.Trim()}");
-            }
-        }
 
         // Insert exactly one system message at the absolute start of history
         if (unifiedSystemPrompt.Length > 0)
@@ -62,6 +49,10 @@ public static class LLMRequestBuilder
         }
 
         // 2) Map remaining chat messages
+        // Track the last user message index so we can append ephemeral context to it
+        int? lastUserMessageIndex = null;
+        int messageIndex = 0;
+
         foreach (var msg in sessionMessages.Where(m =>
                  {
                      var mapped = MessageMapper.ToLlmRole(m.SemanticRole);
@@ -140,14 +131,55 @@ public static class LLMRequestBuilder
                     .Where(s => !string.IsNullOrEmpty(s)));
             }
 
+            var mappedRole = MessageMapper.ToLlmRole(msg.SemanticRole);
+            if (string.Equals(mappedRole, "user", StringComparison.OrdinalIgnoreCase))
+            {
+                lastUserMessageIndex = messageIndex;
+            }
+
             llm.History.Add(new LLMMessage
             {
-                Role = MessageMapper.ToLlmRole(msg.SemanticRole),
+                Role = mappedRole,
                 Content = finalContent
             });
+
+            messageIndex++;
+        }
+
+        // 3) Append ephemeral context to the last user message (KV cache friendly)
+        // The context is turn-ephemeral and NOT persisted to the DB, so it only lives in this request.
+        // Appending to the user message keeps the system prompt stable across turns.
+        if (injectedContextChunks != null && injectedContextChunks.Any() && lastUserMessageIndex.HasValue)
+        {
+            var effectiveChunks = injectedContextChunks
+                .Where(c => !string.IsNullOrWhiteSpace(c))
+                .Select(c => c.Trim())
+                .ToList();
+
+            if (effectiveChunks.Any())
+            {
+                var contextBlock = BuildContextBlock(effectiveChunks);
+                var targetMessage = llm.History[lastUserMessageIndex.Value];
+
+                if (targetMessage.Content is string existingText)
+                {
+                    targetMessage.Content = existingText + "\n\n" + contextBlock;
+                }
+                else if (targetMessage.Content is IList<object> contentParts)
+                {
+                    // For multimodal messages, append context as an additional text part
+                    contentParts.Add(new { type = "text", text = contextBlock });
+                }
+            }
         }
 
         return llm;
+    }
+
+    private static string BuildContextBlock(List<string> chunks)
+    {
+        var contextContent = string.Join("\n\n---\n\n", chunks);
+        return $"<context>\n{contextContent}\n</context>";
     }
 
     private static ModelSettings BuildModelSettingsFromClientDto(ClientRequestDto dto)
