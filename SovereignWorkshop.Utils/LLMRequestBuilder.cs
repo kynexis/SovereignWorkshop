@@ -7,20 +7,6 @@ namespace SovereignWorkshop.Utils;
 
 public static class LLMRequestBuilder
 {
-    // Existing signature kept for backward compatibility
-    public static LLMRequest BuildFromClientDto(
-        ClientRequestDto incomingClient,
-        IEnumerable<ServerMessage> sessionMessages,
-        string? injectedContext = null,
-        string? toolsXml = null,
-        string? functionDefinitionsJson = null,
-        ModelSettings? overrides = null,
-        bool useDeveloperRole = false)
-    {
-        var single = string.IsNullOrWhiteSpace(injectedContext) ? null : new[] { injectedContext! };
-        return BuildFromClientDto(incomingClient, sessionMessages, single, toolsXml, functionDefinitionsJson, overrides, useDeveloperRole, null);
-    }
-
     // Modernized multi-modal and chunk-aware overload
     public static LLMRequest BuildFromClientDto(
         ClientRequestDto incomingClient,
