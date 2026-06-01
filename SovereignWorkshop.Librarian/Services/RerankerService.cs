@@ -30,10 +30,10 @@ namespace SovereignWorkshop.Librarian.Services
         }
 
         public async Task<List<RerankResult>> RerankAsync(
-            string query,
-            List<string> chunks,
-            int? topK = null,
-            CancellationToken cancellationToken = default)
+        string query,
+        List<string> chunks,
+        int? topK = null,
+        CancellationToken cancellationToken = default)
         {
             if (string.IsNullOrWhiteSpace(query) || chunks == null || !chunks.Any())
             {
@@ -42,12 +42,14 @@ namespace SovereignWorkshop.Librarian.Services
 
             try
             {
-                // Build reranker request: send query + texts pair for scoring
+                // Build payload targeting BOTH TEI ("texts") and Infinity ("documents") 
+                // to prevent API parsing exceptions on either backend
                 var requestPayload = new
                 {
                     query = query.Trim(),
-                    texts = chunks.Select(c => c?.Trim() ?? string.Empty).ToArray(),
-                    truncate = true // Optional: Automatically truncates texts exceeding the model's limit
+                    texts = chunks.Select(c => c?.Trim() ?? string.Empty).ToArray(),       // For TEI
+                    documents = chunks.Select(c => c?.Trim() ?? string.Empty).ToArray(),   // For Infinity
+                    truncate = false 
                 };
 
                 var json = JsonSerializer.Serialize(requestPayload, new JsonSerializerOptions
@@ -71,30 +73,49 @@ namespace SovereignWorkshop.Librarian.Services
                 try
                 {
                     using var doc = JsonDocument.Parse(responseJson);
-                    if (doc.RootElement.TryGetProperty("results", out var resultsElem) &&
-                        resultsElem.ValueKind == JsonValueKind.Array)
-                    {
-                        int idx = 0;
-                        foreach (var item in resultsElem.EnumerateArray())
-                        {
-                            var index = item.TryGetProperty("index", out var idxElem) ? idxElem.GetInt32() : idx;
-                            var score = item.TryGetProperty("relevance_score", out var scoreElem) ? scoreElem.GetDouble() : 0.0;
-                            var text = chunks.ElementAtOrDefault(index) ?? string.Empty;
+                    JsonElement rootArray;
 
-                            results.Add(new RerankResult
-                            {
-                                Index = index,
-                                Text = text,
-                                Score = score
-                            });
-                            idx++;
-                        }
+                    // Check if it's Infinity style (wrapped in an object with a "results" key)
+                    if (doc.RootElement.ValueKind == JsonValueKind.Object && doc.RootElement.TryGetProperty("results", out var resultsElem))
+                    {
+                        rootArray = resultsElem;
+                    }
+                    // Check if it's TEI style (directly a JSON Array)
+                    else if (doc.RootElement.ValueKind == JsonValueKind.Array)
+                    {
+                        rootArray = doc.RootElement;
                     }
                     else
                     {
-                        // If response doesn't have expected shape, fall back
-                        _logger.LogDebug("Reranker response missing 'results' array; falling back.");
+                        _logger.LogDebug("Reranker response format unknown; falling back.");
                         return FallbackKeywordRerank(query, chunks, topK);
+                    }
+
+                    int idx = 0;
+                    foreach (var item in rootArray.EnumerateArray())
+                    {
+                        var index = item.TryGetProperty("index", out var idxElem) ? idxElem.GetInt32() : idx;
+                        
+                        // Read "score" (TEI) or "relevance_score" (Infinity)
+                        double score = 0.0;
+                        if (item.TryGetProperty("score", out var scoreElem))
+                        {
+                            score = scoreElem.GetDouble();
+                        }
+                        else if (item.TryGetProperty("relevance_score", out var relScoreElem))
+                        {
+                            score = relScoreElem.GetDouble();
+                        }
+
+                        var text = chunks.ElementAtOrDefault(index) ?? string.Empty;
+
+                        results.Add(new RerankResult
+                        {
+                            Index = index,
+                            Text = text,
+                            Score = score
+                        });
+                        idx++;
                     }
                 }
                 catch (Exception ex)
