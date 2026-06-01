@@ -299,10 +299,19 @@ namespace SovereignWorkshop.Librarian.Services
                 response.CollectionName = string.Join(", ", collectionNames);
 
                 // Step 1: Generate query embedding and retrieve raw chunks from ChromaDB
+                _logger.LogDebug("Retrieve: generating embedding for query (length={Len}, isNullOrWhiteSpace={IsBlank}): '{Query}'",
+                    request.Query?.Length ?? 0,
+                    string.IsNullOrWhiteSpace(request.Query),
+                    request.Query?.Substring(0, Math.Min(100, request.Query?.Length ?? 0)));
+
                 var generated = await _embeddingProvider
                     .GenerateEmbeddingsAsync(new[] { request.Query ?? string.Empty }, EmbeddingType.Query,
                         cancellationToken).ConfigureAwait(false);
+
+                _logger.LogDebug("Retrieve: embedding provider returned {Count} embeddings", generated?.Count ?? 0);
+                
                 var queryVec = generated?.FirstOrDefault().ToArray() ?? Array.Empty<float>();
+                _logger.LogDebug("Retrieve: queryVec length={Len}", queryVec.Length);
 
                 if (queryVec.Length == 0)
                 {

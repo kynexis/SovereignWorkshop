@@ -13,7 +13,7 @@ using SovereignWorkshop.Core.Interfaces;
 namespace SovereignWorkshop.Librarian.Services
 {
     /// <summary>
-    /// Calls the dedicated reranker HTTP endpoint (llama-server hosting Qwen3-Reranker) to score chunks.
+    /// Calls the dedicated reranker HTTP endpoint to score chunks.
     /// Falls back to simple TF-IDF-like keyword overlap scoring if the reranker is unavailable.
     /// </summary>
     public class RerankerService : IRerankerService
@@ -56,7 +56,7 @@ namespace SovereignWorkshop.Librarian.Services
                 });
 
                 var content = new StringContent(json, System.Text.Encoding.UTF8, "application/json");
-                var response = await _http.PostAsync($"{_endpoint}/v1/rerank", content, cancellationToken)
+                var response = await _http.PostAsync($"{_endpoint}/rerank", content, cancellationToken)
                     .ConfigureAwait(false);
 
                 if (!response.IsSuccessStatusCode)

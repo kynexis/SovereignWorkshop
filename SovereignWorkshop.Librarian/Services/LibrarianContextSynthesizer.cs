@@ -114,21 +114,22 @@ namespace SovereignWorkshop.Librarian.Services
                 {
                     History = new List<LLMMessage>
                     {
-                        new LLMMessage { Role = "system", Content = systemContent }
+                        new LLMMessage { Role = "system", Content = systemContent },
+                        new LLMMessage { Role = "user", Content = "Synthesize the provided context" }
                     },
                     ModelSettings = new ModelSettings
                     {
                         Prompt = new PromptSettings
                         {
                             SlotId = _targetSlotId,
-                            Temperature = 0.15f,
+                            Temperature = 0.7f,
                             MaxTokens = _maxSynthesisTokens,
-                            TopP = 0.95f,
+                            TopP = 0.85f,
                             TopK = 20,
                             FrequencyPenalty = 1f,
                             Stream = false,
                             CachePrompt = false,
-                            Thinking = true
+                            Thinking = false
                         }
                     }
                 };
