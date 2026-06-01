@@ -42,12 +42,12 @@ namespace SovereignWorkshop.Librarian.Services
 
             try
             {
-                // Build reranker request: send query + chunks pair for scoring
+                // Build reranker request: send query + texts pair for scoring
                 var requestPayload = new
                 {
                     query = query.Trim(),
-                    chunks = chunks.Select(c => c?.Trim() ?? string.Empty).ToArray(),
-                    top_k = topK ?? chunks.Count
+                    texts = chunks.Select(c => c?.Trim() ?? string.Empty).ToArray(),
+                    truncate = true // Optional: Automatically truncates texts exceeding the model's limit
                 };
 
                 var json = JsonSerializer.Serialize(requestPayload, new JsonSerializerOptions
