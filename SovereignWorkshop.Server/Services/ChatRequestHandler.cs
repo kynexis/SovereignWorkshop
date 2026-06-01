@@ -237,7 +237,7 @@ namespace SovereignWorkshop.Server.Services
             }
 
             // 2. Retrieve, Rerank, and Synthesize context from Librarian (System B)
-            // Pipeline: ChromaDB (top 20) -> Reranker (top 5) -> 4B Synthesis -> Inject
+            // Pipeline: ChromaDB (top 10) -> Reranker (top 3) -> 4B Synthesis -> Inject
             if (_librarianClient != null && linkedCollectionNames.Any())
             {
                 try
@@ -245,8 +245,8 @@ namespace SovereignWorkshop.Server.Services
                     var retrieveResp = await _librarianClient.RetrieveAsync(new RetrieveRequest
                     {
                         Query = userMessageText,
-                        TopK = 20,               // Retrieve 20 chunks for reranking
-                        TopKReranked = 5,        // Keep top 5 after reranking
+                        TopK = 10,               // Retrieve 10 chunks for reranking
+                        TopKReranked = 3,        // Keep top 3 after reranking
                         MinRelevanceScore = clientDto.modelSettings?.minRelevanceScore ?? 0.45,
                         CollectionNames = linkedCollectionNames,
                         Synthesize = true         // Enable 4B model synthesis on System B
@@ -476,7 +476,7 @@ namespace SovereignWorkshop.Server.Services
             yield return new ChatStreamItem("AssistantMessageAdded", Message: assistantDto, ClientMessageId: clientMessageId);
 
             // --- ContextWeaver Trigger ---
-            const int weaverTokenThreshold = 30_000;
+            const int weaverTokenThreshold = 90_000;
             try
             {
                 var currentSessionTokenCount =
@@ -594,7 +594,7 @@ namespace SovereignWorkshop.Server.Services
                             {
                                 _logger.LogError(ex, "Failed to persist archived messages for session {SessionId}.", sessionDataDto.Id);
                             }
-                        }, targetTokenBudget: 15_000,
+                        }, targetTokenBudget: 30_000,
                         ct).ConfigureAwait(false);
                 }
             }
