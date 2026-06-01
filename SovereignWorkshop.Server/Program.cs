@@ -157,7 +157,6 @@ builder.Services.AddHttpClient<IWeaverApiClient, WeaverApiClient>(client =>
 // --- Add named LlamaServer HttpClients (Local + Archivist + Embedding) ---
 var llamaServerLocalEndpoint = builder.Configuration["LlamaServer:Local:Endpoint"];
 var llamaServerLibrarianEndpoint = builder.Configuration["LlamaServer:Archivist:LibrarianEndpoint"];
-var llamaServerEmbeddingEndpoint = builder.Configuration["LlamaServer:Archivist:EmbeddingEndpoint"];
 
 if (!string.IsNullOrWhiteSpace(llamaServerLocalEndpoint))
 {

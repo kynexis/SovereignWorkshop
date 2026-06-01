@@ -42,7 +42,7 @@ namespace SovereignWorkshop.Server.Policies
             services.AddSingleton(intakePolicy);
 
             // Register a general IAsyncPolicy<HttpResponseMessage> for legacy usages
-            var generalTimeout = Policy.TimeoutAsync<HttpResponseMessage>(TimeSpan.FromSeconds(30));
+            var generalTimeout = Policy.TimeoutAsync<HttpResponseMessage>(TimeSpan.FromSeconds(120));
             var generalRetry = Policy<HttpResponseMessage>
                 .Handle<HttpRequestException>()
                 .Or<TimeoutRejectedException>()

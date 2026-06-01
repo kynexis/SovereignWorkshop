@@ -23,7 +23,6 @@ builder.Logging.AddDebug();
 // Configuration keys
 var chromaEndpoint = builder.Configuration["Chroma:Endpoint"] ?? "http://localhost:8000";
 var llamaServerLibrarianEndpoint = builder.Configuration["LlamaServer:Archivist:LibrarianEndpoint"] ?? "http://localhost:8081";
-var llamaServerEmbeddingEndpoint = builder.Configuration["LlamaServer:Archivist:EmbeddingEndpoint"] ?? "http://localhost:8082";
 var enableSwaggerInNonDev = builder.Configuration.GetValue<bool?>("Swagger:EnableOnNonDev") ?? false;
 
 // Add services
