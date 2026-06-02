@@ -74,7 +74,7 @@ namespace SovereignWorkshop.Librarian.Services
             _autoAcceptThreshold = _configuration.GetValue<double?>("Codex:AutoAcceptThreshold") ?? 0.3;
             _retryCount = _configuration.GetValue<int?>("Librarian:RetryCount") ?? 3;
             _baseBackoffMs = _configuration.GetValue<int?>("Librarian:BaseBackoffMs") ?? 200;
-            _embeddingBatchSize = _configuration.GetValue<int?>("Librarian:EmbeddingBatchSize") ?? 100;
+            _embeddingBatchSize = _configuration.GetValue<int?>("Librarian:EmbeddingBatchSize") ?? 32;
             _layer1ChunkCheckLimit = _configuration.GetValue<int?>("Librarian:Layer1ChunkCheckLimit") ?? 10;
             _defaultCollectionName = _configuration.GetValue<string?>("Librarian:DefaultCollectionName") ??
                                      "DefaultCollection";

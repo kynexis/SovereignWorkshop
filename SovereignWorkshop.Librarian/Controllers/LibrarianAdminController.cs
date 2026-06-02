@@ -514,16 +514,16 @@ public class LibrarianAdminController : ControllerBase
         }
     }
 
-    /// Embeds all chunks of a specified collection in bulk. This operation processes the collection
-    /// in batches and pages, ensuring efficient handling even for large datasets.
     /// <param name="collectionName">The name of the collection to embed chunks for. This parameter is required and cannot be null or whitespace.</param>
+    /// <param name="wipe">If true, deletes the existing collection in the vector store before re-embedding.</param>
     /// <param name="cancellationToken">A token to monitor for cancellation requests and gracefully terminate the embedding process if needed.</param>
     /// <returns>An `IActionResult` indicating the result of the operation. Returns `Ok` if the embedding starts successfully or completes.
     /// Returns BadRequest if the `collectionName` is invalid, Forbidden if the endpoint is disabled in the configuration,
     /// or InternalServerError if an unexpected error occurs. Returns a custom status code 499 for canceled operations.</returns>
     [HttpPost("admin/embed-collection")]
     public async Task<IActionResult> EmbedCollection([FromQuery] string collectionName,
-        CancellationToken cancellationToken)
+        [FromQuery] bool wipe = false,
+        CancellationToken cancellationToken = default)
     {
         var enabled = _db.GetService<IConfiguration>().GetValue<bool?>("Admin:EnableSeedingEndpoint") ?? false;
         if (!enabled)
@@ -538,9 +538,28 @@ public class LibrarianAdminController : ControllerBase
 
         try
         {
+            if (wipe)
+            {
+                _logger.LogWarning("Wiping collection {CollectionName} before re-embedding.", collectionName);
+                try
+                {
+                    await _chroma.DeleteCollectionAsync(collectionName, cancellationToken).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    // Ignore if collection doesn't exist, but log other errors
+                    _logger.LogInformation("Attempted to wipe {CollectionName}, but it may not exist: {Message}",
+                        collectionName, ex.Message);
+                }
+            }
+
             // Run the bulk embed (this will page through DB and upsert in _embeddingBatchSize)
             await _service.BatchEmbedCollectionAsync(collectionName, cancellationToken).ConfigureAwait(false);
-            return Ok(new { message = "Bulk embed started/done", collection = collectionName });
+            return Ok(new
+            {
+                message = wipe ? "Collection wiped and bulk embed started" : "Bulk embed started/done",
+                collection = collectionName
+            });
         }
         catch (OperationCanceledException)
         {
