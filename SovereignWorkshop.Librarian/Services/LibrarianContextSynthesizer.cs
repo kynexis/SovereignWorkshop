@@ -44,6 +44,10 @@ namespace SovereignWorkshop.Librarian.Services
         Task<SynthesisResponse> SynthesizeAsync(
             List<string> chunks,
             CancellationToken cancellationToken = default);
+
+        Task<string> SynthesizeQueryAsync(
+            string rawQuery,
+            CancellationToken cancellationToken = default);
     }
 
     /// <summary>
@@ -66,6 +70,56 @@ namespace SovereignWorkshop.Librarian.Services
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
             _targetSlotId = configuration.GetValue<int>("Librarian:SynthesisSlotId", 0);
             _maxSynthesisTokens = configuration.GetValue<int>("Librarian:MaxSynthesisTokens", 2048);
+        }
+        
+        /// <summary>
+        /// Synthesizes the raw query into an optimized form for vector search retrieval/reranking.
+        /// </summary>
+        public async Task<string> SynthesizeQueryAsync(
+            string rawQuery,
+            CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(rawQuery))
+            {
+                return string.Empty;
+            }
+
+            try
+            {
+                var systemPrompt = "You are a query optimizer. The user has provided a long, multi-topic message. Extract the core informational intent into a single, concise sentence suitable for vector search retrieval. Ignore conversational filler. Do not add external knowledge.";
+
+                var request = new LLMRequest
+                {
+                    History = new List<LLMMessage>
+                    {
+                        new LLMMessage { Role = "system", Content = systemPrompt },
+                        new LLMMessage { Role = "user", Content = rawQuery }
+                    },
+                    ModelSettings = new ModelSettings
+                    {
+                        Prompt = new PromptSettings
+                        {
+                            SlotId = _targetSlotId,
+                            Temperature = 0.3f, // query extraction benefits from lower, more deterministic temperature
+                            MaxTokens = 256,    // concise output of a single sentence
+                            TopP = 0.85f,
+                            TopK = 20,
+                            FrequencyPenalty = 1f,
+                            Stream = false,
+                            CachePrompt = false,
+                            Thinking = false
+                        }
+                    }
+                };
+
+                var result = await _llmClient.GetResponseAsync(request, cancellationToken).ConfigureAwait(false);
+                return result?.Content?.Trim() ?? string.Empty;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Query synthesis failed; returning raw query as fallback.");
+                return rawQuery;
+            }
         }
 
         /// <summary>

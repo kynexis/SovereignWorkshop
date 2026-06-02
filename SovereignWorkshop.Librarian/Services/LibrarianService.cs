@@ -276,7 +276,6 @@ namespace SovereignWorkshop.Librarian.Services
             CancellationToken cancellationToken = default)
         {
             var response = new RetrieveResponse();
-            var allContexts = new List<string>();
 
             try
             {
@@ -295,91 +294,94 @@ namespace SovereignWorkshop.Librarian.Services
                     _logger.LogDebug("Retrieve called without any collection names; returning empty response.");
                     return response;
                 }
-                
+            
                 response.CollectionName = string.Join(", ", collectionNames);
 
-                // Step 1: Generate query embedding and retrieve raw chunks from ChromaDB
-                _logger.LogDebug("Retrieve: generating embedding for query (length={Len}, isNullOrWhiteSpace={IsBlank}): '{Query}'",
-                    request.Query?.Length ?? 0,
-                    string.IsNullOrWhiteSpace(request.Query),
-                    request.Query?.Substring(0, Math.Min(100, request.Query?.Length ?? 0)));
+                _logger.LogDebug("Retrieve: initiating concurrent query synthesis and raw document retrieval. Query length={Len}",
+                    request.Query?.Length ?? 0);
 
-                var generated = await _embeddingProvider
-                    .GenerateEmbeddingsAsync(new[] { request.Query ?? string.Empty }, EmbeddingType.Query,
-                        cancellationToken).ConfigureAwait(false);
-
-                _logger.LogDebug("Retrieve: embedding provider returned {Count} embeddings", generated?.Count ?? 0);
-                
-                var queryVec = generated?.FirstOrDefault().ToArray() ?? Array.Empty<float>();
-                _logger.LogDebug("Retrieve: queryVec length={Len}", queryVec.Length);
-
-                if (queryVec.Length == 0)
+                // Step 1: Concurrently generate query embedding / retrieve raw chunks from ChromaDB AND synthesize raw query using Librarian 4B model
+                var retrieveTask = Task.Run(async () =>
                 {
-                    _logger.LogWarning("Retrieve: embedding provider returned empty embedding; returning empty response.");
-                    return response;
-                }
+                    var rawQueryText = request.Query ?? string.Empty;
+                    var localContexts = new List<string>();
 
-                foreach (var collectionName in collectionNames)
-                {
-                    if (string.IsNullOrWhiteSpace(collectionName)) continue;
+                    var generated = await _embeddingProvider
+                        .GenerateEmbeddingsAsync(new[] { rawQueryText }, EmbeddingType.Query,
+                            cancellationToken).ConfigureAwait(false);
 
-                    var collection = await _chroma.GetOrCreateCollectionAsync(collectionName, cancellationToken)
-                        .ConfigureAwait(false);
-                    if (collection == null || string.IsNullOrWhiteSpace(collection.Id))
+                    var queryVec = generated?.FirstOrDefault().ToArray() ?? Array.Empty<float>();
+                    if (queryVec.Length == 0)
                     {
-                        _logger.LogWarning("Retrieve: could not resolve Chroma collection for '{CollectionName}'",
-                            collectionName);
-                        continue;
+                        _logger.LogWarning("Retrieve task: embedding provider returned empty embedding.");
+                        return localContexts;
                     }
 
-                    // Retrieve TopK chunks (default 20) for reranking
-                    var queryResult =
-                        await _chroma.QueryEmbeddingsAsync(collection.Id, queryVec, request.TopK, null, cancellationToken);
-
-                    _logger.LogDebug(
-                        "Retrieve: Chroma query result summary for collection {CollectionId}: idsCount={IdsCount}, docsCount={DocsCount}, metadatasCount={MetasCount}",
-                        collection.Id,
-                        queryResult?.Ids?.Count ?? 0,
-                        queryResult?.Documents?.Count ?? 0,
-                        queryResult?.Metadatas?.Count ?? 0);
-
-                    if (queryResult != null)
+                    foreach (var collectionName in collectionNames)
                     {
-                        var docs = queryResult.Documents != null && queryResult.Documents.Count > 0
-                            ? queryResult.Documents[0]
-                            : null;
-                        var metas = queryResult.Metadatas != null && queryResult.Metadatas.Count > 0
-                            ? queryResult.Metadatas[0]
-                            : null;
+                        if (string.IsNullOrWhiteSpace(collectionName)) continue;
 
-                        var count = docs?.Count ?? metas?.Count ?? 0;
-                        for (int i = 0; i < count; i++)
+                        var collection = await _chroma.GetOrCreateCollectionAsync(collectionName, cancellationToken)
+                            .ConfigureAwait(false);
+                        if (collection == null || string.IsNullOrWhiteSpace(collection.Id))
                         {
-                            string outText;
-                            if (docs != null && i < docs.Count && !string.IsNullOrWhiteSpace(docs[i]))
+                            _logger.LogWarning("Retrieve task: could not resolve Chroma collection for '{CollectionName}'",
+                                collectionName);
+                            continue;
+                        }
+
+                        // Retrieve TopK chunks (default 10) for reranking
+                        var queryResult = await _chroma.QueryEmbeddingsAsync(collection.Id, queryVec, request.TopK, null, cancellationToken)
+                            .ConfigureAwait(false);
+
+                        if (queryResult != null)
+                        {
+                            var docs = queryResult.Documents != null && queryResult.Documents.Count > 0
+                                ? queryResult.Documents[0]
+                                : null;
+                            var metas = queryResult.Metadatas != null && queryResult.Metadatas.Count > 0
+                                ? queryResult.Metadatas[0]
+                                : null;
+
+                            var count = docs?.Count ?? metas?.Count ?? 0;
+                            for (int i = 0; i < count; i++)
                             {
-                                outText = docs[i] ?? string.Empty;
-                            }
-                            else if (metas != null && i < metas.Count &&
-                                     metas[i] is IDictionary<string, object> metaDict)
-                            {
-                                if (metaDict.TryGetValue("text", out var txtObj))
+                                string outText;
+                                if (docs != null && i < docs.Count && !string.IsNullOrWhiteSpace(docs[i]))
                                 {
-                                    outText = txtObj.ToString() ?? string.Empty;
+                                    outText = docs[i] ?? string.Empty;
+                                }
+                                else if (metas != null && i < metas.Count &&
+                                         metas[i] is IDictionary<string, object> metaDict)
+                                {
+                                    if (metaDict.TryGetValue("text", out var txtObj))
+                                    {
+                                        outText = txtObj.ToString() ?? string.Empty;
+                                    }
+                                    else
+                                    {
+                                        outText = JsonSerializer.Serialize(metaDict);
+                                    }
                                 }
                                 else
                                 {
-                                    outText = JsonSerializer.Serialize(metaDict);
+                                    outText = (docs != null && i < docs.Count) ? (docs[i] ?? string.Empty) : string.Empty;
                                 }
+                                localContexts.Add(outText);
                             }
-                            else
-                            {
-                                outText = (docs != null && i < docs.Count) ? (docs[i] ?? string.Empty) : string.Empty;
-                            }
-                            allContexts.Add(outText);
                         }
                     }
-                }
+
+                    return localContexts;
+                }, cancellationToken);
+
+                var synthesizeQueryTask = _contextSynthesizer.SynthesizeQueryAsync(request.Query ?? string.Empty, cancellationToken);
+
+                // Await both tasks concurrently
+                await Task.WhenAll(retrieveTask, synthesizeQueryTask).ConfigureAwait(false);
+
+                var allContexts = await retrieveTask.ConfigureAwait(false);
+                var synthesizedQuery = await synthesizeQueryTask.ConfigureAwait(false);
 
                 var dedupedContexts = allContexts
                     .Where(c => !string.IsNullOrWhiteSpace(c))
@@ -388,17 +390,20 @@ namespace SovereignWorkshop.Librarian.Services
                     .ToList();
 
                 _logger.LogInformation(
-                    "Retrieve: retrieved {Count} raw chunks from ChromaDB (TopK={TopK})",
-                    dedupedContexts.Count, request.TopK);
+                    "Retrieve: retrieved {Count} raw chunks from ChromaDB. Synthesized Query: '{SynthesizedQuery}'",
+                    dedupedContexts.Count,
+                    synthesizedQuery);
 
-                // Step 2: Rerank chunks using 2B reranker model
+                // Step 2: Rerank chunks using the synthesized query with the reranker model
                 var rerankedChunks = new List<string>();
                 if (dedupedContexts.Count > 0)
                 {
                     try
                     {
+                        var rerankQuery = !string.IsNullOrWhiteSpace(synthesizedQuery) ? synthesizedQuery : request.Query;
+
                         var rerankResults = await _rerankerService.RerankAsync(
-                            request.Query,
+                            rerankQuery,
                             dedupedContexts,
                             request.TopKReranked,
                             cancellationToken).ConfigureAwait(false);
@@ -410,7 +415,7 @@ namespace SovereignWorkshop.Librarian.Services
                             .ToList();
 
                         _logger.LogInformation(
-                            "Retrieve: reranked {RawCount} chunks -> {RerankedCount} top chunks (TopKReranked={TopKReranked})",
+                            "Retrieve: reranked {RawCount} chunks using query intent -> {RerankedCount} top chunks (TopKReranked={TopKReranked})",
                             dedupedContexts.Count, rerankedChunks.Count, request.TopKReranked);
                     }
                     catch (Exception exRerank)
@@ -422,7 +427,7 @@ namespace SovereignWorkshop.Librarian.Services
                     }
                 }
 
-                // Step 3: Synthesize using Librarian 4B model if requested
+                // Step 3: Synthesize chunks using Librarian 4B model if requested (rerankedChunks passed to context synthesizer)
                 if (request.Synthesize && rerankedChunks.Count > 0)
                 {
                     try
@@ -432,7 +437,7 @@ namespace SovereignWorkshop.Librarian.Services
                             cancellationToken).ConfigureAwait(false);
 
                         response.SynthesizedContext = synthesisResult.SynthesizedContext;
-                        
+                    
                         _logger.LogInformation(
                             "Retrieve: synthesis complete ({Chunks} chunks -> ~{Tokens} tokens in {Ms}ms)",
                             synthesisResult.ChunksProcessed,
