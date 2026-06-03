@@ -341,11 +341,11 @@ namespace SovereignWorkshop.Librarian.Services
                     {
                         Stream = false,
                         MaxTokens = 1024,
-                        Temperature = 0.3f,
-                        TopP = 0.95f,
-                        TopK = 25,
+                        Temperature = 0.4f,
+                        TopP = 0.85f,
+                        TopK = 20,
                         Grammar = _cachedGrammarText,
-                        Thinking = true,
+                        Thinking = false,
                         SlotId = 1,
                         // Ask the model to stop after END_DECISION marker to avoid long trailing filler
                         Stop = new[] { "END_DECISION" },
