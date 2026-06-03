@@ -112,7 +112,9 @@ namespace SovereignWorkshop.Adapters
             }
             else
             {
-                body["reasoning_format"] = "none";
+                // "deepseek" template matches Qwen's thinking tag format and causes llama-server
+                // to split reasoning into a separate `reasoning_content` field in the response.
+                body["reasoning_format"] = "deepseek";
             }
 
             if (!string.IsNullOrWhiteSpace(p?.ReasoningEffort))
@@ -282,31 +284,50 @@ namespace SovereignWorkshop.Adapters
                         if (firstChoice.TryGetProperty("message", out var message) &&
                             message.ValueKind == JsonValueKind.Object)
                         {
-                            string? extracted = null;
+                            string? contentExtracted = null;
+                            string? reasoningExtracted = null;
 
                             if (message.TryGetProperty("content", out var contentElem))
                             {
-                                extracted = ExtractContentFromJsonElement(contentElem);
+                                contentExtracted = ExtractContentFromJsonElement(contentElem);
                             }
 
-                            if (string.IsNullOrWhiteSpace(extracted) &&
-                                message.TryGetProperty("reasoning_content", out var reasoningElem))
+                            if (message.TryGetProperty("reasoning_content", out var reasoningElem))
                             {
-                                extracted = ExtractContentFromJsonElement(reasoningElem);
+                                reasoningExtracted = ExtractContentFromJsonElement(reasoningElem);
                             }
 
-                            if (!string.IsNullOrWhiteSpace(extracted))
+                            // Defense-in-depth: strip any inline thinking tags that may have
+                            // leaked into content when llama-server didn't properly separate fields.
+                            if (!string.IsNullOrWhiteSpace(contentExtracted))
                             {
-                                extracted = StripMarkdownFences(extracted);
+                                var split = SplitThinkingTags(StripMarkdownFences(contentExtracted));
+                                contentExtracted = split.Content;
+                                if (!string.IsNullOrWhiteSpace(split.Reasoning) &&
+                                    string.IsNullOrWhiteSpace(reasoningExtracted))
+                                {
+                                    reasoningExtracted = split.Reasoning;
+                                }
                             }
 
-                            if (!string.IsNullOrWhiteSpace(extracted))
+                            // Fallback: if content is empty, try reasoning_content as last resort.
+                            if (string.IsNullOrWhiteSpace(contentExtracted) &&
+                                !string.IsNullOrWhiteSpace(reasoningExtracted))
+                            {
+                                contentExtracted = StripMarkdownFences(reasoningExtracted);
+                            }
+
+                            if (!string.IsNullOrWhiteSpace(contentExtracted) ||
+                                !string.IsNullOrWhiteSpace(reasoningExtracted))
+                            {
                                 return new LLMResponse
                                 {
-                                    Content = extracted,
+                                    Content = contentExtracted ?? string.Empty,
+                                    ReasoningContent = reasoningExtracted ?? string.Empty,
                                     Metadata = meta.Where(kv => kv.Value != null)
                                         .ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty)
                                 };
+                            }
                         }
 
                         if (firstChoice.TryGetProperty("delta", out var delta) &&
@@ -592,6 +613,58 @@ namespace SovereignWorkshop.Adapters
             }
 
             return trimmed;
+        }
+
+        /// <summary>
+        /// Splits text containing inline thinking tags (Qwen: <think>...</think>) into clean content and reasoning.
+        /// Returns (Content outside tags, Reasoning inside tags).
+        /// </summary>
+        private static (string Content, string Reasoning) SplitThinkingTags(string s)
+        {
+            var openTag = new string(new[] { '<', 't', 'h', 'i', 'n', 'k', '>' });
+            var closeTag = new string(new[] { '<', '/', 't', 'h', 'i', 'n', 'k', '>' });
+
+            var reasoningSb = new System.Text.StringBuilder();
+            var contentSb = new System.Text.StringBuilder();
+            var idx = 0;
+
+            while (idx < s.Length)
+            {
+                var nextOpen = s.IndexOf(openTag, idx, StringComparison.Ordinal);
+                if (nextOpen < 0)
+                {
+                    contentSb.Append(s.Substring(idx));
+                    break;
+                }
+
+                // Append content before the tag
+                if (nextOpen > idx)
+                {
+                    contentSb.Append(s.Substring(idx, nextOpen - idx));
+                }
+
+                var afterOpen = nextOpen + openTag.Length;
+                var nextClose = s.IndexOf(closeTag, afterOpen, StringComparison.Ordinal);
+                if (nextClose < 0)
+                {
+                    // No closing tag -- treat remainder as content
+                    contentSb.Append(s.Substring(nextOpen));
+                    break;
+                }
+
+                // Append reasoning between tags
+                reasoningSb.Append(s.Substring(afterOpen, nextClose - afterOpen));
+
+                idx = nextClose + closeTag.Length;
+            }
+
+            var content = contentSb.ToString().Trim();
+            var reasoning = reasoningSb.ToString().Trim();
+
+            // Collapse excessive whitespace in content
+            content = Regex.Replace(content, @"(\r?\n){3,}", "\n\n").Trim();
+
+            return (content, reasoning);
         }
 
         private static string ExtractContentFromJsonElement(JsonElement contentElem)

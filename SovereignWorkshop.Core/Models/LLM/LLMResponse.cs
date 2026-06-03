@@ -4,6 +4,10 @@ public class LLMResponse
 {
     public string Content { get; set; } = string.Empty;
 
+    // Reasoning/thinking content from models that support chain-of-thought.
+    // Populated when the adapter separates reasoning from final output.
+    public string ReasoningContent { get; set; } = string.Empty;
+
     // Optional metadata returned from adapters (response id, model version, finish reasons, etc.)
     public Dictionary<string, string>? Metadata { get; set; }
 
