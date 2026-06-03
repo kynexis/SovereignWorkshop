@@ -1,0 +1,1 @@
+"Determine the primary character of this artifact. If it documents concrete code, hardware layouts, or architecture adjustments, tag it as Technical, even if the language used is dramatic or narrative-heavy. If it explores the nature of intelligence, human-machine synergy, or abstract paradigms, tag it as Philosophical."

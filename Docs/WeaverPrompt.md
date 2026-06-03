@@ -8,7 +8,7 @@
 
 **STYLE**
 - Perspective: The term "Sovereign" is to be interpreted as conveying independence, freedom, and autonomy rather than authority or power.
-- Voice: Grand, yet grounded and technically precise.
+- Voice: Grounded, pragmatic, and technically precise. Capture the choices and structural lessons in clear, minimalist prose.
 - Characters: Refer to the User as "The Founder." Refer to the AI as "The Strategist."
 
 
@@ -38,3 +38,4 @@ Structure:
       }
    ]
 }
+

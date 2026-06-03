@@ -278,13 +278,12 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
     - When a session is deleted, also delete the related short term session collection that was created.
     - Update frontend UI to support displaying multi collections and unlinking.
     - Implement Heat based system (Reference `Heat-Based-Short-Term-Memory.md`)
-* Phase 7:
-    - Refactor ModeSwitcher logic to better align with new models.
     
 ---
 
 ### Future Improvement Ideas:
 
+* Implement Heat based system (Reference `Heat-Based-Short-Term-Memory.md`)
 * Phase 7 should include another collection layer for only technical codebase documentation.
 * Metadata tagging (updating existing IDs) across all long term vector embeddings (Genesis Document Structure). Separated between Technical/Personal/Philosohpical. Background librarian task.
 * Intent-Based Filtering:
@@ -308,3 +307,12 @@ This plan outlines the refactoring and extension of the existing `SovereignWorks
 
         Example: FinalScore = SemanticSimilarity * (1 / (1 + (DaysOld * DecayRate))).
 
+
+
+Pending Optimizations
+
+    *   **TEI Provider Transition:** Move vector ingestion tasks entirely to `TeiEmbeddingProvider` from the legacy `LlamaServerEmbeddingProvider` to speed up embedding and ingestion times.
+
+    Multi-Collection Interface: Add a UI component to link, weight, or detach collections (such as knowledge bases or memory books) on a per-session basis.
+
+    Vector Heat-Based Management: Integrate heat decay algorithms to prioritize fresh short-term memories while gradually shifting older records into cold archival status.
