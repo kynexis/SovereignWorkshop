@@ -150,16 +150,17 @@ public class SessionSummarizer : ISessionSummarizer
 
         var promptSettings = new PromptSettings
         {
-            Temperature = temperature,
-            TopP = topP,
+            Temperature = 0.65f,
+            TopP = 0.85f,
             MaxTokens = maxTokens,
-            TopK = topK,
+            TopK = 20,
             Stream = false,
             Seed = configuredSeed ?? seed,
             NumPredict = numPredict ?? maxTokens,
-            FrequencyPenalty = 1.2f,
+            FrequencyPenalty = 1f,
             Thinking = true,
-            SlotId = 1, // Session summarizer uses same slot as weaver
+            ReasoningBudgetTokens = 4096,
+            SlotId = 0, // Session summarizer uses same slot as weaver
             CachePrompt = false
         };
         

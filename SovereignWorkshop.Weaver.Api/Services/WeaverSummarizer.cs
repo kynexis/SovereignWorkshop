@@ -222,18 +222,19 @@ public class WeaverSummarizer : ISummarizer
         // Resolve model settings using AdapterMappingHelper (already computed earlier)
         var promptSettings = new PromptSettings
         {
-            Temperature = temperature,
-            TopP = topP,
-            MaxTokens = maxTokens,
-            TopK = topK,
+            Temperature = 0.65f,
+            TopP = 0.85f,
+            MaxTokens = 8000,
+            TopK = 20,
             Stream = false, // We want a single response
             Seed = configuredSeed ??
                    Math.Abs(ComputeDeterministicSeed((conversationId ?? string.Empty) + "|" + historyText)),
             NumPredict = numPredict ?? maxTokens,
-            FrequencyPenalty = 1.3f,
+            FrequencyPenalty = 1f,
             Thinking = true,
-            SlotId = 1, // Weaver uses slot 1 for the summary
-            CachePrompt = false // Weaver doesn't need to cache the prompt
+            ReasoningBudgetTokens = 4096,
+            SlotId = 0, // Weaver uses slot 0 for the summary
+            CachePrompt = false,
         };
         
         // Merge grammar from configuration (lazy-read & cache)
