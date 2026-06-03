@@ -30,6 +30,10 @@ public class AttachmentProcessor : IAttachmentProcessor
         _attachmentOptions = attachmentOptions.Value ?? throw new ArgumentNullException(nameof(attachmentOptions));
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
     }
+    
+    private static readonly Regex Base64ImageRegex = new(
+        @"data:image\/[a-zA-Z0-9.-]+;base64,[a-zA-Z0-9+\/=\s\r\n""']+",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
 
     public async Task<List<ServerMessageContentPart>> ProcessAsync(
         ClientRequestDto req,
@@ -80,10 +84,12 @@ public class AttachmentProcessor : IAttachmentProcessor
 
                             if (File.Exists(localFullPath))
                             {
-                                // Store the raw text as the 'Description' so we can inject it inline for the LLM
                                 var fileText = await File.ReadAllTextAsync(localFullPath, ct).ConfigureAwait(false);
-                                description = fileText;
-                                _logger.LogDebug("Extracted textual attachment content for {FileName}, length: {Len}", filename, fileText.Length);
+            
+                                // Clean base64 image strings to protect your database size and avoid prompt parser issues
+                                description = Base64ImageRegex.Replace(fileText, "[REDACTED BASE64 IMAGE DATA]");
+            
+                                _logger.LogDebug("Extracted textual attachment content for {FileName}, length: {Len}", filename, description.Length);
                             }
                         }
                         catch (Exception exText)
@@ -164,7 +170,18 @@ public class AttachmentProcessor : IAttachmentProcessor
             "application/pdf" => ".pdf",
             "text/plain" => ".txt",
             "text/html" => ".html",
+            "text/markdown" => ".md",
+            "text/x-csharp" => ".cs",
+            "text/x-c" => ".c",
+            "text/x-c++" => ".cpp",
+            "text/x-java" => ".java",
+            "text/x-python" => ".py",
+            "text/x-javascript" => ".js",
+            "text/x-typescript" => ".ts",
             "application/json" => ".json",
+            "application/xml" => ".xml",
+            "application/javascript" => ".javascript",
+            "application/x-sh" => ".sh",
             _ => ".bin"
         };
     }

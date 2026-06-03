@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.RegularExpressions;
 using SovereignWorkshop.Core.Models.Chat;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.LLM;
@@ -7,7 +8,11 @@ namespace SovereignWorkshop.Utils;
 
 public static class LLMRequestBuilder
 {
-    // Modernized multi-modal and chunk-aware overload
+    // Matches base64 data URIs inside prompt strings to prevent llama-server auto-parsing
+    private static readonly Regex Base64ImageRegex = new(
+        @"data:image\/[a-zA-Z0-9.-]+;base64,[a-zA-Z0-9+\/=\s\r\n""']+",
+        RegexOptions.Compiled | RegexOptions.IgnoreCase);
+
     public static LLMRequest BuildFromClientDto(
         ClientRequestDto incomingClient,
         IEnumerable<ServerMessage> sessionMessages,
@@ -29,7 +34,7 @@ public static class LLMRequestBuilder
                 : null
         };
 
-        // 1) System prompt initialization (NO ephemeral context here — preserves KV cache stability)
+        // 1) System prompt initialization
         var unifiedSystemPrompt = new StringBuilder();
 
         if (!string.IsNullOrWhiteSpace(toolsXml))
@@ -38,7 +43,6 @@ public static class LLMRequestBuilder
         if (!string.IsNullOrWhiteSpace(incomingClient.systemInstructions))
             unifiedSystemPrompt.AppendLine(incomingClient.systemInstructions);
 
-        // Insert exactly one system message at the absolute start of history
         if (unifiedSystemPrompt.Length > 0)
         {
             llm.History.Add(new LLMMessage
@@ -49,9 +53,7 @@ public static class LLMRequestBuilder
         }
 
         // 2) Map remaining chat messages
-        // Track the last user message index so we can append ephemeral context to it
         int? lastUserMessageIndex = null;
-        int messageIndex = 0;
 
         foreach (var msg in sessionMessages.Where(m =>
                  {
@@ -68,27 +70,28 @@ public static class LLMRequestBuilder
             {
                 var textPart = string.IsNullOrWhiteSpace(c.Text) ? null : c.Text.Trim();
 
-                // If the part references a pre-loaded image, convert to native OpenAI multimodal payload
                 if (!string.IsNullOrWhiteSpace(c.AttachmentId) &&
                     imageBase64Map != null &&
                     imageBase64Map.TryGetValue(c.AttachmentId, out var imageData))
                 {
-                    hasImages = true;
-                    contentPartsList.Add(new
+                    if (imageData.MediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
                     {
-                        type = "image_url",
-                        image_url = new
+                        hasImages = true;
+                        contentPartsList.Add(new
                         {
-                            url = $"data:{imageData.MediaType};base64,{imageData.Base64}"
-                        }
-                    });
+                            type = "image_url",
+                            image_url = new
+                            {
+                                url = $"data:{imageData.MediaType};base64,{imageData.Base64}"
+                            }
+                        });
 
-                    if (!string.IsNullOrWhiteSpace(textPart))
-                    {
-                        contentPartsList.Add(new { type = "text", text = textPart });
+                        if (!string.IsNullOrWhiteSpace(textPart))
+                        {
+                            contentPartsList.Add(new { type = "text", text = textPart });
+                        }
                     }
                 }
-                // If it is any other attachment (such as text/code documents), expose the extracted contents inline
                 else if (!string.IsNullOrWhiteSpace(c.AttachmentId))
                 {
                     var name = !string.IsNullOrWhiteSpace(textPart) ? textPart : "Document";
@@ -101,7 +104,6 @@ public static class LLMRequestBuilder
 
                     contentPartsList.Add(new { type = "text", text = extLabel });
                 }
-                // Regular inline text block
                 else
                 {
                     if (!string.IsNullOrWhiteSpace(textPart))
@@ -110,7 +112,6 @@ public static class LLMRequestBuilder
                     }
                     else if (!string.IsNullOrWhiteSpace(c.DataUri))
                     {
-                        // Fallback for remaining base64 markup
                         contentPartsList.Add(new { type = "text", text = $"[InlineAttachment: {c.MediaType ?? "unknown"}]" });
                     }
                 }
@@ -126,29 +127,31 @@ public static class LLMRequestBuilder
             else
             {
                 // Fallback to text string for backwards compatibility with non-multimodal pipelines
-                finalContent = string.Join("\n\n", contentPartsList
+                var rawJoinedText = string.Join("\n\n", contentPartsList
                     .Select(p => p.GetType().GetProperty("text")?.GetValue(p) as string)
                     .Where(s => !string.IsNullOrEmpty(s)));
+
+                // DYNAMIC HEALING: Redact any un-redacted base64 strings loaded from legacy DB history
+                finalContent = Base64ImageRegex.Replace(rawJoinedText, "[REDACTED BASE64 IMAGE DATA]");
             }
 
             var mappedRole = MessageMapper.ToLlmRole(msg.SemanticRole);
-            if (string.Equals(mappedRole, "user", StringComparison.OrdinalIgnoreCase))
-            {
-                lastUserMessageIndex = messageIndex;
-            }
-
+            
+            // Add the message to history first
             llm.History.Add(new LLMMessage
             {
                 Role = mappedRole,
                 Content = finalContent
             });
 
-            messageIndex++;
+            // Set index targeting the actual position in history
+            if (string.Equals(mappedRole, "user", StringComparison.OrdinalIgnoreCase))
+            {
+                lastUserMessageIndex = llm.History.Count - 1;
+            }
         }
 
-        // 3) Append ephemeral context to the last user message (KV cache friendly)
-        // The context is turn-ephemeral and NOT persisted to the DB, so it only lives in this request.
-        // Appending to the user message keeps the system prompt stable across turns.
+        // 3) Append ephemeral context to the last user message
         if (injectedContextChunks != null && injectedContextChunks.Any() && lastUserMessageIndex.HasValue)
         {
             var effectiveChunks = injectedContextChunks
@@ -167,7 +170,6 @@ public static class LLMRequestBuilder
                 }
                 else if (targetMessage.Content is IList<object> contentParts)
                 {
-                    // For multimodal messages, append context as an additional text part
                     contentParts.Add(new { type = "text", text = contextBlock });
                 }
             }
@@ -179,6 +181,10 @@ public static class LLMRequestBuilder
     private static string BuildContextBlock(List<string> chunks)
     {
         var contextContent = string.Join("\n\n---\n\n", chunks);
+        
+        // Redact base64 image patterns from prompt context to insulate llama-server
+        contextContent = Base64ImageRegex.Replace(contextContent, "[REDACTED BASE64 IMAGE DATA]");
+        
         return $"<context>\n{contextContent}\n</context>";
     }
 

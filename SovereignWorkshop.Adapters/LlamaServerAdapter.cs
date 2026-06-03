@@ -21,8 +21,12 @@ namespace SovereignWorkshop.Adapters
         private readonly IHttpClientFactory _httpFactory;
         private readonly ILogger<LlamaServerAdapter> _logger;
         private readonly IConfiguration _config;
+
         private readonly string _clientName;
-        private static readonly Regex ImageMarkerRegex = new(@"\[image:(?<base64>[^\]]+)\]", RegexOptions.Compiled);
+
+        // Restrict the capture group to valid Base64 characters, padding (=), and whitespace/newlines
+        private static readonly Regex ImageMarkerRegex =
+            new(@"\[image:(?<base64>[a-zA-Z0-9+\/=\s\r\n]+)\]", RegexOptions.Compiled);
 
         public LlamaServerAdapter(IHttpClientFactory? httpFactory, ILogger<LlamaServerAdapter>? logger,
             IConfiguration? config, string clientName = "LlamaServer.Local")
@@ -43,31 +47,48 @@ namespace SovereignWorkshop.Adapters
         {
             if (request == null) throw new ArgumentNullException(nameof(request));
 
-            // Safely evaluate Content object for system prompt construction
-            var systemObj = request.History
-                .FirstOrDefault(m => string.Equals(m.Role, "system", StringComparison.OrdinalIgnoreCase))?.Content;
-            var system = systemObj is string sysStr ? sysStr : (systemObj?.ToString() ?? string.Empty);
-
-            var others = request.History
-                .Where(m => !string.Equals(m.Role, "system", StringComparison.OrdinalIgnoreCase))
-                .Select(m =>
-                {
-                    var contentStr = m.Content is string s ? s : (m.Content?.ToString() ?? string.Empty);
-                    return $"{(m.Role ?? "user").ToUpperInvariant()}: {contentStr}";
-                });
-            var prompt = (system + "\n\n" + string.Join("\n\n", others)).Trim();
-
             var p = request.ModelSettings?.Prompt;
 
             // Build request body with snake_case fields expected by llama-server
             var body = new Dictionary<string, object?>();
 
-            // Assemble message payload using normalized roles and multi-modal handlers
-            body["messages"] = request.History.Select(m => new Dictionary<string, object?>
+            // 1. Map messages to a separate outgoing list (avoiding mutating request.History)
+            var messages = request.History.Select(m =>
             {
-                { "role", NormalizeRole(m.Role) },
-                { "content", ProcessMessageContentWithImages(m.Content) }
+                var role = NormalizeRole(m.Role);
+                return new Dictionary<string, object?>
+                {
+                    { "role", role },
+                    {
+                        "content", string.Equals(role, "user", StringComparison.OrdinalIgnoreCase)
+                            ? ProcessMessageContentWithImages(m.Content)
+                            : m.Content
+                    }
+                };
             }).ToList();
+
+            // 2. Inject think token safely only on the outgoing mapped DTO payload
+            if (p?.Metadata != null && p.Metadata.TryGetValue("requires_think_token", out var reqFlag) &&
+                reqFlag == "true" && p.Thinking.HasValue)
+            {
+                var token = p.Thinking.Value ? "/think" : "/no_think";
+                if (messages.Count > 0 && string.Equals(messages[0]["role"]?.ToString(), "system",
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    var currentContent = messages[0]["content"]?.ToString() ?? string.Empty;
+                    messages[0]["content"] = token + "\n" + currentContent;
+                }
+                else
+                {
+                    messages.Insert(0, new Dictionary<string, object?>
+                    {
+                        { "role", "system" },
+                        { "content", token }
+                    });
+                }
+            }
+
+            body["messages"] = messages;
 
             // Model selection
             body["model"] = p?.Metadata != null && p.Metadata.TryGetValue("model", out var md)
@@ -94,8 +115,6 @@ namespace SovereignWorkshop.Adapters
                 body["reasoning_format"] = "none";
             }
 
-            // Keep the standard reasoning_effort on the top-level body only if you are routing
-            // to external OpenAI endpoints or specialized models that support it natively.
             if (!string.IsNullOrWhiteSpace(p?.ReasoningEffort))
             {
                 body["reasoning_effort"] = p!.ReasoningEffort;
@@ -103,24 +122,6 @@ namespace SovereignWorkshop.Adapters
             else if (p?.Thinking != null)
             {
                 body["reasoning_effort"] = p!.Thinking.Value ? "high" : "low";
-            }
-
-            // Optional fallback: manual prompt injection for models that do not use Jinja templates
-            if (p?.Metadata != null && p.Metadata.TryGetValue("requires_think_token", out var reqFlag) &&
-                reqFlag == "true" && p.Thinking.HasValue)
-            {
-                var token = p.Thinking.Value ? "/think" : "/no_think";
-                if (request.History != null && request.History.Count > 0 && string.Equals(request.History[0].Role,
-                        "system", StringComparison.OrdinalIgnoreCase))
-                {
-                    request.History[0].Content =
-                        token + "\n" + (request.History[0].Content?.ToString() ?? string.Empty);
-                }
-                else
-                {
-                    var tokenMsg = new LLMMessage { Role = "system", Content = token };
-                    request.History.Insert(0, tokenMsg);
-                }
             }
 
             // Standard generation parameters
@@ -239,7 +240,6 @@ namespace SovereignWorkshop.Adapters
                 {
                     using var doc = JsonDocument.Parse(cleaned);
 
-                    // Attempt to capture finish_reason + usage metadata for diagnostics
                     var meta = new Dictionary<string, string?>();
                     JsonElement choicesElem = default;
                     try
@@ -276,7 +276,6 @@ namespace SovereignWorkshop.Adapters
                         // non-fatal
                     }
 
-                    // Standard chat-completions extraction: choices[0].message.content, message.reasoning_content, delta.content, or text
                     if (choicesElem.ValueKind == JsonValueKind.Array && choicesElem.GetArrayLength() > 0)
                     {
                         var firstChoice = choicesElem[0];
@@ -296,7 +295,6 @@ namespace SovereignWorkshop.Adapters
                                 extracted = ExtractContentFromJsonElement(reasoningElem);
                             }
 
-                            // Strip markdown fences from the extracted content (not the raw JSON)
                             if (!string.IsNullOrWhiteSpace(extracted))
                             {
                                 extracted = StripMarkdownFences(extracted);
@@ -372,17 +370,25 @@ namespace SovereignWorkshop.Adapters
 
             var requestBody = new Dictionary<string, object?>();
 
-            requestBody["messages"] = request.History.Select(m => new Dictionary<string, object?>
+            requestBody["messages"] = request.History.Select(m =>
             {
-                { "role", NormalizeRole(m.Role) },
-                { "content", ProcessMessageContentWithImages(m.Content) }
+                var role = NormalizeRole(m.Role);
+                return new Dictionary<string, object?>
+                {
+                    { "role", role },
+                    {
+                        "content", string.Equals(role, "user", StringComparison.OrdinalIgnoreCase)
+                            ? ProcessMessageContentWithImages(m.Content)
+                            : m.Content
+                    }
+                };
             }).ToList();
 
-            requestBody["temperature"] = p?.Temperature ?? 0.2;
+            requestBody["temperature"] = p?.Temperature ?? 0.6;
             requestBody["top_p"] = p?.TopP ?? 0.95;
-            requestBody["top_k"] = p?.TopK ?? 40;
-            requestBody["presence_penalty"] = p?.PresencePenalty ?? 0.0;
-            requestBody["frequency_penalty"] = p?.FrequencyPenalty ?? 0.0;
+            requestBody["top_k"] = p?.TopK ?? 20;
+            requestBody["presence_penalty"] = p?.PresencePenalty ?? 1f;
+            requestBody["frequency_penalty"] = p?.FrequencyPenalty ?? 1f;
             requestBody["max_tokens"] = p?.MaxTokens ?? -1;
             requestBody["stream"] = true;
             requestBody["stop"] = p?.Stop ?? Array.Empty<string>();
@@ -460,7 +466,7 @@ namespace SovereignWorkshop.Adapters
                 }
             }
         }
-        
+
         // HELPER METHODS          
 
         private static string NormalizeRole(string? rawRole)
@@ -490,6 +496,7 @@ namespace SovereignWorkshop.Adapters
 
                 templateKwargs["preserve_thinking"] = p.Thinking.Value && preserveThinking;
             }
+
             return templateKwargs;
         }
 
@@ -508,11 +515,13 @@ namespace SovereignWorkshop.Adapters
             }
             else if (p?.Metadata != null)
             {
-                if (p.Metadata.TryGetValue("reasoning_budget_tokens", out var budgetStr) && int.TryParse(budgetStr, out var budget))
+                if (p.Metadata.TryGetValue("reasoning_budget_tokens", out var budgetStr) &&
+                    int.TryParse(budgetStr, out var budget))
                 {
                     body["reasoning_budget_tokens"] = budget;
                 }
-                else if (p.Metadata.TryGetValue("thinking_budget_tokens", out var thinkBudgetStr) && int.TryParse(thinkBudgetStr, out var thinkBudget))
+                else if (p.Metadata.TryGetValue("thinking_budget_tokens", out var thinkBudgetStr) &&
+                         int.TryParse(thinkBudgetStr, out var thinkBudget))
                 {
                     body["thinking_budget_tokens"] = thinkBudget;
                 }
@@ -528,14 +537,23 @@ namespace SovereignWorkshop.Adapters
                 var imageMatch = ImageMarkerRegex.Match(contentStr);
                 if (imageMatch.Success)
                 {
-                    var base64Image = imageMatch.Groups["base64"].Value;
-                    var textContent = ImageMarkerRegex.Replace(contentStr, "").Trim();
+                    var base64Image = imageMatch.Groups["base64"].Value.Trim();
 
-                    return new List<object>
+                    // Defense: Real base64 images are always much larger than 150 characters.
+                    // This prevents code blocks, regex definitions, and textual examples from being treated as images.
+                    if (base64Image.Length > 150)
                     {
-                        new { type = "text", text = textContent },
-                        new { type = "image_url", image_url = new { url = $"data:image/jpeg;base64,{base64Image}" } }
-                    };
+                        var textContent = ImageMarkerRegex.Replace(contentStr, "").Trim();
+
+                        return new List<object>
+                        {
+                            new { type = "text", text = textContent },
+                            new
+                            {
+                                type = "image_url", image_url = new { url = $"data:image/jpeg;base64,{base64Image}" }
+                            }
+                        };
+                    }
                 }
 
                 return contentStr;

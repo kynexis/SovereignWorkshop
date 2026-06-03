@@ -307,9 +307,37 @@ namespace SovereignWorkshop.Server.Services
                         var physicalPath = Path.Combine(basePath, attachment.RelativePath);
                         if (File.Exists(physicalPath))
                         {
-                            var bytes = await File.ReadAllBytesAsync(physicalPath, ct).ConfigureAwait(false);
-                            var base64 = Convert.ToBase64String(bytes);
-                            imageBase64Map[attachment.Id] = (mediaType, base64);
+                            try
+                            {
+                                var bytes = await File.ReadAllBytesAsync(physicalPath, ct).ConfigureAwait(false);
+                                
+                                // Validate that the bytes look like a valid image file.
+                                // This prevents corrupted or mislabeled files (e.g. a .cs file saved with image/ ContentType)
+                                // from being sent to llama-server, which would cause mtmd decode failures.
+                                if (bytes.Length < 12)
+                                {
+                                    _logger.LogWarning("Image attachment {AttachmentId} is too small ({Length} bytes) to be valid. Skipping.", attachment.Id, bytes.Length);
+                                    continue;
+                                }
+                                
+                                // Check magic bytes for common image formats
+                                bool isValidImage = (bytes[0] == 0xFF && bytes[1] == 0xD8) || // JPEG
+                                                    (bytes[0] == 0x89 && bytes[1] == 0x50) || // PNG
+                                                    (bytes[0] == 0x47 && bytes[1] == 0x49) || // GIF
+                                                    (bytes[0] == 0x52 && bytes[1] == 0x57) || // WebP (RIFF header)
+                                                    (bytes[0] == 0x42 && bytes[1] == 0x4D);    // BMP
+                                if (!isValidImage)
+                                {
+                                    _logger.LogWarning("Image attachment {AttachmentId} has invalid magic bytes for {MediaType}. Skipping. This may indicate a mislabeled file or corrupted data.", attachment.Id, mediaType);
+                                    continue;
+                                }
+                                var base64 = Convert.ToBase64String(bytes);
+                                imageBase64Map[attachment.Id] = (mediaType, base64);
+                            }
+                            catch (Exception exRead)
+                            {
+                                _logger.LogWarning(exRead, "Failed to read or validate image attachment {AttachmentId}. Skipping.", attachment.Id);
+                            }
                         }
                     }
                 }

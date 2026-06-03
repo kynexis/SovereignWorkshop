@@ -57,7 +57,11 @@
     </ItemGroup>
 
     <ItemGroup>
-      <Folder Include="Attachments\" />
+        <Compile Remove="Attachments\**\*" />
+
+        <Content Remove="Attachments\**\*" />
+
+        <None Remove="Attachments\**\*" />
     </ItemGroup>
 
 </Project>
