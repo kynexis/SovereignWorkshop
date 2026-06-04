@@ -1,4 +1,4 @@
-root ::= ws start-block decision-root end-block
+root ::= ( think )? ws start-block decision-root end-block
 
 decision-root ::= "{" ws "\"" "decision_output" "\"" ":" ws output-obj "}" ws
 
@@ -13,5 +13,9 @@ decision-enum ::= "\"" ("Accept" | "Reject" | "Merge" | "NeedsHumanReview") "\""
 # Standard Definitions
 string ::= "\"" ([^"\\\x7F\x00-\x1F] | "\\" (["\\bfnrt] | "u" [0-9a-fA-F]{4}))* "\"" ws
 
-# Whitespace
+# Whitespace (maintains your tight constraint style)
 ws ::= | " " | "\n" [ \t]{0,20}
+
+# Support freeform reasoning inside <think>...</think> tags.
+# Includes trailing whitespace absorption so ws parses correctly afterwards.
+think ::= "<think>" ( [^<] | "<" [^/] | "</" [^t] | "</t" [^h] | "</th" [^i] | "</thi" [^n] | "</thin" [^k] | "</think" [^>] )* "</think>" [ \t\n\r]*

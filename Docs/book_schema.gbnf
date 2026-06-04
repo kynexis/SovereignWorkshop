@@ -1,6 +1,11 @@
-# Simplified and Robust Grammar for Genesis Memory Structure
+# Simplified and Robust Grammar for Genesis Memory Structure with Optional Thinking Support
 
-root ::= book
+root ::= ( think ws )? book
+
+# Support freeform reasoning inside <think>...</think> tags.
+# This rule is designed to allow standard text, newlines, and brackets (such as C# generics like `List<string>`)
+# while accurately matching the closing tag.
+think ::= "<think>" ( [^<] | "<" [^/] | "</" [^t] | "</t" [^h] | "</th" [^i] | "</thi" [^n] | "</thin" [^k] | "</think" [^>] )* "</think>"
 
 book ::= "{" ws "\"bookTitle\"" ws ":" ws string "," ws "\"bookPreamble\"" ws ":" ws string "," ws "\"parts\"" ws ":" ws parts-array ws "}"
 
