@@ -647,8 +647,8 @@ namespace SovereignWorkshop.Adapters
                 var nextClose = s.IndexOf(closeTag, afterOpen, StringComparison.Ordinal);
                 if (nextClose < 0)
                 {
-                    // No closing tag -- treat remainder as content
-                    contentSb.Append(s.Substring(nextOpen));
+                    // FIX: Treat remainder after the open tag as content to strip the <think> tag
+                    contentSb.Append(s.Substring(afterOpen));
                     break;
                 }
 
