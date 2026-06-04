@@ -40,7 +40,8 @@ export const CodexManagerModal: React.FC<CodexManagerModalProps> = ({ show, onCl
         if (!currentSessionId) return;
         try {
             const links = await api.getLinkedCollections(currentSessionId);
-            setLinkedCollections(links);
+            // Filter out implicit session_* collections — they're auto-managed short-term memory.
+            setLinkedCollections(links.filter(l => !l.collectionName.startsWith('session_')));
         } catch (error) {
             console.error("Failed to fetch linked collections:", error);
         }
@@ -144,7 +145,7 @@ export const CodexManagerModal: React.FC<CodexManagerModalProps> = ({ show, onCl
                     <h4>Available Collections</h4>
                     {isLoading ? <p>Loading...</p> : (
                         <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
-                            {collections.map(c => {
+                            {collections.filter(c => !c.name.startsWith('session_')).map(c => {
                                 const linked = isLinked(c.id);
                                 const linkInfo = getLinkInfo(c.id);
                                 return (
