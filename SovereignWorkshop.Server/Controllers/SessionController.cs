@@ -46,6 +46,25 @@ public class SessionsController : ControllerBase
         };
 
         var created = await _repo.CreateAsync(dto);
+
+        // Auto-link the implicit short-term memory collection (session_{id}) to this session.
+        try
+        {
+            var implicitLink = new Data.Entities.SessionCollectionLink
+            {
+                SessionId = created.Id,
+                CollectionId = created.Id,
+                CollectionName = $"session_{created.Id}",
+                IsWarm = true
+            };
+            _db.SessionCollectionLinks.Add(implicitLink);
+            await _db.SaveChangesAsync();
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to create implicit session collection link for session {SessionId}.", created.Id);
+        }
+
         return CreatedAtAction(nameof(Get), new { id = created.Id }, SessionResponse.FromSessionEntityDto(created));
     }
     

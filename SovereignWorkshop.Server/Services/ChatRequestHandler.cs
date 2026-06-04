@@ -138,6 +138,24 @@ namespace SovereignWorkshop.Server.Services
                     .ConfigureAwait(false);
                 sessionDto = await _sessionRepo.CreateAsync(newInternal).ConfigureAwait(false);
                 _logger.LogInformation("Created new session {SessionId} for incoming chat request.", sessionDto.Id);
+
+                // Auto-link the implicit short-term memory collection (session_{id}) to this session.
+                try
+                {
+                    var implicitLink = new Data.Entities.SessionCollectionLink
+                    {
+                        SessionId = sessionDto.Id,
+                        CollectionId = sessionDto.Id,
+                        CollectionName = $"session_{sessionDto.Id}",
+                        IsWarm = true
+                    };
+                    _db.SessionCollectionLinks.Add(implicitLink);
+                    await _db.SaveChangesAsync(ct).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to create implicit session collection link for session {SessionId}.", sessionDto.Id);
+                }
             }
 
             var sessionDataDto = sessionDto.SessionData;
