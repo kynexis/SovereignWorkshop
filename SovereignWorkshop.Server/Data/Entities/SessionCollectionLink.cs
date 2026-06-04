@@ -6,8 +6,7 @@ public class SessionCollectionLink
     public SessionEntity Session { get; set; }
 
     public Guid CollectionId { get; set; }
-    // Note: This is a logical link. The actual collection is in the Librarian service.
-    // We store a Guid that corresponds to the Librarian's collection ID.
-
+    // ChromaDB collection name — used for queries and cleanup.
+    public string CollectionName { get; set; } = string.Empty;
     public bool IsWarm { get; set; }
 }

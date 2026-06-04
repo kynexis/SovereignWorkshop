@@ -113,6 +113,9 @@ public class EfSessionRepository : ISessionRepository
             a.Id, a.FileName, a.ContentType ?? "application/octet-stream", a.RelativePath, a.Size, a.SessionId
         )).ToList();
 
+        // Map collection links
+        var links = e.CollectionLinks.Select(l => new SessionCollectionLinkDto(l.CollectionId, l.CollectionName, l.IsWarm)).ToList();
+
         var sessionData = new SessionInternalDto
         {
             Id = e.Id,
@@ -121,7 +124,11 @@ public class EfSessionRepository : ISessionRepository
             Temperature = e.Temperature,
             TopP = e.TopP,
             Attachments = attachments,
-            SystemInstructions = e.SystemInstructions
+            SystemInstructions = e.SystemInstructions,
+            CollectionLinks = links,
+            // Legacy: populate from first link for backward compatibility
+            CollectionId = links.Count > 0 ? links[0].CollectionId : null,
+            CachedCollectionName = links.Count > 0 ? links[0].CollectionName : null
         };
         return new SessionEntityDto(e.Id, e.Name, e.CreatedUtc, e.UpdatedUtc, sessionData);
     }

@@ -15,7 +15,7 @@ namespace SovereignWorkshop.Server.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "9.0.10");
+            modelBuilder.HasAnnotation("ProductVersion", "8.0.14");
 
             modelBuilder.Entity("SovereignWorkshop.Server.Data.Entities.AttachmentEntity", b =>
                 {
@@ -143,6 +143,11 @@ namespace SovereignWorkshop.Server.Migrations
                     b.Property<Guid>("CollectionId")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("CollectionName")
+                        .IsRequired()
+                        .HasMaxLength(200)
+                        .HasColumnType("TEXT");
+
                     b.Property<bool>("IsWarm")
                         .HasColumnType("INTEGER");
 
@@ -155,12 +160,6 @@ namespace SovereignWorkshop.Server.Migrations
                 {
                     b.Property<Guid>("Id")
                         .ValueGeneratedOnAdd()
-                        .HasColumnType("TEXT");
-
-                    b.Property<string>("CachedCollectionName")
-                        .HasColumnType("TEXT");
-
-                    b.Property<Guid?>("CollectionId")
                         .HasColumnType("TEXT");
 
                     b.Property<DateTime>("CreatedUtc")

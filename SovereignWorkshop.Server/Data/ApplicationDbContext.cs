@@ -27,9 +27,11 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
         modelBuilder.Entity<SessionCollectionLink>(b =>
         {
             b.HasKey(l => new { l.SessionId, l.CollectionId });
+            b.Property(l => l.CollectionName).IsRequired().HasMaxLength(200);
             b.HasOne(l => l.Session)
                 .WithMany(s => s.CollectionLinks)
-                .HasForeignKey(l => l.SessionId);
+                .HasForeignKey(l => l.SessionId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         // Configure MessageEntity
@@ -80,10 +82,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
                 .OnDelete(DeleteBehavior.Cascade); // Add cascade delete
             b.HasMany<MessageEntity>().WithOne().HasForeignKey(m => m.SessionId)
                 .OnDelete(DeleteBehavior.Cascade); // Add relationship and cascade delete for Messages
-            // Session -> Collection link is now a logical cross-service reference (Collection lives in Librarian service/db).
-            // Keep a nullable CollectionId and optional CachedCollectionName on the SessionEntity for UI convenience.
-            b.Property<Guid?>("CollectionId").IsRequired(false);
-            b.Property<string?>("CachedCollectionName").HasColumnType("TEXT").IsRequired(false);
+            // Collection links are managed via SessionCollectionLink (multi-collection support).
         });
 
         // --- Attachment configuration ---
