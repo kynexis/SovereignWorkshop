@@ -20,7 +20,7 @@ namespace SovereignWorkshop.Tests.Server.Controllers
     public class LibrarianBridgeControllerTests
     {
         [Fact]
-        public async Task LinkSessionToCollection_StoresCollectionIdAndCachedName_OnSession()
+        public async Task LinkSessionToCollection_CreatesSessionCollectionLink()
         {
             // Arrange: in-memory sqlite
             await using var connection = new SqliteConnection("DataSource=:memory:");
@@ -30,7 +30,6 @@ namespace SovereignWorkshop.Tests.Server.Controllers
             {
                 await using var db = DbTestUtils.CreateApplicationDbContext(connection);
 
-                // Create a session row to update
                 var session = new SessionEntity
                 {
                     Id = Guid.NewGuid(),
@@ -40,7 +39,6 @@ namespace SovereignWorkshop.Tests.Server.Controllers
                 db.Sessions.Add(session);
                 await db.SaveChangesAsync();
 
-                // Fake ILibrarianClient that returns one collection matching our DTO
                 var collectionId = Guid.NewGuid();
                 var collectionName = "my-collection";
                 var librarianMock = new Mock<ILibrarianClient>(MockBehavior.Strict);
@@ -51,14 +49,12 @@ namespace SovereignWorkshop.Tests.Server.Controllers
                         new CollectionInfoDto { Id = collectionId, Name = collectionName }
                     });
 
-                // Minimal required dependencies for controller
                 var httpFactoryMock = new Mock<System.Net.Http.IHttpClientFactory>();
                 var cfgMock = new Mock<Microsoft.Extensions.Configuration.IConfiguration>();
                 var logger = NullLogger<LibrarianBridgeController>.Instance;
 
                 var controller = new LibrarianBridgeController(logger, librarianMock.Object, httpFactoryMock.Object, cfgMock.Object, db);
 
-                // Build request DTO matching controller's LinkCollectionByIdDto
                 var dto = new LibrarianBridgeController.LinkCollectionByIdDto
                 {
                     CollectionId = collectionId,
@@ -71,11 +67,12 @@ namespace SovereignWorkshop.Tests.Server.Controllers
                 // Assert result is 200/Ok
                 Assert.IsType<OkObjectResult>(result);
 
-                // Reload from DB and assert persisted values
-                var persisted = await db.Sessions.FindAsync(new object[] { session.Id }, CancellationToken.None);
-                Assert.NotNull(persisted);
-                Assert.Equal(collectionId, persisted.CollectionId);
-                Assert.Equal(dto.CachedCollectionName, persisted.CachedCollectionName);
+                // Verify a SessionCollectionLink row was created with the correct values
+                var link = await db.SessionCollectionLinks
+                    .FirstOrDefaultAsync(l => l.SessionId == session.Id && l.CollectionId == collectionId);
+                Assert.NotNull(link);
+                Assert.Equal("cached-name-from-client", link.CollectionName);
+                Assert.True(link.IsWarm);
             }
             finally
             {
@@ -127,11 +124,9 @@ namespace SovereignWorkshop.Tests.Server.Controllers
                 // Assert BadRequest result due to collection validation failure
                 Assert.IsType<BadRequestObjectResult>(result);
 
-                // Ensure session unchanged
-                var persisted = await db.Sessions.FindAsync(new object[] { session.Id }, CancellationToken.None);
-                Assert.NotNull(persisted);
-                Assert.Null(persisted.CollectionId);
-                Assert.Null(persisted.CachedCollectionName);
+                // Ensure no link was created
+                var linkCount = await db.SessionCollectionLinks.CountAsync(l => l.SessionId == session.Id);
+                Assert.Equal(0, linkCount);
             }
             finally
             {
@@ -150,7 +145,6 @@ namespace SovereignWorkshop.Tests.Server.Controllers
             {
                 await using var db = DbTestUtils.CreateApplicationDbContext(connection);
 
-                // Create session row
                 var session = new SessionEntity
                 {
                     Id = Guid.NewGuid(),
@@ -160,7 +154,6 @@ namespace SovereignWorkshop.Tests.Server.Controllers
                 db.Sessions.Add(session);
                 await db.SaveChangesAsync();
 
-                // Librarian returns a collection with a display name
                 var collectionId = Guid.NewGuid();
                 var librarianCollectionName = "librarian-provided-name";
                 var librarianMock = new Mock<ILibrarianClient>(MockBehavior.Strict);
@@ -187,13 +180,13 @@ namespace SovereignWorkshop.Tests.Server.Controllers
                 // Act
                 var result = await controller.LinkSessionToCollection(session.Id, dto, CancellationToken.None);
 
-                // Assert OK and that the session row cached name equals the librarian's collection name
+                // Assert OK and that the link's CollectionName equals the librarian's collection name
                 Assert.IsType<OkObjectResult>(result);
 
-                var persisted = await db.Sessions.FindAsync(new object[] { session.Id }, CancellationToken.None);
-                Assert.NotNull(persisted);
-                Assert.Equal(collectionId, persisted.CollectionId);
-                Assert.Equal(librarianCollectionName, persisted.CachedCollectionName);
+                var link = await db.SessionCollectionLinks
+                    .FirstOrDefaultAsync(l => l.SessionId == session.Id && l.CollectionId == collectionId);
+                Assert.NotNull(link);
+                Assert.Equal(librarianCollectionName, link.CollectionName);
             }
             finally
             {
