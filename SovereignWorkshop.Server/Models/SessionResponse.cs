@@ -22,10 +22,6 @@ public sealed record SessionResponse
     // Linked collections (multi-collection support)
     public List<SessionCollectionLinkDto> CollectionLinks { get; init; } = new();
 
-    // Legacy fields — kept for backward compatibility, derived from first link.
-    public Guid? CollectionId { get; init; }
-    public string? CachedCollectionName { get; init; }
-
     // Factory method to create from SessionEntityDto
     public static SessionResponse FromSessionEntityDto(SessionEntityDto entityDto)
     {
@@ -44,11 +40,6 @@ public sealed record SessionResponse
             SystemInstructions = entityDto.SessionData.SystemInstructions,
             Attachments = entityDto.SessionData.Attachments,
             CollectionLinks = entityDto.SessionData.CollectionLinks,
-            // Legacy: derived from first link for backward compatibility
-            CollectionId = entityDto.SessionData.CollectionLinks.Count > 0
-                ? entityDto.SessionData.CollectionLinks[0].CollectionId : null,
-            CachedCollectionName = entityDto.SessionData.CollectionLinks.Count > 0
-                ? entityDto.SessionData.CollectionLinks[0].CollectionName : null
         };
     }
 }

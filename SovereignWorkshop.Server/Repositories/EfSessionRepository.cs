@@ -126,9 +126,6 @@ public class EfSessionRepository : ISessionRepository
             Attachments = attachments,
             SystemInstructions = e.SystemInstructions,
             CollectionLinks = links,
-            // Legacy: populate from first link for backward compatibility
-            CollectionId = links.Count > 0 ? links[0].CollectionId : null,
-            CachedCollectionName = links.Count > 0 ? links[0].CollectionName : null
         };
         return new SessionEntityDto(e.Id, e.Name, e.CreatedUtc, e.UpdatedUtc, sessionData);
     }

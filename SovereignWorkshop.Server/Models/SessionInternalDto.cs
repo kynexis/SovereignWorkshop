@@ -20,10 +20,6 @@ public sealed record SessionInternalDto
 
     // Linked collections (multi-collection support). Populated from SessionCollectionLink rows.
     public List<SessionCollectionLinkDto> CollectionLinks { get; init; } = new();
-
-    // Legacy fields — kept for backward compatibility, derived from first link.
-    public Guid? CollectionId { get; init; }
-    public string? CachedCollectionName { get; init; }
 }
 
 public sealed record SessionCollectionLinkDto(Guid CollectionId, string CollectionName, bool IsWarm);
