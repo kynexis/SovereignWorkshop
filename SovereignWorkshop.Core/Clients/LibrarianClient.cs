@@ -101,8 +101,10 @@ namespace SovereignWorkshop.Core.Clients
             if (string.IsNullOrWhiteSpace(sessionId))
                 throw new ArgumentException("sessionId is required", nameof(sessionId));
 
-            var url = $"/api/v1/intake/delete-session-collection?sessionId={Uri.EscapeDataString(sessionId)}";
-            return await IntakeClient.PostAsync(url, null, cancellationToken);
+            return await IntakeClient.PostAsJsonAsync(
+                "/api/v1/intake/delete-session-collection",
+                new SessionCollectionDeleteRequest(sessionId),
+                cancellationToken);
         }
     }
 }
