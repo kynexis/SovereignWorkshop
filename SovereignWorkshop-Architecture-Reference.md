@@ -1,12 +1,12 @@
 # Sovereign Workshop: System Architecture & Technical Reference
 
-This document provides a concise architectural reference for agents working on the Sovereign Workshop codebase. It details the physical topology, model configurations, API contracts, domain entities, and active technical priorities.
+This document provides the system topology, domain entity schemas, communication contracts, and the active technical blueprint for the **Phase 7 Autonomous Loop**.
 
 ---
 
 ## 1. System Topology & Hardware Allocation
 
-The system is distributed across two local hardware nodes to isolate low-latency inference from background archival processes.
+The system is split across two local hardware nodes to isolate real-time, low-latency execution and editing loops from background archival, embedding, and database management processes.
 
 ```
         System A (Primary "Hot" Node)                           System B (Secondary "Steward" Node)
@@ -16,9 +16,9 @@ The system is distributed across two local hardware nodes to isolate low-latency
 │                                               │ ◄────► │ [LibrarianDbContext] (Metadata Db - SQLite/Postgres)    │
 │ Model: Qwen3.6 27B via llama-server           │  HTTP  │                                                         │
 │ - 3 slots x ~100k context                     │        │ Models:                                                 │
-│ - Handles: Chat, Strategist, Weaver,          │        │ - Librarian: Qwen3.5 4B (Archival Decision-making)      │
-│   Observer, Artificer                         │        │ - Reranker: gte-reranker-modernbert-base via TEI        │
-│                                               │        │ - Embedding: bge-large-en-v1.5 via TEI                  │
+│ - 8-bit Quantized KV Cache (q8_0)             │        │ - Librarian: Qwen3.5 4B (Archival Decision-making)      │
+│ - Handles: Strategist (Slot 0)                │        │ - Reranker: gte-reranker-modernbert-base via TEI        │
+│   Observer (Slot 1), Artificer (Slot 2)       │        │ - Embedding: bge-large-en-v1.5 via TEI                  │
 └───────────────────────┬───────────────────────┘        └─────────────────────────────────────────────────────────┘
                         ▼ Local WebSocket
        ┌─────────────────────────────────┐
@@ -28,35 +28,70 @@ The system is distributed across two local hardware nodes to isolate low-latency
 
 ### System A (Primary / "Hot") - NVIDIA 3090 + 3080
 *   **Host Services:** `SovereignWorkshop.Server` (Composition Root/Orchestrator) and `SovereignMCPServer` (Tooling).
-*   **Primary LLM Engine:** Native `llama-server` instance hosting **Qwen3.6 27B**.
-    *   **Configuration:** 3 parallel slots (`-np 3`), each with a **~100k context window**, leveraging continuous batching (`-cb`).
-    *   **Unified Roles:** A single model instance handles conversational interactions, code execution planning, structural summarization, and multi-modal file attachments.
-*   **Interface:** SignalR hubs streaming responses using `IAsyncEnumerable<string>` directly to the client UI.
+*   **Primary LLM Engine:** Native `llama-server` instance hosting **Qwen3.6 27B** on System A.
+    *   **Parallel Slots Configuration:** 3 parallel slots (`-np 3`), each with a **~100k context window**, running continuous batching (`-cb`).
+    *   **VRAM Optimization:** Configured with **8-bit quantized KV caching** (`-ctk q8_0 -ctv q8_0` with `--flash-attn`). This fits the model weights (~18 GB at Q4_K_M) alongside all three 100k context caches comfortably inside the physical VRAM boundaries of the 3090 + 3080 without spilling over to system RAM.
+*   **User Interface:** SignalR hubs streaming responses using `IAsyncEnumerable<string>` directly to the web client and the `SovereignEmissary` IDE plugin.
 
 ### System B (Secondary / "Steward") - NVIDIA 1080TI
 *   **Host Services:** `SovereignWorkshop.Librarian` (Web API), `ChromaDB` (Vector Store), and `LibrarianDbContext` (Relational Database).
-*   **Librarian Decision Model:** **Qwen3.5 4B** (SlotId = 0) used for context comparisons, deduplication, and structured archival decision logic.
-*   **Reranker Model:** **gte-reranker-modernbert-base** hosted via Text Embeddings Inference (TEI) for scoring and refining retrieved vector results.
-*   **Embedding Model:** **bge-large-en-v1.5** hosted via Text Embeddings Inference (TEI) using the `TeiEmbeddingProvider` to generate vectors from text inputs.
+*   **Librarian Decision Model:** **Qwen3.5 4B** (SlotId = 0) utilized for semantic comparison, deduplication, and structured archival decision logic.
+*   **Reranker Model:** **gte-reranker-modernbert-base** hosted via Text Embeddings Inference (TEI) on System B for scoring and refining retrieved vector results.
+*   **Embedding Model:** **bge-large-en-v1.5** hosted via TEI using the `TeiEmbeddingProvider`.
 
 ---
 
-## 2. Shared Domain Models & Schemas
+## 2. Parallel Slot Allocation & Handoff Protocol
 
-Defined in `SovereignWorkshop.Core` to ensure synchronization between System A and System B.
-
-### Genesis Document Structure (Long-Term Memory)
-The hierarchical organization used for structural memory storage:
+To isolate interactive user chatting from long-running autonomous tasks, the three `llama-server` slots are partitioned into distinct operational planes:
 
 ```
-Book (Logical container, e.g., Session Topic, System Boundary)
- └── Part (Sub-module or narrative pivot)
-      └── Section (Discrete operational or theoretical unit)
-           ├── Artifact (Technical Anchor: source code, schema, API contracts)
-           └── Revelation (Philosophical Anchor: reasoning, patterns, constraints)
+                  +-----------------------------------+
+                  |      User Interaction (UI)        |
+                  +-----------------+-----------------+
+                                    |
+                                    v
++-----------------------------------------------------------------------------+
+| SLOT 0: The Strategist / Chat Core                                          |
+| - Context: ~100k                                                            |
+| - Action: Interactive planning, architecting, and blueprint creation.       |
+| - Design: Bypasses the active execution loop; remains open for user chat    |
+|           and strategic course-corrections.                                 |
++-----------------------------------+-----------------------------------------+
+                                    |
+                    Generates &     | (Handoff)
+                    Persists JSON   v
++-----------------------------------------------------------------------------+
+| SLOT 1: The Observer (Loop PM & Inspector)                                  |
+| - Context: ~100k                                                            |
+| - Action: Ingests blueprint, decomposes steps, and reviews execution diffs. |
+| - Subagent Duty: Spawns transient codebase-search tasks using MCP.          |
++-----------------------------------+-----------------------------------------+
+                                    |                 ^
+                        Instructs   |                 | Returns Diffs / 
+                        Artificer   |                 | Build Outputs
+                                    v                 |
++-----------------------------------------------------+------------------------+
+| SLOT 2: The Artificer (The Builder / Execution)                             |
+| - Context: ~100k                                                            |
+| - Action: Executes edits using Emissary/MCP tools based on active tasks.    |
+| - Constraint: Operates on a pure-function "1 Step + Build" rule.            |
++-----------------------------------------------------------------------------+
 ```
+
+### Handoff Mechanics (Strategist $\rightarrow$ Loop)
+1.  **Planning:** The user interacts with the **Strategist (Slot 0)** to design a refactor or feature.
+2.  **Blueprint Generation:** Once an execution path is decided, the Strategist generates a structured JSON `ExecutionBlueprint` containing high-level milestones and targeted file paths.
+3.  **Active Loop Handoff:** The orchestrator writes the `ExecutionBlueprint` to the local session. It then initializes the autonomous agent loop, passing the blueprint to the **Observer (Slot 1)** and **Artificer (Slot 2)** to begin execution. Slot 0 is freed, allowing the user to continue chatting, auditing, or revising strategies while the loop runs.
+
+---
+
+## 5. Domain Models & Core Schemas (`SovereignWorkshop.Core`)
 
 ```csharp
+namespace SovereignWorkshop.Core.Domain;
+
+// Genesis Document Structure for Long-Term Memory
 public class Book {
     public Guid Id { get; set; }
     public string Title { get; set; }
@@ -77,34 +112,36 @@ public class Section {
     public List<Artifact> Artifacts { get; set; } = new();
     public List<Revelation> Revelations { get; set; } = new();
 }
-```
 
-### Short-Term Memory
-Short-term session histories are summarized dynamically and stored in designated collections.
-
-```csharp
+// Session Summary DTOs for Ephemeral History
 public class SessionSummary {
     public Guid Id { get; set; }
     public Guid SessionId { get; set; }
     public string Content { get; set; }
     public DateTime CreatedUtc { get; set; }
 }
+
+// Structured Blueprint Handed to the Observer
+public class ExecutionBlueprint {
+    public Guid Id { get; set; }
+    public string MasterObjective { get; set; }
+    public string TargetProject { get; set; }
+    public List<string> FileScopes { get; set; } = new();
+    public List<BlueprintMilestone> Milestones { get; set; } = new();
+}
+
+public class BlueprintMilestone {
+    public int Order { get; set; }
+    public string Description { get; set; }
+    public List<string> Dependencies { get; set; } = new();
+}
 ```
 
 ---
 
-## 3. Communication Protocols & Core API Contracts
+## 6. Core API Contracts (System A $\leftrightarrow$ System B)
 
-```
-[System A: Chat Handler] ────── Synchronous Retrieval ─────► [System B: /api/v1/retrieve]
-                                                                      │
-[System A: Weaver Client] ───── Asynchronous Intake ───────► [System B: /api/v1/intake]
-                                                             (Returns 202; processes via Queue)
-```
-
-### 1. Synchronous Retrieval Endpoint (Librarian)
-Used for real-time semantic context collection across active and linked memories.
-
+### 1. Synchronous Retrieval Endpoint
 *   **Route:** `POST http://<system-b>:5100/api/v1/retrieve`
 *   **Request Schema (`RetrieveRequest`):**
     ```json
@@ -114,74 +151,23 @@ Used for real-time semantic context collection across active and linked memories
       "limit": 10
     }
     ```
-*   **Processing Pipeline:**
-    1. Generate embedding vector via `TeiEmbeddingProvider`.
-    2. Query `ChromaDB` across target collection scopes.
-    3. Synthesize raw query concurrently with step #2 via 4B librarian for reranker.
-    4. Run results + synthesized query through the `RerankerService` on System B.
-    5. Fetch canonical entities from `LibrarianDbContext` using metadata IDs.
-    6. Synthesize reranked chunks via 4B librarian for context injection.
-    7. Return high-fidelity structured context payload.
+*   **Response Payload (`RetrieveResponse`):** Returns high-fidelity context chunks ranked and verified by the ModernBERT reranker, optimized for injection inside `<context>` tags.
 
-### 2. Asynchronous Intake Endpoint (Librarian)
-Handles non-blocking, background context ingestion.
-
+### 2. Asynchronous Intake Endpoint
 *   **Route:** `POST http://<system-b>:5100/api/v1/intake`
 *   **Request Schema (`IntakeRequest`):**
     ```json
     {
-      "book": { ...GenesisBookDto... },
+      "book": { "Id": "guid", "Title": "System Update", "Parts": [] },
       "collectionId": "guid-string"
     }
     ```
-*   **Processing Pipeline:**
-    1. Write canonical structure immediately to `LibrarianDbContext`.
-    2. Return `202 Accepted` to System A.
-    3. Enqueue entity ID for asynchronous background processing.
-    4. **Layer 1 Check:** Rule-based comparison.
-    5. **Layer 2 Check:** Qwen3.5 4B-driven comparison/merging logic.
-    6. Chunk text, embed via TEI, and upsert records to `ChromaDB`.
+*   **Process:** Immediately records metadata to the SQLite/Postgres DB, returns a `202 Accepted` status, and processes the text chunking, TEI embeddings, and ChromaDB upserts in the background.
 
 ---
 
-## 4. Directory Structure & Key Assembly Boundaries
 
-```
-├── SovereignWorkshop.sln                      # Solution Composition root
-│
-├── SovereignWorkshop.Core/                    # No DB dependencies. Domain entities (Book, Part, etc.),
-│                                              # Shared Interfaces (ILLMClient, ILibrarianClient), and DTOs.
-│
-├── SovereignWorkshop.Adapters/                # Infrastructure implementations: LlamaServerAdapter,
-│                                              # TeiEmbeddingProvider, and API connectors.
-│
-├── SovereignWorkshop.Server/                  # Web API orchestrator on System A. SignalR Hubs, local DbContext,
-│                                              # Session/Attachment processing, and Tool Registry.
-│
-├── SovereignWorkshop.Librarian/               # Storage service running on System B. Handles EF relational archival,
-│                                              # ChromaDB client drivers, decision queues, and background processing.
-│
-├── SovereignWorkshop.Weaver.Api/              # Extracted processing pipeline running on System B. Manages historical document
-│                                              # migration, session summarizers, and rolling memory creation.
-│                                              
-│── SovereignWorkshop.Client                   # Frontend: React, TypeScript, Vite, Zustand, SignalR Client
-│
-├── SovereignMCPServer/                        # Separate tool execution host. Proxies files and search queries.
-│
-└── SovereignEmissary/                         # Kotlin-based IntelliJ/Rider IDE plugin. Bridge between local
-                                               # files and the MCPServer environment.
-
-```
-
----
-
-## 5. Project Worklist
-
-### High Priority Implementation Goals
-*   **Weaver Intake Fix:** Fix JSON parsing (response_format) for new models reasoning_content fields.
-*   **Cascading Deletions:** Ensure that when a chat session is deleted, the corresponding short-term vector collection (`session_{sessionId}`) is removed from ChromaDB.
-
-### Future Improvement Ideas:
+## 8. Future Improvement Ideas
 
 * Implement Heat based system (Reference `Heat-Based-Short-Term-Memory.md`)
 * Metadata tagging (updating existing IDs) across all long term vector embeddings (Genesis Document Structure). Separated between Technical/Personal/Philosohpical. Background librarian task.
