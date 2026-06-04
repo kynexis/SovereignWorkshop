@@ -183,7 +183,7 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
                 <textarea
                     ref={textareaRef}
                     className="flex-1 p-3 rounded"
-                    rows={3}
+                    rows={5}
                     placeholder="Enter your message..."
                     value={text}
                     onChange={(e) => setText(e.target.value)}
