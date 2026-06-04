@@ -1,5 +1,5 @@
 import { create } from 'zustand'
-import { UiMessage, MessageDto } from '../types/chat'
+import { UiMessage, MessageDto, SessionCollectionLinkDto } from '../types/chat'
 import { mapDtoToUi } from '../types/mappers'
 import * as api from '../services/api'
 
@@ -12,6 +12,7 @@ export type ChatState = {
     isSending: boolean
     lastActivityTime: number
     codexContent: string | null
+    linkedCollections: SessionCollectionLinkDto[]
 }
 
 const initialState: ChatState = {
@@ -23,6 +24,7 @@ const initialState: ChatState = {
     isSending: false,
     lastActivityTime: 0,
     codexContent: null,
+    linkedCollections: [],
 }
 
 export type ChatActions = {
@@ -37,6 +39,8 @@ export type ChatActions = {
     setIsSending: (sending: boolean) => void
     setLastActivityTime: (time: number) => void
     setCodexContent: (content: string | null) => void
+    setLinkedCollections: (links: SessionCollectionLinkDto[]) => void
+    fetchLinkedCollections: (sessionId: string) => Promise<void>
     resetSession: () => void
     updateMessage: (messageId: string, newText: string) => void
     updateMessageByClientMessageId: (clientMessageId: string, newId: string, newText: string, rawDto: MessageDto) => void
@@ -159,6 +163,15 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     setIsSending: (sending) => set({ isSending: sending }),
     setLastActivityTime: (time) => set({ lastActivityTime: time }),
     setCodexContent: (content) => set({ codexContent: content }),
+    setLinkedCollections: (links) => set({ linkedCollections: links }),
+    fetchLinkedCollections: async (sessionId) => {
+        try {
+            const links = await api.getLinkedCollections(sessionId);
+            set({ linkedCollections: links });
+        } catch (err) {
+            console.error('Failed to fetch linked collections', err);
+        }
+    },
     resetSession: () => set(initialState),
     updateMessage: (messageId, newText) =>
         set((state) => {

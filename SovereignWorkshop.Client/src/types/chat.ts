@@ -108,6 +108,12 @@ export interface SessionRequest {
     systemInstructions?: string | null;
 }
 
+export interface SessionCollectionLinkDto {
+    collectionId: string;
+    collectionName: string;
+    isWarm: boolean;
+}
+
 export interface SessionResponse {
     id: string;
     name: string;
@@ -117,6 +123,7 @@ export interface SessionResponse {
     genesisBlockContent?: string;
     genesisBlockFileName?: string;
     codexCollectionName?: string;
+    collectionLinks?: SessionCollectionLinkDto[];
     currentGhostIdentity?: string;
     temperature?: number;
     topP?: number;
@@ -141,6 +148,7 @@ export interface SessionSummary {
     name: string;
     createdUtc: string;
     codexCollectionName?: string;
+    collectionLinks?: SessionCollectionLinkDto[];
 }
 
 // lightweight ack returned by ChatHub.SendChat

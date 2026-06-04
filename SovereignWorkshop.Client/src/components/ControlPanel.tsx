@@ -132,6 +132,8 @@ export const ControlPanel: React.FC = () => {
                 if (session?.systemInstructions !== undefined) {
                     set('systemInstructions', session.systemInstructions ?? '');
                 }
+                // Fetch linked collections for the session
+                await useChatStore.getState().fetchLinkedCollections(currentSessionId);
             } catch (err) {
                 console.warn('Failed to load session details for system instructions', err);
             }
@@ -344,8 +346,7 @@ export const ControlPanel: React.FC = () => {
             <CodexManagerModal 
                 show={showCodexManager} 
                 onClose={() => setShowCodexManager(false)} 
-                currentSessionId={currentSessionId} 
-                currentSessionCodexCollectionName={sessions.find(s => s.id === currentSessionId)?.codexCollectionName || null}
+                currentSessionId={currentSessionId}
             />
 
                     </div>

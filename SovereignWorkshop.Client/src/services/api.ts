@@ -216,10 +216,23 @@ export interface CollectionDto {
     dimension?: number | null;
 }
 
+// Linked collection info returned by session collection endpoints
+export interface SessionCollectionLinkInfo {
+    collectionId: string;
+    collectionName: string;
+    isWarm: boolean;
+}
+
 // Fetch list of collections from Librarian service (proxyed by server or direct)
 export async function listCodexCollections(): Promise<CollectionDto[]> {
     const res = await api.get('/api/librarian/collections'); // server-side route (LibrarianBridgeController) that proxies to Librarian
     return res.data as CollectionDto[];
+}
+
+// Fetch all linked collections for a session
+export async function getLinkedCollections(sessionId: string): Promise<SessionCollectionLinkInfo[]> {
+    const res = await api.get(`/api/librarian/sessions/${sessionId}/collections`);
+    return res.data as SessionCollectionLinkInfo[];
 }
 
 // Link a session to a Librarian collection by collection id (GUID)
@@ -227,6 +240,28 @@ export async function listCodexCollections(): Promise<CollectionDto[]> {
 export async function linkSessionToCollectionById(sessionId: string, collectionId: string, cachedCollectionName?: string): Promise<void> {
     // Use the new Librarian bridge endpoint which persists the logical CollectionId and optional cached name.
     await api.put(`/api/librarian/sessions/${sessionId}/collection`, { collectionId, cachedCollectionName });
+}
+
+// Link multiple collections to a session at once
+export async function linkMultipleCollections(
+    sessionId: string,
+    collections: Array<{ collectionId: string; isWarm: boolean }>
+): Promise<void> {
+    await api.post(`/api/librarian/sessions/${sessionId}/collections`, { collections });
+}
+
+// Unlink a single collection from a session
+export async function unlinkCollection(sessionId: string, collectionId: string): Promise<void> {
+    await api.delete(`/api/librarian/sessions/${sessionId}/collections/${collectionId}`);
+}
+
+// Update IsWarm status for a linked collection
+export async function updateIsWarmStatus(
+    sessionId: string,
+    collectionId: string,
+    isWarm: boolean
+): Promise<void> {
+    await api.put(`/api/librarian/sessions/${sessionId}/collections/${collectionId}/iswarm`, { isWarm });
 }
 
 // Admin seed/upload helper — posts multipart/form-data to Librarian seed endpoint via server proxy

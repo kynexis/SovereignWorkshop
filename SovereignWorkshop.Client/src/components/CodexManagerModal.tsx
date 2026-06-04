@@ -1,11 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import * as api from '../services/api';
+import type { SessionCollectionLinkDto } from '../types/chat';
 
 interface CodexManagerModalProps {
     show: boolean;
     onClose: () => void;
     currentSessionId: string | null;
-    currentSessionCodexCollectionName?: string | null;
 }
 
 interface CollectionDto {
@@ -17,11 +17,11 @@ interface CollectionDto {
 
 export const CodexManagerModal: React.FC<CodexManagerModalProps> = ({ show, onClose, currentSessionId }) => {
     const [collections, setCollections] = useState<CollectionDto[]>([]);
+    const [linkedCollections, setLinkedCollections] = useState<SessionCollectionLinkDto[]>([]);
     const [isLoading, setIsLoading] = useState(false);
     const [selectedFile, setSelectedFile] = useState<File | null>(null);
     const [newCollectionName, setNewCollectionName] = useState('');
     const [dimension, setDimension] = useState<number>(1024);
-    const [linkedCollectionId, setLinkedCollectionId] = useState<string | null>(null);
     const [feedbackMessage, setFeedbackMessage] = useState<string | null>(null);
 
     const fetchCollections = async () => {
@@ -36,11 +36,30 @@ export const CodexManagerModal: React.FC<CodexManagerModalProps> = ({ show, onCl
         }
     };
 
+    const fetchLinkedCollections = async () => {
+        if (!currentSessionId) return;
+        try {
+            const links = await api.getLinkedCollections(currentSessionId);
+            setLinkedCollections(links);
+        } catch (error) {
+            console.error("Failed to fetch linked collections:", error);
+        }
+    };
+
     useEffect(() => {
         if (show) {
             fetchCollections();
+            fetchLinkedCollections();
         }
-    }, [show]);
+    }, [show, currentSessionId]);
+
+    const isLinked = (collectionId: string) => {
+        return linkedCollections.some(l => l.collectionId === collectionId);
+    };
+
+    const getLinkInfo = (collectionId: string) => {
+        return linkedCollections.find(l => l.collectionId === collectionId);
+    };
 
     const handleLink = async (collectionId: string, collectionName?: string) => {
         if (!currentSessionId) {
@@ -48,20 +67,27 @@ export const CodexManagerModal: React.FC<CodexManagerModalProps> = ({ show, onCl
             return;
         }
         try {
-            // Link by collection id (GUID) on the server; server will keep the authoritative mapping.
-            // Send the collection name too so the server can cache a human-friendly display name.
             await api.linkSessionToCollectionById(currentSessionId, collectionId, collectionName);
-            // Provide minimal inline UI feedback instead of just closing immediately.
-            setLinkedCollectionId(collectionId);
-            setFeedbackMessage(`Session linked to ${collectionName ?? collectionId}`);
-            // Optionally auto-close after short delay
-            setTimeout(() => {
-                setFeedbackMessage(null);
-                onClose();
-            }, 1200);
+            setFeedbackMessage(`Linked ${collectionName ?? collectionId}`);
+            await fetchLinkedCollections();
+            setTimeout(() => setFeedbackMessage(null), 2000);
         } catch (error) {
             console.error("Failed to link collection:", error);
             setFeedbackMessage('Failed to link collection.');
+            setTimeout(() => setFeedbackMessage(null), 2500);
+        }
+    };
+
+    const handleUnlink = async (collectionId: string, collectionName?: string) => {
+        if (!currentSessionId) return;
+        try {
+            await api.unlinkCollection(currentSessionId, collectionId);
+            setFeedbackMessage(`Unlinked ${collectionName ?? collectionId}`);
+            await fetchLinkedCollections();
+            setTimeout(() => setFeedbackMessage(null), 2000);
+        } catch (error) {
+            console.error("Failed to unlink collection:", error);
+            setFeedbackMessage('Failed to unlink collection.');
             setTimeout(() => setFeedbackMessage(null), 2500);
         }
     };
@@ -84,13 +110,12 @@ export const CodexManagerModal: React.FC<CodexManagerModalProps> = ({ show, onCl
 
         setIsLoading(true);
         try {
-            // Use Librarian admin/seed endpoint for uploads.
-            // This delegates embedding/intake to the Librarian service.
             await api.uploadToLibrarianSeed(selectedFile, newCollectionName, dimension);
-            alert(`File uploaded to new collection '${newCollectionName}'`);
+            setFeedbackMessage(`Uploaded to new collection '${newCollectionName}'`);
             setNewCollectionName('');
             setSelectedFile(null);
-            await fetchCollections(); // Refresh the list
+            await fetchCollections();
+            setTimeout(() => setFeedbackMessage(null), 2000);
         } catch (error) {
             console.error("Failed to upload codex:", error);
             alert('Failed to upload codex.');
@@ -107,26 +132,57 @@ export const CodexManagerModal: React.FC<CodexManagerModalProps> = ({ show, onCl
         <div className="modal-backdrop">
             <div className="modal-content">
                 <h2>Manage Codex</h2>
-                <p>Link a reusable Codex collection to this session.</p>
+                <p>Link reusable Codex collections to this session.</p>
+
+                {feedbackMessage && (
+                    <div style={{ padding: '6px 10px', marginBottom: 8, borderRadius: 4, background: '#e6f9ee', color: '#086', fontWeight: 600, fontSize: 13 }}>
+                        {feedbackMessage}
+                    </div>
+                )}
 
                 <div className="collection-list">
                     <h4>Available Collections</h4>
                     {isLoading ? <p>Loading...</p> : (
-                        <ul>
-                            {collections.map(c => (
-                                <li key={c.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-                                    <div>
-                                        <strong>{c.name}</strong>
-                                        {c.dimension ? <span style={{ marginLeft: 8, color: '#666' }}>dim:{c.dimension}</span> : null}
-                                    </div>
-                                    <button
-                                        onClick={() => handleLink(c.id, c.name)}
-                                        disabled={!currentSessionId || linkedCollectionId === c.id}
-                                    >
-                                        {linkedCollectionId === c.id ? 'Linked' : 'Link'}
-                                    </button>
-                                </li>
-                            ))}
+                        <ul style={{ listStyle: 'none', padding: 0, margin: 0 }}>
+                            {collections.map(c => {
+                                const linked = isLinked(c.id);
+                                const linkInfo = getLinkInfo(c.id);
+                                return (
+                                    <li key={c.id} style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', padding: '6px 0', borderBottom: '1px solid #eee' }}>
+                                        <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+                                            <strong>{c.name}</strong>
+                                            {c.dimension ? <span style={{ color: '#666', fontSize: 12 }}>dim:{c.dimension}</span> : null}
+                                            {linked && linkInfo && (
+                                                <span title={linkInfo.isWarm ? 'Warm (actively queried)' : 'Cold'} style={{
+                                                    display: 'inline-block',
+                                                    width: 8,
+                                                    height: 8,
+                                                    borderRadius: '50%',
+                                                    background: linkInfo.isWarm ? '#22c55e' : '#94a3b8'
+                                                }} />
+                                            )}
+                                        </div>
+                                        <button
+                                            onClick={() => linked
+                                                ? handleUnlink(c.id, c.name)
+                                                : handleLink(c.id, c.name)
+                                            }
+                                            disabled={!currentSessionId || isLoading}
+                                            style={{
+                                                padding: '3px 10px',
+                                                borderRadius: 4,
+                                                border: 'none',
+                                                cursor: currentSessionId ? 'pointer' : 'not-allowed',
+                                                background: linked ? '#f87171' : '#3b82f6',
+                                                color: 'white',
+                                                fontSize: 12,
+                                            }}
+                                        >
+                                            {linked ? 'Unlink' : 'Link'}
+                                        </button>
+                                    </li>
+                                );
+                            })}
                         </ul>
                     )}
                 </div>
@@ -136,7 +192,6 @@ export const CodexManagerModal: React.FC<CodexManagerModalProps> = ({ show, onCl
                 <div className="upload-section">
                     <h4>Upload to New Collection</h4>
                     <div style={{ display: 'flex', flexDirection: 'column', gap: '0.5rem' }}>
-                        {feedbackMessage && <div style={{ marginTop: 8, color: '#086', fontWeight: 600 }}>{feedbackMessage}</div>}
                         <input
                             type="text"
                             placeholder="New collection name..."
