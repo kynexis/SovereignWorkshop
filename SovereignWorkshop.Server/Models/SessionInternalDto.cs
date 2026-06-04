@@ -18,7 +18,12 @@ public sealed record SessionInternalDto
     public double TopP { get; init; } = 0.8;
     public List<AttachmentMetadata>? Attachments { get; init; }
 
-    // NEW: logical reference to Librarian.CollectionEntity.Id (GUID) and optional cached name
+    // Linked collections (multi-collection support). Populated from SessionCollectionLink rows.
+    public List<SessionCollectionLinkDto> CollectionLinks { get; init; } = new();
+
+    // Legacy fields — kept for backward compatibility, derived from first link.
     public Guid? CollectionId { get; init; }
     public string? CachedCollectionName { get; init; }
 }
+
+public sealed record SessionCollectionLinkDto(Guid CollectionId, string CollectionName, bool IsWarm);

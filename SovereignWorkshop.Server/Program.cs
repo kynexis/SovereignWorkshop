@@ -114,7 +114,8 @@ builder.Services.AddSingleton<IBackgroundTaskQueue>(sp => new BackgroundTaskQueu
 builder.Services.AddSingleton<ISlotQueueManager, SlotQueueManager>();
 
 builder.Services.AddSingleton<IDiagnosticsService, DiagnosticsService>();
-builder.Services.AddHostedService<SessionPersistenceWorker>();
+    builder.Services.AddHostedService<SessionPersistenceWorker>();
+    builder.Services.AddHostedService<OrphanCollectionCleanupWorker>();
 
 // HttpClient and resilience configuration
 builder.Services.AddHttpClient("GeminiResilientClient")

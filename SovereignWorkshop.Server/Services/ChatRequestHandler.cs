@@ -222,17 +222,12 @@ namespace SovereignWorkshop.Server.Services
             if (session != null)
             {
                 linkedCollectionNames.Add($"session_{sessionDataDto.Id}");
-                if (session.CollectionId.HasValue && !string.IsNullOrWhiteSpace(session.CachedCollectionName))
-                {
-                    if (!linkedCollectionNames.Contains(session.CachedCollectionName))
-                        linkedCollectionNames.Add(session.CachedCollectionName);
-                }
 
                 foreach (var link in session.CollectionLinks)
                 {
-                    var identifier = link.CollectionId.ToString();
-                    if (!linkedCollectionNames.Contains(identifier))
-                        linkedCollectionNames.Add(identifier);
+                    var collectionName = link.CollectionName;
+                    if (!string.IsNullOrWhiteSpace(collectionName) && !linkedCollectionNames.Contains(collectionName, StringComparer.OrdinalIgnoreCase))
+                        linkedCollectionNames.Add(collectionName);
                 }
             }
 

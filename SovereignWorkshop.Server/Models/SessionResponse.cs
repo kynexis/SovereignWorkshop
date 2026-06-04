@@ -14,10 +14,15 @@ public sealed record SessionResponse
     public string? GenesisBlockContent { get; init; }
     public string? GenesisBlockFileName { get; init; }
     public string? CurrentGhostIdentity { get; init; }
-    public double Temperature { get; init; }
+     public double Temperature { get; init; }
     public double TopP { get; init; }
     public string? SystemInstructions { get; init; }
     public List<AttachmentMetadata>? Attachments { get; init; }
+
+    // Linked collections (multi-collection support)
+    public List<SessionCollectionLinkDto> CollectionLinks { get; init; } = new();
+
+    // Legacy fields — kept for backward compatibility, derived from first link.
     public Guid? CollectionId { get; init; }
     public string? CachedCollectionName { get; init; }
 
@@ -38,8 +43,12 @@ public sealed record SessionResponse
             TopP = entityDto.SessionData.TopP,
             SystemInstructions = entityDto.SessionData.SystemInstructions,
             Attachments = entityDto.SessionData.Attachments,
-            CollectionId = entityDto.SessionData.CollectionId,
-            CachedCollectionName = entityDto.SessionData.CachedCollectionName
+            CollectionLinks = entityDto.SessionData.CollectionLinks,
+            // Legacy: derived from first link for backward compatibility
+            CollectionId = entityDto.SessionData.CollectionLinks.Count > 0
+                ? entityDto.SessionData.CollectionLinks[0].CollectionId : null,
+            CachedCollectionName = entityDto.SessionData.CollectionLinks.Count > 0
+                ? entityDto.SessionData.CollectionLinks[0].CollectionName : null
         };
     }
 }
