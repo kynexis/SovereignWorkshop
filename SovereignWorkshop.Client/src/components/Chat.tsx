@@ -4,7 +4,7 @@ import { ChatHeader } from './ChatHeader'
 import { ChatWindow } from './ChatWindow'
 import { MessageInput } from './MessageInput'
 import {getHub, startHub, stopHub} from '../services/hub'
-import { sendChat, streamChat, buildCreateMessageRequest } from '../services/api'
+import { sendChat, streamChat, buildCreateMessageRequest, deleteMessage } from '../services/api'
 import { useSettingsStore } from '../store/settingsStore'
 import type {MessageDto, UiMessage, ClientAttachment, ChatHubAck} from '../types/chat'
 import { mapDtoToUi } from '../types/mappers'
@@ -68,8 +68,9 @@ export default function Chat() {
                     console.log(`[SignalR] Legacy raw message from ${user}: ${message}`);
                 };
 
-                const onMessageUpdated = (dto: any, sessionId: string) => {
-                    console.log('[SignalR] Message updated frame:', dto);
+                const onMessageUpdated = (dto: MessageDto, sessionId: string) => {
+                    console.log('[SignalR] Message updated:', dto.id);
+                    useChatStore.getState().replaceMessageWithDto(dto.id, dto);
                 };
 
                 const onMessageDeleted = (messageId: string, sessionId: string) => {
@@ -106,6 +107,37 @@ export default function Chat() {
             stopHub()
         }
     }, [])
+
+    async function handleEditMessage(msgId: string, newText: string) {
+        const store = useChatStore.getState();
+
+        // Remove the old user message and its paired assistant response from local state
+        const { removedUser, removedAssistant } = store.removeMessagePair(msgId);
+        if (!removedUser) return;
+
+        // Delete both from backend (assistant first, then user)
+        if (removedAssistant?.raw?.id) {
+            try { await deleteMessage(removedAssistant.raw.id); } catch {}
+        }
+        try { await deleteMessage(removedUser.raw?.id || removedUser.id); } catch {}
+
+        // Re-send the edited text as a new message to get a fresh AI response
+        handleSend(newText, []);
+    }
+
+    async function handleDeleteMessage(msgId: string) {
+        const store = useChatStore.getState();
+
+        // Remove the pair from local state first for instant feedback
+        const { removedUser, removedAssistant } = store.removeMessagePair(msgId);
+        if (!removedUser) return;
+
+        // Delete both from backend (assistant first, then user)
+        if (removedAssistant?.raw?.id) {
+            try { await deleteMessage(removedAssistant.raw.id); } catch {}
+        }
+        try { await deleteMessage(removedUser.raw?.id || removedUser.id); } catch {}
+    }
 
     async function handleSend(text: string, attachments: ClientAttachment[]) {
         const { setIsSending, currentSessionId, addUiMessage, updateMessageByClientMessageId } = useChatStore.getState();
@@ -252,7 +284,7 @@ export default function Chat() {
     return (
         <div className="flex flex-col h-screen">
             <ChatHeader />
-            <ChatWindow messages={messages} />
+            <ChatWindow messages={messages} onEditMessage={handleEditMessage} onDeleteMessage={handleDeleteMessage} />
             <MessageInput onSend={handleSend} disabled={isSending} />
         </div>
     )

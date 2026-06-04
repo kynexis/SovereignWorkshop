@@ -1,13 +1,21 @@
-import React from 'react'
+import React, { useState } from 'react'
 import type { UiMessage } from '../types/chat'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
 import styles from './MessageBubble.module.css'
 import { ThinkBubble } from './ThinkBubble'
-import { useChatStore } from '../store/chatStore'
 
-export const MessageBubble: React.FC<{ msg: UiMessage }> = React.memo(({ msg }) => {
+interface MessageBubbleProps {
+    msg: UiMessage
+    onEdit?: (msgId: string, newText: string) => void
+    onDelete?: (msgId: string) => void
+}
+
+export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({ msg, onEdit, onDelete }) => {
+    const [isEditing, setIsEditing] = useState(false)
+    const [editText, setEditText] = useState(msg.text ?? '')
+
     const isUser = msg.role === 'user'
     const isAssistant = msg.role === 'assistant'
     const isSystem = msg.role === 'system'
@@ -16,15 +24,41 @@ export const MessageBubble: React.FC<{ msg: UiMessage }> = React.memo(({ msg }) 
     const isNotification = msg.role === 'notification'
     const isTool = msg.role === 'tool'
 
-
-    // Determine thinking state: Is it a stream placeholder with NO content yet?
     const isThinking = msg.role === 'assistant' && (
         msg.id.startsWith('thinking-') ||
         (msg.isTransient === true && (!msg.text || msg.text.length === 0))
     )
 
-    // Build role-specific class for styling (e.g. .role-error, .role-tool, .role-notification, .role-diagnostics)
     const roleClass = styles[`role-${msg.role}`] ?? ''
+
+    const handleSaveEdit = () => {
+        if (editText.trim().length === 0) {
+            setIsEditing(false)
+            return
+        }
+        onEdit?.(msg.id, editText.trim())
+        setIsEditing(false)
+    }
+
+    const handleCancelEdit = () => {
+        setEditText(msg.text ?? '')
+        setIsEditing(false)
+    }
+
+    const handleDelete = () => {
+        if (window.confirm('Delete this message and the assistant response?')) {
+            onDelete?.(msg.id)
+        }
+    }
+
+    const handleKeyDown = (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
+        if (e.key === 'Enter' && e.ctrlKey) {
+            e.preventDefault()
+            handleSaveEdit()
+        } else if (e.key === 'Escape') {
+            handleCancelEdit()
+        }
+    }
 
     return (
         <div
@@ -40,22 +74,56 @@ export const MessageBubble: React.FC<{ msg: UiMessage }> = React.memo(({ msg }) 
             role="article"
             aria-label={`${msg.role} message`}
         >
-            <div className={styles.headerLabel}>
-                { /* Use displayName (mapper) or fallback to ghostIdentity/raw */ }
-                {(msg as any).displayName ?? (msg.ghostIdentity ??
-                    (
-                        isUser ? 'Founder' :
-                            isAssistant ? msg.displayName ?? msg.ghostIdentity :
-                                isSystem ? 'System' :
-                                    isError ? 'Error' :
-                                        isDiagnostics ? 'Diagnostics' :
-                                            isNotification ? 'Notification' :
-                                                isTool ? 'Tool' : 'Unknown'))}
+            <div className={styles.headerRow}>
+                <div className={styles.headerLabel}>
+                    {(msg as any).displayName ?? (msg.ghostIdentity ??
+                        (
+                            isUser ? 'Founder' :
+                                isAssistant ? msg.displayName ?? msg.ghostIdentity :
+                                    isSystem ? 'System' :
+                                        isError ? 'Error' :
+                                            isDiagnostics ? 'Diagnostics' :
+                                                isNotification ? 'Notification' :
+                                                    isTool ? 'Tool' : 'Unknown'))}
+                </div>
+                {isUser && !isThinking && (onDelete || onEdit) && (
+                    <div className={styles.actionButtons}>
+                        <button
+                            className={styles.actionBtn}
+                            title="Edit message"
+                            onClick={() => { setEditText(msg.text ?? ''); setIsEditing(true) }}
+                        >
+                            &#9998;
+                        </button>
+                        <button
+                            className={[styles.actionBtn, styles.deleteBtn].join(' ')}
+                            title="Delete message and response"
+                            onClick={handleDelete}
+                        >
+                            &#128465;
+                        </button>
+                    </div>
+                )}
             </div>
 
             <div style={{ marginTop: 8, whiteSpace: 'pre-wrap', lineHeight: 1.45 }}>
                 {isThinking ? (
                     <div className={styles.loadingDots}>Generating response...</div>
+                ) : isEditing ? (
+                    <div className={styles.editContainer}>
+                        <textarea
+                            className={styles.editTextarea}
+                            value={editText}
+                            onChange={(e) => setEditText(e.target.value)}
+                            onKeyDown={handleKeyDown}
+                            autoFocus
+                            rows={Math.max(3, (editText.match(/\n/g) || []).length + 1)}
+                        />
+                        <div className={styles.editActions}>
+                            <button className={styles.saveBtn} onClick={handleSaveEdit}>Save</button>
+                            <button className={styles.cancelBtn} onClick={handleCancelEdit}>Cancel</button>
+                        </div>
+                    </div>
                 ) : (
                     renderMarkdownOrPre(msg.text ?? '')
                 )}
@@ -63,7 +131,6 @@ export const MessageBubble: React.FC<{ msg: UiMessage }> = React.memo(({ msg }) 
         </div>
     )
 
-    // local helper to avoid duplicating markdown rendering logic
     function renderMarkdownOrPre(content: string | null) {
         let contentStr = content ?? '';
 
@@ -76,7 +143,6 @@ export const MessageBubble: React.FC<{ msg: UiMessage }> = React.memo(({ msg }) 
             <ReactMarkdown
                 remarkPlugins={[remarkGfm]}
                 rehypePlugins={[rehypeHighlight]}
-                // Disabling expensive features during active streaming can help if lag persists
                 skipHtml={true}
             >
                 {contentStr}
@@ -84,6 +150,5 @@ export const MessageBubble: React.FC<{ msg: UiMessage }> = React.memo(({ msg }) 
         )
     }
 }, (prev, next) => {
-    // Custom comparison: Only re-render if the text or ID changed
     return prev.msg.text === next.msg.text && prev.msg.id === next.msg.id;
 });

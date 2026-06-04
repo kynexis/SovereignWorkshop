@@ -196,6 +196,16 @@ export async function appendMessagesToSession(sessionId: string, messages: Messa
   await api.post(`/api/Sessions/${sessionId}/messages`, messages)
 }
 
+// --- Messages API ---
+
+export async function updateMessage(id: string, dto: MessageDto): Promise<void> {
+  await api.put(`/api/Messages/${id}`, dto)
+}
+
+export async function deleteMessage(id: string): Promise<void> {
+  await api.delete(`/api/Messages/${id}`)
+}
+
 // --- Librarian API ---
 
 // DTO returned from Librarian GET /collections

@@ -22,10 +22,110 @@
     border-color: rgba(255,255,255,0.03);
 }
 
-/* Header label */
+/* Header label + action row */
+.headerRow {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+}
+
 .headerLabel {
     font-size: 12px;
     color: rgba(255,255,255,0.65);
+}
+
+.actionButtons {
+    display: flex;
+    gap: 4px;
+    opacity: 0;
+    transition: opacity 150ms ease;
+}
+
+.messageBubble:hover .actionButtons {
+    opacity: 1;
+}
+
+.actionBtn {
+    background: transparent;
+    border: none;
+    color: rgba(255,255,255,0.45);
+    cursor: pointer;
+    font-size: 13px;
+    padding: 2px 6px;
+    border-radius: 4px;
+    transition: background 100ms ease, color 100ms ease;
+}
+
+.actionBtn:hover {
+    background: rgba(255,255,255,0.08);
+    color: rgba(255,255,255,0.85);
+}
+
+.deleteBtn:hover {
+    color: #f87171;
+}
+
+/* Edit mode */
+.editContainer {
+    width: 100%;
+}
+
+.editTextarea {
+    width: 100%;
+    min-height: 60px;
+    padding: 8px;
+    border: 1px solid rgba(255,255,255,0.15);
+    border-radius: 6px;
+    background: rgba(0,0,0,0.3);
+    color: #e2e8f0;
+    font-family: inherit;
+    font-size: 14px;
+    line-height: 1.45;
+    resize: vertical;
+    outline: none;
+    transition: border-color 150ms ease;
+}
+
+.editTextarea:focus {
+    border-color: rgba(70,130,180,0.5);
+}
+
+.editActions {
+    display: flex;
+    gap: 8px;
+    margin-top: 6px;
+}
+
+.saveBtn {
+    background: rgba(70,130,180,0.25);
+    border: 1px solid rgba(70,130,180,0.4);
+    color: #93c5fd;
+    padding: 4px 14px;
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 12px;
+    font-weight: 600;
+    transition: background 100ms ease;
+}
+
+.saveBtn:hover {
+    background: rgba(70,130,180,0.4);
+}
+
+.cancelBtn {
+    background: transparent;
+    border: 1px solid rgba(255,255,255,0.12);
+    color: rgba(255,255,255,0.55);
+    padding: 4px 14px;
+    border-radius: 5px;
+    cursor: pointer;
+    font-size: 12px;
+    transition: background 100ms ease, color 100ms ease;
+}
+
+.cancelBtn:hover {
+    background: rgba(255,255,255,0.06);
+    color: rgba(255,255,255,0.8);
 }
 
 /* Role-specific styles */

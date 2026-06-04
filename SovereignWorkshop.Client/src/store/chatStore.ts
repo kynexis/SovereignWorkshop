@@ -41,6 +41,8 @@ export type ChatActions = {
     updateMessage: (messageId: string, newText: string) => void
     updateMessageByClientMessageId: (clientMessageId: string, newId: string, newText: string, rawDto: MessageDto) => void
     removeMessage: (messageId: string) => void
+    replaceMessageWithDto: (messageId: string, dto: MessageDto) => void
+    removeMessagePair: (userId: string) => { removedUser: UiMessage | null; removedAssistant: UiMessage | null }
     createAndSaveSessionFromCurrent: (name: string) => Promise<string | null>
     initializeStreamLocal: (sessionId: string) => void
     receiveTokenLocal: (token: string, sessionId: string) => void
@@ -181,6 +183,42 @@ export const useChatStore = create<ChatStore>((set, get) => ({
             filtered.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
             return { messages: filtered }
         }),
+
+    replaceMessageWithDto: (messageId, dto) =>
+        set((state) => {
+            const mapped = mapDtoToUi(dto);
+            const updated = state.messages.map((m) => (m.id === messageId ? mapped : m));
+            updated.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+            return { messages: updated };
+        }),
+
+    removeMessagePair: (userId) => {
+        const state = get();
+        const userIdx = state.messages.findIndex((m) => m.id === userId);
+        if (userIdx === -1) return { removedUser: null, removedAssistant: null };
+
+        // Find the next assistant message after the user message
+        let assistantIdx = -1;
+        for (let i = userIdx + 1; i < state.messages.length; i++) {
+            if (state.messages[i].role === 'assistant') {
+                assistantIdx = i;
+                break;
+            }
+        }
+
+        const removedUser = state.messages[userIdx];
+        const removedAssistant = assistantIdx !== -1 ? state.messages[assistantIdx] : null;
+
+        let filtered = state.messages.filter((_, i) => i !== userIdx);
+        if (assistantIdx !== -1) {
+            const adjustedIdx = assistantIdx > userIdx ? assistantIdx - 1 : assistantIdx;
+            filtered = filtered.filter((_, i) => i !== adjustedIdx);
+        }
+        filtered.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+        set({ messages: filtered });
+
+        return { removedUser, removedAssistant };
+    },
 
     initializeStreamLocal: (sessionId: string) =>
         set((state) => {

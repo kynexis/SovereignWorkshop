@@ -5,9 +5,11 @@ import { UiMessage } from '../types/chat'
 
 interface ChatWindowProps {
     messages: UiMessage[];
+    onEditMessage?: (msgId: string, newText: string) => void;
+    onDeleteMessage?: (msgId: string) => void;
 }
 
-export const ChatWindow: React.FC<ChatWindowProps> = ({ messages }) => {
+export const ChatWindow: React.FC<ChatWindowProps> = ({ messages, onEditMessage, onDeleteMessage }) => {
     const { developerMode } = useSettingsStore()
     const scrollRef = useRef<HTMLDivElement>(null)
 
@@ -26,7 +28,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ messages }) => {
                 m.role === "error" ||
                 m.role === "diagnostics"
             ).map((msg) => (
-                <MessageBubble key={msg.id} msg={msg} />
+                <MessageBubble key={msg.id} msg={msg} onEdit={onEditMessage} onDelete={onDeleteMessage} />
             ))}
         </div>
     )
