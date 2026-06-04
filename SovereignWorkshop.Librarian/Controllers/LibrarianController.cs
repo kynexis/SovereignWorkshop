@@ -241,16 +241,15 @@ namespace SovereignWorkshop.Librarian.Controllers
             {
                 var chromaClient = sp.GetRequiredService<IChromaClient>();
                 var logger = sp.GetRequiredService<ILogger<LibrarianController>>();
-                var collectionName = $"session_{sessionId}";
 
                 try
                 {
-                    await chromaClient.DeleteCollectionAsync(collectionName, ct).ConfigureAwait(false);
-                    logger.LogInformation("Deleted session collection {CollectionName} for session {SessionId}.", collectionName, sessionId);
+                    await chromaClient.DeleteCollectionAsync(sessionId, ct).ConfigureAwait(false);
+                    logger.LogInformation("Deleted ChromaDB collection {CollectionName}.", sessionId);
                 }
                 catch (Exception ex)
                 {
-                    logger.LogWarning(ex, "Failed to delete session collection {CollectionName} for session {SessionId}. Collection may not exist.", collectionName, sessionId);
+                    logger.LogWarning(ex, "Failed to delete ChromaDB collection {CollectionName}. Collection may not exist.", sessionId);
                 }
             });
 
