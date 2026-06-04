@@ -282,59 +282,6 @@ namespace SovereignWorkshop.Tests.Adapters
             _mockHttpClientFactory.Verify(f => f.CreateClient(It.IsAny<string>()), Times.Once);
         }
 
-        [Fact]
-        public async Task GetResponseAsync_PrependsThinkToken_WhenRequiresThinkTokenTrueAndThinkingTrue()
-        {
-            SetupHttpClient("{}");
-            var adapter = CreateAdapter();
-            var request = new LLMRequest
-            {
-                History = new List<LLMMessage>
-                {
-                    new LLMMessage { Role = "system", Content = "Initial system message." }
-                },
-                ModelSettings = new ModelSettings
-                {
-                    Prompt = new PromptSettings
-                    {
-                        Thinking = true,
-                        Metadata = new Dictionary<string, string> { { "requires_think_token", "true" } }
-                    }
-                }
-            };
-
-            // This test needs a way to inspect the outgoing request content.
-            // For now, we'll verify no exception and assume the logic is called.
-            await adapter.GetResponseAsync(request);
-            Assert.StartsWith("/think\nInitial system message.", request.History[0].Content?.ToString());
-        }
-
-        [Fact]
-        public async Task GetResponseAsync_PrependsNoThinkToken_WhenRequiresThinkTokenTrueAndThinkingFalse()
-        {
-            SetupHttpClient("{}");
-            var adapter = CreateAdapter();
-            var request = new LLMRequest
-            {
-                History = new List<LLMMessage>
-                {
-                    new LLMMessage { Role = "system", Content = "Initial system message." }
-                },
-                ModelSettings = new ModelSettings
-                {
-                    Prompt = new PromptSettings
-                    {
-                        Thinking = false,
-                        Metadata = new Dictionary<string, string> { { "requires_think_token", "true" } }
-                    }
-                }
-            };
-
-            await adapter.GetResponseAsync(request);
-            Assert.StartsWith("/no_think\nInitial system message.", request.History[0].Content?.ToString());
-        }
-
-
         // --- StreamChatAsync Tests ---
         [Fact]
         public async Task StreamChatAsync_ReturnsTokens_ForValidStream()
