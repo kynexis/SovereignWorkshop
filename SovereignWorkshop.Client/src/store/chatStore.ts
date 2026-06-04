@@ -42,6 +42,7 @@ export type ChatActions = {
     updateMessageByClientMessageId: (clientMessageId: string, newId: string, newText: string, rawDto: MessageDto) => void
     removeMessage: (messageId: string) => void
     replaceMessageWithDto: (messageId: string, dto: MessageDto) => void
+    updateOptimisticMessage: (dto: MessageDto) => void
     removeMessagePair: (userId: string) => { removedUser: UiMessage | null; removedAssistant: UiMessage | null }
     createAndSaveSessionFromCurrent: (name: string) => Promise<string | null>
     initializeStreamLocal: (sessionId: string) => void
@@ -188,6 +189,16 @@ export const useChatStore = create<ChatStore>((set, get) => ({
         set((state) => {
             const mapped = mapDtoToUi(dto);
             const updated = state.messages.map((m) => (m.id === messageId ? mapped : m));
+            updated.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+            return { messages: updated };
+        }),
+
+    updateOptimisticMessage: (dto) =>
+        set((state) => {
+            const mapped = mapDtoToUi(dto);
+            const updated = state.messages.map((m) =>
+                m.id === dto.clientMessageId ? mapped : m
+            );
             updated.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
             return { messages: updated };
         }),

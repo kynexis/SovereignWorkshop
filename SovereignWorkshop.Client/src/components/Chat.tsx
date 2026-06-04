@@ -9,6 +9,15 @@ import { useSettingsStore } from '../store/settingsStore'
 import type {MessageDto, UiMessage, ClientAttachment, ChatHubAck} from '../types/chat'
 import { mapDtoToUi } from '../types/mappers'
 
+async function tryDelete(id: string): Promise<boolean> {
+    try {
+        await deleteMessage(id);
+        return true;
+    } catch {
+        return false;
+    }
+}
+
 function newId() {
     return (typeof crypto !== 'undefined' && typeof (crypto as any).randomUUID === 'function')
         ? (crypto as any).randomUUID()
@@ -50,8 +59,9 @@ export default function Chat() {
 
                     const state = useChatStore.getState();
 
-                    // Prevent duplicating the user's optimistic message
+                    // Sync server-assigned ID onto the user's optimistic message
                     if (dto.semanticRole === 'User' && state.messages.some(m => m.id === dto.clientMessageId)) {
+                        useChatStore.getState().updateOptimisticMessage(dto);
                         return;
                     }
 
@@ -116,10 +126,21 @@ export default function Chat() {
         if (!removedUser) return;
 
         // Delete both from backend (assistant first, then user)
-        if (removedAssistant?.raw?.id) {
-            try { await deleteMessage(removedAssistant.raw.id); } catch {}
+        const assistantDeleted = removedAssistant?.raw?.id
+            ? await tryDelete(removedAssistant.raw.id)
+            : true;
+        const userDeleted = await tryDelete(removedUser.raw?.id || removedUser.id);
+
+        if (!userDeleted || !assistantDeleted) {
+            // Re-add messages to UI in reverse order if deletion failed
+            if (removedAssistant && !assistantDeleted) {
+                store.addDtoMessage(removedAssistant.raw!);
+            }
+            if (!userDeleted) {
+                store.addDtoMessage(removedUser.raw!);
+            }
+            return;
         }
-        try { await deleteMessage(removedUser.raw?.id || removedUser.id); } catch {}
 
         // Re-send the edited text as a new message to get a fresh AI response
         handleSend(newText, []);
@@ -133,10 +154,20 @@ export default function Chat() {
         if (!removedUser) return;
 
         // Delete both from backend (assistant first, then user)
-        if (removedAssistant?.raw?.id) {
-            try { await deleteMessage(removedAssistant.raw.id); } catch {}
+        const assistantDeleted = removedAssistant?.raw?.id
+            ? await tryDelete(removedAssistant.raw.id)
+            : true;
+        const userDeleted = await tryDelete(removedUser.raw?.id || removedUser.id);
+
+        if (!userDeleted || !assistantDeleted) {
+            // Re-add messages to UI in reverse order if deletion failed
+            if (removedAssistant && !assistantDeleted) {
+                store.addDtoMessage(removedAssistant.raw!);
+            }
+            if (!userDeleted) {
+                store.addDtoMessage(removedUser.raw!);
+            }
         }
-        try { await deleteMessage(removedUser.raw?.id || removedUser.id); } catch {}
     }
 
     async function handleSend(text: string, attachments: ClientAttachment[]) {
