@@ -1,8 +1,10 @@
 using System.Text.Json;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
+using SovereignWorkshop.Server.Data;
 using SovereignWorkshop.Server.Models;
 using SovereignWorkshop.Server.Repositories;
 using SovereignWorkshop.Server.Storage;
@@ -15,12 +17,14 @@ public class SessionsController : ControllerBase
 {
     private readonly ISessionRepository _repo;
     private readonly ILibrarianClient _librarianClient;
+    private readonly ApplicationDbContext _db;
     private readonly ILogger<SessionsController> _logger;
 
-    public SessionsController(ISessionRepository repo, ILibrarianClient librarianClient, ILogger<SessionsController> logger)
+    public SessionsController(ISessionRepository repo, ILibrarianClient librarianClient, ApplicationDbContext db, ILogger<SessionsController> logger)
     {
         _repo = repo;
         _librarianClient = librarianClient;
+        _db = db;
         _logger = logger;
     }
 
@@ -90,16 +94,38 @@ public class SessionsController : ControllerBase
     [HttpDelete("{id:guid}")]
     public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken = default)
     {
+        var session = await _db.Sessions.Include(s => s.CollectionLinks).FirstOrDefaultAsync(s => s.Id == id, cancellationToken);
+        if (session == null) return NotFound();
+
+        var collectionNames = session.CollectionLinks
+            .Where(l => !string.IsNullOrWhiteSpace(l.CollectionName))
+            .Select(l => l.CollectionName)
+            .ToList();
+
         var ok = await _repo.DeleteAsync(id);
         if (!ok) return NotFound();
 
+        // Delete the implicit short-term memory session collection (session_{id})
         try
         {
-            await _librarianClient.DeleteSessionCollectionAsync(id.ToString(), cancellationToken);
+            await _librarianClient.DeleteSessionCollectionAsync($"session_{id}", cancellationToken);
         }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Failed to delete session collection for session {SessionId}. Collection may not exist or Librarian is unavailable.", id);
+        }
+
+        // Delete each linked codex collection
+        foreach (var collectionName in collectionNames)
+        {
+            try
+            {
+                await _librarianClient.DeleteSessionCollectionAsync(collectionName, cancellationToken);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "Failed to delete linked collection {CollectionName} for session {SessionId}.", collectionName, id);
+            }
         }
 
         return NoContent();

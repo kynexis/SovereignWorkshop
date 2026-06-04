@@ -73,9 +73,8 @@ public class
         var linkedCollections = session.CollectionLinks.Select(link => new
         {
             link.CollectionId,
+            link.CollectionName,
             link.IsWarm,
-            // In a real app, you might fetch the actual collection name from Librarian or cache it in SessionCollectionLink.
-            // For now, we only return the GUID.
         }).ToList();
 
         return Ok(linkedCollections);
@@ -109,25 +108,25 @@ public class
                 continue;
             }
 
-            if (existingLink != null)
-            {
-                // Update existing link
-                existingLink.IsWarm = incomingLink.IsWarm;
-                _db.SessionCollectionLinks.Update(existingLink);
-                responseMessages.Add($"Updated link for collection {match.Name} ({incomingLink.CollectionId}).");
-            }
-            else
-            {
-                // Create new link
-                var newLink = new Data.Entities.SessionCollectionLink
+          if (existingLink != null)
                 {
-                    SessionId = sessionId,
-                    CollectionId = incomingLink.CollectionId,
-                    IsWarm = incomingLink.IsWarm
-                };
-                session.CollectionLinks.Add(newLink);
-                responseMessages.Add($"Created link for collection {match.Name} ({incomingLink.CollectionId}).");
-            }
+                    existingLink.IsWarm = incomingLink.IsWarm;
+                    existingLink.CollectionName = match.Name;
+                    _db.SessionCollectionLinks.Update(existingLink);
+                    responseMessages.Add($"Updated link for collection {match.Name} ({incomingLink.CollectionId}).");
+                }
+                else
+                {
+                    var newLink = new Data.Entities.SessionCollectionLink
+                    {
+                        SessionId = sessionId,
+                        CollectionId = incomingLink.CollectionId,
+                        CollectionName = match.Name,
+                        IsWarm = incomingLink.IsWarm
+                    };
+                    session.CollectionLinks.Add(newLink);
+                    responseMessages.Add($"Created link for collection {match.Name} ({incomingLink.CollectionId}).");
+                }
         }
 
         await _db.SaveChangesAsync(ct);
@@ -189,15 +188,14 @@ public class
     }
 
 
-    // PUT /api/librarian/sessions/{sessionId}/collection
-    // Links the given session to a Librarian collection by id (stores CollectionId and optional cached name).
+      // PUT /api/librarian/sessions/{sessionId}/collection
+    // Links the given session to a Librarian collection by id (creates SessionCollectionLink row).
     [HttpPut("sessions/{sessionId:guid}/collection")]
     public async Task<IActionResult> LinkSessionToCollection([FromRoute] Guid sessionId,
         [FromBody] LinkCollectionByIdDto dto, CancellationToken ct)
     {
         if (dto == null) return BadRequest("request body required");
 
-        // Strict validation: ensure the supplied collectionId exists in Librarian.
         var collections = await _librarian.ListCollectionsAsync(ct).ConfigureAwait(false);
         var match = collections.FirstOrDefault(c => c.Id == dto.CollectionId);
         if (match == null)
@@ -205,23 +203,37 @@ public class
             return BadRequest(new { error = "CollectionId not found in Librarian service." });
         }
 
-        var session = await _db.Sessions.FindAsync(new object[] { sessionId }, ct).ConfigureAwait(false);
+        var session = await _db.Sessions.Include(s => s.CollectionLinks).FirstOrDefaultAsync(s => s.Id == sessionId, ct).ConfigureAwait(false);
         if (session == null) return NotFound($"Session {sessionId} not found");
 
-        // Store the logical reference directly. 
-        session.CollectionId = dto.CollectionId;
-        session.CachedCollectionName = string.IsNullOrWhiteSpace(dto.CachedCollectionName) 
-            ? match.Name 
-            : dto.CachedCollectionName;
+        var collectionName = string.IsNullOrWhiteSpace(dto.CachedCollectionName) ? match.Name : dto.CachedCollectionName;
 
-        _db.Sessions.Update(session);
+        var existingLink = session.CollectionLinks.FirstOrDefault(l => l.CollectionId == dto.CollectionId);
+        if (existingLink != null)
+        {
+            existingLink.CollectionName = collectionName;
+            existingLink.IsWarm = true;
+            _db.SessionCollectionLinks.Update(existingLink);
+        }
+        else
+        {
+            var newLink = new Data.Entities.SessionCollectionLink
+            {
+                SessionId = sessionId,
+                CollectionId = dto.CollectionId,
+                CollectionName = collectionName,
+                IsWarm = true
+            };
+            session.CollectionLinks.Add(newLink);
+        }
+
         await _db.SaveChangesAsync(ct).ConfigureAwait(false);
 
         return Ok(new
         {
-            message = $"Linked session {sessionId} to collection {session.CachedCollectionName}", 
-            collectionId = session.CollectionId,
-            cachedName = session.CachedCollectionName
+            message = $"Linked session {sessionId} to collection {collectionName}",
+            collectionId = dto.CollectionId,
+            collectionName = collectionName
         });
     }
 
