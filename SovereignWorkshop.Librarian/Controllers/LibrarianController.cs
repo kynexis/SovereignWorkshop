@@ -119,8 +119,21 @@ namespace SovereignWorkshop.Librarian.Controllers
 
             var rawInput = request.SummaryCandidate.Trim();
 
+            // Strip leading <think> tags if they leaked into the candidate
+            if (rawInput.StartsWith("<think>", StringComparison.OrdinalIgnoreCase))
+            {
+                var closeIndex = rawInput.IndexOf("</think>", StringComparison.OrdinalIgnoreCase);
+                if (closeIndex >= 0)
+                {
+                    rawInput = rawInput.Substring(closeIndex + "</think>".Length).Trim();
+                }
+                else
+                {
+                    rawInput = rawInput.Substring("<think>".Length).Trim();
+                }
+            }
+
             // 1. Detect JSON (The Weaver Fix) - Updated to use rawInput (cleaned) instead of trimmed
-            // If the LLM returns a wrapper object (e.g. { "choices": [ { "text": "..." } ], ... })
             if (rawInput.StartsWith("{") && rawInput.Contains("\"choices\""))
             {
                 try
