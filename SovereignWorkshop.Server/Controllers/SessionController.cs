@@ -116,25 +116,18 @@ public class SessionsController : ControllerBase
         var session = await _db.Sessions.Include(s => s.CollectionLinks).FirstOrDefaultAsync(s => s.Id == id, cancellationToken);
         if (session == null) return NotFound();
 
+        // Extract collection names from links before deleting the session.
+        // Cascade will wipe SessionCollectionLink rows once the session is removed,
+        // so we must capture names first and attempt ChromaDB cleanup.
         var collectionNames = session.CollectionLinks
             .Where(l => !string.IsNullOrWhiteSpace(l.CollectionName))
             .Select(l => l.CollectionName)
             .ToList();
 
-        var ok = await _repo.DeleteAsync(id);
-        if (!ok) return NotFound();
+        // Delete ChromaDB collections via Librarian BEFORE removing the session from DB.
+        // If deletion fails, the link rows remain — OrphanCollectionCleanupWorker will handle them on next startup.
+        var chromaDeleteFailed = false;
 
-        // Delete the implicit short-term memory session collection (session_{id})
-        try
-        {
-            await _librarianClient.DeleteSessionCollectionAsync($"session_{id}", cancellationToken);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Failed to delete session collection for session {SessionId}. Collection may not exist or Librarian is unavailable.", id);
-        }
-
-        // Delete each linked codex collection
         foreach (var collectionName in collectionNames)
         {
             try
@@ -143,9 +136,22 @@ public class SessionsController : ControllerBase
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Failed to delete linked collection {CollectionName} for session {SessionId}.", collectionName, id);
+                _logger.LogWarning(ex, "Failed to delete ChromaDB collection {CollectionName} for session {SessionId}.", collectionName, id);
+                chromaDeleteFailed = true;
             }
         }
+
+        if (chromaDeleteFailed)
+        {
+            // At least one ChromaDB deletion failed — leave DB rows intact so OrphanCollectionCleanupWorker can retry.
+            _logger.LogWarning(
+                "One or more ChromaDB collections failed to delete for session {SessionId}. Leaving SessionCollectionLink rows for cleanup worker.", id);
+            return StatusCode(502, new { error = "ChromaDB collection deletion partially failed. Orphan cleanup will retry on next startup." });
+        }
+
+        // All ChromaDB collections removed — safe to delete the session (cascade removes link rows).
+        var ok = await _repo.DeleteAsync(id);
+        if (!ok) return NotFound();
 
         return NoContent();
     }
