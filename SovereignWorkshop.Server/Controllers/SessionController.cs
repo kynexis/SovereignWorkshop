@@ -1,4 +1,6 @@
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
+using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Server.Models;
@@ -12,10 +14,14 @@ namespace SovereignWorkshop.Server.Controllers;
 public class SessionsController : ControllerBase
 {
     private readonly ISessionRepository _repo;
+    private readonly ILibrarianClient _librarianClient;
+    private readonly ILogger<SessionsController> _logger;
 
-    public SessionsController(ISessionRepository repo)
+    public SessionsController(ISessionRepository repo, ILibrarianClient librarianClient, ILogger<SessionsController> logger)
     {
         _repo = repo;
+        _librarianClient = librarianClient;
+        _logger = logger;
     }
 
     // endpoint for creating a session
@@ -82,10 +88,20 @@ public class SessionsController : ControllerBase
     }
 
     [HttpDelete("{id:guid}")]
-    public async Task<IActionResult> Delete(Guid id)
+    public async Task<IActionResult> Delete(Guid id, CancellationToken cancellationToken = default)
     {
         var ok = await _repo.DeleteAsync(id);
         if (!ok) return NotFound();
+
+        try
+        {
+            await _librarianClient.DeleteSessionCollectionAsync(id.ToString(), cancellationToken);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to delete session collection for session {SessionId}. Collection may not exist or Librarian is unavailable.", id);
+        }
+
         return NoContent();
     }
 

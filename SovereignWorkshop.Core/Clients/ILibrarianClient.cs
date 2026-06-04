@@ -15,5 +15,7 @@ namespace SovereignWorkshop.Core.Clients
             CancellationToken cancellationToken = default);
         
         Task<HttpResponseMessage> IntakeSessionSummaryAsync(SessionSummaryIntakeRequest request, CancellationToken cancellationToken = default);
+
+        Task<HttpResponseMessage> DeleteSessionCollectionAsync(string sessionId, CancellationToken cancellationToken = default);
     }
 }

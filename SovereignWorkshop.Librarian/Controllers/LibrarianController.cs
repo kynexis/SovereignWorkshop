@@ -227,6 +227,36 @@ namespace SovereignWorkshop.Librarian.Controllers
             return StatusCode(flatResult.StatusCode, flatResult.Body);
         }
 
+        [HttpPost("intake/delete-session-collection")]
+        public async Task<IActionResult> DeleteSessionCollection([FromBody] SessionCollectionDeleteRequest request, CancellationToken cancellationToken)
+        {
+            if (request == null || string.IsNullOrWhiteSpace(request.SessionId))
+            {
+                return BadRequest("SessionId is required.");
+            }
+
+            var sessionId = request.SessionId;
+
+            await _bgQueue.EnqueueScopedAsync(async (sp, ct) =>
+            {
+                var chromaClient = sp.GetRequiredService<IChromaClient>();
+                var logger = sp.GetRequiredService<ILogger<LibrarianController>>();
+                var collectionName = $"session_{sessionId}";
+
+                try
+                {
+                    await chromaClient.DeleteCollectionAsync(collectionName, ct).ConfigureAwait(false);
+                    logger.LogInformation("Deleted session collection {CollectionName} for session {SessionId}.", collectionName, sessionId);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "Failed to delete session collection {CollectionName} for session {SessionId}. Collection may not exist.", collectionName, sessionId);
+                }
+            });
+
+            return Accepted(new { sessionId, message = "Session collection deletion accepted for background processing." });
+        }
+
         // Lightweight collection-listing endpoint that returns Chroma collections.
         // Intended for UI / bridge validation. Returns basic metadata using ChromaClient.
         [HttpGet("collections")]

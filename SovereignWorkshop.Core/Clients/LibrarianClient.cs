@@ -95,5 +95,14 @@ namespace SovereignWorkshop.Core.Clients
         {
             return await IntakeClient.PostAsJsonAsync("/api/v1/intake/session-summary", request, cancellationToken);
         }
+
+        public async Task<HttpResponseMessage> DeleteSessionCollectionAsync(string sessionId, CancellationToken cancellationToken = default)
+        {
+            if (string.IsNullOrWhiteSpace(sessionId))
+                throw new ArgumentException("sessionId is required", nameof(sessionId));
+
+            var url = $"/api/v1/intake/delete-session-collection?sessionId={Uri.EscapeDataString(sessionId)}";
+            return await IntakeClient.PostAsync(url, null, cancellationToken);
+        }
     }
 }
