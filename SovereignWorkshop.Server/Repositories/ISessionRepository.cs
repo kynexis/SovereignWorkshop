@@ -17,6 +17,9 @@ public interface ISessionRepository
     // Append a single message to the session in an append-only way.
     // Returns true if the append succeeded.
     Task<bool> AppendMessageAsync(Guid sessionId, ServerMessage serverMessage);
+
+    // Soft-delete messages by marking them as archived (excluded from session loads).
+    Task<int> ArchiveMessagesAsync(Guid sessionId, IEnumerable<Guid> messageIds);
 }
 
 // Small DTO used between controller and repo to avoid exposing EF types externally.
