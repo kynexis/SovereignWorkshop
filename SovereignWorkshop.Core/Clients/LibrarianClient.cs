@@ -1,6 +1,7 @@
 using System.Net.Http.Json;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Models.Librarian;
+using SovereignWorkshop.Core.Models.Weaver;
 
 namespace SovereignWorkshop.Core.Clients
 {
@@ -105,6 +106,11 @@ namespace SovereignWorkshop.Core.Clients
                 "/api/v1/intake/delete-session-collection",
                 new SessionCollectionDeleteRequest(sessionId),
                 cancellationToken);
+        }
+
+        public async Task<HttpResponseMessage> IntakeArchiveVolumeAsync(ArchiveVolumeDto volume, CancellationToken cancellationToken = default)
+        {
+            return await IntakeClient.PostAsJsonAsync("/api/v1/archive-volume", volume, cancellationToken);
         }
     }
 }
