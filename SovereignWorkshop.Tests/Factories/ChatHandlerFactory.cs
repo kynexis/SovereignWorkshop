@@ -15,7 +15,6 @@ using SovereignWorkshop.Server.Hubs;
 using SovereignWorkshop.Server.Repositories;
 using SovereignWorkshop.Server.Services;
 using SovereignWorkshop.Core.Configuration;
-using SovereignWorkshop.Weaver.Api.Interfaces;
 
 namespace SovereignWorkshop.Tests.Factories;
 
@@ -26,11 +25,9 @@ public class ChatHandlerFactory
         Mock<ISessionRepository>? sessionRepoMock = null,
         Mock<IBackgroundTaskQueue>? bgQueueMock = null,
         Mock<IServiceProvider>? serviceProviderMock = null,
-        Mock<IContextWeaver>? weaverMock = null,
         Mock<IAttachmentProcessor>? attachmentProcessorMock = null,
         Mock<IMcpService>? mcpServiceMock = null,
         Mock<ToolRegistryService>? toolRegistryMock = null,
-        Mock<ISessionSummarizer>? sessionSummarizerMock = null,
         IAttachmentStore? attachmentStore = null,
         ApplicationDbContext? db = null,
         Microsoft.Extensions.Logging.ILogger<ChatRequestHandler>? logger = null,
@@ -46,15 +43,13 @@ public class ChatHandlerFactory
         {
             { typeof(ILibrarianClient), SharedMocks.CreateLibrarianClientMock().Object }
         }).Object;
-        var weaver = weaverMock?.Object ?? Mock.Of<IContextWeaver>();
         var attachmentProcessor = attachmentProcessorMock?.Object ?? Mock.Of<IAttachmentProcessor>();
         var attachments = attachmentStore ?? new FakeAttachmentStore();
         var mcpService = mcpServiceMock?.Object ?? Mock.Of<IMcpService>();
 
         var toolRegistryLogger = new NullLogger<ToolRegistryService>();
         var toolRegistry = toolRegistryMock?.Object ??
-                           new ToolRegistryService(Mock.Of<IServiceScopeFactory>(), toolRegistryLogger);
-        var sessionSummarizer = sessionSummarizerMock?.Object ?? Mock.Of<ISessionSummarizer>(); // Added
+                            new ToolRegistryService(Mock.Of<IServiceScopeFactory>(), toolRegistryLogger);
 
         var finalLogger = logger ?? new NullLogger<ChatRequestHandler>();
 
@@ -83,12 +78,10 @@ public class ChatHandlerFactory
             Mock.Of<IServiceScopeFactory>(),
             db!,
             sp,
-            weaver,
             Mock.Of<IDiagnosticsService>(),
             attachmentProcessor,
             mcpService,
             toolRegistry,
-            sessionSummarizer,
             llmSettings ?? new LlmSettings(),
             librarianClientFinal,
             weaverClientFinal,
