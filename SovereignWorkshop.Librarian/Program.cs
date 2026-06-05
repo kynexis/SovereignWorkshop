@@ -121,6 +121,9 @@ builder.Services.AddScoped<ILibrarianDecisionService, LibrarianDecisionService>(
 // Register Session Summary Service
 builder.Services.AddScoped<ISessionSummaryService, SessionSummaryService>();
 
+// Register Librarian-side session summarizer (uses 4B model on Archivist for narrative summaries)
+builder.Services.AddScoped<ILibrarianSessionSummarizer, LibrarianSessionSummarizer>();
+
 // Register Reranker Service (2B model on System B)
 builder.Services.AddScoped<IRerankerService, RerankerService>();
 
