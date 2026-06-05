@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Hosting;
 using Microsoft.SemanticKernel.Memory;
 using Microsoft.EntityFrameworkCore;
+using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Configuration;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models;
@@ -9,9 +10,9 @@ using SovereignWorkshop.Core.Models.Chat;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.LLM;
 using SovereignWorkshop.Core.Models.RAG;
+using SovereignWorkshop.Core.Models.Weaver;
 using SovereignWorkshop.Server.Data;
 using SovereignWorkshop.Weaver;
-using SovereignWorkshop.Weaver.Api.Interfaces;
 
 # pragma warning disable SKEXP0001
 
@@ -26,14 +27,14 @@ public class DiagnosticsController : ControllerBase
     private readonly ApplicationDbContext _db;
     private readonly IHostEnvironment _env;
     private readonly IMemoryStore? _memoryStore;
-    private readonly IContextWeaver _weaver;
+    private readonly ILibrarianClient? _librarianClient;
     private readonly ILogger<DiagnosticsController> _logger;
     private readonly LlmSettings _llmSettings;
     private readonly IConfiguration _cfg;
 
 
     public DiagnosticsController(IDiagnosticsService diagnosticsService, IBackgroundTaskQueue queue,
-        ApplicationDbContext db, IHostEnvironment env, IServiceProvider serviceProvider, IContextWeaver weaver,
+        ApplicationDbContext db, IHostEnvironment env, IServiceProvider serviceProvider,
         ILogger<DiagnosticsController> logger, LlmSettings llmSettings, IConfiguration cfg)
 
     {
@@ -43,7 +44,7 @@ public class DiagnosticsController : ControllerBase
         _env = env;
         // Resolve IMemoryStore optionally so controller can work when WorkshopMemory is not registered.
         _memoryStore = serviceProvider.GetService(typeof(IMemoryStore)) as IMemoryStore;
-        _weaver = weaver;
+        _librarianClient = serviceProvider.GetService(typeof(ILibrarianClient)) as ILibrarianClient;
         _logger = logger;
         _llmSettings = llmSettings;
         _cfg = cfg ?? throw new ArgumentNullException(nameof(cfg));
@@ -151,24 +152,46 @@ public class DiagnosticsController : ControllerBase
         if (messages == null || messages.Count == 0)
             return BadRequest("Provide one or more ServerMessage in the request body.");
 
-        Func<List<ServerMessage>, string?, int?, Task> onArchived = (archived, summary, tokenCount) =>
+        if (_librarianClient == null)
+            return StatusCode(503, "ILibrarianClient not available.");
+
+        var volume = new ArchiveVolumeDto
         {
-            _logger.LogInformation(
-                "Weaver callback: archived={Count} messages, conversationId={ConversationId}, tokens={Tokens}",
-                archived.Count, conversationId, tokenCount);
-            if (!string.IsNullOrWhiteSpace(summary))
-                _logger.LogInformation("Weaver callback: batch summary: {Summary}", summary);
-            return Task.CompletedTask;
+            Id = Guid.NewGuid(),
+            ConversationId = conversationId ?? string.Empty,
+            CreatedUtc = DateTime.UtcNow,
+            Lines = messages.Select((msg, idx) => new ArchiveLineDto
+            {
+                Id = Guid.NewGuid(),
+                VolumeId = Guid.Empty,
+                Sequence = idx + 1,
+                JsonLine = System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    SemanticRole = msg.SemanticRole,
+                    CreatedUtc = msg.CreatedUtc,
+                    Contents = msg.Contents?.Select(c => new { c.Text, c.MediaType, c.AttachmentId })
+                }),
+                CreatedUtc = DateTime.UtcNow
+            }).ToList()
         };
 
-        await _weaver.TriggerWeaveInBackgroundAsync(messages, conversationId, onArchived, cancellationToken: HttpContext.RequestAborted);
+        var resp = await _librarianClient.IntakeArchiveVolumeAsync(volume, HttpContext.RequestAborted);
+        if (!resp.IsSuccessStatusCode)
+        {
+            _logger.LogWarning("IntakeArchiveVolumeAsync returned {Status} for volume {VolumeId}", resp.StatusCode, volume.Id);
+            return StatusCode((int)resp.StatusCode, new { error = "Failed to store archive volume" });
+        }
 
-        return Ok(new { Message = "Weaver triggered", MessageCount = messages.Count, ConversationId = conversationId });
+        _logger.LogInformation("Archived {Count} messages for conversation {ConversationId} (volume {VolumeId}).", messages.Count, conversationId, volume.Id);
+        return Ok(new { Message = "Archive volume accepted", VolumeId = volume.Id, MessageCount = messages.Count, ConversationId = conversationId });
     }
 
     [HttpGet("trigger-weave/demo")]
     public async Task<IActionResult> TriggerWeaveDemo([FromQuery] string? conversationId = null)
     {
+        if (_librarianClient == null)
+            return StatusCode(503, "ILibrarianClient not available.");
+
         var demo = new List<ServerMessage>
         {
             new()
@@ -190,18 +213,34 @@ public class DiagnosticsController : ControllerBase
             }
         };
 
-        Func<List<ServerMessage>, string?, int?, Task> onArchived = (archived, summary, tokenCount) =>
+        var volume = new ArchiveVolumeDto
         {
-            _logger.LogInformation(
-                "Demo weaver callback: archived {Count} messages for conversation {ConversationId}. Tokens: {Tokens}",
-                archived.Count, conversationId, tokenCount);
-            if (!string.IsNullOrWhiteSpace(summary))
-                _logger.LogInformation("Demo weaver callback: summary: {Summary}", summary);
-            return Task.CompletedTask;
+            Id = Guid.NewGuid(),
+            ConversationId = conversationId ?? string.Empty,
+            CreatedUtc = DateTime.UtcNow,
+            Lines = demo.Select((msg, idx) => new ArchiveLineDto
+            {
+                Id = Guid.NewGuid(),
+                VolumeId = Guid.Empty,
+                Sequence = idx + 1,
+                JsonLine = System.Text.Json.JsonSerializer.Serialize(new
+                {
+                    SemanticRole = msg.SemanticRole,
+                    CreatedUtc = msg.CreatedUtc,
+                    Contents = msg.Contents?.Select(c => new { c.Text, c.MediaType, c.AttachmentId })
+                }),
+                CreatedUtc = DateTime.UtcNow
+            }).ToList()
         };
 
-        await _weaver.TriggerWeaveInBackgroundAsync(demo, conversationId, onArchived, cancellationToken: HttpContext.RequestAborted);
+        var resp = await _librarianClient.IntakeArchiveVolumeAsync(volume, HttpContext.RequestAborted);
+        if (!resp.IsSuccessStatusCode)
+        {
+            _logger.LogWarning("IntakeArchiveVolumeAsync returned {Status} for volume {VolumeId}", resp.StatusCode, volume.Id);
+            return StatusCode((int)resp.StatusCode, new { error = "Failed to store archive volume" });
+        }
 
-        return Ok(new { Message = "Demo weave scheduled", ConversationId = conversationId, DemoCount = demo.Count });
+        _logger.LogInformation("Demo: archived {Count} messages for conversation {ConversationId} (volume {VolumeId}).", demo.Count, conversationId, volume.Id);
+        return Ok(new { Message = "Demo archive accepted", VolumeId = volume.Id, ConversationId = conversationId, DemoCount = demo.Count });
     }
 }
