@@ -81,7 +81,17 @@ namespace SovereignWorkshop.Librarian.Controllers
             // Enqueue background session summarization on System B's 4B model
             var volId = volume.Id;
             var conversationId = volume.ConversationId ?? string.Empty;
-            var linesJson = System.Text.Json.JsonSerializer.Serialize(volume.Lines);
+            // Serialize only scalar fields to avoid circular Volume <-> Lines navigation cycle
+            var linesData = volume.Lines.Select(l => new
+            {
+                l.Id,
+                l.VolumeId,
+                l.Sequence,
+                l.JsonLine,
+                l.CreatedUtc,
+                l.ServerMessageId
+            }).ToList();
+            var linesJson = System.Text.Json.JsonSerializer.Serialize(linesData);
             await _bgQueue.EnqueueScopedAsync(async (sp, ct) =>
             {
                 try
@@ -90,7 +100,7 @@ namespace SovereignWorkshop.Librarian.Controllers
                     var db = sp.GetRequiredService<LibrarianDbContext>();
                     var logger = sp.GetRequiredService<ILogger<LibrarianController>>();
 
-                    // Reconstruct volume from serialized data (original DbContext is disposed by now)
+                    // Reconstruct volume from serialized scalar data (original DbContext is disposed by now)
                     var restoredLines = System.Text.Json.JsonSerializer.Deserialize<List<Core.Models.Weaver.ArchiveLineDto>>(linesJson,
                         new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = false }) ?? new List<Core.Models.Weaver.ArchiveLineDto>();
                     var restoredVolume = new Core.Models.Weaver.ArchiveVolumeDto
