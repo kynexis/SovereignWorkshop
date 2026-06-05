@@ -33,10 +33,15 @@ namespace SovereignWorkshop.Librarian.Migrations
                     b.Property<int>("Sequence")
                         .HasColumnType("INTEGER");
 
+                    b.Property<Guid?>("ServerMessageId")
+                        .HasColumnType("TEXT");
+
                     b.Property<Guid>("VolumeId")
                         .HasColumnType("TEXT");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("ServerMessageId");
 
                     b.HasIndex("VolumeId", "Sequence")
                         .IsUnique();

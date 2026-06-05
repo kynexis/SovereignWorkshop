@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Interfaces;
@@ -78,41 +80,74 @@ namespace SovereignWorkshop.Librarian.Controllers
 
             // Enqueue background session summarization on System B's 4B model
             var volId = volume.Id;
+            var conversationId = volume.ConversationId ?? string.Empty;
+            var linesJson = System.Text.Json.JsonSerializer.Serialize(volume.Lines);
             await _bgQueue.EnqueueScopedAsync(async (sp, ct) =>
             {
                 try
                 {
                     var summarizer = sp.GetRequiredService<ILibrarianSessionSummarizer>();
-                    var summaryText = await summarizer.SummarizeVolumeAsync(volume, ct);
+                    var db = sp.GetRequiredService<LibrarianDbContext>();
+                    var logger = sp.GetRequiredService<ILogger<LibrarianController>>();
+
+                    // Reconstruct volume from serialized data (original DbContext is disposed by now)
+                    var restoredLines = System.Text.Json.JsonSerializer.Deserialize<List<Core.Models.Weaver.ArchiveLineDto>>(linesJson,
+                        new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = false }) ?? new List<Core.Models.Weaver.ArchiveLineDto>();
+                    var restoredVolume = new Core.Models.Weaver.ArchiveVolumeDto
+                    {
+                        Id = volId,
+                        ConversationId = conversationId,
+                        Lines = restoredLines
+                    };
+
+                    var summaryText = await summarizer.SummarizeVolumeAsync(restoredVolume, ct);
 
                     if (!string.IsNullOrWhiteSpace(summaryText))
                     {
-                        // Store session summary in DB
+                        // Store session summary in DB (using scoped DbContext)
                         var summary = new Data.Entities.SessionSummary
                         {
                             Id = Guid.NewGuid(),
-                            SessionId = volume.ConversationId ?? string.Empty,
+                            SessionId = conversationId,
                             Content = summaryText,
                             CreatedUtc = DateTime.UtcNow
                         };
 
-                        await _db.SessionSummaries.AddAsync(summary, ct);
-                        await _db.SaveChangesAsync(ct);
+                        await db.SessionSummaries.AddAsync(summary, ct);
+                        await db.SaveChangesAsync(ct);
 
                         // Enqueue ChromaDB embedding processing
                         var sessionSummaryService = sp.GetRequiredService<ISessionSummaryService>();
                         await sessionSummaryService.ProcessSessionSummaryAsync(summary, ct);
 
-                        _logger.LogInformation("Session summary stored and queued for embedding (volume {VolumeId}, summary {SummaryId}).", volId, summary.Id);
+                        logger.LogInformation("Session summary stored and queued for embedding (volume {VolumeId}, summary {SummaryId}).", volId, summary.Id);
                     }
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "Background session summarization failed for volume {VolumeId}.", volId);
+                    var logger = sp.GetRequiredService<ILogger<LibrarianController>>();
+                    logger.LogError(ex, "Background session summarization failed for volume {VolumeId}.", volId);
                 }
             });
 
             return Accepted(new { volumeId = volume.Id, message = "Archive volume accepted for processing." });
+        }
+
+        [HttpGet("archive-volume/archived-message-ids")]
+        public async Task<IActionResult> GetArchivedMessageIds([FromQuery] string conversationId)
+        {
+            if (string.IsNullOrWhiteSpace(conversationId))
+                return BadRequest("conversationId is required.");
+
+            var ids = await _db.ArchiveVolumes
+                .Where(v => v.ConversationId == conversationId)
+                .SelectMany(v => v.Lines)
+                .Where(l => l.ServerMessageId.HasValue)
+                .Select(l => l.ServerMessageId!.Value)
+                .Distinct()
+                .ToListAsync();
+
+            return Ok(new { archivedMessageIds = ids });
         }
 
         [HttpPost("intake/session-summary")]
