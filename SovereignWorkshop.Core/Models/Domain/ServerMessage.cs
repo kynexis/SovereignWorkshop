@@ -14,5 +14,6 @@ public sealed record ServerMessage
     public string? ClientMessageId { get; init; }
     public DateTime CreatedUtc { get; init; }
     public DateTime? UpdatedUtc { get; init; }
+    public bool IsArchived { get; set; }
     
 }
