@@ -1,7 +1,7 @@
 using Microsoft.Extensions.AI;
 using SovereignWorkshop.Core.Interfaces;
 
-namespace SovereignWorkshop.Adapters;
+namespace SovereignWorkshop.Adapters.Embeddings;
 
 public class OpenAiEmbeddingGenerator : IEmbeddingGenerator<string, Embedding<float>>
 {
