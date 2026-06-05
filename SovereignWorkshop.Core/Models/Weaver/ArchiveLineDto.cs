@@ -8,4 +8,5 @@ public class ArchiveLineDto
     public int Sequence { get; set; }
     public string JsonLine { get; set; } = string.Empty;
     public DateTime CreatedUtc { get; set; } = DateTime.UtcNow;
+    public Guid? ServerMessageId { get; set; }
 }

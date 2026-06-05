@@ -112,5 +112,38 @@ namespace SovereignWorkshop.Core.Clients
         {
             return await IntakeClient.PostAsJsonAsync("/api/v1/archive-volume", volume, cancellationToken);
         }
+
+        public async Task<List<Guid>> GetArchivedMessageIdsAsync(string conversationId, CancellationToken cancellationToken = default)
+        {
+            try
+            {
+                var url = $"/api/v1/archive-volume/archived-message-ids?conversationId={Uri.EscapeDataString(conversationId)}";
+                var resp = await RetrieveClient.GetAsync(url, cancellationToken).ConfigureAwait(false);
+
+                if (!resp.IsSuccessStatusCode)
+                {
+                    _logger.LogWarning("GetArchivedMessageIdsAsync returned non-success {StatusCode} for conversation {ConversationId}",
+                        resp.StatusCode, conversationId);
+                    return new List<Guid>();
+                }
+
+                var content = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                using var doc = System.Text.Json.JsonDocument.Parse(content);
+                var ids = new List<Guid>();
+                if (doc.RootElement.TryGetProperty("archivedMessageIds", out var arr))
+                {
+                    foreach (var elem in arr.EnumerateArray())
+                    {
+                        try { ids.Add(elem.GetGuid()); } catch { }
+                    }
+                }
+                return ids;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "GetArchivedMessageIdsAsync failed for conversation {ConversationId}.", conversationId);
+                return new List<Guid>();
+            }
+        }
     }
 }

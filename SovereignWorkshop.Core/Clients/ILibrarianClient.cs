@@ -21,5 +21,8 @@ namespace SovereignWorkshop.Core.Clients
 
         // Store an archive volume in Librarian DB with Pending=true; triggers background session summarization.
         Task<HttpResponseMessage> IntakeArchiveVolumeAsync(ArchiveVolumeDto volume, CancellationToken cancellationToken = default);
+
+        // Get all ServerMessageIds already archived for a conversation (for idempotency).
+        Task<List<Guid>> GetArchivedMessageIdsAsync(string conversationId, CancellationToken cancellationToken = default);
     }
 }
