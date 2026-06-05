@@ -75,7 +75,6 @@ To isolate interactive user chatting from long-running autonomous tasks, the thr
 | SLOT 2: The Artificer (The Builder / Execution)                             |
 | - Context: ~100k                                                            |
 | - Action: Executes edits using Emissary/MCP tools based on active tasks.    |
-| - Constraint: Operates on a pure-function "1 Step + Build" rule.            |
 +-----------------------------------------------------------------------------+
 ```
 
