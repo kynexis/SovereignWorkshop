@@ -511,7 +511,7 @@ namespace SovereignWorkshop.Server.Services
 
             // --- Archive Trigger (non-blocking) ---
             const int archiveTokenThreshold = 75_000;
-            const int targetRemainingTokens = 35_000;
+            const int targetRemovalTokens = 35_000;
             try
             {
                 var estimatedTokens = TokenEstimator.EstimateTokens(sessionDataDto.Messages);
@@ -536,7 +536,7 @@ namespace SovereignWorkshop.Server.Services
                         }
                     }
 
-                    var toArchive = TokenEstimator.SelectMessagesToRemove(sessionDataDto.Messages, targetRemainingTokens);
+                    var toArchive = TokenEstimator.SelectMessagesToRemove(sessionDataDto.Messages, targetRemovalTokens);
 
                     // Exclude messages already archived
                     var newToArchive = toArchive.Where(m => !archivedIds.Contains(m.Id)).ToList();

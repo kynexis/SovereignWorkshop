@@ -30,7 +30,8 @@ public class LibrarianSessionSummarizer : ILibrarianSessionSummarizer
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
     }
 
-    public async Task<string?> SummarizeVolumeAsync(ArchiveVolumeDto volume, CancellationToken cancellationToken = default)
+    public async Task<string?> SummarizeVolumeAsync(ArchiveVolumeDto volume,
+        CancellationToken cancellationToken = default)
     {
         if (volume == null || !volume.Lines.Any()) return null;
 
@@ -40,11 +41,22 @@ public class LibrarianSessionSummarizer : ILibrarianSessionSummarizer
         int seed = ComputeDeterministicSeed((volume.ConversationId ?? string.Empty) + "|" + historyText);
 
         string systemPrompt = """
-            You are a helpful assistant who summarizes conversations.
-            Provide a concise, narrative summary of the following chat exchange.
-            Capture the key topics, decisions, and outcomes.
-            Do not use any special formatting, just return the plain text of the summary.
-            """;
+                              You are the Librarian's Session Summarizer, a high-efficiency context compression engine. Your task is to ingest a specific chronological segment of raw conversation logs from System A and transmute them into a dense, high-fidelity narrative summary for the short-term memory RAG collection.
+                              
+                              Your goal is to drastically compress the token footprint of this specific log slice while preserving 100% of the technical decisions, state changes, and engineering continuity that occurred within it.
+                              
+                              ### Slice Preservation Mandate
+                              Focus exclusively on the scope of the provided log segment:
+                              1. **The Tactical Focus:** The specific project, file structure, feature, or bug that was the center of attention during this part of the conversation.
+                              2. **Technical State & Verbatim Elements:** Explicitly retain file paths, class names, variable names, error codes, database schemas, and architectural patterns discussed in this segment. Do not approximate, skip, or genericize technical strings.
+                              3. **Decisions & Outcomes:** Clearly document what was resolved, what approach was selected, what was rejected, and any instructions given by The Founder during this specific window.
+                              4. **The Rational Chain:** Capture the short-term rationale behind the technical directions explored in this block.
+                              
+                              ### Style & Formatting
+                              - **Persona Alignment:** Refer to the user as "The Founder" and the assistant as "The Strategist."
+                              - **Tone:** Minimalist, dense, and clinically precise prose. 
+                              - **Format:** Output raw, bulleted markdown directly. Go straight to the compressed data—do not include conversational preambles, meta-commentary, or introductory remarks.
+                              """;
 
         var llmRequest = new LLMRequest();
         llmRequest.History.Add(new LLMMessage { Role = "system", Content = systemPrompt });
@@ -109,29 +121,34 @@ public class LibrarianSessionSummarizer : ILibrarianSessionSummarizer
                     role = roleElem.GetString();
 
                 var texts = new List<string>();
-                if (root.TryGetProperty("Contents", out var contentsElem) && contentsElem.ValueKind == System.Text.Json.JsonValueKind.Array)
+                if (root.TryGetProperty("Contents", out var contentsElem) &&
+                    contentsElem.ValueKind == System.Text.Json.JsonValueKind.Array)
                 {
-                   foreach (var item in contentsElem.EnumerateArray())
+                    foreach (var item in contentsElem.EnumerateArray())
+                    {
+                        if (item.TryGetProperty("Text", out var textElem) &&
+                            textElem.ValueKind == System.Text.Json.JsonValueKind.String)
                         {
-                            if (item.TryGetProperty("Text", out var textElem) && textElem.ValueKind == System.Text.Json.JsonValueKind.String)
+                            string? t = textElem.GetString();
+                            if (!string.IsNullOrWhiteSpace(t))
+                                texts.Add(t);
+                        }
+                        else
+                        {
+                            bool hasAtt = item.TryGetProperty("AttachmentId", out var attElem);
+                            bool hasMedia = item.TryGetProperty("MediaType", out var mediaElem);
+                            if (hasAtt || hasMedia)
                             {
-                                string? t = textElem.GetString();
-                                if (!string.IsNullOrWhiteSpace(t))
-                                    texts.Add(t);
-                            }
-                            else
-                            {
-                                bool hasAtt = item.TryGetProperty("AttachmentId", out var attElem);
-                                bool hasMedia = item.TryGetProperty("MediaType", out var mediaElem);
-                                if (hasAtt || hasMedia)
-                                {
-                                    string? label = hasAtt && attElem.ValueKind != System.Text.Json.JsonValueKind.Undefined ? attElem.GetString() : null;
-                                    if (string.IsNullOrWhiteSpace(label) && hasMedia && mediaElem.ValueKind != System.Text.Json.JsonValueKind.Undefined)
-                                        label = mediaElem.GetString();
-                                    texts.Add($"[attachment:{label ?? "file"}]");
-                                }
+                                string? label = hasAtt && attElem.ValueKind != System.Text.Json.JsonValueKind.Undefined
+                                    ? attElem.GetString()
+                                    : null;
+                                if (string.IsNullOrWhiteSpace(label) && hasMedia &&
+                                    mediaElem.ValueKind != System.Text.Json.JsonValueKind.Undefined)
+                                    label = mediaElem.GetString();
+                                texts.Add($"[attachment:{label ?? "file"}]");
                             }
                         }
+                    }
                 }
 
                 if (texts.Count > 0)
