@@ -511,7 +511,7 @@ namespace SovereignWorkshop.Server.Services
 
             // --- Archive Trigger (non-blocking) ---
             const int archiveTokenThreshold = 75_000;
-            const int targetRemainingTokens = 45_000;
+            const int targetRemainingTokens = 35_000;
             try
             {
                 var estimatedTokens = TokenEstimator.EstimateTokens(sessionDataDto.Messages);
@@ -569,12 +569,33 @@ namespace SovereignWorkshop.Server.Services
                             var resp = await _librarianClient.IntakeArchiveVolumeAsync(volume, ct).ConfigureAwait(false);
                             if (resp.IsSuccessStatusCode)
                             {
+                                // Soft-delete: mark in-memory and enqueue DB update
+                                var archivedMsgIds = newToArchive.Select(m => m.Id).ToList();
                                 foreach (var msg in newToArchive)
-                                    sessionDataDto.Messages.Remove(msg);
+                                    msg.IsArchived = true;
+
+                                // Enqueue background soft-delete in Server DB
+                                await _bgQueue.EnqueueScopedAsync(async (sp, ct2) =>
+                                {
+                                    try
+                                    {
+                                        var repo = sp.GetRequiredService<ISessionRepository>();
+                                        var count = await repo.ArchiveMessagesAsync(sessionDataDto.Id, archivedMsgIds).ConfigureAwait(false);
+                                        _logger.LogInformation(
+                                            "Soft-deleted {Count} messages from session {SessionId}.",
+                                            count, sessionDataDto.Id);
+                                    }
+                                    catch (Exception exArch)
+                                    {
+                                        _logger.LogError(exArch, "Failed to soft-delete {Count} messages for session {SessionId}.",
+                                            archivedMsgIds.Count, sessionDataDto.Id);
+                                    }
+                                }).ConfigureAwait(false);
+
                                 _logger.LogInformation(
                                     "Archived {Count} messages from session {SessionId} (volume {VolumeId}). Remaining ~{RemainingTokens} tokens.",
                                     newToArchive.Count, sessionDataDto.Id, volume.Id,
-                                    TokenEstimator.EstimateTokens(sessionDataDto.Messages));
+                                    TokenEstimator.EstimateTokens(sessionDataDto.Messages.Where(m => !m.IsArchived).ToList()));
                             }
                             else
                             {
