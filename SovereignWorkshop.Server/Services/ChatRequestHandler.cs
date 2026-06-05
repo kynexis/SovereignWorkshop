@@ -510,31 +510,50 @@ namespace SovereignWorkshop.Server.Services
             yield return new ChatStreamItem("AssistantMessageAdded", Message: assistantDto, ClientMessageId: clientMessageId);
 
             // --- Archive Trigger (non-blocking) ---
-            const int archiveTokenThreshold = 90_000;
-            const int targetRemainingTokens = 60_000;
+            const int archiveTokenThreshold = 75_000;
+            const int targetRemainingTokens = 45_000;
             try
             {
                 var estimatedTokens = TokenEstimator.EstimateTokens(sessionDataDto.Messages);
-                if (estimatedTokens > archiveTokenThreshold)
+                if (estimatedTokens * 1.1 > archiveTokenThreshold)
                 {
                     _logger.LogInformation(
                         "Session {SessionId} estimated token count ({TokenCount}) exceeded threshold ({Threshold}). Archiving oldest messages.",
                         sessionDataDto.Id, estimatedTokens, archiveTokenThreshold);
 
+                    // Fetch already-archived message IDs for idempotency
+                    var archivedIds = new HashSet<Guid>();
+                    if (_librarianClient != null)
+                    {
+                        try
+                        {
+                            archivedIds = new HashSet<Guid>(
+                                await _librarianClient.GetArchivedMessageIdsAsync(sessionDataDto.Id.ToString(), ct).ConfigureAwait(false));
+                        }
+                        catch (Exception exFetch)
+                        {
+                            _logger.LogWarning(exFetch, "Failed to fetch archived message IDs for session {SessionId}.", sessionDataDto.Id);
+                        }
+                    }
+
                     var toArchive = TokenEstimator.SelectMessagesToRemove(sessionDataDto.Messages, targetRemainingTokens);
 
-                    if (toArchive.Count > 0 && _librarianClient != null)
+                    // Exclude messages already archived
+                    var newToArchive = toArchive.Where(m => !archivedIds.Contains(m.Id)).ToList();
+
+                    if (newToArchive.Count > 0 && _librarianClient != null)
                     {
                         var volume = new ArchiveVolumeDto
                         {
                             Id = Guid.NewGuid(),
                             ConversationId = sessionDataDto.Id.ToString(),
                             CreatedUtc = DateTime.UtcNow,
-                            Lines = toArchive.Select((msg, idx) => new ArchiveLineDto
+                            Lines = newToArchive.Select((msg, idx) => new ArchiveLineDto
                             {
                                 Id = Guid.NewGuid(),
                                 VolumeId = Guid.Empty,
                                 Sequence = idx + 1,
+                                ServerMessageId = msg.Id,
                                 JsonLine = System.Text.Json.JsonSerializer.Serialize(new
                                 {
                                     SemanticRole = msg.SemanticRole,
@@ -550,11 +569,11 @@ namespace SovereignWorkshop.Server.Services
                             var resp = await _librarianClient.IntakeArchiveVolumeAsync(volume, ct).ConfigureAwait(false);
                             if (resp.IsSuccessStatusCode)
                             {
-                                foreach (var msg in toArchive)
+                                foreach (var msg in newToArchive)
                                     sessionDataDto.Messages.Remove(msg);
                                 _logger.LogInformation(
                                     "Archived {Count} messages from session {SessionId} (volume {VolumeId}). Remaining ~{RemainingTokens} tokens.",
-                                    toArchive.Count, sessionDataDto.Id, volume.Id,
+                                    newToArchive.Count, sessionDataDto.Id, volume.Id,
                                     TokenEstimator.EstimateTokens(sessionDataDto.Messages));
                             }
                             else
@@ -568,6 +587,12 @@ namespace SovereignWorkshop.Server.Services
                         {
                             _logger.LogError(exHandOff, "Failed to POST archive volume {VolumeId} to Librarian.", volume.Id);
                         }
+                    }
+                    else if (newToArchive.Count == 0 && archivedIds.Count > 0)
+                    {
+                        _logger.LogInformation(
+                            "All messages for session {SessionId} are already archived ({ArchivedCount} known). Skipping.",
+                            sessionDataDto.Id, archivedIds.Count);
                     }
                 }
             }
