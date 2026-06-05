@@ -5,7 +5,6 @@ using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Core.Models.Weaver;
-using SovereignWorkshop.Weaver.Api.Interfaces;
 
 namespace SovereignWorkshop.Weaver.Api.Controllers
 {
@@ -14,24 +13,19 @@ namespace SovereignWorkshop.Weaver.Api.Controllers
     public class WeaverController : ControllerBase
     {
         private readonly ISummarizer _weaverSummarizer;
-        private readonly ISessionSummarizer _sessionSummarizer;
         private readonly ILibrarianClient _librarianClient;
         private readonly ILogger<WeaverController> _logger;
 
         public WeaverController(
             ISummarizer weaverSummarizer,
-            ISessionSummarizer sessionSummarizer,
             ILibrarianClient librarianClient,
             ILogger<WeaverController> logger)
         {
             _weaverSummarizer = weaverSummarizer ?? throw new ArgumentNullException(nameof(weaverSummarizer));
-            _sessionSummarizer = sessionSummarizer ?? throw new ArgumentNullException(nameof(sessionSummarizer));
             _librarianClient = librarianClient ?? throw new ArgumentNullException(nameof(librarianClient));
             _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         }
 
-        // TODO: Migrate Weaver to direct EF Core connection to ApplicationDbContext to avoid network transfer of chat logs. Change the Server to call the LOCAL weaver endpoint.
-        
         // POST /api/v1/weaver/weave/volume
         // Accept either a JSON representation of ArchiveVolumeDto (with Lines) or raw JSONL text in the request body.
         // This endpoint will run the summarization/weave pipeline for the volume and then call Librarian.IntakeAsync as needed.
@@ -123,6 +117,53 @@ namespace SovereignWorkshop.Weaver.Api.Controllers
                 _logger.LogError(ex, "WeaveVolume failed.");
                 return StatusCode(500, "Weave failed.");
             }
+        }
+
+        // POST /api/v1/weaver/process-pending
+        // Manually trigger weaving of a pending archive volume. Accepts ArchiveVolumeDto in request body.
+        // The caller is responsible for fetching pending volumes from the Librarian and providing them here.
+        [HttpPost("process-pending")]
+        [RequestSizeLimit(1_000_000_000)]
+        public async Task<IActionResult> ProcessPendingVolume([FromBody] ArchiveVolumeDto volume, CancellationToken ct = default)
+        {
+            if (volume == null || !volume.Lines.Any())
+                return BadRequest("Volume with lines is required.");
+
+            // Build history text from archive lines
+            var jsonLines = volume.Lines.OrderBy(l => l.Sequence).Select(l => l.JsonLine).ToList();
+            var joined = string.Join("\n", jsonLines);
+
+            var fakeMessages = new List<ServerMessage>
+            {
+                new()
+                {
+                    SemanticRole = "user",
+                    Contents = new List<ServerMessageContentPart>
+                    {
+                        new() { Text = joined }
+                    }
+                }
+            };
+
+            var (summaryText, tokenCount) = await _weaverSummarizer.SummarizeBatchAsync(fakeMessages, volume.ConversationId, cancellationToken: ct).ConfigureAwait(false);
+
+            if (!string.IsNullOrWhiteSpace(summaryText))
+            {
+                var intake = new IntakeRequest
+                {
+                    SummaryCandidate = summaryText,
+                    CollectionName = !string.IsNullOrWhiteSpace(volume.ConversationId) ? $"weave-summary-{volume.ConversationId}" : $"weave-summary-{DateTime.UtcNow:yyyyMMddHHmmss}",
+                    SourceId = volume.ConversationId
+                };
+
+                var resp = await _librarianClient.IntakeAsync(intake, ct).ConfigureAwait(false);
+                if (!resp.IsSuccessStatusCode)
+                {
+                    _logger.LogWarning("ProcessPendingVolume: Librarian intake returned {Status}", resp.StatusCode);
+                }
+            }
+
+            return Ok(new { VolumeId = volume.Id, Summary = summaryText, Tokens = tokenCount });
         }
     }
 }

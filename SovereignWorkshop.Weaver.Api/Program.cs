@@ -20,7 +20,7 @@ var builder = WebApplication.CreateBuilder(args);
 // Add logging, configuration, etc. as needed
 builder.Services.AddControllers();
 
-// Register Weaver library services (WeaverSummarizer, BatchProcessor, ContextSynthesizer, SessionSummarizer, etc.)
+// Register Weaver library services (WeaverSummarizer, BatchProcessor, ContextSynthesizer, etc.)
 // If you keep them in separate library, reference the library and register here just like in your original Program.cs
 builder.Services.AddScoped<IBackgroundTaskQueue, BackgroundTaskQueue>();
 
@@ -129,9 +129,7 @@ builder.Services.AddSingleton<ITokenCountingClient, TokenCountingClient>(); // W
 
 // Register other Weaver services that do not require cloud creds
 builder.Services.AddScoped<ISummarizer, WeaverSummarizer>();
-builder.Services.AddScoped<ISessionSummarizer, SessionSummarizer>();
 builder.Services.AddScoped<IBatchProcessor, BatchProcessor>();
-builder.Services.AddScoped<IContextWeaver, ContextWeaver>();
 
 // TODO: Add HTTP Polly policies for Weaver API calls (When package manager works)
 
