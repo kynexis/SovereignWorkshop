@@ -67,7 +67,6 @@ namespace SovereignWorkshop.Librarian.Services
 
             // Read tuning values from configuration with sensible fallbacks
             _queryTopK = _configuration.GetValue<int?>("Librarian:IntakeTopK") ?? 3;
-            // TODO: Change naming convention MinRelevanceScore -> MinSimilarityScore
             _minRelevance = _configuration.GetValue<double?>("Codex:MinRelevanceScore") ?? 0.75;
             // Auto-accept threshold: if Layer1 sees a candidate extremely dissimilar (<= this),
             // accept/upsert automatically and DO NOT invoke Layer2 LLM reasoning.
@@ -79,6 +78,8 @@ namespace SovereignWorkshop.Librarian.Services
             _defaultCollectionName = _configuration.GetValue<string?>("Librarian:DefaultCollectionName") ??
                                      "DefaultCollection";
         }
+        
+        // TODO: MinRelevanceScore is used in several places. Clarify the usage/flow and possibly separate into multiple variables with clear naming conventions.
 
         /// <summary>
         /// Warm the in-memory collection id cache by listing collections from Chroma and recording their ids.
