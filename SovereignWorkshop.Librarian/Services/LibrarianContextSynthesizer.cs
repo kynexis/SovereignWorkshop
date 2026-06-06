@@ -100,7 +100,7 @@ namespace SovereignWorkshop.Librarian.Services
                         Prompt = new PromptSettings
                         {
                             SlotId = _targetSlotId,
-                            Temperature = 0.4f, // query extraction benefits from lower, more deterministic temperature
+                            Temperature = 0.3f, // query extraction benefits from lower, more deterministic temperature
                             MaxTokens = 256,    // concise output of a single sentence
                             TopP = 0.85f,
                             TopK = 20,
