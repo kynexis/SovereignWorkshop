@@ -61,7 +61,6 @@ namespace SovereignWorkshop.Server.Services
         private readonly ToolRegistryService _toolRegistryService;
         private readonly ISessionSummarizer _sessionSummarizer;
         private readonly LlmSettings _llmSettings;
-        private readonly WorkshopModeService _workshopModeService;
 
         private static readonly Regex ToolCallRegex =
             new(@"<tool_code>(.*?)</tool_code>", RegexOptions.Singleline | RegexOptions.Compiled);
@@ -80,8 +79,7 @@ namespace SovereignWorkshop.Server.Services
             ISessionSummarizer sessionSummarizer,
             LlmSettings llmSettings,
             ILibrarianClient? librarianClient,
-            IWeaverApiClient? weaverApiClient,
-            WorkshopModeService workshopModeService)
+            IWeaverApiClient? weaverApiClient)
         {
             _chatClient = chatClient;
             _logger = logger;
@@ -101,7 +99,6 @@ namespace SovereignWorkshop.Server.Services
             _toolRegistryService = toolRegistryService;
             _sessionSummarizer = sessionSummarizer;
             _llmSettings = llmSettings;
-            _workshopModeService = workshopModeService;
         }
 
         /// <summary>

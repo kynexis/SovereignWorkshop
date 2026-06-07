@@ -91,8 +91,7 @@ public class ChatHandlerFactory
             sessionSummarizer,
             llmSettings ?? new LlmSettings(),
             librarianClientFinal,
-            weaverClientFinal,
-            new WorkshopModeService()
+            weaverClientFinal
         );
     }
 }

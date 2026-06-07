@@ -50,8 +50,6 @@ builder.Logging.SetMinimumLevel(LogLevel.Debug);
 
 builder.Services.AddHttpResiliencePolicies();
 
-builder.Services.AddSingleton<WorkshopModeService>();
-
 // Attachments options binding + computed instance
 builder.Services.Configure<AttachmentsOptions>(builder.Configuration.GetSection("Attachments"));
 builder.Services.AddSingleton(sp =>
@@ -412,13 +410,12 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
     var settings = sp.GetRequiredService<LlmSettings>();
     var librarianClient = sp.GetService<ILibrarianClient>();
     var weaverApiClient = sp.GetService<IWeaverApiClient>();
-    var modeService = sp.GetService<WorkshopModeService>();
 
     return new ChatRequestHandler(
         chatClient, logger, sessionRepo, hub, attachmentStore, attachOpts,
         bgQueue, scopeFactory, db, serviceProvider, contextWeaver,
         diagnosticsService, attachmentProcessor, mcpService, toolRegistryService, sessionSummarizer,
-        settings, librarianClient, weaverApiClient, modeService);
+        settings, librarianClient, weaverApiClient);
 });
 
 builder.Services.AddScoped<IAttachmentProcessor, AttachmentProcessor>();
