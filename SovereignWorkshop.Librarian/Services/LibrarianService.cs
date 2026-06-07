@@ -67,11 +67,10 @@ namespace SovereignWorkshop.Librarian.Services
 
             // Read tuning values from configuration with sensible fallbacks
             _queryTopK = _configuration.GetValue<int?>("Librarian:IntakeTopK") ?? 3;
-            // TODO: Change naming convention MinRelevanceScore -> MinSimilarityScore
-            _minRelevance = _configuration.GetValue<double?>("Collection:MinRelevanceScore") ?? 0.75;
+            _minRelevance = _configuration.GetValue<double?>("Codex:MinRelevanceScore") ?? 0.75;
             // Auto-accept threshold: if Layer1 sees a candidate extremely dissimilar (<= this),
             // accept/upsert automatically and DO NOT invoke Layer2 LLM reasoning.
-            _autoAcceptThreshold = _configuration.GetValue<double?>("Collection:AutoAcceptThreshold") ?? 0.3;
+            _autoAcceptThreshold = _configuration.GetValue<double?>("Codex:AutoAcceptThreshold") ?? 0.3;
             _retryCount = _configuration.GetValue<int?>("Librarian:RetryCount") ?? 3;
             _baseBackoffMs = _configuration.GetValue<int?>("Librarian:BaseBackoffMs") ?? 200;
             _embeddingBatchSize = _configuration.GetValue<int?>("Librarian:EmbeddingBatchSize") ?? 32;
@@ -79,6 +78,8 @@ namespace SovereignWorkshop.Librarian.Services
             _defaultCollectionName = _configuration.GetValue<string?>("Librarian:DefaultCollectionName") ??
                                      "DefaultCollection";
         }
+        
+        // TODO: MinRelevanceScore is used in several places. Clarify the usage/flow and possibly separate into multiple variables with clear naming conventions.
 
         /// <summary>
         /// Warm the in-memory collection id cache by listing collections from Chroma and recording their ids.
@@ -402,21 +403,30 @@ namespace SovereignWorkshop.Librarian.Services
                     {
                         var rerankQuery = !string.IsNullOrWhiteSpace(synthesizedQuery) ? synthesizedQuery : request.Query;
 
+                        // 1. Pass 'null' for topK so we receive scores for all candidates
                         var rerankResults = await _rerankerService.RerankAsync(
                             rerankQuery,
                             dedupedContexts,
-                            request.TopKReranked,
+                            null, 
                             cancellationToken).ConfigureAwait(false);
 
-                        // Take top N chunks after reranking
-                        rerankedChunks = rerankResults
+                        // 2. Read the minimum relevance score, falling back to a default (like 0.45)
+                        double minScore = request.MinRelevanceScore ?? 0.45;
+
+                        // 3. Filter candidates below the threshold
+                        var qualifiedResults = rerankResults
+                            .Where(r => r.Score >= minScore)
+                            .ToList();
+
+                        // 4. Take the top requested chunks from the qualified pool
+                        rerankedChunks = qualifiedResults
                             .Take(request.TopKReranked)
                             .Select(r => r.Text)
                             .ToList();
 
                         _logger.LogInformation(
-                            "Retrieve: reranked {RawCount} chunks using query intent -> {RerankedCount} top chunks (TopKReranked={TopKReranked})",
-                            dedupedContexts.Count, rerankedChunks.Count, request.TopKReranked);
+                            "Retrieve: reranked {RawCount} chunks using query intent. Qualified {QualifiedCount} chunks >= threshold {Threshold}. Kept top {RerankedCount} (TopKReranked={TopKReranked})",
+                            dedupedContexts.Count, qualifiedResults.Count, minScore, rerankedChunks.Count, request.TopKReranked);
                     }
                     catch (Exception exRerank)
                     {

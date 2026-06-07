@@ -53,10 +53,12 @@ public static class LibrarianControllerFactory
             .Returns(Task.CompletedTask);
 
         var finalChromaClient = chromaClient ?? new Mock<IChromaClient>().Object;
-        var finalSessionSummaryService = sessionSummaryService ?? new Mock<ISessionSummaryService>().Object; // Added
+        var finalSessionSummaryService = sessionSummaryService ?? new Mock<ISessionSummaryService>().Object;
+        var finalLibrarianSessionSummarizer = new Mock<ILibrarianSessionSummarizer>().Object;
 
         var controller = new LibrarianController(serviceMock.Object, logger, dbContext, chunkerMock.Object, repository,
-            decisionQueueMock.Object, finalChromaClient, bgQueueMock.Object, finalSessionSummaryService); // Added finalSessionSummaryService
+            decisionQueueMock.Object, finalChromaClient, bgQueueMock.Object, finalSessionSummaryService,
+            finalLibrarianSessionSummarizer);
 
         return controller;
     }

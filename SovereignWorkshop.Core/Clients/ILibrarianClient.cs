@@ -1,4 +1,5 @@
 using SovereignWorkshop.Core.Models.Librarian;
+using SovereignWorkshop.Core.Models.Weaver;
 
 namespace SovereignWorkshop.Core.Clients
 {
@@ -17,5 +18,11 @@ namespace SovereignWorkshop.Core.Clients
         Task<HttpResponseMessage> IntakeSessionSummaryAsync(SessionSummaryIntakeRequest request, CancellationToken cancellationToken = default);
 
         Task<HttpResponseMessage> DeleteSessionCollectionAsync(string sessionId, CancellationToken cancellationToken = default);
+
+        // Store an archive volume in Librarian DB with Pending=true; triggers background session summarization.
+        Task<HttpResponseMessage> IntakeArchiveVolumeAsync(ArchiveVolumeDto volume, CancellationToken cancellationToken = default);
+
+        // Get all ServerMessageIds already archived for a conversation (for idempotency).
+        Task<List<Guid>> GetArchivedMessageIdsAsync(string conversationId, CancellationToken cancellationToken = default);
     }
 }

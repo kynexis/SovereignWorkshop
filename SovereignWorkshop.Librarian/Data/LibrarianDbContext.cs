@@ -42,6 +42,8 @@ namespace SovereignWorkshop.Librarian.Data
                 b.Property(l => l.Sequence).IsRequired();
                 b.HasIndex(l => new { l.VolumeId, l.Sequence }).IsUnique();
                 b.Property(l => l.CreatedUtc).IsRequired();
+                b.Property(l => l.ServerMessageId).IsRequired(false);
+                b.HasIndex(l => l.ServerMessageId);
             });
 
             // SessionSummaries

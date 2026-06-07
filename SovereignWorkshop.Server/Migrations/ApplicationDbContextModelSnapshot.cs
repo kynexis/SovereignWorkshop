@@ -73,6 +73,9 @@ namespace SovereignWorkshop.Server.Migrations
                     b.Property<string>("GhostIdentity")
                         .HasColumnType("TEXT");
 
+                    b.Property<bool>("IsArchived")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("IsForModel")
                         .HasColumnType("INTEGER");
 

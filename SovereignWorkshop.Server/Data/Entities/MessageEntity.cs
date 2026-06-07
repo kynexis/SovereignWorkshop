@@ -25,6 +25,8 @@ public class MessageEntity
     public bool DoNotSummarize { get; set; }
 
     public bool IsForModel { get; set; }
+
+    public bool IsArchived { get; set; }
     
     public string? ClientMessageId { get; set; }
 

@@ -25,7 +25,6 @@ using SovereignWorkshop.Server.Models;
 using SovereignWorkshop.Server.Repositories;
 using SovereignWorkshop.Core.Models.LLM;
 using SovereignWorkshop.Utils;
-using SovereignWorkshop.Weaver.Api.Interfaces;
 
 namespace SovereignWorkshop.Server.Services
 {
@@ -55,11 +54,9 @@ namespace SovereignWorkshop.Server.Services
         private readonly ApplicationDbContext _db;
         private readonly ILibrarianClient? _librarianClient;
         private readonly IWeaverApiClient? _weaverApiClient;
-        private readonly IContextWeaver _contextWeaver;
         private readonly IDiagnosticsService _diagnosticsService;
         private readonly IMcpService _mcpService;
         private readonly ToolRegistryService _toolRegistryService;
-        private readonly ISessionSummarizer _sessionSummarizer;
         private readonly LlmSettings _llmSettings;
 
         private static readonly Regex ToolCallRegex =
@@ -71,12 +68,10 @@ namespace SovereignWorkshop.Server.Services
             ISessionRepository sessionRepo, IHubContext<ChatHub> hub,
             IAttachmentStore attachmentStore, AttachmentsOptions attachOpts, IBackgroundTaskQueue bgQueue,
             IServiceScopeFactory scopeFactory, ApplicationDbContext db, IServiceProvider serviceProvider,
-            IContextWeaver contextWeaver,
             IDiagnosticsService diagnosticsService,
             IAttachmentProcessor attachmentProcessor,
             IMcpService mcpService,
             ToolRegistryService toolRegistryService,
-            ISessionSummarizer sessionSummarizer,
             LlmSettings llmSettings,
             ILibrarianClient? librarianClient,
             IWeaverApiClient? weaverApiClient)
@@ -93,11 +88,9 @@ namespace SovereignWorkshop.Server.Services
             _db = db;
             _librarianClient = serviceProvider.GetService(typeof(ILibrarianClient)) as ILibrarianClient;
             _weaverApiClient = weaverApiClient ?? throw new ArgumentNullException(nameof(weaverApiClient));
-            _contextWeaver = contextWeaver;
             _diagnosticsService = diagnosticsService;
             _mcpService = mcpService;
             _toolRegistryService = toolRegistryService;
-            _sessionSummarizer = sessionSummarizer;
             _llmSettings = llmSettings;
         }
 
@@ -513,132 +506,117 @@ namespace SovereignWorkshop.Server.Services
             // 6. Yield final completed assistant DTO back directly to Caller connection
             yield return new ChatStreamItem("AssistantMessageAdded", Message: assistantDto, ClientMessageId: clientMessageId);
 
-            // --- ContextWeaver Trigger ---
-            const int weaverTokenThreshold = 90_000;
+            // --- Archive Trigger (non-blocking) ---
+            const int archiveTokenThreshold = 70_000;
+            const int targetRemovalTokens = 35_000;
             try
             {
-                var currentSessionTokenCount =
-                    await _chatClient.CountTokensForMessagesAsync(sessionDataDto.Messages,
-                        sessionDataDto.Id.ToString(), ct).ConfigureAwait(false);
-                if (currentSessionTokenCount > weaverTokenThreshold)
+                var estimatedTokens = TokenEstimator.EstimateTokens(sessionDataDto.Messages);
+                if (estimatedTokens * 1.1 > archiveTokenThreshold)
                 {
                     _logger.LogInformation(
-                        "Session {SessionId} token count ({TokenCount}) exceeded threshold ({Threshold}). Triggering ContextWeaver to archive tokens.",
-                        sessionDataDto.Id, currentSessionTokenCount, weaverTokenThreshold);
+                        "Session {SessionId} estimated token count ({TokenCount}) exceeded threshold ({Threshold}). Archiving oldest messages.",
+                        sessionDataDto.Id, estimatedTokens, archiveTokenThreshold);
 
-                    await _contextWeaver.TriggerWeaveInBackgroundAsync(
-                        sessionDataDto.Messages,
-                        sessionDataDto.Id.ToString(),
-                        async (archivedMessages, summary, archivedTokenCount) =>
+                    // Fetch already-archived message IDs for idempotency
+                    var archivedIds = new HashSet<Guid>();
+                    if (_librarianClient != null)
+                    {
+                        try
                         {
-                            try
-                            {
-                                if (archivedMessages != null && archivedMessages.Count > 0)
-                                {
-                                    var volume = new ArchiveVolumeDto
-                                    {
-                                        Id = Guid.NewGuid(),
-                                        ConversationId = sessionDataDto.Id.ToString(),
-                                        CreatedUtc = DateTime.UtcNow,
-                                        Lines = archivedMessages.Select((msg, idx) =>
-                                            new ArchiveLineDto
-                                            {
-                                                Id = Guid.NewGuid(),
-                                                VolumeId = Guid.Empty,
-                                                Sequence = idx + 1,
-                                                JsonLine = System.Text.Json.JsonSerializer.Serialize(new
-                                                {
-                                                    SemanticRole = msg.SemanticRole,
-                                                    CreatedUtc = msg.CreatedUtc,
-                                                    Contents = msg.Contents?.Select(c =>
-                                                        new { c.Text, c.MediaType, c.AttachmentId })
-                                                }),
-                                                CreatedUtc = DateTime.UtcNow
-                                            }).ToList()
-                                    };
+                            archivedIds = new HashSet<Guid>(
+                                await _librarianClient.GetArchivedMessageIdsAsync(sessionDataDto.Id.ToString(), ct).ConfigureAwait(false));
+                        }
+                        catch (Exception exFetch)
+                        {
+                            _logger.LogWarning(exFetch, "Failed to fetch archived message IDs for session {SessionId}.", sessionDataDto.Id);
+                        }
+                    }
 
+                    var toArchive = TokenEstimator.SelectMessagesToRemove(sessionDataDto.Messages, targetRemovalTokens);
+
+                    // Exclude messages already archived
+                    var newToArchive = toArchive.Where(m => !archivedIds.Contains(m.Id)).ToList();
+
+                    if (newToArchive.Count > 0 && _librarianClient != null)
+                    {
+                        var volume = new ArchiveVolumeDto
+                        {
+                            Id = Guid.NewGuid(),
+                            ConversationId = sessionDataDto.Id.ToString(),
+                            CreatedUtc = DateTime.UtcNow,
+                            Lines = newToArchive.Select((msg, idx) => new ArchiveLineDto
+                            {
+                                Id = Guid.NewGuid(),
+                                VolumeId = Guid.Empty,
+                                Sequence = idx + 1,
+                                ServerMessageId = msg.Id,
+                                JsonLine = System.Text.Json.JsonSerializer.Serialize(new
+                                {
+                                    SemanticRole = msg.SemanticRole,
+                                    CreatedUtc = msg.CreatedUtc,
+                                    Contents = msg.Contents?.Select(c => new { c.Text, c.MediaType, c.AttachmentId })
+                                }),
+                                CreatedUtc = DateTime.UtcNow
+                            }).ToList()
+                        };
+
+                        try
+                        {
+                            var resp = await _librarianClient.IntakeArchiveVolumeAsync(volume, ct).ConfigureAwait(false);
+                            if (resp.IsSuccessStatusCode)
+                            {
+                                // Soft-delete: mark in-memory and enqueue DB update
+                                var archivedMsgIds = newToArchive.Select(m => m.Id).ToList();
+                                foreach (var msg in newToArchive)
+                                    msg.IsArchived = true;
+
+                                // Enqueue background soft-delete in Server DB
+                                await _bgQueue.EnqueueScopedAsync(async (sp, ct2) =>
+                                {
                                     try
                                     {
-                                        var weaverResp = await _weaverApiClient!.PostVolumeAsync(volume, ct).ConfigureAwait(false);
-                                        if (!weaverResp.IsSuccessStatusCode)
-                                        {
-                                            _logger.LogWarning(
-                                                "PostVolumeAsync returned non-success {Status} for volume {VolumeId}",
-                                                weaverResp.StatusCode, volume.Id);
-                                            var errMsg = new ServerMessage
-                                            {
-                                                Id = Guid.NewGuid(),
-                                                SessionId = sessionDataDto.Id,
-                                                SemanticRole = "error",
-                                                Contents = new List<ServerMessageContentPart>
-                                                {
-                                                    new($"Failed to hand off archive volume {volume.Id} to Weaver: {weaverResp.StatusCode}")
-                                                },
-                                                GhostIdentity = sessionDataDto.CurrentGhostIdentity,
-                                                CreatedUtc = DateTime.UtcNow,
-                                                ClientMessageId = null
-                                            };
-                                            sessionDataDto.Messages.Add(errMsg);
-                                            await EnqueuePersistMessageAsync(sessionDataDto.Id, errMsg).ConfigureAwait(false);
-                                        }
-                                        else
-                                        {
-                                            foreach (var msg in archivedMessages)
-                                                sessionDataDto.Messages.Remove(msg);
-                                        }
+                                        var repo = sp.GetRequiredService<ISessionRepository>();
+                                        var count = await repo.ArchiveMessagesAsync(sessionDataDto.Id, archivedMsgIds).ConfigureAwait(false);
+                                        _logger.LogInformation(
+                                            "Soft-deleted {Count} messages from session {SessionId}.",
+                                            count, sessionDataDto.Id);
                                     }
-                                    catch (Exception exHandOff)
+                                    catch (Exception exArch)
                                     {
-                                        _logger.LogError(exHandOff, "Failed to POST archive volume {VolumeId} to Weaver.", volume.Id);
-                                        var errMsg = new ServerMessage
-                                        {
-                                            Id = Guid.NewGuid(),
-                                            SessionId = sessionDataDto.Id,
-                                            SemanticRole = "error",
-                                            Contents = new List<ServerMessageContentPart>
-                                            {
-                                                new($"Failed to hand off archive volume {volume.Id} to Weaver: {exHandOff.Message}")
-                                            },
-                                            GhostIdentity = sessionDataDto.CurrentGhostIdentity,
-                                            CreatedUtc = DateTime.UtcNow,
-                                            ClientMessageId = null
-                                        };
-                                        sessionDataDto.Messages.Add(errMsg);
-                                        await EnqueuePersistMessageAsync(sessionDataDto.Id, errMsg).ConfigureAwait(false);
+                                        _logger.LogError(exArch, "Failed to soft-delete {Count} messages for session {SessionId}.",
+                                            archivedMsgIds.Count, sessionDataDto.Id);
                                     }
-                                }
+                                }).ConfigureAwait(false);
 
-                                if (archivedMessages != null)
-                                {
-                                    foreach (var msg in archivedMessages)
-                                    {
-                                        sessionDataDto.Messages.Remove(msg);
-                                    }
-
-                                    if (_librarianClient != null)
-                                    {
-                                        var (sessionSummary, _) =
-                                            await _sessionSummarizer.SummarizeBatchAsync(archivedMessages,
-                                                sessionDataDto.Id.ToString(), ct).ConfigureAwait(false);
-                                        if (!string.IsNullOrWhiteSpace(sessionSummary))
-                                        {
-                                            var intakeRequest = new SessionSummaryIntakeRequest(sessionDataDto.Id.ToString(), sessionSummary);
-                                            await _librarianClient.IntakeSessionSummaryAsync(intakeRequest, ct).ConfigureAwait(false);
-                                        }
-                                    }
-                                }
+                                _logger.LogInformation(
+                                    "Archived {Count} messages from session {SessionId} (volume {VolumeId}). Remaining ~{RemainingTokens} tokens.",
+                                    newToArchive.Count, sessionDataDto.Id, volume.Id,
+                                    TokenEstimator.EstimateTokens(sessionDataDto.Messages.Where(m => !m.IsArchived).ToList()));
                             }
-                            catch (Exception ex)
+                            else
                             {
-                                _logger.LogError(ex, "Failed to persist archived messages for session {SessionId}.", sessionDataDto.Id);
+                                _logger.LogWarning(
+                                    "IntakeArchiveVolumeAsync returned {Status} for volume {VolumeId}",
+                                    resp.StatusCode, volume.Id);
                             }
-                        }, targetTokenBudget: 30_000,
-                        ct).ConfigureAwait(false);
+                        }
+                        catch (Exception exHandOff)
+                        {
+                            _logger.LogError(exHandOff, "Failed to POST archive volume {VolumeId} to Librarian.", volume.Id);
+                        }
+                    }
+                    else if (newToArchive.Count == 0 && archivedIds.Count > 0)
+                    {
+                        _logger.LogInformation(
+                            "All messages for session {SessionId} are already archived ({ArchivedCount} known). Skipping.",
+                            sessionDataDto.Id, archivedIds.Count);
+                    }
                 }
             }
             catch (Exception ex)
             {
-                _logger.LogError(ex, "Error checking token count or triggering ContextWeaver for session {SessionId}.", sessionDataDto.Id);
+                _logger.LogError(ex, "Error checking token count or triggering archive for session {SessionId}.", sessionDataDto.Id);
             }
         }
 

@@ -86,7 +86,20 @@ namespace SovereignWorkshop.Librarian.Services
 
             try
             {
-                var systemPrompt = "You are a query optimizer. The user has provided a long, multi-topic message. Extract the core informational intent into a single, concise sentence suitable for vector search retrieval. Ignore conversational filler. Do not add external knowledge.";
+                var systemPrompt = """
+                                   You are a technical search query optimizer. Your job is to extract the core informational topics and technical entities from the user's multi-topic message.
+
+                                   Convert the input into a flat, comma-separated list of 3 to 5 highly specific search phrases. 
+
+                                   ### Rules:
+                                   - Output ONLY the comma-separated phrases.
+                                   - Do not write full sentences.
+                                   - Do not include conversational filler, introductory text, or verbs (like "the user wants to", "how to").
+                                   - Focus exclusively on technical nouns, system components, and architectural patterns.
+
+                                   Example Output:
+                                   live chat weaver, short-term memory condensation, AST-aware tools, MCP server
+                                   """;
 
                 var request = new LLMRequest
                 {
@@ -100,7 +113,7 @@ namespace SovereignWorkshop.Librarian.Services
                         Prompt = new PromptSettings
                         {
                             SlotId = _targetSlotId,
-                            Temperature = 0.4f, // query extraction benefits from lower, more deterministic temperature
+                            Temperature = 0.3f, // query extraction benefits from lower, more deterministic temperature
                             MaxTokens = 256,    // concise output of a single sentence
                             TopP = 0.85f,
                             TopK = 20,
@@ -232,18 +245,18 @@ namespace SovereignWorkshop.Librarian.Services
             var chunksText = string.Join("\n---\n", chunks.Select((c, i) =>
                 $"<chunk_{i}>\n{c}\n</chunk_{i}>"));
 
-            return $@"You are an expert technical synthesizer. Your task is to extract and consolidate the key facts, definitions, and code patterns from the provided context chunks into a single, dense paragraph.
+            return $@"You are the Librarian's Technical Synthesis Engine. Your task is to extract, consolidate, and condense the nested Artifacts and Revelations from the provided database chunks into a highly dense, non-redundant reference list.
 
-Rules:
+            Rules:
+            1. Strict Fidelity: Rely ONLY on the provided chunks. Do not extrapolate, assume, or add outside technical knowledge.
+            2. Preserve Lineage: Group the consolidated facts by their high-level subsystem or context (derived from the Book or Section titles in the chunks). Use inline bold prefixes (e.g., **[Subsystem Name]**).
+            3. Density: Merge overlapping or repetitive Artifacts/Revelations into single, comprehensive bullet points. Eliminate conversational filler, greetings, and structural database headers.
+            4. Formatting: Output ONLY the consolidated bulleted list. Do not use markdown headers (H1, H2, H3). Do not include any introductory remarks (e.g., 'Here is the synthesis of...') or concluding commentary.
 
-    Strict Fidelity: Only include information explicitly present in the source text. Do not infer, speculate, or add external knowledge.
+            Context Chunks:
+            {chunksText}
 
-    Density over Narrative: Prioritize technical accuracy and density of information over narrative flow or conversational tone. Remove fluff, greetings, and redundant examples.
-
-    Structure: If multiple distinct topics are present in the chunks, separate them clearly with bullet points or short sentences within the single block. Do not use markdown headers.
-
-Context Chunks:
-{chunksText}";
+            Synthesized Reference (Grouped Bullets):";
         }
     }
 }

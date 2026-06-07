@@ -27,7 +27,6 @@ using SovereignWorkshop.Server.Services.BackgroundWorkers;
 using SovereignWorkshop.Server.Storage;
 using SovereignWorkshop.Utils;
 using SovereignWorkshop.Utils.Http;
-using SovereignWorkshop.Weaver.Api.Interfaces;
 using SovereignWorkshop.Weaver.Api.Services;
 using BackgroundTaskQueue = SovereignWorkshop.Core.BackgroundTaskQueue;
 using MEA = Microsoft.Extensions.AI;
@@ -49,6 +48,8 @@ builder.Logging.SetMinimumLevel(LogLevel.Debug);
 // builder.Logging.AddFilter("Microsoft.AspNetCore.Http.Connections", LogLevel.Debug);
 
 builder.Services.AddHttpResiliencePolicies();
+
+builder.Services.AddSingleton<WorkshopModeService>();
 
 // Attachments options binding + computed instance
 builder.Services.Configure<AttachmentsOptions>(builder.Configuration.GetSection("Attachments"));
@@ -384,11 +385,6 @@ builder.Services.AddScoped<ITokenCountingClient>(sp =>
     return sp.GetRequiredService<TokenCountingClient>();
 });
 
-// Register a local adapter implementation as IContextWeaver that delegates to the remote Weaver API.
-// This adapter is lightweight and only depends on IWeaverApiClient + ILogger, so it avoids pulling in full Weaver-host dependencies.
-builder.Services.AddScoped<IContextWeaver, ContextWeaverAdapter>();
-builder.Services.AddScoped<ISessionSummarizer, SessionSummarizer>();
-
 builder.Services.AddScoped<ChatRequestHandler>(sp =>
 {
     var chatClient = sp.GetRequiredService<ILLMClient>();
@@ -401,21 +397,20 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
     var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
     var db = sp.GetRequiredService<ApplicationDbContext>();
     var serviceProvider = sp.GetRequiredService<IServiceProvider>();
-    var contextWeaver = sp.GetRequiredService<IContextWeaver>();
     var diagnosticsService = sp.GetRequiredService<IDiagnosticsService>();
     var attachmentProcessor = sp.GetRequiredService<IAttachmentProcessor>();
     var mcpService = sp.GetRequiredService<IMcpService>();
     var toolRegistryService = sp.GetRequiredService<ToolRegistryService>();
-    var sessionSummarizer = sp.GetRequiredService<ISessionSummarizer>();
     var settings = sp.GetRequiredService<LlmSettings>();
     var librarianClient = sp.GetService<ILibrarianClient>();
     var weaverApiClient = sp.GetService<IWeaverApiClient>();
+    var modeService = sp.GetService<WorkshopModeService>();
 
     return new ChatRequestHandler(
         chatClient, logger, sessionRepo, hub, attachmentStore, attachOpts,
-        bgQueue, scopeFactory, db, serviceProvider, contextWeaver,
-        diagnosticsService, attachmentProcessor, mcpService, toolRegistryService, sessionSummarizer,
-        settings, librarianClient, weaverApiClient);
+        bgQueue, scopeFactory, db, serviceProvider,
+        diagnosticsService, attachmentProcessor, mcpService, toolRegistryService,
+        settings, librarianClient, weaverApiClient, modeService);
 });
 
 builder.Services.AddScoped<IAttachmentProcessor, AttachmentProcessor>();

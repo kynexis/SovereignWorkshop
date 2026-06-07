@@ -75,7 +75,6 @@ To isolate interactive user chatting from long-running autonomous tasks, the thr
 | SLOT 2: The Artificer (The Builder / Execution)                             |
 | - Context: ~100k                                                            |
 | - Action: Executes edits using Emissary/MCP tools based on active tasks.    |
-| - Constraint: Operates on a pure-function "1 Step + Build" rule.            |
 +-----------------------------------------------------------------------------+
 ```
 
@@ -91,7 +90,7 @@ To isolate interactive user chatting from long-running autonomous tasks, the thr
 ```csharp
 namespace SovereignWorkshop.Core.Domain;
 
-// Genesis Document Structure for Long-Term Memory
+// Genesis Memory Structure for Long-Term Memory
 public class Book {
     public Guid Id { get; set; }
     public string Title { get; set; }
@@ -166,11 +165,20 @@ public class BlueprintMilestone {
 
 ---
 
+## 6. Retrieval Pipeline Flow
+*   **Flow Diagram:**
+    ```
+    User Query -> Text Embedding -> Semantic Search -> Retrieval of Top-N Chunks -> User Query Synthesis
+     -> Contextual Relevance Ranking -> Reranked Chunks Synthesized -> Context Injection -> Response Generation
+    ```
+*   **Notes**
+    - Synthesis for both steps performed by 4B LLM on Librarian (System B)
+    - User Query Synthesis + Retrieval of Top-N Chunks is concurrent
 
 ## 8. Future Improvement Ideas
 
 * Implement Heat based system (Reference `Heat-Based-Short-Term-Memory.md`)
-* Metadata tagging (updating existing IDs) across all long term vector embeddings (Genesis Document Structure). Separated between Technical/Personal/Philosohpical. Background librarian task.
+* Metadata tagging (updating existing IDs) across all long term vector embeddings (Genesis Memory Structure). Separated between Technical/Personal/Philosohpical. Background librarian task.
 * Intent-Based Filtering:
 
         Coding Mode: where={"category": "Technical"}.

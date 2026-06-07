@@ -1,10 +1,12 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Interfaces;
@@ -28,10 +30,12 @@ namespace SovereignWorkshop.Librarian.Controllers
         private readonly IChromaClient _chroma;
         private readonly IBackgroundTaskQueue _bgQueue;
         private readonly ISessionSummaryService _sessionSummaryService;
+        private readonly ILibrarianSessionSummarizer _librarianSessionSummarizer;
 
         public LibrarianController(ILibrarianService service, ILogger<LibrarianController> logger,
             LibrarianDbContext db, IChunker chunker, LibrarianRepository repo, IDecisionQueue decisionQueue,
-            IChromaClient chroma, IBackgroundTaskQueue bgQueue, ISessionSummaryService sessionSummaryService)
+            IChromaClient chroma, IBackgroundTaskQueue bgQueue, ISessionSummaryService sessionSummaryService,
+            ILibrarianSessionSummarizer librarianSessionSummarizer)
         {
             _service = service;
             _logger = logger;
@@ -40,10 +44,121 @@ namespace SovereignWorkshop.Librarian.Controllers
             _chroma = chroma ?? throw new ArgumentNullException(nameof(chroma));
             _bgQueue = bgQueue ?? throw new ArgumentNullException(nameof(bgQueue));
             _sessionSummaryService = sessionSummaryService ?? throw new ArgumentNullException(nameof(sessionSummaryService));
+            _librarianSessionSummarizer = librarianSessionSummarizer ?? throw new ArgumentNullException(nameof(librarianSessionSummarizer));
         }
 
         [HttpGet("health")]
         public IActionResult Health() => Ok(new { status = "ok" });
+
+        [HttpPost("archive-volume")]
+        public async Task<IActionResult> IntakeArchiveVolume([FromBody] Core.Models.Weaver.ArchiveVolumeDto volume, CancellationToken cancellationToken)
+        {
+            if (volume == null || !volume.Lines.Any())
+                return BadRequest("Volume with lines is required.");
+
+            // Assign ID if not set
+            if (volume.Id == Guid.Empty)
+                volume.Id = Guid.NewGuid();
+            volume.CreatedUtc = DateTime.UtcNow;
+            volume.Pending = true;
+
+            // Fix VolumeId on lines
+            foreach (var line in volume.Lines)
+            {
+                if (line.Id == Guid.Empty)
+                    line.Id = Guid.NewGuid();
+                line.VolumeId = volume.Id;
+                line.CreatedUtc = DateTime.UtcNow;
+            }
+
+            // Store in DB
+            await _db.ArchiveVolumes.AddAsync(volume, cancellationToken);
+            await _db.SaveChangesAsync(cancellationToken);
+
+            _logger.LogInformation("Stored archive volume {VolumeId} for conversation {ConversationId} with {LineCount} lines.",
+                volume.Id, volume.ConversationId, volume.Lines.Count);
+
+            // Enqueue background session summarization on System B's 4B model
+            var volId = volume.Id;
+            var conversationId = volume.ConversationId ?? string.Empty;
+            // Serialize only scalar fields to avoid circular Volume <-> Lines navigation cycle
+            var linesData = volume.Lines.Select(l => new
+            {
+                l.Id,
+                l.VolumeId,
+                l.Sequence,
+                l.JsonLine,
+                l.CreatedUtc,
+                l.ServerMessageId
+            }).ToList();
+            var linesJson = System.Text.Json.JsonSerializer.Serialize(linesData);
+            await _bgQueue.EnqueueScopedAsync(async (sp, ct) =>
+            {
+                try
+                {
+                    var summarizer = sp.GetRequiredService<ILibrarianSessionSummarizer>();
+                    var db = sp.GetRequiredService<LibrarianDbContext>();
+                    var logger = sp.GetRequiredService<ILogger<LibrarianController>>();
+
+                    // Reconstruct volume from serialized scalar data (original DbContext is disposed by now)
+                    var restoredLines = System.Text.Json.JsonSerializer.Deserialize<List<Core.Models.Weaver.ArchiveLineDto>>(linesJson,
+                        new System.Text.Json.JsonSerializerOptions { PropertyNameCaseInsensitive = false }) ?? new List<Core.Models.Weaver.ArchiveLineDto>();
+                    var restoredVolume = new Core.Models.Weaver.ArchiveVolumeDto
+                    {
+                        Id = volId,
+                        ConversationId = conversationId,
+                        Lines = restoredLines
+                    };
+
+                    var summaryText = await summarizer.SummarizeVolumeAsync(restoredVolume, ct);
+
+                    if (!string.IsNullOrWhiteSpace(summaryText))
+                    {
+                        // Store session summary in DB (using scoped DbContext)
+                        var summary = new Data.Entities.SessionSummary
+                        {
+                            Id = Guid.NewGuid(),
+                            SessionId = conversationId,
+                            Content = summaryText,
+                            CreatedUtc = DateTime.UtcNow
+                        };
+
+                        await db.SessionSummaries.AddAsync(summary, ct);
+                        await db.SaveChangesAsync(ct);
+
+                        // Enqueue ChromaDB embedding processing
+                        var sessionSummaryService = sp.GetRequiredService<ISessionSummaryService>();
+                        await sessionSummaryService.ProcessSessionSummaryAsync(summary, ct);
+
+                        logger.LogInformation("Session summary stored and queued for embedding (volume {VolumeId}, summary {SummaryId}).", volId, summary.Id);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    var logger = sp.GetRequiredService<ILogger<LibrarianController>>();
+                    logger.LogError(ex, "Background session summarization failed for volume {VolumeId}.", volId);
+                }
+            });
+
+            return Accepted(new { volumeId = volume.Id, message = "Archive volume accepted for processing." });
+        }
+
+        [HttpGet("archive-volume/archived-message-ids")]
+        public async Task<IActionResult> GetArchivedMessageIds([FromQuery] string conversationId)
+        {
+            if (string.IsNullOrWhiteSpace(conversationId))
+                return BadRequest("conversationId is required.");
+
+            var ids = await _db.ArchiveVolumes
+                .Where(v => v.ConversationId == conversationId)
+                .SelectMany(v => v.Lines)
+                .Where(l => l.ServerMessageId.HasValue)
+                .Select(l => l.ServerMessageId!.Value)
+                .Distinct()
+                .ToListAsync();
+
+            return Ok(new { archivedMessageIds = ids });
+        }
 
         [HttpPost("intake/session-summary")]
         public async Task<IActionResult> IntakeSessionSummary([FromBody] SessionSummaryIntakeRequest request, CancellationToken cancellationToken)
