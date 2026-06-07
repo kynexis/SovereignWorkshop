@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import * as api from '../services/api';
 import type { SessionCollectionLinkDto } from '../types/chat';
 
-interface CodexManagerModalProps {
+interface CollectionManagerModalProps {
     show: boolean;
     onClose: () => void;
     currentSessionId: string | null;
@@ -15,7 +15,7 @@ interface CollectionDto {
     dimension?: number | null;
 }
 
-export const CodexManagerModal: React.FC<CodexManagerModalProps> = ({ show, onClose, currentSessionId }) => {
+export const CollectionManagerModal: React.FC<CollectionManagerModalProps> = ({ show, onClose, currentSessionId }) => {
     const [collections, setCollections] = useState<CollectionDto[]>([]);
     const [linkedCollections, setLinkedCollections] = useState<SessionCollectionLinkDto[]>([]);
     const [isLoading, setIsLoading] = useState(false);
@@ -27,10 +27,10 @@ export const CodexManagerModal: React.FC<CodexManagerModalProps> = ({ show, onCl
     const fetchCollections = async () => {
         setIsLoading(true);
         try {
-            const cols = await api.listCodexCollections();
+            const cols = await api.listCollections();
             setCollections(cols);
         } catch (error) {
-            console.error("Failed to fetch codex collections:", error);
+            console.error("Failed to fetch collection:", error);
         } finally {
             setIsLoading(false);
         }
@@ -118,8 +118,8 @@ export const CodexManagerModal: React.FC<CodexManagerModalProps> = ({ show, onCl
             await fetchCollections();
             setTimeout(() => setFeedbackMessage(null), 2000);
         } catch (error) {
-            console.error("Failed to upload codex:", error);
-            alert('Failed to upload codex.');
+            console.error("Failed to upload collection:", error);
+            alert('Failed to upload collection.');
         } finally {
             setIsLoading(false);
         }
@@ -132,8 +132,8 @@ export const CodexManagerModal: React.FC<CodexManagerModalProps> = ({ show, onCl
     return (
         <div className="modal-backdrop">
             <div className="modal-content">
-                <h2>Manage Codex</h2>
-                <p>Link reusable Codex collections to this session.</p>
+                <h2>Manage Collection</h2>
+                <p>Link reusable Collection collections to this session.</p>
 
                 {feedbackMessage && (
                     <div style={{ padding: '6px 10px', marginBottom: 8, borderRadius: 4, background: '#e6f9ee', color: '#086', fontWeight: 600, fontSize: 13 }}>

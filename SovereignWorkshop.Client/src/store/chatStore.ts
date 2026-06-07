@@ -11,7 +11,7 @@ export type ChatState = {
     lastSavedMessageCount: number
     isSending: boolean
     lastActivityTime: number
-    codexContent: string | null
+    collectionContent: string | null
     linkedCollections: SessionCollectionLinkDto[]
 }
 
@@ -23,7 +23,7 @@ const initialState: ChatState = {
     lastSavedMessageCount: 0,
     isSending: false,
     lastActivityTime: 0,
-    codexContent: null,
+    collectionContent: null,
     linkedCollections: [],
 }
 
@@ -38,7 +38,7 @@ export type ChatActions = {
     setLastSavedMessageCount: (count: number) => void
     setIsSending: (sending: boolean) => void
     setLastActivityTime: (time: number) => void
-    setCodexContent: (content: string | null) => void
+    setCollectionContent: (content: string | null) => void
     setLinkedCollections: (links: SessionCollectionLinkDto[]) => void
     fetchLinkedCollections: (sessionId: string) => Promise<void>
     resetSession: () => void
@@ -162,7 +162,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     setLastSavedMessageCount: (count) => set({ lastSavedMessageCount: count }),
     setIsSending: (sending) => set({ isSending: sending }),
     setLastActivityTime: (time) => set({ lastActivityTime: time }),
-    setCodexContent: (content) => set({ codexContent: content }),
+    setCollectionContent: (content) => set({ collectionContent: content }),
     setLinkedCollections: (links) => set({ linkedCollections: links }),
     fetchLinkedCollections: async (sessionId) => {
         try {

@@ -5,15 +5,14 @@ import { useGeminiStore } from '../store/geminiStore'
 import * as api from '../services/api'
 import { SessionList } from './SessionList'
 import { SessionSummary } from '../types/chat'
-import { CodexManagerModal } from './CodexManagerModal';
+import { CollectionManagerModal } from './CollectionManagerModal';
 
 export const ControlPanel: React.FC = () => {
     // Hooks for chat and session state
-    const { messages, lastSavedMessageCount, isSessionSaved, currentSessionId, codexContent, setCodexContent, updateSessionSystemInstructions } = useChatStore()
+    const { messages, lastSavedMessageCount, isSessionSaved, currentSessionId, collectionContent, setCollectionContent, updateSessionSystemInstructions } = useChatStore()
     const [showSessionList, setShowSessionList] = useState(false)
-    const [showCodexManager, setShowCodexManager] = useState(false);
+    const [showCollectionManager, setShowCollectionManager] = useState(false);
     const [sessions, setSessions] = useState<SessionSummary[]>([]);
-    const [mode, setMode] = useState<string>('Mode1');
 
     // 1. Destructure the properties from useSettingsStore:
     const {
@@ -57,31 +56,6 @@ export const ControlPanel: React.FC = () => {
     const [synthMaxTokens, setSynthMaxTokens] = useState<number>((useSettingsStore.getState() as any).contextSynthesisMaxOutputTokens ?? 1500);
     const [synthInjectedBudget, setSynthInjectedBudget] = useState<number | undefined>((useSettingsStore.getState() as any).contextSynthesisInjectedBudget ?? undefined);
     const [synthStyle, setSynthStyle] = useState<string>((useSettingsStore.getState() as any).contextSynthesisStyle ?? 'concise');
-    
-    // Mode switching logic
-    useEffect(() => {
-        async function loadMode() {
-            try {
-                const m = await api.getWorkshopMode();
-                setMode(m ?? 'Mode1');
-            } catch (e) {
-                console.warn('Failed to load workshop mode', e);
-            }
-        }
-        loadMode();
-    }, []);
-
-    const handleModeChange = async (newMode: string) => {
-        try {
-            const updated = await api.setWorkshopMode(newMode);
-            setMode(updated);
-            // Optionally persist to settings store:
-            // set('activeWorkshopMode', updated);
-        } catch (e) {
-            console.error('Failed to set workshop mode', e);
-            alert('Failed to set mode');
-        }
-    }
     
     // Persist synthesis settings to store whenever changed so api builder can read them
     useEffect(() => {
@@ -169,20 +143,6 @@ export const ControlPanel: React.FC = () => {
                 <label><input type="checkbox" /> Edit Project Files</label>
             </div>
 
-            <hr/>
-
-            <div className="section">
-                <h4>Operational Mode</h4>
-                <select value={mode} onChange={(e) => handleModeChange(e.target.value)}>
-                    <option value="Mode1">Mode 1 — Strategist (no illuminator)</option>
-                    <option value="Mode2">Mode 2 — Artificer/Observer (no illuminator)</option>
-                    <option value="Mode3">Mode 3 — Distributed / Remote Illuminator</option>
-                </select>
-                <div style={{ fontSize: 12, color: 'gray', marginTop: 6 }}>
-                    Mode 3 will enable remote illuminator flow (AttachmentProcessor may upload to Illuminator).
-                </div>
-            </div>
-            
             <hr/>
 
             <div className="section">
@@ -276,7 +236,7 @@ export const ControlPanel: React.FC = () => {
             <div className="section">
                 <h4>Context Synthesis & Injection</h4>
                 <div style={{marginBottom: 6}}>
-                    <button onClick={() => setShowCodexManager(true)}>Manage Codex</button>
+                    <button onClick={() => setShowCollectionManager(true)}>Manage Collection</button>
                 </div>
                 <div>
                     <label>Min Relevance Score: {minRelevanceScore.toFixed(2)}</label>
@@ -343,9 +303,9 @@ export const ControlPanel: React.FC = () => {
 
             
 
-            <CodexManagerModal 
-                show={showCodexManager} 
-                onClose={() => setShowCodexManager(false)} 
+            <CollectionManagerModal 
+                show={showCollectionManager} 
+                onClose={() => setShowCollectionManager(false)} 
                 currentSessionId={currentSessionId}
             />
 

@@ -141,16 +141,6 @@ export async function streamChat(
     });
 }
 
-// --- MODE SWITCHING ---
-export async function getWorkshopMode(): Promise<string> {
-    const res = await api.get('/api/v1/modes');
-    return res.data?.mode;
-}
-export async function setWorkshopMode(mode: string): Promise<string> {
-    const res = await api.post('/api/v1/modes', { mode });
-    return res.data?.mode;
-}
-
 // --- Sessions API ---
 export async function createSession(name?: string): Promise<SessionResponse> {
   const { currentGhostIdentity, activeModelName, settingsLoaded, availableGhostIdentities } = useSettingsStore.getState();
@@ -224,7 +214,7 @@ export interface SessionCollectionLinkInfo {
 }
 
 // Fetch list of collections from Librarian service (proxyed by server or direct)
-export async function listCodexCollections(): Promise<CollectionDto[]> {
+export async function listCollections(): Promise<CollectionDto[]> {
     const res = await api.get('/api/librarian/collections'); // server-side route (LibrarianBridgeController) that proxies to Librarian
     return res.data as CollectionDto[];
 }

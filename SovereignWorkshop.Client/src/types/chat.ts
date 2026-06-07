@@ -122,7 +122,7 @@ export interface SessionResponse {
     messages: MessageDto[];
     genesisBlockContent?: string;
     genesisBlockFileName?: string;
-    codexCollectionName?: string;
+    collectionName?: string;
     collectionLinks?: SessionCollectionLinkDto[];
     currentGhostIdentity?: string;
     temperature?: number;
@@ -147,7 +147,7 @@ export interface SessionSummary {
     id: string;
     name: string;
     createdUtc: string;
-    codexCollectionName?: string;
+    collectionName?: string;
     collectionLinks?: SessionCollectionLinkDto[];
 }
 
