@@ -42,8 +42,6 @@ export type ChatActions = {
     setLinkedCollections: (links: SessionCollectionLinkDto[]) => void
     fetchLinkedCollections: (sessionId: string) => Promise<void>
     resetSession: () => void
-    updateMessage: (messageId: string, newText: string) => void
-    updateMessageByClientMessageId: (clientMessageId: string, newId: string, newText: string, rawDto: MessageDto) => void
     removeMessage: (messageId: string) => void
     replaceMessageWithDto: (messageId: string, dto: MessageDto) => void
     updateOptimisticMessage: (dto: MessageDto) => void
@@ -173,24 +171,6 @@ export const useChatStore = create<ChatStore>((set, get) => ({
         }
     },
     resetSession: () => set(initialState),
-    updateMessage: (messageId, newText) =>
-        set((state) => {
-            const updated = state.messages.map((m) => (m.id === messageId ? { ...m, text: newText } : m))
-            updated.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
-            return { messages: updated }
-        }),
-
-    updateMessageByClientMessageId: (clientMessageId, newId, newText, rawDto) =>
-        set((state) => {
-            const updated = state.messages.map((m) =>
-                (m.raw?.clientMessageId === clientMessageId)
-                    ? { ...m, id: newId, text: newText, raw: rawDto }
-                    : m
-            )
-            updated.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt))
-            return { messages: updated }
-        }),
-    
     removeMessage: (messageId) =>
         set((state) => {
             const filtered = state.messages.filter((m) => m.id !== messageId)

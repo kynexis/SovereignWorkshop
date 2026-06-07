@@ -171,7 +171,7 @@ export default function Chat() {
     }
 
     async function handleSend(text: string, attachments: ClientAttachment[]) {
-        const { setIsSending, currentSessionId, addUiMessage, updateMessageByClientMessageId } = useChatStore.getState();
+        const { setIsSending, currentSessionId, addUiMessage } = useChatStore.getState();
         const { settingsLoaded, streamingMode } = useSettingsStore.getState();
 
         if (!settingsLoaded) {
