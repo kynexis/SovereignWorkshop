@@ -411,7 +411,7 @@ namespace SovereignWorkshop.Librarian.Services
                             cancellationToken).ConfigureAwait(false);
 
                         // 2. Read the minimum relevance score, falling back to a default (like 0.45)
-                        double minScore = request.MinRelevanceScore ?? 0.45;
+                        double minScore = request.MinRelevanceScore ?? 0.55;
 
                         // 3. Filter candidates below the threshold
                         var qualifiedResults = rerankResults
