@@ -101,7 +101,6 @@ builder.Services.AddSignalR(options =>
     options.EnableDetailedErrors = false;
 });
 
-builder.Services.AddScoped<IMessageRepository, EfMessageRepository>();
 builder.Services.AddScoped<IAttachmentStore, EfAttachmentStore>();
 builder.Services.AddScoped<ISessionRepository, EfSessionRepository>();
 

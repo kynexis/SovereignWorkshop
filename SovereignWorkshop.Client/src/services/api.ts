@@ -188,8 +188,8 @@ export async function appendMessagesToSession(sessionId: string, messages: Messa
 
 // --- Messages API ---
 
-export async function deleteMessage(id: string): Promise<void> {
-  await api.delete(`/api/Messages/${id}`)
+export async function deleteMessage(sessionId: string, messageId: string): Promise<void> {
+  await api.delete(`/api/Sessions/${sessionId}/messages/${messageId}`)
 }
 
 // --- Librarian API ---

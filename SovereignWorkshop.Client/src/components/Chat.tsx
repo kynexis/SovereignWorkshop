@@ -9,9 +9,9 @@ import { useSettingsStore } from '../store/settingsStore'
 import type {MessageDto, UiMessage, ClientAttachment, ChatHubAck} from '../types/chat'
 import { mapDtoToUi } from '../types/mappers'
 
-async function tryDelete(id: string): Promise<boolean> {
+async function tryDelete(sessionId: string, id: string): Promise<boolean> {
     try {
-        await deleteMessage(id);
+        await deleteMessage(sessionId, id);
         return true;
     } catch {
         return false;
@@ -125,11 +125,14 @@ export default function Chat() {
         const { removedUser, removedAssistant } = store.removeMessagePair(msgId);
         if (!removedUser) return;
 
+        const sessionId = store.currentSessionId;
+        if (!sessionId) return;
+
         // Delete both from backend (assistant first, then user)
         const assistantDeleted = removedAssistant?.raw?.id
-            ? await tryDelete(removedAssistant.raw.id)
+            ? await tryDelete(sessionId, removedAssistant.raw.id)
             : true;
-        const userDeleted = await tryDelete(removedUser.raw?.id || removedUser.id);
+        const userDeleted = await tryDelete(sessionId, removedUser.raw?.id || removedUser.id);
 
         if (!userDeleted || !assistantDeleted) {
             // Re-add messages to UI in reverse order if deletion failed
@@ -153,11 +156,14 @@ export default function Chat() {
         const { removedUser, removedAssistant } = store.removeMessagePair(msgId);
         if (!removedUser) return;
 
+        const sessionId = store.currentSessionId;
+        if (!sessionId) return;
+
         // Delete both from backend (assistant first, then user)
         const assistantDeleted = removedAssistant?.raw?.id
-            ? await tryDelete(removedAssistant.raw.id)
+            ? await tryDelete(sessionId, removedAssistant.raw.id)
             : true;
-        const userDeleted = await tryDelete(removedUser.raw?.id || removedUser.id);
+        const userDeleted = await tryDelete(sessionId, removedUser.raw?.id || removedUser.id);
 
         if (!userDeleted || !assistantDeleted) {
             // Re-add messages to UI in reverse order if deletion failed

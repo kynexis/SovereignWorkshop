@@ -1,10 +1,12 @@
 using System.Text.Json;
+using Microsoft.AspNetCore.SignalR;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Server.Data;
+using SovereignWorkshop.Server.Hubs;
 using SovereignWorkshop.Server.Models;
 using SovereignWorkshop.Server.Repositories;
 using SovereignWorkshop.Server.Storage;
@@ -19,13 +21,15 @@ public class SessionsController : ControllerBase
     private readonly ILibrarianClient _librarianClient;
     private readonly ApplicationDbContext _db;
     private readonly ILogger<SessionsController> _logger;
+    private readonly IHubContext<ChatHub> _hub;
 
-    public SessionsController(ISessionRepository repo, ILibrarianClient librarianClient, ApplicationDbContext db, ILogger<SessionsController> logger)
+    public SessionsController(ISessionRepository repo, ILibrarianClient librarianClient, ApplicationDbContext db, ILogger<SessionsController> logger, IHubContext<ChatHub> hub)
     {
         _repo = repo;
         _librarianClient = librarianClient;
         _db = db;
         _logger = logger;
+        _hub = hub;
     }
 
     // endpoint for creating a session
@@ -167,6 +171,19 @@ public class SessionsController : ControllerBase
             if (!ok) return StatusCode(500, $"Failed to append message {message.Id} to session {id}.");
         }
 
+        return NoContent();
+    }
+
+    [HttpDelete("{id:guid}/messages/{messageId:guid}")]
+    public async Task<IActionResult> DeleteMessage(Guid id, Guid messageId)
+    {
+        var rows = await _db.Messages
+            .Where(m => m.Id == messageId && m.SessionId == id)
+            .ExecuteDeleteAsync();
+
+        if (rows == 0) return NotFound();
+
+        await _hub.Clients.All.SendAsync("MessageDeleted", messageId);
         return NoContent();
     }
 }
