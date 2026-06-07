@@ -68,10 +68,10 @@ namespace SovereignWorkshop.Librarian.Services
             // Read tuning values from configuration with sensible fallbacks
             _queryTopK = _configuration.GetValue<int?>("Librarian:IntakeTopK") ?? 3;
             // TODO: Change naming convention MinRelevanceScore -> MinSimilarityScore
-            _minRelevance = _configuration.GetValue<double?>("Codex:MinRelevanceScore") ?? 0.75;
+            _minRelevance = _configuration.GetValue<double?>("Collection:MinRelevanceScore") ?? 0.75;
             // Auto-accept threshold: if Layer1 sees a candidate extremely dissimilar (<= this),
             // accept/upsert automatically and DO NOT invoke Layer2 LLM reasoning.
-            _autoAcceptThreshold = _configuration.GetValue<double?>("Codex:AutoAcceptThreshold") ?? 0.3;
+            _autoAcceptThreshold = _configuration.GetValue<double?>("Collection:AutoAcceptThreshold") ?? 0.3;
             _retryCount = _configuration.GetValue<int?>("Librarian:RetryCount") ?? 3;
             _baseBackoffMs = _configuration.GetValue<int?>("Librarian:BaseBackoffMs") ?? 200;
             _embeddingBatchSize = _configuration.GetValue<int?>("Librarian:EmbeddingBatchSize") ?? 32;

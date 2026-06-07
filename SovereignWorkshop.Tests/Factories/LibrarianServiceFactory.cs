@@ -48,8 +48,8 @@ public static class LibrarianServiceFactory
         var cfg = config ?? SharedMocks.CreateConfiguration(new Dictionary<string, string?>
         {
             { "Librarian:DefaultCollectionName", "TestCollection" },
-            { "Codex:MinRelevanceScore", "0.85" },
-            { "Codex:AutoAcceptThreshold", "0.3" },
+            { "Collection:MinRelevanceScore", "0.85" },
+            { "Collection:AutoAcceptThreshold", "0.3" },
             { "Librarian:IntakeTopK", "3" }
         });
 

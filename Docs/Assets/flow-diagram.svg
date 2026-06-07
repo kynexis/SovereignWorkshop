@@ -43,7 +43,7 @@
     <g transform="translate(560,18)">
         <rect class="card shadow" x="0" y="0" width="240" height="90" rx="8"/>
         <text class="title" x="120" y="26" text-anchor="middle">ContextSynthesizer</text>
-        <text class="label" x="120" y="46" text-anchor="middle">Codex retrieval → synthesize chunks</text>
+        <text class="label" x="120" y="46" text-anchor="middle">Collection retrieval → synthesize chunks</text>
         <text class="small" x="120" y="64" text-anchor="middle">Injected context for LLMRequestBuilder</text>
     </g>
 
@@ -62,10 +62,10 @@
         <text class="small" x="120" y="64" text-anchor="middle">Map ModelSettings · Preserve roles · Send</text>
     </g>
 
-    <!-- DB / Codex -->
+    <!-- DB / Collection -->
     <g transform="translate(260,260)">
         <rect class="card shadow" x="0" y="0" width="260" height="60" rx="8"/>
-        <text class="title" x="130" y="28" text-anchor="middle">DB / Codex</text>
+        <text class="title" x="130" y="28" text-anchor="middle">DB / Collection</text>
         <text class="small" x="130" y="46" text-anchor="middle">Session persistence · Retrieval · Embeddings</text>
     </g>
 
@@ -87,7 +87,7 @@
     <path class="arrow" d="M420 200 L420 260" />
     <path class="arrow" d="M700 230 L700 260" />
 
-    <!-- Connectors for DB <-> Codex/ContextSynthesizer -->
+    <!-- Connectors for DB <-> Collection/ContextSynthesizer -->
     <path class="connector" d="M520 190 L560 190" />
     <path class="connector" d="M520 270 L560 270" />
 
@@ -96,7 +96,7 @@
         <rect x="0" y="0" width="920" height="84" rx="8" fill="#06121a" stroke="#2f4850" stroke-width="1"/>
         <text class="label" x="18" y="20">Legend:</text>
         <text class="small" x="18" y="38">• Client sends ClientRequestDto over SignalR → ChatRequestHandler handles attachments and persistence.</text>
-        <text class="small" x="18" y="58">• ContextSynthesizer receives Codex chunks and produces injected context. LLMRequestBuilder constructs canonical request.</text>
+        <text class="small" x="18" y="58">• ContextSynthesizer receives collection chunks and produces injected context. LLMRequestBuilder constructs canonical request.</text>
         <text class="small" x="18" y="76">• Adapter maps ModelSettings &amp; roles and returns assistant ServerMessage, persisted and broadcasted via SignalR.</text>
     </g>
 </svg>

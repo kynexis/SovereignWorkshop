@@ -8,7 +8,7 @@ namespace SovereignWorkshop.Weaver.Api.Services
 {
     // NOTE: This is a minimally adapted copy of the original ContextWeaver. It is intentionally
     // library-focused: it does not create service scopes to resolve EF DbContext types directly.
-    // Host applications should provide implementations of IArchiveStore, ICodexService, etc., via DI.
+    // Host applications should provide implementations of IArchiveStore via DI.
     public class ContextWeaver : IContextWeaver
     {
         private readonly ISummarizer _summarizer;
@@ -87,7 +87,6 @@ namespace SovereignWorkshop.Weaver.Api.Services
 
                     // Persisting to archive store and embedding responsibilities are left to the host.
                     // The Weaver will produce the summary and then call out to ILibrarianClient (if configured),
-                    // otherwise rely on host-provided ICodexService via DI.
                     string? batchSummary = null;
                     int? archivedTokenCount = null;
                     try
@@ -144,8 +143,6 @@ namespace SovereignWorkshop.Weaver.Api.Services
                         }
                         else
                         {
-                            // If host prefers local embedding, it should provide an ICodexService bound in DI.
-                            // Weaver will not call ICodexService directly here to remain agnostic in the library.
                             _logger.LogDebug("ContextWeaver: batch summary produced; host may persist/embed it as desired.");
                         }
                     }
