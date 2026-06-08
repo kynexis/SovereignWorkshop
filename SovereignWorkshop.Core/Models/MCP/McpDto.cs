@@ -1,18 +1,18 @@
-using Newtonsoft.Json;
 using System.Collections.Generic;
+using System.Text.Json.Serialization;
 
 namespace SovereignWorkshop.Core.Models.MCP;
 
 // Tool description as returned by MCP server
 public record ToolInfo
 (
-    [JsonProperty("name")]
+    [property: JsonPropertyName("name")]
     string Name,
 
-    [JsonProperty("description")]
+    [property: JsonPropertyName("description")]
     string Description,
 
-    [JsonProperty("inputSchema")]
+    [property: JsonPropertyName("inputSchema")]
     InputSchema? InputSchema
 );
 
@@ -20,13 +20,13 @@ public record ToolInfo
 // Make fields nullable/optional to tolerate varying MCP servers.
 public record InputSchema
 (
-    [JsonProperty("type")]
+    [property: JsonPropertyName("type")]
     string? Type,
 
-    [JsonProperty("properties")]
+    [property: JsonPropertyName("properties")]
     Dictionary<string, PropertyDetails>? Properties,
 
-    [JsonProperty("required")]
+    [property: JsonPropertyName("required")]
     List<string>? Required
 );
 
@@ -39,24 +39,24 @@ public record InputSchema
 // - "nullable" flag supported as well.
 public record PropertyDetails
 (
-    [JsonProperty("type")]
+    [property: JsonPropertyName("type")]
     string? Type,
 
-    [JsonProperty("description")]
+    [property: JsonPropertyName("description")]
     string? Description,
 
-    [JsonProperty("enum")]
+    [property: JsonPropertyName("enum")]
     List<string>? Enum = null,
 
-    [JsonProperty("properties")]
+    [property: JsonPropertyName("properties")]
     Dictionary<string, PropertyDetails>? Properties = null,
 
-    [JsonProperty("items")]
+    [property: JsonPropertyName("items")]
     PropertyDetails? Items = null,
 
-    [JsonProperty("default")]
+    [property: JsonPropertyName("default")]
     object? Default = null,
 
-    [JsonProperty("nullable")]
+    [property: JsonPropertyName("nullable")]
     bool Nullable = false
 );
