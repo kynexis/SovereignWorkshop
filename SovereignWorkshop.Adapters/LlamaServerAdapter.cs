@@ -53,10 +53,11 @@ namespace SovereignWorkshop.Adapters
             var body = new Dictionary<string, object?>();
 
             // 1. Map messages to a separate outgoing list (avoiding mutating request.History)
-            var messages = request.History.Select(m =>
+            var messages = new List<Dictionary<string, object?>>();
+            foreach (var m in request.History)
             {
                 var role = NormalizeRole(m.Role);
-                return new Dictionary<string, object?>
+                var dict = new Dictionary<string, object?>
                 {
                     { "role", role },
                     {
@@ -65,7 +66,31 @@ namespace SovereignWorkshop.Adapters
                             : m.Content
                     }
                 };
-            }).ToList();
+
+                // Tool result messages need tool_call_id
+                if (string.Equals(role, "tool", StringComparison.OrdinalIgnoreCase)
+                    && !string.IsNullOrEmpty(m.ToolCallId))
+                {
+                    dict["tool_call_id"] = m.ToolCallId;
+                }
+
+                // Assistant messages with tool calls
+                if (m.ToolCalls != null && m.ToolCalls.Count > 0)
+                {
+                    dict["tool_calls"] = m.ToolCalls.Select(tc => new
+                    {
+                        id = tc.Id,
+                        type = "function",
+                        function = new
+                        {
+                            name = tc.FunctionName,
+                            arguments = tc.ArgumentsJson
+                        }
+                    }).ToList();
+                }
+
+                messages.Add(dict);
+            }
 
             // 2. Inject think token safely only on the outgoing mapped DTO payload
             if (p?.Metadata != null && p.Metadata.TryGetValue("requires_think_token", out var reqFlag) &&
@@ -539,6 +564,7 @@ namespace SovereignWorkshop.Adapters
             {
                 "developer" or "system" => "system",
                 "assistant" or "model" => "assistant",
+                "tool" => "tool",
                 "error" or "diagnostics" or "notification" => "system",
                 _ => "user"
             };
