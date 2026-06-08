@@ -1,6 +1,6 @@
 using System.Text;
+using System.Text.Json;
 using Polly.CircuitBreaker;
-using Newtonsoft.Json;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models;
 using SovereignWorkshop.Core.Models.MCP;
@@ -73,7 +73,7 @@ public class McpService : IMcpService
                     return await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
                 }, cancellationToken).ConfigureAwait(false);
 
-                var tools = JsonConvert.DeserializeObject<List<ToolInfo>>(json);
+                var tools = JsonSerializer.Deserialize<List<ToolInfo>>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
                 if (tools == null || tools.Count == 0) continue;
 
                 foreach (var t in tools)
@@ -124,7 +124,7 @@ public class McpService : IMcpService
                     ToolName = toolName,
                     Payload = payloadJson
                 };
-                var jsonContent = JsonConvert.SerializeObject(commandPayload);
+                var jsonContent = JsonSerializer.Serialize(commandPayload);
                 using var content = new StringContent(jsonContent, Encoding.UTF8, "application/json");
 
                 // Execute the outbound POST under the tool-policy (defense-in-depth)
@@ -156,7 +156,7 @@ public class McpService : IMcpService
         }
 
         _logger.LogError("Tool {ToolName} could not be executed on any configured MCP server.", toolName);
-        return JsonConvert.SerializeObject(new { ok = false, error = "No MCP servers available" });
+        return JsonSerializer.Serialize(new { ok = false, error = "No MCP servers available" });
     }
 
     // small POCO for configuration mapping

@@ -2,7 +2,7 @@
 using System;
 using System.Threading.Tasks;
 using Microsoft.Extensions.DependencyInjection;
-using Newtonsoft.Json;
+using System.Text.Json;
 using Polly;
 using Polly.Bulkhead;
 using Polly.CircuitBreaker;
@@ -61,7 +61,7 @@ namespace SovereignWorkshop.Server.Policies
 
             // Fallback - safe textual JSON result when everything fails
             var fallbackPolicy = Policy<string>.Handle<Exception>().FallbackAsync(
-                fallbackValue: JsonConvert.SerializeObject(new { ok = false, error = "Tool execution unavailable (fallback)." }),
+                fallbackValue: JsonSerializer.Serialize(new { ok = false, error = "Tool execution unavailable (fallback)." }),
                 onFallbackAsync: (ex, ctx) => Task.CompletedTask);
 
             // Wrap policies (order: fallback -> bulkhead -> circuit -> retry -> timeout)

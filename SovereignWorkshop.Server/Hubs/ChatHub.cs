@@ -1,5 +1,5 @@
 using System.Runtime.CompilerServices;
-using Newtonsoft.Json;
+using System.Text.Json;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Chat;
 using SovereignWorkshop.Core.Models.Domain;
@@ -123,7 +123,7 @@ public class ChatHub : Hub
         catch (Exception ex)
         {
             _logger.LogError(ex, "MCP tool execution failed for {ToolName}", toolName);
-            resultJson = JsonConvert.SerializeObject(new { ok = false, error = ex.Message });
+            resultJson = JsonSerializer.Serialize(new { ok = false, error = ex.Message });
         }
 
         var toolMessage = new ServerMessage
