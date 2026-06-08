@@ -397,7 +397,7 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
     var diagnosticsService = sp.GetRequiredService<IDiagnosticsService>();
     var attachmentProcessor = sp.GetRequiredService<IAttachmentProcessor>();
     var mcpService = sp.GetRequiredService<IMcpService>();
-    var toolRegistryService = sp.GetRequiredService<ToolRegistryService>();
+       var toolRegistryService = sp.GetRequiredService<IToolRegistryService>();
     var settings = sp.GetRequiredService<LlmSettings>();
     var librarianClient = sp.GetService<ILibrarianClient>();
     var weaverApiClient = sp.GetService<IWeaverApiClient>();
@@ -424,7 +424,8 @@ builder.Services.AddToolExecutionPolicies(opts =>
 });
 
 builder.Services.AddScoped<IMcpService, McpService>();
-builder.Services.AddSingleton<ToolRegistryService>(sp =>
+builder.Services.AddScoped<AgenticExecutor>();
+builder.Services.AddSingleton<IToolRegistryService>(sp =>
 {
     var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
     var logger = sp.GetRequiredService<ILogger<ToolRegistryService>>();
@@ -438,10 +439,10 @@ builder.Services.Configure<ScalarOptions>(options =>
 
 var app = builder.Build();
 
-// Initialize the ToolRegistryService
+  // Initialize the ToolRegistryService
 using (var scope = app.Services.CreateScope())
 {
-    var toolRegistry = scope.ServiceProvider.GetRequiredService<ToolRegistryService>();
+    var toolRegistry = scope.ServiceProvider.GetRequiredService<IToolRegistryService>();
     await toolRegistry.InitializeAsync();
 }
 

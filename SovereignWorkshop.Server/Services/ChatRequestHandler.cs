@@ -56,7 +56,7 @@ namespace SovereignWorkshop.Server.Services
         private readonly IWeaverApiClient? _weaverApiClient;
         private readonly IDiagnosticsService _diagnosticsService;
         private readonly IMcpService _mcpService;
-        private readonly ToolRegistryService _toolRegistryService;
+        private readonly IToolRegistryService _toolRegistryService;
         private readonly LlmSettings _llmSettings;
 
         private static readonly Regex ToolCallRegex =
@@ -71,7 +71,7 @@ namespace SovereignWorkshop.Server.Services
             IDiagnosticsService diagnosticsService,
             IAttachmentProcessor attachmentProcessor,
             IMcpService mcpService,
-            ToolRegistryService toolRegistryService,
+            IToolRegistryService toolRegistryService,
             LlmSettings llmSettings,
             ILibrarianClient? librarianClient,
             IWeaverApiClient? weaverApiClient)

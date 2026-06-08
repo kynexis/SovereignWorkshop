@@ -4,15 +4,22 @@ using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.MCP;
 using System.Collections.Concurrent;
 using System.Text;
-using Newtonsoft.Json;
 
 namespace SovereignWorkshop.Server.Services;
+
+public interface IToolRegistryService
+{
+    Task InitializeAsync(CancellationToken cancellationToken = default);
+    IEnumerable<ToolInfo> GetToolDefinitions();
+    string GetToolsForSystemPrompt();
+    string GetToolDefinitionsForLlamaServer(string[]? toolNames = null);
+}
 
 /// <summary>
 /// Manages the registration and retrieval of tools available to the AI agent.
 /// It fetches tool definitions from the SovereignMCPServer.
 /// </summary>
-public class ToolRegistryService
+public class ToolRegistryService : IToolRegistryService
 {
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<ToolRegistryService> _logger;
@@ -86,9 +93,16 @@ public class ToolRegistryService
     /// Consumers can include this JSON as the 'tools' parameter when calling llama-server.
     /// Uses System.Text.Json for serialization so embedded JsonElement values are preserved.
     /// </summary>
-    public string GetToolDefinitionsForLlamaServer()
+    public string GetToolDefinitionsForLlamaServer(string[]? toolNames = null)
     {
         var tools = GetToolDefinitions().ToList();
+
+        if (toolNames != null && toolNames.Length > 0)
+        {
+            var nameSet = new HashSet<string>(toolNames, StringComparer.OrdinalIgnoreCase);
+            tools = tools.Where(t => nameSet.Contains(t.Name)).ToList();
+        }
+
         if (!tools.Any()) return "[]";
 
         var toolList = new List<object>();
