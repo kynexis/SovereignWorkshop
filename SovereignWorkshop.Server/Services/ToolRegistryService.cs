@@ -82,16 +82,16 @@ public class ToolRegistryService
     }
     
     /// <summary>
-    /// Produces OpenAI/GPT-OSS-style function definitions JSON (array of function objects).
-    /// Consumers can include this JSON as function definitions when calling GPT-OSS/OpenAI-style models.
+    /// Produces modern OpenAI/llama-server-compatible tool definitions JSON (array of tool objects).
+    /// Consumers can include this JSON as the 'tools' parameter when calling llama-server.
     /// Uses System.Text.Json for serialization so embedded JsonElement values are preserved.
     /// </summary>
-    public string GetFunctionDefinitionsForOpenAi()
+    public string GetToolDefinitionsForLlamaServer()
     {
         var tools = GetToolDefinitions().ToList();
         if (!tools.Any()) return "[]";
 
-        var funcList = new List<object>();
+        var toolList = new List<object>();
         foreach (var tool in tools)
         {
             // Convert InputSchema -> JsonElement (OpenAI-style JSON Schema). Use a safe fallback.
@@ -108,15 +108,20 @@ public class ToolRegistryService
                 parameters = doc.RootElement.Clone();
             }
 
-            funcList.Add(new
+            // Wrap each function definition in the modern tool structure
+            toolList.Add(new
             {
-                name = tool.Name,
-                description = tool.Description,
-                parameters // this is a JsonElement and will be serialized correctly by System.Text.Json
+                type = "function",
+                function = new
+                {
+                    name = tool.Name,
+                    description = tool.Description,
+                    parameters // this is a JsonElement and will be serialized correctly by System.Text.Json
+                }
             });
         }
 
         // Use System.Text.Json to serialize so JsonElement is handled correctly.
-        return System.Text.Json.JsonSerializer.Serialize(funcList);
+        return System.Text.Json.JsonSerializer.Serialize(toolList);
     }
 }
