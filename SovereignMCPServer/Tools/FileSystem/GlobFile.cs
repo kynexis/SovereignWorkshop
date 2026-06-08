@@ -1,11 +1,19 @@
 using Microsoft.Extensions.FileSystemGlobbing;
 using Microsoft.Extensions.FileSystemGlobbing.Abstractions;
 using SovereignMCPServer.Models;
+using SovereignMCPServer.Services;
 
 namespace SovereignMCPServer.Tools.FileSystem;
 
 public class GlobFile : IMcpTool
 {
+    readonly string _workspaceRoot;
+
+    public GlobFile(string workspaceRoot)
+    {
+        _workspaceRoot = workspaceRoot;
+    }
+
     public string Name => "glob";
 
     public string Description =>
@@ -13,7 +21,7 @@ public class GlobFile : IMcpTool
 
     public Type ArgType => typeof(GlobArgs);
 
-    public const int DefaultLimit = 100;
+    public const int DefaultLimit = 50;
 
     public Task<object> ExecuteAsync(object args)
     {
@@ -24,8 +32,11 @@ public class GlobFile : IMcpTool
             return Task.FromResult<object>(new ToolResponse { Error = "Pattern is required" });
 
         string searchPath = string.IsNullOrEmpty(globArgs.Path)
-            ? Environment.CurrentDirectory
+            ? _workspaceRoot
             : Path.GetFullPath(globArgs.Path);
+
+        if (!McpToolManager.IsWithinWorkspace(searchPath, _workspaceRoot))
+            return Task.FromResult<object>(new ToolResponse { Error = $"Path is outside workspace root: {_workspaceRoot}" });
 
         if (!Directory.Exists(searchPath))
             return Task.FromResult<object>(new ToolResponse { Error = $"Directory not found: {searchPath}" });

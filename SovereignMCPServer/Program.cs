@@ -10,8 +10,13 @@ var builder = WebApplication.CreateBuilder(args);
 
 // Add services to the container.
 // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
-builder.Services.AddSingleton<McpToolManager>();
+var workspaceRoot = builder.Configuration["WorkspaceRoot"]
+    ?? Environment.CurrentDirectory;
 builder.Services.AddSingleton<ISovereignEmissaryClient, SovereignEmissaryClient>();
+builder.Services.AddSingleton<McpToolManager>(sp =>
+    new McpToolManager(
+        sp.GetRequiredService<ISovereignEmissaryClient>(),
+        workspaceRoot));
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddAuthentication(NegotiateDefaults.AuthenticationScheme)

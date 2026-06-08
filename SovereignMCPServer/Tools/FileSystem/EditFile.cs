@@ -1,10 +1,18 @@
 using System.Text;
 using SovereignMCPServer.Models;
+using SovereignMCPServer.Services;
 
 namespace SovereignMCPServer.Tools.FileSystem;
 
 public class EditFile : IMcpTool
 {
+    readonly string _workspaceRoot;
+
+    public EditFile(string workspaceRoot)
+    {
+        _workspaceRoot = workspaceRoot;
+    }
+
     public string Name => "edit_file";
 
     public string Description =>
@@ -26,6 +34,9 @@ public class EditFile : IMcpTool
         try
         {
             string fullPath = Path.GetFullPath(editArgs.Path!);
+
+            if (!McpToolManager.IsWithinWorkspace(fullPath, _workspaceRoot))
+                return new ToolResponse { Error = $"Path is outside workspace root: {_workspaceRoot}" };
 
             if (!File.Exists(fullPath))
                 return new ToolResponse { Error = $"File not found: {fullPath}" };

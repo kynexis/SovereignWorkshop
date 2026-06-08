@@ -1,11 +1,19 @@
 using System.Diagnostics;
 using System.Text.Json;
 using SovereignMCPServer.Models;
+using SovereignMCPServer.Services;
 
 namespace SovereignMCPServer.Tools.FileSystem;
 
 public class GrepFile : IMcpTool
 {
+    readonly string _workspaceRoot;
+
+    public GrepFile(string workspaceRoot)
+    {
+        _workspaceRoot = workspaceRoot;
+    }
+
     public string Name => "grep";
 
     public string Description =>
@@ -13,7 +21,7 @@ public class GrepFile : IMcpTool
 
     public Type ArgType => typeof(GrepArgs);
 
-    public const int DefaultLimit = 100;
+    public const int DefaultLimit = 50;
 
     public Task<object> ExecuteAsync(object args)
     {
@@ -24,8 +32,11 @@ public class GrepFile : IMcpTool
             return Task.FromResult<object>(new ToolResponse { Error = "Pattern is required" });
 
         string searchPath = string.IsNullOrEmpty(grepArgs.Path)
-            ? Environment.CurrentDirectory
+            ? _workspaceRoot
             : Path.GetFullPath(grepArgs.Path);
+
+        if (!McpToolManager.IsWithinWorkspace(searchPath, _workspaceRoot))
+            return Task.FromResult<object>(new ToolResponse { Error = $"Path is outside workspace root: {_workspaceRoot}" });
 
         if (!File.Exists(searchPath) && !Directory.Exists(searchPath))
             return Task.FromResult<object>(new ToolResponse { Error = $"Path not found: {searchPath}" });

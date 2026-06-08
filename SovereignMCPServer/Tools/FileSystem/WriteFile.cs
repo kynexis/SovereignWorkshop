@@ -1,9 +1,17 @@
 using SovereignMCPServer.Models;
+using SovereignMCPServer.Services;
 
 namespace SovereignMCPServer.Tools.FileSystem;
 
 public class WriteFile : IMcpTool
 {
+    readonly string _workspaceRoot;
+
+    public WriteFile(string workspaceRoot)
+    {
+        _workspaceRoot = workspaceRoot;
+    }
+
     public string Name => "write_file";
 
     public string Description =>
@@ -25,6 +33,10 @@ public class WriteFile : IMcpTool
         try
         {
             string fullPath = Path.GetFullPath(writeArgs.Path);
+
+            if (!McpToolManager.IsWithinWorkspace(fullPath, _workspaceRoot))
+                return new ToolResponse { Error = $"Path is outside workspace root: {_workspaceRoot}" };
+
             bool existed = File.Exists(fullPath);
 
             string? directory = Path.GetDirectoryName(fullPath);

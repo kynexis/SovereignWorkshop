@@ -1,9 +1,17 @@
 using SovereignMCPServer.Models;
+using SovereignMCPServer.Services;
 
 namespace SovereignMCPServer.Tools.FileSystem;
 
 public class ReadFile : IMcpTool
 {
+    readonly string _workspaceRoot;
+
+    public ReadFile(string workspaceRoot)
+    {
+        _workspaceRoot = workspaceRoot;
+    }
+
     public string Name => "read_file";
 
     public string Description =>
@@ -22,6 +30,9 @@ public class ReadFile : IMcpTool
         try
         {
             string fullPath = Path.GetFullPath(readArgs.Path);
+
+            if (!McpToolManager.IsWithinWorkspace(fullPath, _workspaceRoot))
+                return new ToolResponse { Error = $"Path is outside workspace root: {_workspaceRoot}" };
 
             if (!File.Exists(fullPath))
                 return new ToolResponse { Error = $"File not found: {fullPath}" };

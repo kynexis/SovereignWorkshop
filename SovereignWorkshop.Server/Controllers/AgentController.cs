@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Configuration;
 using SovereignWorkshop.Server.Services;
 
 namespace SovereignWorkshop.Server.Controllers;
@@ -9,11 +10,16 @@ public class AgentController : ControllerBase
 {
     readonly AgenticExecutor _executor;
     readonly ILogger<AgentController> _logger;
+    readonly string _workspaceRoot;
 
-    public AgentController(AgenticExecutor executor, ILogger<AgentController> logger)
+    public AgentController(
+        AgenticExecutor executor,
+        ILogger<AgentController> logger,
+        IConfiguration config)
     {
         _executor = executor;
         _logger = logger;
+        _workspaceRoot = config["WorkspaceRoot"] ?? Environment.CurrentDirectory;
     }
 
     public record ExploreRequest(
@@ -39,9 +45,11 @@ public class AgentController : ControllerBase
 
         try
         {
+            var systemInstruction = BuildSystemInstruction(req.SystemInstruction);
+
             var result = await _executor.ExecuteAsync(
                 req.Prompt,
-                req.SystemInstruction,
+                systemInstruction,
                 req.SlotId,
                 req.ToolNames,
                 req.MaxIterations,
@@ -60,5 +68,17 @@ public class AgentController : ControllerBase
             _logger.LogError(ex, "Agent explore failed");
             return StatusCode(500, new { error = "Agent execution failed", detail = ex.Message });
         }
+    }
+
+    string BuildSystemInstruction(string? userInstruction)
+    {
+        var parts = new List<string>();
+
+        parts.Add($"You are an autonomous code agent. Your workspace root is {_workspaceRoot}. Always use absolute paths within this workspace when using file system tools.");
+
+        if (!string.IsNullOrWhiteSpace(userInstruction))
+            parts.Add(userInstruction.Trim());
+
+        return string.Join("\n\n", parts);
     }
 }

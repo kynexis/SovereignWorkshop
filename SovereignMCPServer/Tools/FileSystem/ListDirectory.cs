@@ -1,9 +1,17 @@
 using SovereignMCPServer.Models;
+using SovereignMCPServer.Services;
 
 namespace SovereignMCPServer.Tools.FileSystem;
 
 public class ListDirectory : IMcpTool
 {
+    readonly string _workspaceRoot;
+
+    public ListDirectory(string workspaceRoot)
+    {
+        _workspaceRoot = workspaceRoot;
+    }
+
     public string Name => "list_directory";
 
     public string Description =>
@@ -22,6 +30,9 @@ public class ListDirectory : IMcpTool
         try
         {
             string fullPath = Path.GetFullPath(listArgs.Path);
+
+            if (!McpToolManager.IsWithinWorkspace(fullPath, _workspaceRoot))
+                return Task.FromResult<object>(new ToolResponse { Error = $"Path is outside workspace root: {_workspaceRoot}" });
 
             if (!Directory.Exists(fullPath))
                 return Task.FromResult<object>(new ToolResponse { Error = $"Directory not found: {fullPath}" });

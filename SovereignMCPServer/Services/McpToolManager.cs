@@ -2,7 +2,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using SovereignMCPServer.Clients; // Added for ISovereignEmissaryClient
+using SovereignMCPServer.Clients;
 
 namespace SovereignMCPServer.Services;
 
@@ -10,13 +10,15 @@ public class McpToolManager
 {
     private readonly Dictionary<string, IMcpTool> _tools;
     private readonly Dictionary<string, object> _schemaCache;
-    private readonly ISovereignEmissaryClient _emissaryClient; // Added to store the client
+    private readonly ISovereignEmissaryClient _emissaryClient;
+    public string WorkspaceRoot { get; }
 
-    public McpToolManager(ISovereignEmissaryClient emissaryClient) // Constructor now accepts ISovereignEmissaryClient
+    public McpToolManager(ISovereignEmissaryClient emissaryClient, string workspaceRoot)
     {
-        _emissaryClient = emissaryClient; // Store the client
+        _emissaryClient = emissaryClient;
+        WorkspaceRoot = Path.GetFullPath(workspaceRoot);
 
-        var builtInTools = GetBuiltInTools(_emissaryClient); // Pass client to GetBuiltInTools
+        var builtInTools = GetBuiltInTools(_emissaryClient, WorkspaceRoot);
         _tools = builtInTools.ToDictionary(tool => tool.Name, tool => tool);
 
         _schemaCache = new Dictionary<string, object>();
@@ -25,7 +27,7 @@ public class McpToolManager
             var schema = JsonSchemaHelper.GenerateSchema(tool.ArgType);
             _schemaCache[tool.Name] = schema;
         }
-        Console.WriteLine("--- TREASURY AUDIT ---");
+        Console.WriteLine($"--- TREASURY AUDIT (workspace: {WorkspaceRoot}) ---");
         foreach (var entry in _schemaCache)
         {
             Console.WriteLine($"Cached schema for key: '{entry.Key}'");
@@ -38,7 +40,7 @@ public class McpToolManager
         _tools.TryGetValue(toolName, out var tool);
         return tool;
     }
-    
+
     public object? GetSchemaForTool(string toolName)
     {
         _schemaCache.TryGetValue(toolName, out var schema);
@@ -50,16 +52,22 @@ public class McpToolManager
         return _tools.Values;
     }
 
-    private List<IMcpTool> GetBuiltInTools(ISovereignEmissaryClient emissaryClient) 
+    public static bool IsWithinWorkspace(string fullPath, string workspaceRoot)
+    {
+        return fullPath.StartsWith(workspaceRoot, StringComparison.Ordinal)
+            || fullPath.Equals(workspaceRoot, StringComparison.Ordinal);
+    }
+
+    private List<IMcpTool> GetBuiltInTools(ISovereignEmissaryClient emissaryClient, string workspaceRoot)
     {
         return new List<IMcpTool>
         {
-            new SovereignMCPServer.Tools.FileSystem.ReadFile(),
-            new SovereignMCPServer.Tools.FileSystem.EditFile(),
-            new SovereignMCPServer.Tools.FileSystem.ListDirectory(),
-            new SovereignMCPServer.Tools.FileSystem.GrepFile(),
-            new SovereignMCPServer.Tools.FileSystem.GlobFile(),
-            new SovereignMCPServer.Tools.FileSystem.WriteFile()
+            new SovereignMCPServer.Tools.FileSystem.ReadFile(workspaceRoot),
+            new SovereignMCPServer.Tools.FileSystem.EditFile(workspaceRoot),
+            new SovereignMCPServer.Tools.FileSystem.ListDirectory(workspaceRoot),
+            new SovereignMCPServer.Tools.FileSystem.GrepFile(workspaceRoot),
+            new SovereignMCPServer.Tools.FileSystem.GlobFile(workspaceRoot),
+            new SovereignMCPServer.Tools.FileSystem.WriteFile(workspaceRoot)
         };
     }
 }
