@@ -2,7 +2,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using Newtonsoft.Json.Schema; // <-- We need the Treasury's currency type
 
 using SovereignMCPServer.Tools.Web;
 using SovereignMCPServer.Clients; // Added for ISovereignEmissaryClient
@@ -12,7 +11,7 @@ namespace SovereignMCPServer.Services;
 public class McpToolManager
 {
     private readonly Dictionary<string, IMcpTool> _tools;
-    private readonly Dictionary<string, JSchema> _schemaCache;
+    private readonly Dictionary<string, object> _schemaCache;
     private readonly ISovereignEmissaryClient _emissaryClient; // Added to store the client
 
     public McpToolManager(ISovereignEmissaryClient emissaryClient) // Constructor now accepts ISovereignEmissaryClient
@@ -22,7 +21,7 @@ public class McpToolManager
         var builtInTools = GetBuiltInTools(_emissaryClient); // Pass client to GetBuiltInTools
         _tools = builtInTools.ToDictionary(tool => tool.Name, tool => tool);
 
-        _schemaCache = new Dictionary<string, JSchema>();
+        _schemaCache = new Dictionary<string, object>();
         foreach (var tool in _tools.Values)
         {
             var schema = JsonSchemaHelper.GenerateSchema(tool.ArgType);
@@ -42,7 +41,7 @@ public class McpToolManager
         return tool;
     }
     
-    public JSchema? GetSchemaForTool(string toolName)
+    public object? GetSchemaForTool(string toolName)
     {
         _schemaCache.TryGetValue(toolName, out var schema);
         return schema;

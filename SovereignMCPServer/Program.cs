@@ -1,11 +1,9 @@
 using System.Text;
-using Newtonsoft.Json;
 using Microsoft.AspNetCore.Authentication.Negotiate;
 using Microsoft.AspNetCore.Mvc;
 using SovereignMCPServer.Models;
 using SovereignMCPServer.Services;
 using System.Text.Json;
-using Newtonsoft.Json.Serialization; 
 using SovereignMCPServer.Clients;
 
 var builder = WebApplication.CreateBuilder(args);
@@ -34,6 +32,12 @@ if (app.Environment.IsDevelopment())
     app.UseSwaggerUI();
 }
 
+var jsonOptions = new JsonSerializerOptions
+{
+    PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+    WriteIndented = true
+};
+
 // --- API Endpoints ---
 
 // Endpoint to list all available tools
@@ -47,13 +51,7 @@ app.MapGet("/mcp/list_tools", (McpToolManager manager) =>
         manager.GetSchemaForTool(tool.Name) ?? throw new InvalidOperationException() 
     ));
     
-    var serializerSettings = new JsonSerializerSettings
-    {
-        ContractResolver = new CamelCasePropertyNamesContractResolver(),
-        Formatting = Formatting.Indented
-    };
-    
-    var jsonResponse = JsonConvert.SerializeObject(toolInfos, serializerSettings);
+    var jsonResponse = JsonSerializer.Serialize(toolInfos, jsonOptions);
     return Results.Content(jsonResponse, "application/json", Encoding.UTF8);
 });
 
@@ -71,8 +69,8 @@ app.MapPost("/mcp/{toolName}", async (string toolName, [FromBody] JsonElement bo
         // Get the raw text of the JSON body we received
         var requestBody = body.GetRawText();
         
-        // Deserialize it using Newtonsoft, just like before
-        object? args = JsonConvert.DeserializeObject(requestBody, tool.ArgType);
+        // Deserialize it using System.Text.Json
+        object? args = JsonSerializer.Deserialize(requestBody, tool.ArgType, jsonOptions);
 
         if (args is null)
         {
@@ -81,22 +79,17 @@ app.MapPost("/mcp/{toolName}", async (string toolName, [FromBody] JsonElement bo
         }
 
         var result = await tool.ExecuteAsync(args);
-        var serializerSettings = new JsonSerializerSettings
-        {
-            ContractResolver = new CamelCasePropertyNamesContractResolver(),
-            Formatting = Formatting.Indented
-        };
-        var jsonResponse = JsonConvert.SerializeObject(result, serializerSettings);
+        var jsonResponse = JsonSerializer.Serialize(result, jsonOptions);
         return Results.Content(jsonResponse, "application/json", Encoding.UTF8);
     }
     catch (Exception ex)
     {
-        var errorResponse = JsonConvert.SerializeObject(new { error = $"An error occurred: {ex.Message}" }, Formatting.Indented);
+        var errorResponse = JsonSerializer.Serialize(new { error = $"An error occurred: {ex.Message}" }, jsonOptions);
         return Results.Content(errorResponse, "application/problem+json", Encoding.UTF8, 500);
     }
 });
 
-// --- THE THRONE'S GATE: The Tool Execution Endpoint ---
+// --- The Tool Execution Endpoint ---
 // This gate receives direct commands from the SovereignWorkshop.
 app.MapPost("/mcp/execute_tool", async (ToolExecutionRequest request, McpToolManager toolManager) =>
 {
@@ -115,7 +108,7 @@ app.MapPost("/mcp/execute_tool", async (ToolExecutionRequest request, McpToolMan
 
         // 2. We deserialize the raw JSON payload string INTO an object of that specific type.
         // This is the Gatekeeper's duty: to prepare the materials correctly.
-        var deserializedArgs = JsonConvert.DeserializeObject(request.Payload, argType);
+        var deserializedArgs = JsonSerializer.Deserialize(request.Payload, argType, jsonOptions);
 
         if (deserializedArgs is null)
         {

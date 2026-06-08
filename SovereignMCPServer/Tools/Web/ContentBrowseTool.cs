@@ -1,13 +1,12 @@
 using System.Text;
+using System.Text.Json.Serialization;
 using HtmlAgilityPack;
 using SovereignMCPServer.Models;
 using SovereignMCPServer.Tools;
-using Newtonsoft.Json;
-
 namespace SovereignMCPServer.Tools.Web;
 
 public record ContentBrowseArgs(
-    [property: JsonProperty("url")] string Url
+    [property: JsonPropertyName("url")] string Url
 );
 
 public class ContentBrowseTool : IMcpTool

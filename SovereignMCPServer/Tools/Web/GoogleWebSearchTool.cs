@@ -1,11 +1,11 @@
+using System.Text.Json.Serialization;
 using SovereignMCPServer.Models;
 using SovereignMCPServer.Tools;
-using Newtonsoft.Json;
 
 namespace SovereignMCPServer.Tools.Web;
 
 public record GoogleWebSearchArgs(
-    [property: JsonProperty("query")] string Query
+    [property: JsonPropertyName("query")] string Query
 );
 
 public class GoogleWebSearchTool : IMcpTool
