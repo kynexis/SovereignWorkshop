@@ -371,7 +371,7 @@ namespace SovereignWorkshop.Adapters
                                         if (funcElem.TryGetProperty("name", out var nameElem))
                                             functionName = nameElem.GetString();
                                         if (funcElem.TryGetProperty("arguments", out var argsElem))
-                                            argumentsJson = argsElem.GetRawText();
+                                            argumentsJson = argsElem.GetString() ?? "{}";
                                     }
 
                                     if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(functionName))

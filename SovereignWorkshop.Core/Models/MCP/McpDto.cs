@@ -12,7 +12,7 @@ public record ToolInfo
     [property: JsonPropertyName("description")]
     string Description,
 
-    [property: JsonPropertyName("inputSchema")]
+    [property: JsonPropertyName("input_schema")]
     InputSchema? InputSchema
 );
 

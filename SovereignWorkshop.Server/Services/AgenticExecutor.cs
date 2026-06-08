@@ -17,6 +17,7 @@ public record ToolCallResult(
     string Arguments,
     string Result);
 
+// Phase 7 Ready
 public class AgenticExecutor
 {
     readonly ILLMClient _llmClient;
@@ -83,7 +84,13 @@ public class AgenticExecutor
                     Prompt = new PromptSettings
                     {
                         SlotId = slotId,
-                        Temperature = 0.1f,
+                        Temperature = 0.6f,
+                        TopP = 0.95f,
+                        TopK = 20,
+                        PresencePenalty = 0.0f,
+                        FrequencyPenalty = 0.0f,
+                        Thinking = true,
+                        ReasoningBudgetTokens = 4096,
                         MaxTokens = 4096
                     }
                 }

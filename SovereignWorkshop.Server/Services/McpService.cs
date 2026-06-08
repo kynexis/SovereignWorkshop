@@ -121,8 +121,8 @@ public class McpService : IMcpService
 
                 var commandPayload = new
                 {
-                    ToolName = toolName,
-                    Payload = payloadJson
+                    tool_name = toolName,
+                    payload = payloadJson
                 };
                 var jsonContent = JsonSerializer.Serialize(commandPayload);
                 using var content = new StringContent(jsonContent, Encoding.UTF8, "application/json");
