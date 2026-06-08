@@ -56,7 +56,9 @@ public class McpToolManager
         {
             new SovereignMCPServer.Tools.FileSystem.ReadFile(),
             new SovereignMCPServer.Tools.FileSystem.EditFile(),
-            new SovereignMCPServer.Tools.FileSystem.ListDirectory()
+            new SovereignMCPServer.Tools.FileSystem.ListDirectory(),
+            new SovereignMCPServer.Tools.FileSystem.GrepFile(),
+            new SovereignMCPServer.Tools.FileSystem.GlobFile()
         };
     }
 }

@@ -1,0 +1,171 @@
+using System.Diagnostics;
+using System.Text.Json;
+using SovereignMCPServer.Models;
+
+namespace SovereignMCPServer.Tools.FileSystem;
+
+public class GrepFile : IMcpTool
+{
+    public string Name => "grep";
+
+    public string Description =>
+        @"Search file contents using a regex pattern. Use path to narrow the search, include to filter files by glob, and limit to bound results. Returns matching file paths, line numbers, and line previews.";
+
+    public Type ArgType => typeof(GrepArgs);
+
+    public const int DefaultLimit = 100;
+
+    public Task<object> ExecuteAsync(object args)
+    {
+        var grepArgs = args as GrepArgs
+            ?? throw new InvalidOperationException("Invalid args type");
+
+        if (string.IsNullOrEmpty(grepArgs.Pattern))
+            return Task.FromResult<object>(new ToolResponse { Error = "Pattern is required" });
+
+        string searchPath = string.IsNullOrEmpty(grepArgs.Path)
+            ? Environment.CurrentDirectory
+            : Path.GetFullPath(grepArgs.Path);
+
+        if (!File.Exists(searchPath) && !Directory.Exists(searchPath))
+            return Task.FromResult<object>(new ToolResponse { Error = $"Path not found: {searchPath}" });
+
+        int limit = grepArgs.Limit ?? DefaultLimit;
+
+        var psi = new ProcessStartInfo
+        {
+            FileName = "rg",
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+
+        psi.Arguments = $"--json --max-count {limit} {BuildRgArgs(grepArgs, searchPath)}";
+
+        var process = Process.Start(psi)
+            ?? throw new InvalidOperationException("Failed to start ripgrep");
+
+        var matches = new List<GrepMatch>();
+        string? currentPath = null;
+
+        using (var reader = new StreamReader(process.StandardOutput.BaseStream))
+        {
+            while (!reader.EndOfStream)
+            {
+                string? line = reader.ReadLine();
+                if (string.IsNullOrWhiteSpace(line))
+                    continue;
+
+                try
+                {
+                    using JsonDocument doc = JsonDocument.Parse(line);
+                    int type = doc.RootElement.GetProperty("type").GetInt32();
+
+                    if (type != 2)
+                        continue;
+
+                    var data = doc.RootElement.GetProperty("data");
+                    currentPath = data.GetProperty("path").GetProperty("text").GetString() ?? string.Empty;
+
+                    int lineNumber = data.GetProperty("submatches")[0].GetProperty("line_number").GetInt32();
+                    string lineText = data.GetProperty("lines").GetProperty("text").GetString()
+                        ?? string.Empty;
+
+                    lineText = lineText.Replace("\r\n", "\n").Replace("\r", "\n").TrimEnd('\n');
+                    if (lineText.Length > 240)
+                        lineText = lineText[..240] + "...";
+
+                    matches.Add(new GrepMatch(
+                        Path: currentPath,
+                        Line: lineNumber,
+                        LineText: lineText
+                    ));
+                }
+                catch
+                {
+                    // Skip unparseable JSON lines from rg output
+                }
+            }
+        }
+
+        int exitCode = 0;
+        try
+        {
+            process.WaitForExit(10000);
+            exitCode = process.ExitCode;
+        }
+        finally
+        {
+            process.Dispose();
+        }
+
+        if (exitCode == 2)
+        {
+            return Task.FromResult<object>(new ToolResponse
+            {
+                Error = $"Invalid grep pattern: {grepArgs.Pattern}"
+            });
+        }
+
+        bool truncated = matches.Count >= limit;
+
+        string outputText = FormatOutput(matches.ToArray(), truncated, limit);
+
+        return Task.FromResult<object>(new ToolResponse
+        {
+            Result = new
+            {
+                grep_result = new GrepResult(
+                    Matches: matches.ToArray(),
+                    Truncated: truncated
+                ),
+                text = outputText
+            }
+        });
+    }
+
+    static string BuildRgArgs(GrepArgs args, string searchPath)
+    {
+        var parts = new List<string>();
+
+        if (!string.IsNullOrEmpty(args.Include))
+            parts.Add($"--glob {JsonSerializer.Serialize(args.Include)}");
+
+        parts.Add(JsonSerializer.Serialize(args.Pattern));
+        parts.Add(JsonSerializer.Serialize(searchPath));
+
+        return string.Join(" ", parts);
+    }
+
+    static string FormatOutput(GrepMatch[] matches, bool truncated, int limit)
+    {
+        if (matches.Length == 0)
+            return "No matches found";
+
+        var lines = new List<string> { $"Found {matches.Length} matches" };
+
+        string? currentFile = null;
+        foreach (var match in matches)
+        {
+            if (currentFile != match.Path)
+            {
+                if (currentFile != null)
+                    lines.Add("");
+
+                currentFile = match.Path;
+                lines.Add($"{match.Path}:");
+            }
+
+            lines.Add($"  Line {match.Line}: {match.LineText}");
+        }
+
+        if (truncated)
+        {
+            lines.Add("");
+            lines.Add($"(Results are truncated: showing first {matches.Length} matches. Consider using a more specific path or pattern.)");
+        }
+
+        return string.Join("\n", lines);
+    }
+}

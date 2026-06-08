@@ -43,6 +43,21 @@ public record ListDirectoryArgs(
     [property: JsonPropertyName("limit")] int? Limit = null
 );
 
+// grep tool
+public record GrepArgs(
+    [property: JsonPropertyName("pattern")] string Pattern,
+    [property: JsonPropertyName("path")] string Path = "",
+    [property: JsonPropertyName("include")] string? Include = null,
+    [property: JsonPropertyName("limit")] int? Limit = null
+);
+
+// glob tool
+public record GlobArgs(
+    [property: JsonPropertyName("pattern")] string Pattern,
+    [property: JsonPropertyName("path")] string Path = "",
+    [property: JsonPropertyName("limit")] int? Limit = null
+);
+
 // --- RESULT DTOs ---
 
 public record FileContentResult(
@@ -63,4 +78,22 @@ public record DirectoryEntry(
 public record DirectoryContentResult(
     [property: JsonPropertyName("entries")] DirectoryEntry[] Entries,
     [property: JsonPropertyName("total")] int Total
+);
+
+// Grep results
+public record GrepMatch(
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("line")] int Line,
+    [property: JsonPropertyName("line_text")] string LineText
+);
+
+public record GrepResult(
+    [property: JsonPropertyName("matches")] GrepMatch[] Matches,
+    [property: JsonPropertyName("truncated")] bool Truncated
+);
+
+// Glob results
+public record GlobResult(
+    [property: JsonPropertyName("paths")] string[] Paths,
+    [property: JsonPropertyName("truncated")] bool Truncated
 );
