@@ -81,6 +81,7 @@ public static class MessageMapper
         {
             "assistant" or "model" => "assistant",
             "system" or "developer" => "system",
+            "tool" => "tool",
             "error" => "error",
             "notification" => "notification",
             "diagnostics" => "diagnostics",
