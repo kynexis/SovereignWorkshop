@@ -1,9 +1,3 @@
-In **OpenCode**, subagents are specialized assistant instances designed to handle targeted workflows—such as codebase exploration, code reviews, or testing—without overwhelming the main session.
-
-When running on a **single model instance** (for example, using a single local model via Ollama or a single commercial model like Claude Sonnet/GPT-5 for the entire pipeline), OpenCode manages delegation through a combination of **context isolation**, **tool-level orchestration**, and **dynamic role definition**.
-
----
-
 ### 1. The Delegation Mechanism: The `task` Tool
 The primary mechanism for delegation is a built-in OpenCode tool called `task` (or `TaskTool`).
 * When a primary agent (like `Build` or `Plan`) determines that a job is best solved by a specialized helper, it calls the `task` tool.

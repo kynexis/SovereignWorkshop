@@ -1,14 +1,8 @@
-Your approach of keeping the active window between 60k and 90k while stripping the oldest 30k for summarization is much more sophisticated than typical agentic memory implementations. 
-
-### 1. How Most Systems Handle This Without RAG
-Most systems that do not use RAG for conversational history rely on **Lossy Recursive Compression**. Every time the context limit is reached, they run a prompt asking the model to compress the oldest segment of chat, which is then prepended to the remaining window. 
-
-As you noted, this leads directly to a "summary of summaries" problem. By the third or fourth compression cycle, the semantic fidelity is severely degraded, and the model begins to forget subtle, yet critical, architectural decisions. 
-
+### 1. The "State Card"
 Your hesitation is completely valid: **you want to avoid embedding temporary, conversational "work-in-progress" summaries into your RAG database.** 
 
 Instead of embedding every 30k chunk immediately into your short-term RAG collection, a cleaner approach is:
-1. **Dynamic Ephemeral State Tracking (The "State Card"):** Have your Weaver update a single, structured system document (e.g., `active_blueprint_state.json`) rather than creating a series of text summaries. Whenever the 30k chunk is archived, the Weaver uses it to update this single, living state manifest, which sits at the top of the strategist's context.
+1. **Dynamic Ephemeral State Tracking:** Have your Weaver update a single, structured system document (e.g., `active_blueprint_state.json`) rather than creating a series of text summaries. Whenever the 30k chunk is archived, the Weaver uses it to update this single, living state manifest, which sits at the top of the strategist's context.
 2. **Post-Refactor Epic Archiving:** Do not touch the RAG collection while the refactor is active. Once the task or feature branch is completed, have the Weaver compile a single "Epic Post-Mortem" or "Implementation Review" and index *that* single, high-fidelity summary into your long-term collection. This keeps your RAG clean and free of transitional semantic noise.
 
 ---
