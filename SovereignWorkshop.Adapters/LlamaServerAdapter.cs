@@ -140,6 +140,12 @@ namespace SovereignWorkshop.Adapters
             body["cache_prompt"] = p?.CachePrompt ?? false;
             body["slot_id"] = p?.SlotId;
 
+            // Inject native tool definitions for llama-server function calling
+            if (!string.IsNullOrWhiteSpace(request.FunctionDefinitionsJson))
+            {
+                body["tools"] = JsonSerializer.Deserialize<object>(request.FunctionDefinitionsJson);
+            }
+
             // Include grammar if provided
             if (!string.IsNullOrWhiteSpace(p?.Grammar))
             {
@@ -317,15 +323,51 @@ namespace SovereignWorkshop.Adapters
                                 contentExtracted = StripMarkdownFences(reasoningExtracted);
                             }
 
+                            // Parse tool_calls if present
+                            List<ToolCall>? toolCalls = null;
+                            if (message.TryGetProperty("tool_calls", out var toolCallsElem) &&
+                                toolCallsElem.ValueKind == JsonValueKind.Array)
+                            {
+                                var calls = new List<ToolCall>();
+                                foreach (var tc in toolCallsElem.EnumerateArray())
+                                {
+                                    if (tc.ValueKind != JsonValueKind.Object) continue;
+
+                                    string? id = null;
+                                    string? functionName = null;
+                                    string? argumentsJson = null;
+
+                                    if (tc.TryGetProperty("id", out var idElem))
+                                        id = idElem.GetString();
+
+                                    if (tc.TryGetProperty("function", out var funcElem) &&
+                                        funcElem.ValueKind == JsonValueKind.Object)
+                                    {
+                                        if (funcElem.TryGetProperty("name", out var nameElem))
+                                            functionName = nameElem.GetString();
+                                        if (funcElem.TryGetProperty("arguments", out var argsElem))
+                                            argumentsJson = argsElem.GetRawText();
+                                    }
+
+                                    if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(functionName))
+                                    {
+                                        calls.Add(new ToolCall(id, functionName, argumentsJson ?? "{}"));
+                                    }
+                                }
+                                toolCalls = calls;
+                            }
+
                             if (!string.IsNullOrWhiteSpace(contentExtracted) ||
-                                !string.IsNullOrWhiteSpace(reasoningExtracted))
+                                !string.IsNullOrWhiteSpace(reasoningExtracted) ||
+                                (toolCalls != null && toolCalls.Count > 0))
                             {
                                 return new LLMResponse
                                 {
                                     Content = contentExtracted ?? string.Empty,
                                     ReasoningContent = reasoningExtracted ?? string.Empty,
                                     Metadata = meta.Where(kv => kv.Value != null)
-                                        .ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty)
+                                        .ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty),
+                                    ToolCalls = toolCalls != null && toolCalls.Count > 0 ? toolCalls : null
                                 };
                             }
                         }

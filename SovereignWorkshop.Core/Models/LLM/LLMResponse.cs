@@ -13,5 +13,9 @@ public class LLMResponse
 
     // Optional token usage / count reported by adapter
     public int? TokenCount { get; set; }
+
+    // Tool calls from models that support native function/tool calling.
+    // Populated when the LLM returns tool_calls in its response.
+    public List<ToolCall>? ToolCalls { get; set; }
 }
 
