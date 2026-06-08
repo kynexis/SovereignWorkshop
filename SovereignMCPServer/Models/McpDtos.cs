@@ -6,7 +6,6 @@ namespace SovereignMCPServer.Models;
 public record ToolInfo(
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("description")] string Description,
-    // Some MCP frontends may expose a JSON Schema for input_schema; keep it nullable for flexibility.
     [property: JsonPropertyName("input_schema")] object? InputSchema
 );
 
@@ -15,19 +14,53 @@ public record ToolResponse(
     [property: JsonPropertyName("error")] string? Error = null
 );
 
-// This record defines the structure of a command arriving from the Workshop.
 public record ToolExecutionRequest(
     [property: JsonPropertyName("tool_name")] string ToolName,
     [property: JsonPropertyName("payload")] string Payload
 );
 
 // --- TOOLS ---
-public record FindSymbolArgs(
-    [property: JsonPropertyName("symbol_name")] string SymbolName
+
+// read_file tool
+public record ReadFileArgs(
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("offset")] int Offset = 1,
+    [property: JsonPropertyName("limit")] int? Limit = null
 );
 
-public record SymbolLocation(
-    [property: JsonPropertyName("file_path")] string FilePath,
-    [property: JsonPropertyName("line_number")] int LineNumber,
-    [property: JsonPropertyName("snippet")] string Snippet
+// edit_file tool
+public record EditFileArgs(
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("oldString")] string OldString,
+    [property: JsonPropertyName("newString")] string NewString,
+    [property: JsonPropertyName("replaceAll")] bool? ReplaceAll = false
+);
+
+// list_directory tool
+public record ListDirectoryArgs(
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("offset")] int Offset = 0,
+    [property: JsonPropertyName("limit")] int? Limit = null
+);
+
+// --- RESULT DTOs ---
+
+public record FileContentResult(
+    [property: JsonPropertyName("content")] string Content,
+    [property: JsonPropertyName("total_lines")] int TotalLines
+);
+
+public record EditFileResult(
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("replacements")] int Replacements
+);
+
+public record DirectoryEntry(
+    [property: JsonPropertyName("name")] string Name,
+    [property: JsonPropertyName("is_directory")] bool IsDirectory
+);
+
+public record DirectoryContentResult(
+    [property: JsonPropertyName("entries")] DirectoryEntry[] Entries,
+    [property: JsonPropertyName("total")] int Total
 );

@@ -2,8 +2,6 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
-
-using SovereignMCPServer.Tools.Web;
 using SovereignMCPServer.Clients; // Added for ISovereignEmissaryClient
 
 namespace SovereignMCPServer.Services;
@@ -52,14 +50,13 @@ public class McpToolManager
         return _tools.Values;
     }
 
-    private List<IMcpTool> GetBuiltInTools(ISovereignEmissaryClient emissaryClient) // Updated signature
+    private List<IMcpTool> GetBuiltInTools(ISovereignEmissaryClient emissaryClient) 
     {
         return new List<IMcpTool>
         {
-            // new GetFileTextByPathTool(emissaryClient), // Pass client
-            // new FindSymbolInProjectTool(emissaryClient), // Pass client
-            new ContentBrowseTool(),
-            new GoogleWebSearchTool()
+            new SovereignMCPServer.Tools.FileSystem.ReadFile(),
+            new SovereignMCPServer.Tools.FileSystem.EditFile(),
+            new SovereignMCPServer.Tools.FileSystem.ListDirectory()
         };
     }
 }
