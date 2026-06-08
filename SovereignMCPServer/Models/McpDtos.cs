@@ -97,3 +97,15 @@ public record GlobResult(
     [property: JsonPropertyName("paths")] string[] Paths,
     [property: JsonPropertyName("truncated")] bool Truncated
 );
+
+// write_file tool
+public record WriteFileArgs(
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("content")] string Content
+);
+
+// Write file results
+public record WriteFileResult(
+    [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("existed")] bool Existed
+);
