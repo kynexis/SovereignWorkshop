@@ -19,4 +19,10 @@ public class LLMMessage
 {
     public string Role { get; set; } = string.Empty;
     public object Content { get; set; } = string.Empty;
+
+    // For tool result messages: the ID of the tool call this result corresponds to.
+    public string? ToolCallId { get; set; }
+
+    // For assistant messages that invoked tools: the list of tool calls made.
+    public List<ToolCall>? ToolCalls { get; set; }
 }
