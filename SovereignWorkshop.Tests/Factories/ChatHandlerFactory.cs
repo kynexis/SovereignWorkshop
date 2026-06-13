@@ -35,7 +35,8 @@ public class ChatHandlerFactory
         ILibrarianClient? librarianClient = null,
         IWeaverApiClient? weaverApiClient = null,
         FocusChainEngine? focusChainEngine = null,
-        CommitPlanHandler? commitPlanHandler = null
+        CommitPlanHandler? commitPlanHandler = null,
+        IObserverHandler? observerHandler = null
     )
     {
         var llm = llmMock?.Object ?? SharedMocks.CreateLlmClientMock().Object;
@@ -72,6 +73,7 @@ public class ChatHandlerFactory
         // Default no-op instances for Phase 7 services
         var focusChainFinal = focusChainEngine ?? new FocusChainEngine(new NullLogger<FocusChainEngine>());
         var commitPlanFinal = commitPlanHandler ?? new CommitPlanHandler(llm, new NullLogger<CommitPlanHandler>());
+        var observerFinal = observerHandler ?? Mock.Of<IObserverHandler>();
 
         return new ChatRequestHandler(
             llm,
@@ -92,7 +94,8 @@ public class ChatHandlerFactory
             librarianClientFinal,
             weaverClientFinal,
             focusChainFinal,
-            commitPlanFinal
+            commitPlanFinal,
+            observerFinal
         );
     }
 }
