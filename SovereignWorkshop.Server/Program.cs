@@ -401,12 +401,15 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
     var settings = sp.GetRequiredService<LlmSettings>();
     var librarianClient = sp.GetService<ILibrarianClient>();
     var weaverApiClient = sp.GetService<IWeaverApiClient>();
+    var focusChainEngine = sp.GetRequiredService<FocusChainEngine>();
+    var commitPlanHandler = sp.GetRequiredService<CommitPlanHandler>();
 
     return new ChatRequestHandler(
         chatClient, logger, sessionRepo, hub, attachmentStore, attachOpts,
         bgQueue, scopeFactory, db, serviceProvider,
         diagnosticsService, attachmentProcessor, mcpService, toolRegistryService,
-        settings, librarianClient, weaverApiClient);
+        settings, librarianClient, weaverApiClient,
+        focusChainEngine, commitPlanHandler);
 });
 
 builder.Services.AddScoped<IAttachmentProcessor, AttachmentProcessor>();
@@ -424,7 +427,9 @@ builder.Services.AddToolExecutionPolicies(opts =>
 });
 
 builder.Services.AddScoped<IMcpService, McpService>();
-builder.Services.AddScoped<AgenticExecutor>();
+   builder.Services.AddScoped<AgenticExecutor>();
+builder.Services.AddScoped<FocusChainEngine>();
+builder.Services.AddScoped<CommitPlanHandler>();
 builder.Services.AddSingleton<IToolRegistryService>(sp =>
 {
     var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();

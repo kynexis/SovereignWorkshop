@@ -58,6 +58,8 @@ namespace SovereignWorkshop.Server.Services
         private readonly IMcpService _mcpService;
         private readonly IToolRegistryService _toolRegistryService;
         private readonly LlmSettings _llmSettings;
+        private readonly FocusChainEngine _focusChainEngine;
+        private readonly CommitPlanHandler _commitPlanHandler;
 
         private static readonly Regex ToolCallRegex =
             new(@"<tool_code>(.*?)</tool_code>", RegexOptions.Singleline | RegexOptions.Compiled);
@@ -74,7 +76,9 @@ namespace SovereignWorkshop.Server.Services
             IToolRegistryService toolRegistryService,
             LlmSettings llmSettings,
             ILibrarianClient? librarianClient,
-            IWeaverApiClient? weaverApiClient)
+            IWeaverApiClient? weaverApiClient,
+            FocusChainEngine focusChainEngine,
+            CommitPlanHandler commitPlanHandler)
         {
             _chatClient = chatClient;
             _logger = logger;
@@ -92,6 +96,8 @@ namespace SovereignWorkshop.Server.Services
             _mcpService = mcpService;
             _toolRegistryService = toolRegistryService;
             _llmSettings = llmSettings;
+            _focusChainEngine = focusChainEngine;
+            _commitPlanHandler = commitPlanHandler;
         }
 
         /// <summary>
@@ -152,6 +158,27 @@ namespace SovereignWorkshop.Server.Services
 
             // Immediately yield an initial acknowledgement back with metadata
             yield return new ChatStreamItem("Ack", Ack: new ChatHubAck(sessionDataDto.Id, sessionDataDto.Name, clientMessageId));
+
+            // Handle /commit-plan command
+            var userMessageTextEarly =
+                string.Join(" ", clientDto.contents?.Select(c => c.Text) ?? Enumerable.Empty<string>());
+            if (userMessageTextEarly.TrimStart().StartsWith("/commit-plan", StringComparison.OrdinalIgnoreCase))
+            {
+                yield return new ChatStreamItem("Token", Token: "Extracting blueprint from Strategist session...");
+
+                var planResult = await _commitPlanHandler.ExtractBlueprintAsync(ct).ConfigureAwait(false);
+
+                if (!planResult.success)
+                {
+                    yield return new ChatStreamItem("Token", Token: $"Blueprint extraction failed: {planResult.error}");
+                    yield break;
+                }
+
+                var bp = planResult.blueprint!;
+                var summary = $"Blueprint extracted: \"{bp.MasterObjective}\" — {bp.Milestones.Count} milestone(s), {bp.Milestones.Sum(m => m.Steps.Count)} step(s). Pre-flight grounding pending. File: active_blueprint_state.json";
+                yield return new ChatStreamItem("Token", Token: summary);
+                yield break;
+            }
 
             // 1) Process attachments into content parts
             var processedContents =
@@ -352,6 +379,20 @@ namespace SovereignWorkshop.Server.Services
             
             // --- Agentic Loop ---
             var toolsXml = _toolRegistryService.GetToolsForSystemPrompt();
+
+            // Inject focus chain from active blueprint state
+            try
+            {
+                var focusChainXml = _focusChainEngine.BuildFocusChainXml();
+                if (!string.IsNullOrWhiteSpace(focusChainXml))
+                {
+                    turnContextChunks.Add(focusChainXml.Trim());
+                }
+            }
+            catch (Exception exFc)
+            {
+                _logger.LogWarning(exFc, "FocusChainEngine failed for session {SessionId}.", sessionDataDto.Id);
+            }
 
             var llmRequest = LLMRequestBuilder.BuildFromClientDto(
                 clientDto with { systemInstructions = effectiveSystemInstruction },
