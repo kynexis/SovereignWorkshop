@@ -67,7 +67,10 @@ public class McpToolManager
             new SovereignMCPServer.Tools.FileSystem.ListDirectory(workspaceRoot),
             new SovereignMCPServer.Tools.FileSystem.GrepFile(workspaceRoot),
             new SovereignMCPServer.Tools.FileSystem.GlobFile(workspaceRoot),
-            new SovereignMCPServer.Tools.FileSystem.WriteFile(workspaceRoot)
+            new SovereignMCPServer.Tools.FileSystem.WriteFile(workspaceRoot),
+            new SovereignMCPServer.Tools.AST.GetClassStructure(workspaceRoot),
+            new SovereignMCPServer.Tools.AST.GetMethodDefinition(workspaceRoot),
+            new SovereignMCPServer.Tools.AST.FindImplementations(workspaceRoot)
         };
     }
 }
