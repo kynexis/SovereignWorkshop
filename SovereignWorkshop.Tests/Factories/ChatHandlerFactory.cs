@@ -33,7 +33,9 @@ public class ChatHandlerFactory
         Microsoft.Extensions.Logging.ILogger<ChatRequestHandler>? logger = null,
         LlmSettings? llmSettings = null,
         ILibrarianClient? librarianClient = null,
-        IWeaverApiClient? weaverApiClient = null
+        IWeaverApiClient? weaverApiClient = null,
+        FocusChainEngine? focusChainEngine = null,
+        CommitPlanHandler? commitPlanHandler = null
     )
     {
         var llm = llmMock?.Object ?? SharedMocks.CreateLlmClientMock().Object;
@@ -67,6 +69,10 @@ public class ChatHandlerFactory
         var librarianClientFinal = librarianClient ?? SharedMocks.CreateLibrarianClientMock().Object;
         var weaverClientFinal = weaverApiClient ?? SharedMocks.CreateWeaverApiClientMock().Object;
 
+        // Default no-op instances for Phase 7 services
+        var focusChainFinal = focusChainEngine ?? new FocusChainEngine(new NullLogger<FocusChainEngine>());
+        var commitPlanFinal = commitPlanHandler ?? new CommitPlanHandler(llm, new NullLogger<CommitPlanHandler>());
+
         return new ChatRequestHandler(
             llm,
             finalLogger,
@@ -84,7 +90,9 @@ public class ChatHandlerFactory
             toolRegistry,
             llmSettings ?? new LlmSettings(),
             librarianClientFinal,
-            weaverClientFinal
+            weaverClientFinal,
+            focusChainFinal,
+            commitPlanFinal
         );
     }
 }
