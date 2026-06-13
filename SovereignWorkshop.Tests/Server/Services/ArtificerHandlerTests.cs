@@ -1,0 +1,499 @@
+using System;
+using System.Collections.Generic;
+using System.IO;
+using System.Threading;
+using System.Threading.Tasks;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using Moq;
+using SovereignWorkshop.Core.Domain;
+using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Server.Hubs;
+using SovereignWorkshop.Server.Services;
+using SovereignWorkshop.Tests.Fakes;
+using SovereignWorkshop.Tests.Helpers;
+using Xunit;
+
+namespace SovereignWorkshop.Tests.Server.Services;
+
+public class ArtificerHandlerTests
+{
+    readonly Guid testBlueprintId;
+    readonly Mock<AgenticExecutor> _mockExecutor;
+    readonly Mock<ISlotStateManager> _mockSlotState;
+    readonly Mock<ISessionStateTracker> _mockCheckpoint;
+    readonly FocusChainEngine _focusChain;
+    readonly Mock<IHubContext<ChatHub>> _mockHub;
+    readonly ListLogger<ArtificerHandler> _logger;
+    readonly IConfiguration _config;
+
+    public ArtificerHandlerTests()
+    {
+        testBlueprintId = Guid.NewGuid();
+        _mockExecutor = new Mock<AgenticExecutor>(
+            Mock.Of<ILLMClient>(),
+            Mock.Of<IMcpService>(),
+            Mock.Of<IToolRegistryService>(),
+            Mock.Of<ILogger<AgenticExecutor>>());
+        _mockSlotState = new Mock<ISlotStateManager>();
+        _mockCheckpoint = new Mock<ISessionStateTracker>();
+        _focusChain = new FocusChainEngine(Mock.Of<ILogger<FocusChainEngine>>());
+        _mockHub = new Mock<IHubContext<ChatHub>>(MockBehavior.Loose);
+        _logger = new ListLogger<ArtificerHandler>();
+        _config = SharedMocks.CreateConfiguration(new Dictionary<string, string?>
+        {
+            { "LlamaServer:Local:SlotSavePath", Path.Combine(Path.GetTempPath(), "slot-snapshots-test") }
+        });
+    }
+
+    ArtificerHandler CreateHandler() => new ArtificerHandler(
+        _mockExecutor.Object,
+        _mockSlotState.Object,
+        _mockCheckpoint.Object,
+        _focusChain,
+        _mockHub.Object,
+        _logger,
+        _config);
+
+    async Task WriteBlueprintAsync(ActiveBlueprintState blueprint)
+    {
+        var statePath = Path.Combine(Directory.GetCurrentDirectory(), "active_blueprint_state.json");
+        var json = System.Text.Json.JsonSerializer.Serialize(blueprint, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+        await File.WriteAllTextAsync(statePath, json);
+    }
+
+    Task CleanupBlueprintAsync()
+    {
+        var statePath = Path.Combine(Directory.GetCurrentDirectory(), "active_blueprint_state.json");
+        if (File.Exists(statePath))
+        {
+            File.Delete(statePath);
+        }
+        return Task.CompletedTask;
+    }
+
+    ActiveBlueprintState CreateTestBlueprint(
+        bool isGrounded = true,
+        bool requiresHumanIntervention = false,
+        List<StateMilestone>? milestones = null)
+    {
+        return new ActiveBlueprintState
+        {
+            BlueprintId = testBlueprintId,
+            MasterObjective = "Test objective",
+            IsGrounded = isGrounded,
+            RequiresHumanIntervention = requiresHumanIntervention,
+            Milestones = milestones ?? new List<StateMilestone>
+            {
+                new StateMilestone
+                {
+                    Order = 1,
+                    Description = "Test milestone",
+                    Status = MilestoneStatus.Pending,
+                    Steps = new List<TechnicalStep>
+                    {
+                        new TechnicalStep
+                        {
+                            StepOrder = 1,
+                            Description = "Test step",
+                            Status = StepStatus.Pending,
+                            TargetFilePaths = new List<string> { "/tmp/test.cs" },
+                            VerificationConstraint = "Build succeeds"
+                        }
+                    }
+                }
+            }
+        };
+    }
+
+    [Fact]
+    public async Task ExecuteMilestoneAsync_BlueprintNotFound_ReturnsFailure()
+    {
+        var handler = CreateHandler();
+        var result = await handler.ExecuteMilestoneAsync(Guid.NewGuid(), 1, null);
+
+        Assert.False(result.Success);
+        Assert.Equal("Blueprint not found", result.Error);
+        Assert.Null(result.FinalState);
+        await CleanupBlueprintAsync();
+    }
+
+    [Fact]
+    public async Task ExecuteMilestoneAsync_HumanIntervention_ReturnsFailure()
+    {
+        var blueprint = CreateTestBlueprint(requiresHumanIntervention: true);
+        await WriteBlueprintAsync(blueprint);
+
+        var handler = CreateHandler();
+        var result = await handler.ExecuteMilestoneAsync(testBlueprintId, 1, null);
+
+        Assert.False(result.Success);
+        Assert.Equal("Blueprint requires human intervention", result.Error);
+        await CleanupBlueprintAsync();
+    }
+
+    [Fact]
+    public async Task ExecuteMilestoneAsync_MilestoneNotFound_ReturnsFailure()
+    {
+        var blueprint = CreateTestBlueprint();
+        await WriteBlueprintAsync(blueprint);
+
+        var handler = CreateHandler();
+        var result = await handler.ExecuteMilestoneAsync(testBlueprintId, 99, null);
+
+        Assert.False(result.Success);
+        Assert.Equal("Milestone 99 not found", result.Error);
+        await CleanupBlueprintAsync();
+    }
+
+    [Fact]
+    public async Task ExecuteMilestoneAsync_AlreadyCompleted_Skips()
+    {
+        var blueprint = CreateTestBlueprint();
+        blueprint.Milestones[0].Status = MilestoneStatus.Completed;
+        await WriteBlueprintAsync(blueprint);
+
+        var handler = CreateHandler();
+        var result = await handler.ExecuteMilestoneAsync(testBlueprintId, 1, null);
+
+        Assert.True(result.Success);
+        Assert.Null(result.Error);
+        await CleanupBlueprintAsync();
+    }
+
+    [Fact]
+    public async Task ExecuteFullBlueprintAsync_BlueprintNotFound_ReturnsFailure()
+    {
+        var handler = CreateHandler();
+        var result = await handler.ExecuteFullBlueprintAsync(Guid.NewGuid(), null);
+
+        Assert.False(result.Success);
+        Assert.Equal("Blueprint not found", result.Error);
+        await CleanupBlueprintAsync();
+    }
+
+    [Fact]
+    public async Task ExecuteFullBlueprintAsync_NotGrounded_ReturnsFailure()
+    {
+        var blueprint = CreateTestBlueprint(isGrounded: false);
+        await WriteBlueprintAsync(blueprint);
+
+        var handler = CreateHandler();
+        var result = await handler.ExecuteFullBlueprintAsync(testBlueprintId, null);
+
+        Assert.False(result.Success);
+        Assert.Contains("not grounded", result.Error);
+        await CleanupBlueprintAsync();
+    }
+
+    [Fact]
+    public async Task ExecuteFullBlueprintAsync_HumanIntervention_ReturnsFailure()
+    {
+        var blueprint = CreateTestBlueprint(requiresHumanIntervention: true);
+        await WriteBlueprintAsync(blueprint);
+
+        var handler = CreateHandler();
+        var result = await handler.ExecuteFullBlueprintAsync(testBlueprintId, null);
+
+        Assert.False(result.Success);
+        Assert.Equal("Blueprint requires human intervention", result.Error);
+        await CleanupBlueprintAsync();
+    }
+
+    [Fact]
+    public async Task RollbackMilestoneAsync_BlueprintNotFound_DoesNotThrow()
+    {
+        var handler = CreateHandler();
+        await handler.RollbackMilestoneAsync(Guid.NewGuid(), null);
+
+        // Should not throw
+        await CleanupBlueprintAsync();
+    }
+
+    [Fact]
+    public async Task RollbackMilestoneAsync_NoActiveMilestone_LogsWarning()
+    {
+        var blueprint = CreateTestBlueprint();
+        blueprint.Milestones[0].Status = MilestoneStatus.Completed;
+        await WriteBlueprintAsync(blueprint);
+
+        var handler = CreateHandler();
+        await handler.RollbackMilestoneAsync(testBlueprintId, null);
+
+        Assert.Contains(_logger.LogEntries, e => e.Contains("no active milestone to rollback"));
+        await CleanupBlueprintAsync();
+    }
+
+    [Fact]
+    public async Task RollbackMilestoneAsync_ActiveMilestone_RevertsAndResets()
+    {
+        var blueprint = CreateTestBlueprint();
+        blueprint.Milestones[0].Status = MilestoneStatus.Active;
+        blueprint.EditEntropyCounter = 5;
+        blueprint.SameErrorRecursionCount = 2;
+        blueprint.LastCompilerErrorMessage = "CS0103: error";
+        blueprint.DirtyFiles.Add("/tmp/test.cs");
+        await WriteBlueprintAsync(blueprint);
+
+        _mockCheckpoint.Setup(c => c.RevertToCachedStateAsync(testBlueprintId))
+            .Returns(Task.CompletedTask);
+
+        var handler = CreateHandler();
+        await handler.RollbackMilestoneAsync(testBlueprintId, null);
+
+        // Verify checkpoint revert was called
+        _mockCheckpoint.Verify(c => c.RevertToCachedStateAsync(testBlueprintId), Times.Once);
+
+        // Verify blueprint state was reset
+        var persisted = await LoadBlueprintAsync();
+        Assert.NotNull(persisted);
+        Assert.Equal(MilestoneStatus.Pending, persisted.Milestones[0].Status);
+        Assert.Equal(0, persisted.EditEntropyCounter);
+        Assert.Equal(0, persisted.SameErrorRecursionCount);
+        Assert.Null(persisted.LastCompilerErrorMessage);
+        Assert.Empty(persisted.DirtyFiles);
+
+        await CleanupBlueprintAsync();
+    }
+
+    [Fact]
+    public async Task ExecuteMilestoneAsync_CachesCheckpointBeforeExecution()
+    {
+        var blueprint = CreateTestBlueprint();
+        await WriteBlueprintAsync(blueprint);
+
+        _mockCheckpoint.Setup(c => c.CacheMilestoneStateAsync(testBlueprintId, It.IsAny<IEnumerable<string>>()))
+            .Returns(Task.CompletedTask);
+
+        // Setup executor to return success with a successful build
+        _mockExecutor.Setup(e => e.ExecuteAsync(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<string[]>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AgenticResult(
+                "{\"success\": true, \"notes\": \"done\"}",
+                1,
+                new List<ToolCallResult>
+                {
+                    new ToolCallResult("call_1", "run_build", "{}",
+                        "{\"success\": true, \"errors\": [], \"warnings\": [], \"duration_ms\": 100}")
+                },
+                false));
+
+        var handler = CreateHandler();
+        var result = await handler.ExecuteMilestoneAsync(testBlueprintId, 1, null);
+
+        _mockCheckpoint.Verify(c => c.CacheMilestoneStateAsync(testBlueprintId, It.IsAny<IEnumerable<string>>()), Times.Once);
+        await CleanupBlueprintAsync();
+    }
+
+    [Fact]
+    public async Task ExecuteMilestoneAsync_Success_CommitsCheckpoint()
+    {
+        var blueprint = CreateTestBlueprint();
+        await WriteBlueprintAsync(blueprint);
+
+        _mockCheckpoint.Setup(c => c.CacheMilestoneStateAsync(testBlueprintId, It.IsAny<IEnumerable<string>>()))
+            .Returns(Task.CompletedTask);
+        _mockCheckpoint.Setup(c => c.CommitMilestoneAsync(testBlueprintId))
+            .Returns(Task.CompletedTask);
+
+        _mockExecutor.Setup(e => e.ExecuteAsync(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<string[]>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new AgenticResult(
+                "{\"success\": true, \"notes\": \"done\"}",
+                1,
+                new List<ToolCallResult>
+                {
+                    new ToolCallResult("call_1", "run_build", "{}",
+                        "{\"success\": true, \"errors\": [], \"warnings\": [], \"duration_ms\": 100}")
+                },
+                false));
+
+        var handler = CreateHandler();
+        var result = await handler.ExecuteMilestoneAsync(testBlueprintId, 1, null);
+
+        Assert.True(result.Success);
+        _mockCheckpoint.Verify(c => c.CommitMilestoneAsync(testBlueprintId), Times.Once);
+
+        // Verify milestone is marked completed
+        var persisted = await LoadBlueprintAsync();
+        Assert.NotNull(persisted);
+        Assert.Equal(MilestoneStatus.Completed, persisted.Milestones[0].Status);
+
+        await CleanupBlueprintAsync();
+    }
+
+    [Fact]
+    public async Task ExecuteFullBlueprintAsync_AllCompleted_ReturnsSuccess()
+    {
+        var blueprint = CreateTestBlueprint();
+        blueprint.Milestones[0].Status = MilestoneStatus.Completed;
+        await WriteBlueprintAsync(blueprint);
+
+        var handler = CreateHandler();
+        var result = await handler.ExecuteFullBlueprintAsync(testBlueprintId, null);
+
+        Assert.True(result.Success);
+        Assert.Equal(1, result.CompletedMilestones);
+        Assert.Equal(1, result.TotalMilestones);
+        await CleanupBlueprintAsync();
+    }
+
+    [Fact]
+    public async Task ExecuteMilestoneAsync_Cancellation_SkipsSteps()
+    {
+        var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        var blueprint = CreateTestBlueprint();
+        await WriteBlueprintAsync(blueprint);
+
+        _mockCheckpoint.Setup(c => c.CacheMilestoneStateAsync(testBlueprintId, It.IsAny<IEnumerable<string>>()))
+            .Returns(Task.CompletedTask);
+
+        var handler = CreateHandler();
+        var result = await handler.ExecuteMilestoneAsync(testBlueprintId, 1, null, cts.Token);
+
+        // With cancelled token before step execution, the loop breaks immediately
+        // and the milestone is marked completed (no step actually failed)
+        Assert.True(result.Success);
+
+        // Verify executor was never called
+        _mockExecutor.Verify(e => e.ExecuteAsync(
+            It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(),
+            It.IsAny<string[]>(), It.IsAny<int>(), It.IsAny<CancellationToken>()),
+            Times.Never);
+
+        await CleanupBlueprintAsync();
+    }
+
+    // --- Tests for ExtractErrorSignature via reflection ---
+
+    [Fact]
+    public void ExtractErrorSignature_StandardError_ReturnsCodeAndMessage()
+    {
+        var sig = InvokeExtractErrorSignature("CS0103: The name 'x' does not exist in the current context\nCS0246: type not found");
+        Assert.Equal("CS0103:The name 'x' does not exist in the current context", sig);
+    }
+
+    [Fact]
+    public void ExtractErrorSignature_NullInput_ReturnsNull()
+    {
+        var sig = InvokeExtractErrorSignature(null);
+        Assert.Null(sig);
+    }
+
+    [Fact]
+    public void ExtractErrorSignature_WhitespaceInput_ReturnsNull()
+    {
+        var sig = InvokeExtractErrorSignature("   ");
+        Assert.Null(sig);
+    }
+
+    [Fact]
+    public void ExtractErrorSignature_NoCsCode_FallsBackToFirstLine()
+    {
+        var sig = InvokeExtractErrorSignature("Build failed for some reason");
+        Assert.Equal("Build failed for some reason", sig);
+    }
+
+    // --- Tests for ParseBuildResultFromToolOutput via reflection ---
+
+    [Fact]
+    public void ParseBuildResultFromToolOutput_ValidNestedResult_ReturnsSuccess()
+    {
+        var json = "{\"result\": {\"success\": true, \"errors\": [], \"duration_ms\": 150}}";
+        var result = InvokeParseBuildResult(json);
+
+        Assert.NotNull(result);
+        Assert.True(result!.Success);
+        Assert.Empty(result.Errors);
+        Assert.Equal(150, result.DurationMs);
+    }
+
+    [Fact]
+    public void ParseBuildResultFromToolOutput_FlatResult_ReturnsSuccess()
+    {
+        var json = "{\"success\": true, \"errors\": [], \"duration_ms\": 200}";
+        var result = InvokeParseBuildResult(json);
+
+        Assert.NotNull(result);
+        Assert.True(result!.Success);
+        Assert.Equal(200, result.DurationMs);
+    }
+
+    [Fact]
+    public void ParseBuildResultFromToolOutput_WithErrors_ReturnsFailure()
+    {
+        var json = @"{""success"": false, ""errors"": [
+            {""file_path"": ""src/Foo.cs"", ""line"": 10, ""column"": 5, ""error_code"": ""CS0103"", ""message"": ""name missing"", ""severity"": ""error""}
+        ], ""duration_ms"": 100}";
+        var result = InvokeParseBuildResult(json);
+
+        Assert.NotNull(result);
+        Assert.False(result!.Success);
+        Assert.Single(result.Errors);
+        Assert.Equal("CS0103", result.Errors[0].ErrorCode);
+        Assert.Equal("src/Foo.cs", result.Errors[0].FilePath);
+        Assert.Equal(10, result.Errors[0].Line);
+        Assert.Equal(5, result.Errors[0].Column);
+    }
+
+    [Fact]
+    public void ParseBuildResultFromToolOutput_NullInput_ReturnsNull()
+    {
+        var result = InvokeParseBuildResult(null);
+        Assert.Null(result);
+    }
+
+    [Fact]
+    public void ParseBuildResultFromToolOutput_InvalidJson_ReturnsNull()
+    {
+        var result = InvokeParseBuildResult("not valid json");
+        Assert.Null(result);
+    }
+
+    // --- Reflection helpers for private methods ---
+
+    static string? InvokeExtractErrorSignature(string? errorText)
+    {
+        var method = typeof(ArtificerHandler).GetMethod("ExtractErrorSignature",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        return (string?)method!.Invoke(null, new object?[] { errorText });
+    }
+
+    static BuildResult? InvokeParseBuildResult(string? json)
+    {
+        var mockExecutor = new Mock<AgenticExecutor>(
+            Mock.Of<ILLMClient>(),
+            Mock.Of<IMcpService>(),
+            Mock.Of<IToolRegistryService>(),
+            Mock.Of<ILogger<AgenticExecutor>>());
+        var focusChain = new FocusChainEngine(Mock.Of<ILogger<FocusChainEngine>>());
+        var handler = Activator.CreateInstance(typeof(ArtificerHandler),
+            System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance,
+            null,
+            new object[] {
+                mockExecutor.Object,
+                Mock.Of<ISlotStateManager>(),
+                Mock.Of<ISessionStateTracker>(),
+                focusChain,
+                Mock.Of<IHubContext<ChatHub>>(),
+                Mock.Of<ILogger<ArtificerHandler>>(),
+                SharedMocks.CreateConfiguration()
+            },
+            null);
+
+        var method = typeof(ArtificerHandler).GetMethod("ParseBuildResultFromToolOutput",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+        return (BuildResult?)method!.Invoke(handler, new object?[] { json });
+    }
+
+    async Task<ActiveBlueprintState?> LoadBlueprintAsync()
+    {
+        var statePath = Path.Combine(Directory.GetCurrentDirectory(), "active_blueprint_state.json");
+        if (!File.Exists(statePath)) return null;
+        var json = await File.ReadAllTextAsync(statePath);
+        return System.Text.Json.JsonSerializer.Deserialize<ActiveBlueprintState>(json);
+    }
+}

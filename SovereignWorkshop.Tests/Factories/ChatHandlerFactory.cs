@@ -36,7 +36,8 @@ public class ChatHandlerFactory
         IWeaverApiClient? weaverApiClient = null,
         FocusChainEngine? focusChainEngine = null,
         CommitPlanHandler? commitPlanHandler = null,
-        IObserverHandler? observerHandler = null
+        IObserverHandler? observerHandler = null,
+        IArtificerHandler? artificerHandler = null
     )
     {
         var llm = llmMock?.Object ?? SharedMocks.CreateLlmClientMock().Object;
@@ -74,6 +75,7 @@ public class ChatHandlerFactory
         var focusChainFinal = focusChainEngine ?? new FocusChainEngine(new NullLogger<FocusChainEngine>());
         var commitPlanFinal = commitPlanHandler ?? new CommitPlanHandler(llm, new NullLogger<CommitPlanHandler>());
         var observerFinal = observerHandler ?? Mock.Of<IObserverHandler>();
+        var artificerFinal = artificerHandler ?? Mock.Of<IArtificerHandler>();
 
         return new ChatRequestHandler(
             llm,
@@ -95,7 +97,8 @@ public class ChatHandlerFactory
             weaverClientFinal,
             focusChainFinal,
             commitPlanFinal,
-            observerFinal
+            observerFinal,
+            artificerFinal
         );
     }
 }
