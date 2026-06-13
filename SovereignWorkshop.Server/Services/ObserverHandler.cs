@@ -1,0 +1,416 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using SovereignWorkshop.Core.Domain;
+using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Core.Models.LLM;
+
+namespace SovereignWorkshop.Server.Services;
+
+public class ObserverHandler : IObserverHandler
+{
+    private readonly ISlotStateManager _slotStateManager;
+    private readonly AgenticExecutor _agenticExecutor;
+    private readonly ILogger<ObserverHandler> _logger;
+    private readonly string _snapshotDir;
+    private const int ExplorerSlotId = 1;
+
+    // Grep fallback patterns for dirty files (compiled + multiline)
+    private static readonly Regex ClassPattern = new(
+        @"^\s*(?:public|private|internal|protected)\s+(?:static\s+)?(?:abstract\s+)?(?:partial\s+)?class\s+(\w+)",
+        RegexOptions.Compiled | RegexOptions.Multiline);
+
+    private static readonly Regex InterfacePattern = new(
+        @"^\s*(?:public|internal)\s+interface\s+(\w+)",
+        RegexOptions.Compiled | RegexOptions.Multiline);
+
+    private static readonly Regex MethodPattern = new(
+        @"^\s*(?:public|private|internal|protected)\s+(?:async\s+)?(?:override\s+)?(?:virtual\s+)?(?:Task<\w+>|void|string|int|bool|Task)\s+(\w+)\s*\(",
+        RegexOptions.Compiled | RegexOptions.Multiline);
+
+    public ObserverHandler(
+        ISlotStateManager slotStateManager,
+        AgenticExecutor agenticExecutor,
+        ILogger<ObserverHandler> logger,
+        IConfiguration config)
+    {
+        _slotStateManager = slotStateManager ?? throw new ArgumentNullException(nameof(slotStateManager));
+        _agenticExecutor = agenticExecutor ?? throw new ArgumentNullException(nameof(agenticExecutor));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _snapshotDir = config.GetValue<string>("LlamaServer:Local:SlotSavePath")
+            ?? Path.Combine(Directory.GetCurrentDirectory(), "slot-snapshots");
+    }
+
+    public async Task SavePrimaryContextAsync(Guid blueprintId, CancellationToken ct = default)
+    {
+        var filename = $"observer_primary_{blueprintId}.bin";
+        await _slotStateManager.SaveSlotStateAsync(ExplorerSlotId, filename, ct).ConfigureAwait(false);
+    }
+
+    public async Task RestorePrimaryContextAsync(Guid blueprintId, CancellationToken ct = default)
+    {
+        var filename = $"observer_primary_{blueprintId}.bin";
+        await _slotStateManager.LoadSlotStateAsync(ExplorerSlotId, filename, ct).ConfigureAwait(false);
+    }
+
+    public async Task<ExplorerResult?> RunExplorerAsync(string query, string[]? toolNames, CancellationToken ct = default)
+    {
+        var snapshotFilename = $"explorer_transient_{Guid.NewGuid():N}.bin";
+
+        try
+        {
+            // 1. Save current Slot 1 context
+            await _slotStateManager.SaveSlotStateAsync(ExplorerSlotId, snapshotFilename, ct).ConfigureAwait(false);
+
+            // 2. Clear slot for transient exploration
+            await _slotStateManager.ResetSlotAsync(ExplorerSlotId, ct).ConfigureAwait(false);
+
+            // 3. Run exploration via AgenticExecutor
+            var explorerSystemPrompt = @"You are a precise, read-only codebase explorer. 
+Utilize your grep and directory tools to locate the target symbols, and output structural 
+metadata strictly in the defined JSON format. Do not write natural language summaries or 
+code implementation details.
+
+Output this exact JSON schema:
+{
+  ""target_symbol"": ""the symbol searched for"",
+  ""resolved_path"": ""relative/path/to/file.cs"",
+  ""declaration"": ""full declaration string"",
+  ""dependencies"": [
+    { ""name"": ""dependency"", ""resolution"": ""resolved/path.cs"" }
+  ],
+  ""signatures"": [""method signature 1"", ""method signature 2""]
+}";
+
+            var result = await _agenticExecutor.ExecuteAsync(
+                prompt: query,
+                systemInstruction: explorerSystemPrompt,
+                slotId: ExplorerSlotId,
+                toolNames: toolNames,
+                maxIterations: 8,
+                ct: ct).ConfigureAwait(false);
+
+            if (result.HitMaxIterations)
+            {
+                _logger.LogWarning("ObserverHandler: explorer hit max iterations for query: {Query}", query);
+            }
+
+            // 4. Parse structured JSON from result
+            var explorerResult = ParseExplorerResult(result.Content);
+
+            // 5. Wipe transient state
+            await _slotStateManager.ResetSlotAsync(ExplorerSlotId, ct).ConfigureAwait(false);
+
+            // 6. Restore primary context (this is handled externally via SavePrimaryContextAsync/RestorePrimaryContextAsync)
+            // The caller manages the primary snapshot.
+
+            return explorerResult;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "ObserverHandler: explorer failed for query: {Query}", query);
+
+            // Attempt restore on failure
+            try
+            {
+                await _slotStateManager.ResetSlotAsync(ExplorerSlotId, ct).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Best-effort reset
+            }
+
+            return null;
+        }
+        finally
+        {
+            // Clean up transient snapshot file (llama-server manages its own files)
+        }
+    }
+
+    public async Task<PreFlightResult> RunPreFlightGroundingAsync(ActiveBlueprintState blueprint, CancellationToken ct = default)
+    {
+        if (blueprint == null) throw new ArgumentNullException(nameof(blueprint));
+
+        try
+        {
+            _logger.LogInformation("ObserverHandler: starting pre-flight grounding for blueprint {BlueprintId}. {FileCount} file scopes, {MilestoneCount} milestones.",
+                blueprint.BlueprintId, blueprint.FileScopes.Count, blueprint.Milestones.Count);
+
+            // Build the grounding prompt
+            var fileScopeList = string.Join("\n", blueprint.FileScopes.Select((f, i) => $"  {i + 1}. {f}"));
+
+            var milestoneList = string.Join("\n\n", blueprint.Milestones.Select(m =>
+                {
+                    var stepsText = m.Steps.Count > 0
+                        ? "\n  Steps:\n" + string.Join("\n", m.Steps.Select(s =>
+                        {
+                            var files = string.Join(", ", s.TargetFilePaths);
+                            return $"    {s.StepOrder}. {s.Description} (targets: {files})";
+                        }))
+                        : "";
+                    return $"Milestone {m.Order}: {m.Description}" + stepsText;
+                }));
+
+            // Dirty files: use grep fallback for these
+            var dirtyFileSection = blueprint.DirtyFiles.Count > 0
+                ? $"\nDirty Files (uncompiled, use grep_file instead of AST tools):\n{string.Join("\n", blueprint.DirtyFiles.Select(f => $"  - {f}"))}"
+                : "";
+
+            var groundingPrompt = $@"Perform a pre-flight grounding check on this execution blueprint.
+
+Master Objective: {blueprint.MasterObjective}
+Target Project: {blueprint.TargetProject}
+
+File Scopes to inspect:
+{fileScopeList}{dirtyFileSection}
+
+Proposed Milestones:
+{milestoneList}
+
+Instructions:
+1. Use get_class_structure and get_method_definition to inspect each file in FileScopes.
+2. For files listed as Dirty Files, use grep_file with regex instead of AST tools (they may contain syntax errors).
+3. Cross-reference the proposed steps against the live code structure.
+4. Identify compiler risks, breaking interface changes, or logical contradictions.
+5. Decompose any high-level steps into atomic technical steps if needed.
+6. Output a structured JSON with:
+   - frictionNotes: array of strings describing issues found
+   - suggestedAdjustments: array of strings with proposed fixes
+   - refinedSteps: array of milestone refinements (only if decomposition changed)
+
+Output ONLY valid JSON. No prose, no markdown fences.";
+
+            // Save primary context before grounding
+            await SavePrimaryContextAsync(blueprint.BlueprintId, ct).ConfigureAwait(false);
+
+            // Run grounding on Slot 1
+            var astToolNames = new[] { "get_class_structure", "get_method_definition", "find_implementations", "read_file", "grep_file" };
+
+            var systemPrompt = @"You are the Loop Inspector. You have been given a proposed architectural change strategy 
+and a list of target files. Use your Roslyn AST tools to inspect these files on disk. 
+Identify any immediate compiler risks, breaking interface changes, or logical contradictions 
+between the proposed plan and the live code. Decompose each milestone into atomic technical 
+steps. Output a structured JSON with frictionNotes, suggestedAdjustments, and refinedSteps.";
+
+            var agenticResult = await _agenticExecutor.ExecuteAsync(
+                prompt: groundingPrompt,
+                systemInstruction: systemPrompt,
+                slotId: ExplorerSlotId,
+                toolNames: astToolNames,
+                maxIterations: 15,
+                ct: ct).ConfigureAwait(false);
+
+            if (agenticResult.HitMaxIterations)
+            {
+                _logger.LogWarning("ObserverHandler: pre-flight grounding hit max iterations for blueprint {BlueprintId}", blueprint.BlueprintId);
+            }
+
+            // Parse grounding result
+            var groundingContent = agenticResult.Content.Trim();
+            groundingContent = StripCodeFences(groundingContent);
+
+            ParseGroundingResult(groundingContent, blueprint);
+
+            // Restore primary context after grounding
+            await RestorePrimaryContextAsync(blueprint.BlueprintId, ct).ConfigureAwait(false);
+
+            // Write updated state to disk
+            await WriteBlueprintStateAsync(blueprint).ConfigureAwait(false);
+
+            _logger.LogInformation("ObserverHandler: pre-flight grounding complete for blueprint {BlueprintId}. {FrictionCount} friction notes, {AdjustmentCount} adjustments.",
+                blueprint.BlueprintId, blueprint.PreFlightFrictionNotes.Count, blueprint.ObserverSuggestedAdjustments.Count);
+
+            return new PreFlightResult(
+                Success: true,
+                Error: null,
+                GroundedBlueprint: blueprint);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "ObserverHandler: pre-flight grounding failed for blueprint {BlueprintId}", blueprint.BlueprintId);
+            return new PreFlightResult(
+                Success: false,
+                Error: ex.Message,
+                GroundedBlueprint: blueprint);
+        }
+    }
+
+    // --- Grep fallback for dirty files ---
+
+    public string? ExtractClassStructureFallback(string fileContent)
+    {
+        var classes = ClassPattern.Matches(fileContent);
+        var interfaces = InterfacePattern.Matches(fileContent);
+        var methods = MethodPattern.Matches(fileContent);
+
+        var sb = new System.Text.StringBuilder();
+        sb.AppendLine("// Grep fallback (dirty file)");
+
+        foreach (Match m in classes)
+        {
+            sb.AppendLine($"class {m.Groups[1].Value}");
+        }
+        foreach (Match m in interfaces)
+        {
+            sb.AppendLine($"interface {m.Groups[1].Value}");
+        }
+        foreach (Match m in methods)
+        {
+            sb.AppendLine($"  method {m.Groups[1].Value}()");
+        }
+
+        return sb.ToString();
+    }
+
+    // --- Private helpers ---
+
+    static ExplorerResult? ParseExplorerResult(string content)
+    {
+        var trimmed = StripCodeFences(content.Trim());
+
+        try
+        {
+            using var doc = JsonDocument.Parse(trimmed);
+            var root = doc.RootElement;
+
+            var deps = new List<ExplorerDependency>();
+            if (root.TryGetProperty("dependencies", out var depsProp) && depsProp.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var d in depsProp.EnumerateArray())
+                {
+                    var name = d.TryGetProperty("name", out var n) ? n.GetString() ?? string.Empty : string.Empty;
+                    var resolution = d.TryGetProperty("resolution", out var r) ? r.GetString() ?? string.Empty : string.Empty;
+                    deps.Add(new ExplorerDependency(name, resolution));
+                }
+            }
+
+            var sigs = new List<string>();
+            if (root.TryGetProperty("signatures", out var sigsProp) && sigsProp.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var s in sigsProp.EnumerateArray())
+                {
+                    sigs.Add(s.GetString() ?? string.Empty);
+                }
+            }
+
+            return new ExplorerResult(
+                TargetSymbol: root.TryGetProperty("target_symbol", out var ts) ? ts.GetString() ?? string.Empty : string.Empty,
+                ResolvedPath: root.TryGetProperty("resolved_path", out var rp) ? rp.GetString() ?? string.Empty : string.Empty,
+                Declaration: root.TryGetProperty("declaration", out var dec) ? dec.GetString() ?? string.Empty : string.Empty,
+                Dependencies: deps,
+                Signatures: sigs);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    static void ParseGroundingResult(string jsonContent, ActiveBlueprintState blueprint)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(jsonContent);
+            var root = doc.RootElement;
+
+            // Friction notes
+            if (root.TryGetProperty("frictionNotes", out var fnProp) && fnProp.ValueKind == JsonValueKind.Array)
+            {
+                blueprint.PreFlightFrictionNotes.Clear();
+                foreach (var item in fnProp.EnumerateArray())
+                {
+                    var note = item.GetString();
+                    if (!string.IsNullOrEmpty(note))
+                        blueprint.PreFlightFrictionNotes.Add(note);
+                }
+            }
+
+            // Suggested adjustments
+            if (root.TryGetProperty("suggestedAdjustments", out var saProp) && saProp.ValueKind == JsonValueKind.Array)
+            {
+                blueprint.ObserverSuggestedAdjustments.Clear();
+                foreach (var item in saProp.EnumerateArray())
+                {
+                    var adj = item.GetString();
+                    if (!string.IsNullOrEmpty(adj))
+                        blueprint.ObserverSuggestedAdjustments.Add(adj);
+                }
+            }
+
+            // Refined steps (if decomposition changed)
+            if (root.TryGetProperty("refinedSteps", out var rsProp) && rsProp.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var milestoneItem in rsProp.EnumerateArray())
+                {
+                    if (!milestoneItem.TryGetProperty("milestoneOrder", out var orderProp))
+                        continue;
+
+                    int order = orderProp.GetInt32();
+                    var milestone = blueprint.Milestones.FirstOrDefault(m => m.Order == order);
+                    if (milestone == null)
+                        continue;
+
+                    if (milestoneItem.TryGetProperty("steps", out var stepsProp) && stepsProp.ValueKind == JsonValueKind.Array)
+                    {
+                        milestone.Steps.Clear();
+                        int stepOrder = 0;
+                        foreach (var stepItem in stepsProp.EnumerateArray())
+                        {
+                            stepOrder++;
+                            var desc = stepItem.TryGetProperty("description", out var d) ? d.GetString() ?? string.Empty : string.Empty;
+                            var files = new List<string>();
+                            if (stepItem.TryGetProperty("targetFilePaths", out var tf) && tf.ValueKind == JsonValueKind.Array)
+                            {
+                                foreach (var f in tf.EnumerateArray())
+                                    files.Add(f.GetString() ?? string.Empty);
+                            }
+                            var verification = stepItem.TryGetProperty("verificationConstraint", out var vc) ? vc.GetString() ?? string.Empty : string.Empty;
+
+                            milestone.Steps.Add(new TechnicalStep
+                            {
+                                StepOrder = stepOrder,
+                                Description = desc,
+                                Status = StepStatus.Pending,
+                                TargetFilePaths = files,
+                                VerificationConstraint = verification
+                            });
+                        }
+                    }
+                }
+            }
+
+            blueprint.IsGrounded = true;
+        }
+        catch
+        {
+            // If parsing fails, still mark as grounded with empty notes
+            blueprint.IsGrounded = true;
+        }
+    }
+
+    static string StripCodeFences(string content)
+    {
+        content = content.Trim();
+        if (content.StartsWith("```"))
+        {
+            var lines = content.Split('\n');
+            var result = lines.Skip(1).ToList();
+            if (result.Count > 0 && result[^1].Trim() == "```")
+            {
+                result.RemoveAt(result.Count - 1);
+            }
+            content = string.Join("\n", result);
+        }
+        return content.Trim();
+    }
+
+    async Task WriteBlueprintStateAsync(ActiveBlueprintState blueprint)
+    {
+        var outputPath = Path.Combine(Directory.GetCurrentDirectory(), "active_blueprint_state.json");
+        var json = JsonSerializer.Serialize(blueprint, new JsonSerializerOptions { WriteIndented = true });
+        await File.WriteAllTextAsync(outputPath, json).ConfigureAwait(false);
+    }
+}

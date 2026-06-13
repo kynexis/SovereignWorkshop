@@ -60,6 +60,7 @@ namespace SovereignWorkshop.Server.Services
         private readonly LlmSettings _llmSettings;
         private readonly FocusChainEngine _focusChainEngine;
         private readonly CommitPlanHandler _commitPlanHandler;
+        private readonly IObserverHandler _observerHandler;
 
         private static readonly Regex ToolCallRegex =
             new(@"<tool_code>(.*?)</tool_code>", RegexOptions.Singleline | RegexOptions.Compiled);
@@ -78,7 +79,8 @@ namespace SovereignWorkshop.Server.Services
             ILibrarianClient? librarianClient,
             IWeaverApiClient? weaverApiClient,
             FocusChainEngine focusChainEngine,
-            CommitPlanHandler commitPlanHandler)
+            CommitPlanHandler commitPlanHandler,
+            IObserverHandler observerHandler)
         {
             _chatClient = chatClient;
             _logger = logger;
@@ -98,6 +100,7 @@ namespace SovereignWorkshop.Server.Services
             _llmSettings = llmSettings;
             _focusChainEngine = focusChainEngine;
             _commitPlanHandler = commitPlanHandler;
+            _observerHandler = observerHandler;
         }
 
         /// <summary>
@@ -175,8 +178,50 @@ namespace SovereignWorkshop.Server.Services
                 }
 
                 var bp = planResult.blueprint!;
-                var summary = $"Blueprint extracted: \"{bp.MasterObjective}\" — {bp.Milestones.Count} milestone(s), {bp.Milestones.Sum(m => m.Steps.Count)} step(s). Pre-flight grounding pending. File: active_blueprint_state.json";
+                var summary = $"Blueprint extracted: \"{bp.MasterObjective}\" — {bp.Milestones.Count} milestone(s), {bp.Milestones.Sum(m => m.Steps.Count)} step(s). Starting pre-flight grounding on Slot 1...";
                 yield return new ChatStreamItem("Token", Token: summary);
+
+                // Fire async pre-flight grounding in background
+                var targetSessionId = sessionDataDto.Id.ToString();
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        var groundingResult = await _observerHandler.RunPreFlightGroundingAsync(bp, ct).ConfigureAwait(false);
+
+                        if (groundingResult.Success)
+                        {
+                            var groundedBp = groundingResult.GroundedBlueprint!;
+                            await _hub.Clients.Group(targetSessionId).SendAsync("PreFlightComplete", new
+                            {
+                                blueprintId = groundedBp.BlueprintId,
+                                frictionNotes = groundedBp.PreFlightFrictionNotes,
+                                suggestedAdjustments = groundedBp.ObserverSuggestedAdjustments,
+                                isGrounded = groundedBp.IsGrounded,
+                                milestoneCount = groundedBp.Milestones.Count,
+                                stepCount = groundedBp.Milestones.Sum(m => m.Steps.Count)
+                            }).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            await _hub.Clients.Group(targetSessionId).SendAsync("PreFlightError", new
+                            {
+                                blueprintId = bp.BlueprintId,
+                                error = groundingResult.Error
+                            }).ConfigureAwait(false);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex, "Pre-flight grounding failed for blueprint {BlueprintId}", bp.BlueprintId);
+                        await _hub.Clients.Group(targetSessionId).SendAsync("PreFlightError", new
+                        {
+                            blueprintId = bp.BlueprintId,
+                            error = ex.Message
+                        }).ConfigureAwait(false);
+                    }
+                }, ct);
+
                 yield break;
             }
 

@@ -269,9 +269,30 @@ builder.Services.AddScoped<ILLMClient>(sp =>
 {
     var cfg = sp.GetRequiredService<IConfiguration>();
     var settings = cfg.GetSection("LLMSettings").Get<LlmSettings>() ?? new LlmSettings();
-    if (settings.UseLocalLlm) return sp.GetRequiredService<LlamaServerAdapter>();
-    throw new InvalidOperationException("No LLM provider configured.");
+
+    ILLMClient inner;
+    if (settings.UseLocalLlm)
+    {
+        inner = sp.GetRequiredService<LlamaServerAdapter>();
+    }
+    else
+    {
+        throw new InvalidOperationException("No LLM provider configured.");
+    }
+
+    // Wrap with SlotQueuedLLMClient to serialize requests per-slot
+    return new SlotQueuedLLMClient(inner, sp.GetRequiredService<ISlotQueueManager>(), sp.GetRequiredService<ILogger<SlotQueuedLLMClient>>());
 });
+
+// Slot state management (KV cache save/restore/reset via llama-server slot actions)
+builder.Services.AddScoped<ISlotStateManager>(sp =>
+{
+    var adapter = sp.GetRequiredService<LlamaServerAdapter>();
+    return (ISlotStateManager)adapter;
+});
+
+// Observer handler (pre-flight grounding + explorer)
+builder.Services.AddScoped<IObserverHandler, ObserverHandler>();
 
 // register IEmbeddingProvider to point to the concrete adapter chosen by LLMSettings.
 // This is required because OpenAiEmbeddingGenerator depends on IEmbeddingProvider.
@@ -403,13 +424,14 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
     var weaverApiClient = sp.GetService<IWeaverApiClient>();
     var focusChainEngine = sp.GetRequiredService<FocusChainEngine>();
     var commitPlanHandler = sp.GetRequiredService<CommitPlanHandler>();
+    var observerHandler = sp.GetRequiredService<IObserverHandler>();
 
     return new ChatRequestHandler(
         chatClient, logger, sessionRepo, hub, attachmentStore, attachOpts,
         bgQueue, scopeFactory, db, serviceProvider,
         diagnosticsService, attachmentProcessor, mcpService, toolRegistryService,
         settings, librarianClient, weaverApiClient,
-        focusChainEngine, commitPlanHandler);
+        focusChainEngine, commitPlanHandler, observerHandler);
 });
 
 builder.Services.AddScoped<IAttachmentProcessor, AttachmentProcessor>();
