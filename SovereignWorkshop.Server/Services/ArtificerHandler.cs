@@ -1,0 +1,633 @@
+using System.Text;
+using System.Text.Json;
+using System.Text.RegularExpressions;
+using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Logging;
+using SovereignWorkshop.Core.Domain;
+using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Core.Models.LLM;
+using SovereignWorkshop.Server.Hubs;
+
+namespace SovereignWorkshop.Server.Services;
+
+public class ArtificerHandler : IArtificerHandler
+{
+    readonly AgenticExecutor _agenticExecutor;
+    readonly ISlotStateManager _slotStateManager;
+    readonly ISessionStateTracker _checkpointManager;
+    readonly FocusChainEngine _focusChainEngine;
+    readonly IHubContext<ChatHub> _hub;
+    readonly ILogger<ArtificerHandler> _logger;
+    readonly string _snapshotDir;
+
+    const int ArtificerSlotId = 2;
+    const int MaxBuildRetries = 3;
+    const int MaxEditEntropy = 3;
+    const int MaxErrorRecursion = 3;
+
+    // For stripping file paths, line numbers, and columns from compiler errors for recursion comparison
+    static readonly Regex ErrorSignatureRegex = new(
+        @"^[^:]+:\d+:\d+:\s*",
+        RegexOptions.Compiled);
+
+    public ArtificerHandler(
+        AgenticExecutor agenticExecutor,
+        ISlotStateManager slotStateManager,
+        ISessionStateTracker checkpointManager,
+        FocusChainEngine focusChainEngine,
+        IHubContext<ChatHub> hub,
+        ILogger<ArtificerHandler> logger,
+        IConfiguration config)
+    {
+        _agenticExecutor = agenticExecutor ?? throw new ArgumentNullException(nameof(agenticExecutor));
+        _slotStateManager = slotStateManager ?? throw new ArgumentNullException(nameof(slotStateManager));
+        _checkpointManager = checkpointManager ?? throw new ArgumentNullException(nameof(checkpointManager));
+        _focusChainEngine = focusChainEngine ?? throw new ArgumentNullException(nameof(focusChainEngine));
+        _hub = hub ?? throw new ArgumentNullException(nameof(hub));
+        _logger = logger ?? throw new ArgumentNullException(nameof(logger));
+        _snapshotDir = config.GetValue<string>("LlamaServer:Local:SlotSavePath")
+            ?? Path.Combine(Directory.GetCurrentDirectory(), "slot-snapshots");
+    }
+
+    public async Task<ExecutionResult> ExecuteMilestoneAsync(
+        Guid blueprintId,
+        int milestoneOrder,
+        string? sessionId,
+        CancellationToken ct = default)
+    {
+        var blueprint = await LoadBlueprintAsync(blueprintId).ConfigureAwait(false);
+        if (blueprint == null)
+        {
+            return new ExecutionResult(false, "Blueprint not found", null, 0, 0);
+        }
+
+        if (blueprint.RequiresHumanIntervention)
+        {
+            return new ExecutionResult(false, "Blueprint requires human intervention", blueprint, 0, blueprint.Milestones.Count);
+        }
+
+        var milestone = blueprint.Milestones.FirstOrDefault(m => m.Order == milestoneOrder);
+        if (milestone == null)
+        {
+            return new ExecutionResult(false, $"Milestone {milestoneOrder} not found", blueprint, 0, blueprint.Milestones.Count);
+        }
+
+        if (milestone.Status == MilestoneStatus.Completed)
+        {
+            _logger.LogDebug("ArtificerHandler: milestone {Order} already completed, skipping", milestoneOrder);
+            return new ExecutionResult(true, null, blueprint, 1, blueprint.Milestones.Count);
+        }
+
+        // Set milestone active
+        milestone.Status = MilestoneStatus.Active;
+        await WriteBlueprintAsync(blueprint).ConfigureAwait(false);
+        await BroadcastEvent(sessionId, "MilestoneStarted", new
+        {
+            blueprintId,
+            milestoneOrder,
+            milestoneDescription = milestone.Description,
+            stepCount = milestone.Steps.Count
+        }).ConfigureAwait(false);
+
+        // Cache baseline state before edits
+        var allTargetFiles = milestone.Steps
+            .SelectMany(s => s.TargetFilePaths)
+            .Distinct()
+            .ToList();
+
+        if (allTargetFiles.Any())
+        {
+            await _checkpointManager.CacheMilestoneStateAsync(blueprintId, allTargetFiles).ConfigureAwait(false);
+        }
+
+        // Execute each technical step
+        bool milestoneSuccess = true;
+        foreach (var step in milestone.Steps)
+        {
+            if (ct.IsCancellationRequested) break;
+
+            var stepResult = await ExecuteStepAsync(blueprint, milestone, step, sessionId, ct).ConfigureAwait(false);
+
+            if (!stepResult)
+            {
+                milestoneSuccess = false;
+                milestone.Status = MilestoneStatus.Failed;
+                await WriteBlueprintAsync(blueprint).ConfigureAwait(false);
+                break;
+            }
+        }
+
+        if (milestoneSuccess && milestone.Status != MilestoneStatus.Failed)
+        {
+            milestone.Status = MilestoneStatus.Completed;
+            blueprint.DirtyFiles.Clear();
+            blueprint.EditEntropyCounter = 0;
+            blueprint.SameErrorRecursionCount = 0;
+            blueprint.LastCompilerErrorMessage = null;
+
+            // Commit checkpoint on success
+            await _checkpointManager.CommitMilestoneAsync(blueprintId).ConfigureAwait(false);
+            await WriteBlueprintAsync(blueprint).ConfigureAwait(false);
+
+            await BroadcastEvent(sessionId, "MilestoneCompleted", new
+            {
+                blueprintId,
+                milestoneOrder,
+                milestoneDescription = milestone.Description
+            }).ConfigureAwait(false);
+        }
+
+        return new ExecutionResult(
+            milestoneSuccess,
+            milestoneSuccess ? null : "Milestone execution failed",
+            blueprint,
+            milestoneSuccess ? 1 : 0,
+            blueprint.Milestones.Count);
+    }
+
+    public async Task<ExecutionResult> ExecuteFullBlueprintAsync(
+        Guid blueprintId,
+        string? sessionId,
+        CancellationToken ct = default)
+    {
+        var blueprint = await LoadBlueprintAsync(blueprintId).ConfigureAwait(false);
+        if (blueprint == null)
+        {
+            return new ExecutionResult(false, "Blueprint not found", null, 0, 0);
+        }
+
+        if (!blueprint.IsGrounded)
+        {
+            return new ExecutionResult(false, "Blueprint is not grounded. Run pre-flight grounding first.", blueprint, 0, blueprint.Milestones.Count);
+        }
+
+        if (blueprint.RequiresHumanIntervention)
+        {
+            return new ExecutionResult(false, "Blueprint requires human intervention", blueprint, 0, blueprint.Milestones.Count);
+        }
+
+        await BroadcastEvent(sessionId, "ExecutionStarted", new
+        {
+            blueprintId,
+            masterObjective = blueprint.MasterObjective,
+            milestoneCount = blueprint.Milestones.Count
+        }).ConfigureAwait(false);
+
+        int completedCount = 0;
+
+        foreach (var milestone in blueprint.Milestones.OrderBy(m => m.Order))
+        {
+            if (ct.IsCancellationRequested) break;
+            if (milestone.Status == MilestoneStatus.Completed)
+            {
+                completedCount++;
+                continue;
+            }
+
+            // Reset safety counters for each milestone
+            blueprint.EditEntropyCounter = 0;
+            blueprint.SameErrorRecursionCount = 0;
+            blueprint.LastCompilerErrorMessage = null;
+
+            var result = await ExecuteMilestoneAsync(blueprintId, milestone.Order, sessionId, ct).ConfigureAwait(false);
+
+            if (!result.Success)
+            {
+                await BroadcastEvent(sessionId, "ExecutionFailed", new
+                {
+                    blueprintId,
+                    milestoneOrder = milestone.Order,
+                    error = result.Error,
+                    completedMilestones = completedCount,
+                    totalMilestones = blueprint.Milestones.Count
+                }).ConfigureAwait(false);
+
+                return new ExecutionResult(
+                    false,
+                    result.Error,
+                    result.FinalState ?? blueprint,
+                    completedCount,
+                    blueprint.Milestones.Count);
+            }
+
+            completedCount++;
+        }
+
+        await BroadcastEvent(sessionId, "ExecutionComplete", new
+        {
+            blueprintId,
+            masterObjective = blueprint.MasterObjective,
+            completedMilestones = completedCount,
+            totalMilestones = blueprint.Milestones.Count
+        }).ConfigureAwait(false);
+
+        return new ExecutionResult(
+            true,
+            null,
+            blueprint,
+            completedCount,
+            blueprint.Milestones.Count);
+    }
+
+    public async Task RollbackMilestoneAsync(
+        Guid blueprintId,
+        string? sessionId,
+        CancellationToken ct = default)
+    {
+        var blueprint = await LoadBlueprintAsync(blueprintId).ConfigureAwait(false);
+        if (blueprint == null) return;
+
+        var activeMilestone = blueprint.Milestones.FirstOrDefault(m => m.Status == MilestoneStatus.Active);
+        if (activeMilestone == null)
+        {
+            _logger.LogWarning("ArtificerHandler: no active milestone to rollback for blueprint {BlueprintId}", blueprintId);
+            return;
+        }
+
+        _logger.LogInformation("ArtificerHandler: rolling back milestone {Order} for blueprint {BlueprintId}", activeMilestone.Order, blueprintId);
+
+        await _checkpointManager.RevertToCachedStateAsync(blueprintId).ConfigureAwait(false);
+
+        activeMilestone.Status = MilestoneStatus.Pending;
+        blueprint.EditEntropyCounter = 0;
+        blueprint.SameErrorRecursionCount = 0;
+        blueprint.LastCompilerErrorMessage = null;
+        blueprint.DirtyFiles.Clear();
+        await WriteBlueprintAsync(blueprint).ConfigureAwait(false);
+
+        await BroadcastEvent(sessionId, "MilestoneRolledBack", new
+        {
+            blueprintId,
+            milestoneOrder = activeMilestone.Order,
+            milestoneDescription = activeMilestone.Description
+        }).ConfigureAwait(false);
+    }
+
+    // --- Private helpers ---
+
+    async Task<bool> ExecuteStepAsync(
+        ActiveBlueprintState blueprint,
+        StateMilestone milestone,
+        TechnicalStep step,
+        string? sessionId,
+        CancellationToken ct)
+    {
+        step.Status = StepStatus.Active;
+        await WriteBlueprintAsync(blueprint).ConfigureAwait(false);
+
+        await BroadcastEvent(sessionId, "StepStarted", new
+        {
+            blueprintId = blueprint.BlueprintId,
+            milestoneOrder = milestone.Order,
+            stepOrder = step.StepOrder,
+            stepDescription = step.Description,
+            targetFiles = step.TargetFilePaths.ToArray()
+        }).ConfigureAwait(false);
+
+        // Build execution prompt
+        var focusChainXml = _focusChainEngine.BuildFocusChainXml() ?? string.Empty;
+
+        var stepPrompt = $@"Execute this technical step:
+
+Step: {step.Description}
+Target Files: {string.Join(", ", step.TargetFilePaths)}
+Verification: {step.VerificationConstraint}
+
+{focusChainXml}
+
+Instructions:
+1. Read the target files first to understand current state.
+2. Make the required edits using edit_file or write_file tools.
+3. After editing, run run_build to verify compilation.
+4. If build fails, analyze the errors and fix them.
+5. Continue until the build succeeds or you determine the step cannot be completed.
+
+Output ONLY a JSON result:
+{{""success"": true, ""notes"": ""what was done""}}
+or
+{{""success"": false, ""notes"": ""why it failed""}}";
+
+        // Run agentic loop on Slot 2
+        var toolNames = new[]
+        {
+            "read_file", "edit_file", "write_file", "grep", "glob",
+            "get_class_structure", "get_method_definition", "find_implementations",
+            "run_build"
+        };
+
+        var agenticResult = await _agenticExecutor.ExecuteAsync(
+            prompt: stepPrompt,
+            systemInstruction: "You are the Artificer. Your job is to execute code changes precisely. Read files, make edits, and verify compilation. Use run_build to check your work.",
+            slotId: ArtificerSlotId,
+            toolNames: toolNames,
+            maxIterations: 20,
+            ct: ct).ConfigureAwait(false);
+
+        // Track dirty files from tool results
+        foreach (var toolResult in agenticResult.ToolResults)
+        {
+            if (toolResult.ToolName is "edit_file" or "write_file")
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(toolResult.Arguments);
+                    if (doc.RootElement.TryGetProperty("path", out var pathProp))
+                    {
+                        var filePath = pathProp.GetString();
+                        if (!string.IsNullOrEmpty(filePath))
+                        {
+                            blueprint.DirtyFiles.Add(filePath);
+                            blueprint.LastModifiedFilePath = filePath;
+                            blueprint.EditEntropyCounter++;
+
+                            _checkpointManager.TrackFileLifecycle(
+                                filePath,
+                                FileOperation.Modified,
+                                null);
+
+                            // Check edit entropy safety guard
+                            if (blueprint.EditEntropyCounter > MaxEditEntropy)
+                            {
+                                await BroadcastEvent(sessionId, "SafetyHalt", new
+                                {
+                                    reason = $"Edit entropy exceeded: {filePath} modified {blueprint.EditEntropyCounter} times without build success",
+                                    requiresHumanIntervention = false
+                                }).ConfigureAwait(false);
+
+                                _logger.LogWarning("ArtificerHandler: edit entropy exceeded for {FilePath} ({Count} edits)", filePath, blueprint.EditEntropyCounter);
+                            }
+                        }
+                    }
+                }
+                catch
+                {
+                    // Best effort tracking
+                }
+            }
+        }
+
+        // Parse build results from tool results to check for success
+        var lastBuildResult = agenticResult.ToolResults
+            .Where(t => t.ToolName == "run_build")
+            .Select(t => ParseBuildResultFromToolOutput(t.Result))
+            .Where(r => r != null)
+            .LastOrDefault();
+
+        if (lastBuildResult != null && !lastBuildResult.Success)
+        {
+            // Build failed - attempt retry with error feedback
+            var errors = lastBuildResult.Errors;
+            var errorText = errors.Count > 0
+                ? string.Join("\n", errors.Select(e => $"{e.ErrorCode}: {e.Message}"))
+                : "Build failed";
+
+            // Check error recursion
+            string? currentErrorSignature = ExtractErrorSignature(errorText);
+            string? lastErrorSignature = blueprint.LastCompilerErrorMessage != null
+                ? ExtractErrorSignature(blueprint.LastCompilerErrorMessage)
+                : null;
+
+            if (currentErrorSignature != null && currentErrorSignature == lastErrorSignature)
+            {
+                blueprint.SameErrorRecursionCount++;
+            }
+            else
+            {
+                blueprint.SameErrorRecursionCount = 1;
+                blueprint.LastCompilerErrorMessage = errorText;
+            }
+
+            await BroadcastEvent(sessionId, "BuildFailed", new
+            {
+                blueprintId = blueprint.BlueprintId,
+                milestoneOrder = milestone.Order,
+                stepOrder = step.StepOrder,
+                errors = errors.Select(e => new
+                {
+                    e.FilePath,
+                    e.Line,
+                    e.Column,
+                    e.ErrorCode,
+                    e.Message
+                }),
+                errorRecursionCount = blueprint.SameErrorRecursionCount
+            }).ConfigureAwait(false);
+
+            if (blueprint.SameErrorRecursionCount >= MaxErrorRecursion)
+            {
+                // Check if this is a secondary failure
+                bool isSecondaryFailure = blueprint.SameErrorRecursionCount > MaxErrorRecursion;
+
+                if (isSecondaryFailure)
+                {
+                    // Escape hatch
+                    blueprint.RequiresHumanIntervention = true;
+                    blueprint.IdentifiedBlockers.Add(new ActiveBlocker
+                    {
+                        Code = "ERROR_RECURSION",
+                        Description = $"Same compilation error repeated {blueprint.SameErrorRecursionCount} times: {currentErrorSignature}",
+                        Timestamp = DateTime.UtcNow
+                    });
+                }
+
+                await BroadcastEvent(sessionId, "SafetyHalt", new
+                {
+                    reason = $"Error recursion exceeded: same error repeated {blueprint.SameErrorRecursionCount} times",
+                    requiresHumanIntervention = blueprint.RequiresHumanIntervention
+                }).ConfigureAwait(false);
+
+                step.Status = StepStatus.Failed;
+                await WriteBlueprintAsync(blueprint).ConfigureAwait(false);
+                return false;
+            }
+
+            // Retry: feed errors back to LLM
+            var retryPrompt = $@"The build failed with these errors:
+{errorText}
+
+Error recursion count: {blueprint.SameErrorRecursionCount}
+
+Analyze the errors and fix them. Then run run_build again to verify.";
+
+            var retryResult = await _agenticExecutor.ExecuteAsync(
+                prompt: retryPrompt,
+                systemInstruction: "You are the Artificer. Fix the compilation errors and rebuild.",
+                slotId: ArtificerSlotId,
+                toolNames: toolNames,
+                maxIterations: 10,
+                ct: ct).ConfigureAwait(false);
+
+            // Check the retry build result
+            var retryBuildResult = retryResult.ToolResults
+                .Where(t => t.ToolName == "run_build")
+                .Select(t => ParseBuildResultFromToolOutput(t.Result))
+                .Where(r => r != null)
+                .LastOrDefault();
+
+            if (retryBuildResult == null || !retryBuildResult.Success)
+            {
+                // Retry failed - rollback step
+                await BroadcastEvent(sessionId, "StepRolledBack", new
+                {
+                    blueprintId = blueprint.BlueprintId,
+                    milestoneOrder = milestone.Order,
+                    stepOrder = step.StepOrder,
+                    reason = "Build failed after retry"
+                }).ConfigureAwait(false);
+
+                step.Status = StepStatus.Failed;
+                await WriteBlueprintAsync(blueprint).ConfigureAwait(false);
+                return false;
+            }
+
+            // Retry succeeded
+            blueprint.SameErrorRecursionCount = 0;
+            blueprint.LastCompilerErrorMessage = null;
+            blueprint.DirtyFiles.Clear();
+        }
+        else if (lastBuildResult != null && lastBuildResult.Success)
+        {
+            await BroadcastEvent(sessionId, "BuildSucceeded", new
+            {
+                blueprintId = blueprint.BlueprintId,
+                milestoneOrder = milestone.Order,
+                stepOrder = step.StepOrder,
+                durationMs = lastBuildResult.DurationMs
+            }).ConfigureAwait(false);
+
+            blueprint.EditEntropyCounter = 0;
+            blueprint.SameErrorRecursionCount = 0;
+            blueprint.LastCompilerErrorMessage = null;
+            blueprint.DirtyFiles.Clear();
+        }
+
+        step.Status = StepStatus.Completed;
+        await WriteBlueprintAsync(blueprint).ConfigureAwait(false);
+
+        await BroadcastEvent(sessionId, "StepCompleted", new
+        {
+            blueprintId = blueprint.BlueprintId,
+            milestoneOrder = milestone.Order,
+            stepOrder = step.StepOrder
+        }).ConfigureAwait(false);
+
+        return true;
+    }
+
+    /// <summary>
+    /// Strips file path, line number, and column from a compiler error to get the core signature.
+    /// Prevents position changes from bypassing the recursion lock.
+    /// </summary>
+    static string? ExtractErrorSignature(string? errorText)
+    {
+        if (string.IsNullOrWhiteSpace(errorText)) return null;
+
+        // Take the first error line and extract just the error code and message
+        var firstLine = errorText.Split('\n')[0].Trim();
+
+        // Match pattern like "CS0168: The variable 'x' is declared but never used"
+        var match = Regex.Match(firstLine, @"(CS\d+):\s*(.+)");
+        if (match.Success)
+        {
+            return $"{match.Groups[1].Value}:{match.Groups[2].Value.Trim()}";
+        }
+
+        // Fallback: return the whole first line
+        return firstLine;
+    }
+
+    BuildResult? ParseBuildResultFromToolOutput(string? resultJson)
+    {
+        if (string.IsNullOrWhiteSpace(resultJson)) return null;
+
+        try
+        {
+            using var doc = JsonDocument.Parse(resultJson);
+            var root = doc.RootElement;
+
+            // The MCP tool returns { "result": { "success": ..., "errors": ..., ... } }
+            // or directly { "success": ..., "errors": ..., ... }
+            var resultElement = root.TryGetProperty("result", out var rp) && rp.ValueKind == JsonValueKind.Object ? rp : root;
+
+            bool success = resultElement.TryGetProperty("success", out var sp) && sp.GetBoolean();
+            int durationMs = resultElement.TryGetProperty("duration_ms", out var dp) ? dp.GetInt32() : 0;
+
+            var errors = new List<CompilerError>();
+            if (resultElement.TryGetProperty("errors", out var ep) && ep.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var e in ep.EnumerateArray())
+                {
+                    var fp = e.TryGetProperty("file_path", out var f) ? f.GetString() ?? string.Empty : string.Empty;
+                    int line = e.TryGetProperty("line", out var l) ? l.GetInt32() : 0;
+                    int col = e.TryGetProperty("column", out var c) ? c.GetInt32() : 0;
+                    var code = e.TryGetProperty("error_code", out var co) ? co.GetString() ?? string.Empty : string.Empty;
+                    var msg = e.TryGetProperty("message", out var m) ? m.GetString() ?? string.Empty : string.Empty;
+                    var sev = e.TryGetProperty("severity", out var s) ? s.GetString() ?? "error" : "error";
+                    errors.Add(new CompilerError(fp, line, col, code, msg, sev));
+                }
+            }
+
+            return new BuildResult(success, errors, new List<CompilerError>(), durationMs, null);
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    async Task BroadcastEvent(string? sessionId, string eventName, object payload)
+    {
+        if (!string.IsNullOrWhiteSpace(sessionId))
+        {
+            try
+            {
+                await _hub.Clients.Group(sessionId).SendAsync(eventName, payload).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "ArtificerHandler: failed to broadcast {EventName}", eventName);
+            }
+        }
+    }
+
+    async Task<ActiveBlueprintState?> LoadBlueprintAsync(Guid blueprintId)
+    {
+        try
+        {
+            var statePath = Path.Combine(Directory.GetCurrentDirectory(), "active_blueprint_state.json");
+            if (!File.Exists(statePath)) return null;
+
+            var json = await File.ReadAllTextAsync(statePath).ConfigureAwait(false);
+            var blueprint = JsonSerializer.Deserialize<ActiveBlueprintState>(json);
+
+            if (blueprint?.BlueprintId != blueprintId)
+            {
+                _logger.LogWarning("ArtificerHandler: blueprint ID mismatch. Expected {Expected}, got {Actual}",
+                    blueprintId, blueprint?.BlueprintId);
+                return null;
+            }
+
+            return blueprint;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "ArtificerHandler: failed to load blueprint {BlueprintId}", blueprintId);
+            return null;
+        }
+    }
+
+    async Task WriteBlueprintAsync(ActiveBlueprintState blueprint)
+    {
+        try
+        {
+            var statePath = Path.Combine(Directory.GetCurrentDirectory(), "active_blueprint_state.json");
+            var json = JsonSerializer.Serialize(blueprint, new JsonSerializerOptions { WriteIndented = true });
+            await File.WriteAllTextAsync(statePath, json).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "ArtificerHandler: failed to write blueprint state");
+        }
+    }
+}

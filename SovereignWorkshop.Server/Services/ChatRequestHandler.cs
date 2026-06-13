@@ -14,6 +14,7 @@ using SovereignWorkshop.Adapters.Converters;
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Configuration;
 using SovereignWorkshop.Core.Models.Librarian;
+using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Chat;
 using SovereignWorkshop.Core.Models.Domain;
@@ -61,6 +62,7 @@ namespace SovereignWorkshop.Server.Services
         private readonly FocusChainEngine _focusChainEngine;
         private readonly CommitPlanHandler _commitPlanHandler;
         private readonly IObserverHandler _observerHandler;
+        private readonly IArtificerHandler _artificerHandler;
 
         private static readonly Regex ToolCallRegex =
             new(@"<tool_code>(.*?)</tool_code>", RegexOptions.Singleline | RegexOptions.Compiled);
@@ -80,7 +82,8 @@ namespace SovereignWorkshop.Server.Services
             IWeaverApiClient? weaverApiClient,
             FocusChainEngine focusChainEngine,
             CommitPlanHandler commitPlanHandler,
-            IObserverHandler observerHandler)
+            IObserverHandler observerHandler,
+            IArtificerHandler artificerHandler)
         {
             _chatClient = chatClient;
             _logger = logger;
@@ -101,6 +104,7 @@ namespace SovereignWorkshop.Server.Services
             _focusChainEngine = focusChainEngine;
             _commitPlanHandler = commitPlanHandler;
             _observerHandler = observerHandler;
+            _artificerHandler = artificerHandler;
         }
 
         /// <summary>
@@ -222,6 +226,147 @@ namespace SovereignWorkshop.Server.Services
                     }
                 }, ct);
 
+                yield break;
+            }
+
+            // Handle /execute-plan command
+            if (userMessageTextEarly.TrimStart().StartsWith("/execute-plan", StringComparison.OrdinalIgnoreCase))
+            {
+                yield return new ChatStreamItem("Token", Token: "Loading active blueprint...");
+
+                string? executeError = null;
+                ActiveBlueprintState? execBlueprint = null;
+
+                var execStatePath = Path.Combine(Directory.GetCurrentDirectory(), "active_blueprint_state.json");
+                if (File.Exists(execStatePath))
+                {
+                    try
+                    {
+                        var json = await File.ReadAllTextAsync(execStatePath, ct).ConfigureAwait(false);
+                        execBlueprint = System.Text.Json.JsonSerializer.Deserialize<ActiveBlueprintState>(json);
+                    }
+                    catch (Exception ex)
+                    {
+                        executeError = $"Failed to load blueprint: {ex.Message}";
+                    }
+                }
+                else
+                {
+                    executeError = "No active blueprint found. Use /commit-plan first.";
+                }
+
+                if (!string.IsNullOrEmpty(executeError))
+                {
+                    yield return new ChatStreamItem("Token", Token: executeError);
+                    yield break;
+                }
+
+                if (execBlueprint == null)
+                {
+                    yield return new ChatStreamItem("Token", Token: "Blueprint is empty.");
+                    yield break;
+                }
+
+                if (!execBlueprint.IsGrounded)
+                {
+                    yield return new ChatStreamItem("Token", Token: "Blueprint is not grounded. Wait for pre-flight grounding to complete.");
+                    yield break;
+                }
+
+                if (execBlueprint.RequiresHumanIntervention)
+                {
+                    yield return new ChatStreamItem("Token", Token: "Blueprint requires human intervention. Resolve blockers before executing.");
+                    yield break;
+                }
+
+                var execSummary = $"Executing blueprint: \"{execBlueprint.MasterObjective}\" — {execBlueprint.Milestones.Count} milestone(s), {execBlueprint.Milestones.Sum(m => m.Steps.Count)} step(s).";
+                yield return new ChatStreamItem("Token", Token: execSummary);
+
+                // Fire async execution in background
+                var execSessionId = sessionDataDto.Id.ToString();
+                var execBlueprintId = execBlueprint.BlueprintId;
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        var execResult = await _artificerHandler.ExecuteFullBlueprintAsync(execBlueprintId, execSessionId, ct).ConfigureAwait(false);
+
+                        if (execResult.Success)
+                        {
+                            await _hub.Clients.Group(execSessionId).SendAsync("ExecutionComplete", new
+                            {
+                                blueprintId = execBlueprintId,
+                                completedMilestones = execResult.CompletedMilestones,
+                                totalMilestones = execResult.TotalMilestones
+                            }).ConfigureAwait(false);
+                        }
+                        else
+                        {
+                            await _hub.Clients.Group(execSessionId).SendAsync("ExecutionFailed", new
+                            {
+                                blueprintId = execBlueprintId,
+                                error = execResult.Error,
+                                completedMilestones = execResult.CompletedMilestones,
+                                totalMilestones = execResult.TotalMilestones
+                            }).ConfigureAwait(false);
+                        }
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex, "Blueprint execution failed for {BlueprintId}", execBlueprintId);
+                        await _hub.Clients.Group(execSessionId).SendAsync("ExecutionError", new
+                        {
+                            blueprintId = execBlueprintId,
+                            error = ex.Message
+                        }).ConfigureAwait(false);
+                    }
+                }, ct);
+
+                yield break;
+            }
+
+            // Handle /undo command
+            if (userMessageTextEarly.TrimStart().StartsWith("/undo", StringComparison.OrdinalIgnoreCase))
+            {
+                yield return new ChatStreamItem("Token", Token: "Rolling back current milestone...");
+
+                string? undoError = null;
+                ActiveBlueprintState? undoBlueprint = null;
+
+                var undoStatePath = Path.Combine(Directory.GetCurrentDirectory(), "active_blueprint_state.json");
+                if (File.Exists(undoStatePath))
+                {
+                    try
+                    {
+                        var json = await File.ReadAllTextAsync(undoStatePath, ct).ConfigureAwait(false);
+                        undoBlueprint = System.Text.Json.JsonSerializer.Deserialize<ActiveBlueprintState>(json);
+                    }
+                    catch (Exception ex)
+                    {
+                        undoError = $"Failed to load blueprint: {ex.Message}";
+                    }
+                }
+                else
+                {
+                    undoError = "No active blueprint found.";
+                }
+
+                if (!string.IsNullOrEmpty(undoError))
+                {
+                    yield return new ChatStreamItem("Token", Token: undoError);
+                    yield break;
+                }
+
+                if (undoBlueprint == null)
+                {
+                    yield return new ChatStreamItem("Token", Token: "Blueprint is empty.");
+                    yield break;
+                }
+
+                var undoSessionId = sessionDataDto.Id.ToString();
+                await _artificerHandler.RollbackMilestoneAsync(undoBlueprint.BlueprintId, undoSessionId, ct).ConfigureAwait(false);
+
+                yield return new ChatStreamItem("Token", Token: "Milestone rolled back successfully.");
                 yield break;
             }
 

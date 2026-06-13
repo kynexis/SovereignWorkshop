@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Chat;
 using SovereignWorkshop.Core.Models.Domain;
@@ -18,9 +19,11 @@ public class ChatHub : Hub
     private readonly ToolExecutionPolicyProvider _policyProvider;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ChatRequestHandler _chatRequestHandler;
+    private readonly IArtificerHandler _artificerHandler;
 
     public ChatHub(ILogger<ChatHub> logger, IMcpService mcpService, ISessionRepository sessionRepository,
-        ToolExecutionPolicyProvider policyProvider, ChatRequestHandler chatRequestHandler, IServiceScopeFactory scopeFactory)
+        ToolExecutionPolicyProvider policyProvider, ChatRequestHandler chatRequestHandler, IServiceScopeFactory scopeFactory,
+        IArtificerHandler artificerHandler)
     {
         _logger = logger;
         _mcpService = mcpService;
@@ -28,6 +31,7 @@ public class ChatHub : Hub
         _policyProvider = policyProvider;
         _chatRequestHandler = chatRequestHandler;
         _scopeFactory = scopeFactory;
+        _artificerHandler = artificerHandler;
     }
     
     public async Task JoinSessionGroup(string sessionId)
@@ -188,5 +192,102 @@ public class ChatHub : Hub
             _logger.LogError(ex, "Failed persisting/broadcasting tool message for {ToolName}", toolName);
             await Clients.Caller.SendAsync("ToolResult", new { ok = false, error = "Failed to persist tool result", details = ex.Message }).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// Starts blueprint execution from the UI. Fires async and returns immediately.
+    /// Progress is streamed via SignalR events (ExecutionStarted, MilestoneStarted, etc.).
+    /// </summary>
+    public async Task StartExecution(string sessionId, Guid blueprintId)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId))
+        {
+            await Clients.Caller.SendAsync("ExecutionError", new { error = "sessionId is required" }).ConfigureAwait(false);
+            return;
+        }
+
+        // Validate blueprint exists and is grounded
+        var statePath = Path.Combine(Directory.GetCurrentDirectory(), "active_blueprint_state.json");
+        if (!File.Exists(statePath))
+        {
+            await Clients.Caller.SendAsync("ExecutionError", new { error = "No active blueprint found. Use /commit-plan first." }).ConfigureAwait(false);
+            return;
+        }
+
+        ActiveBlueprintState? blueprint;
+        try
+        {
+            var json = await File.ReadAllTextAsync(statePath).ConfigureAwait(false);
+            blueprint = JsonSerializer.Deserialize<ActiveBlueprintState>(json);
+        }
+        catch (Exception ex)
+        {
+            await Clients.Caller.SendAsync("ExecutionError", new { error = $"Failed to load blueprint: {ex.Message}" }).ConfigureAwait(false);
+            return;
+        }
+
+        if (blueprint == null || blueprint.BlueprintId != blueprintId)
+        {
+            await Clients.Caller.SendAsync("ExecutionError", new { error = "Blueprint not found or ID mismatch." }).ConfigureAwait(false);
+            return;
+        }
+
+        if (!blueprint.IsGrounded)
+        {
+            await Clients.Caller.SendAsync("ExecutionError", new { error = "Blueprint is not grounded. Wait for pre-flight grounding to complete." }).ConfigureAwait(false);
+            return;
+        }
+
+        if (blueprint.RequiresHumanIntervention)
+        {
+            await Clients.Caller.SendAsync("ExecutionError", new { error = "Blueprint requires human intervention. Resolve blockers before executing." }).ConfigureAwait(false);
+            return;
+        }
+
+        _logger.LogInformation("Hub: StartExecution requested for blueprint {BlueprintId} in session {SessionId}", blueprintId, sessionId);
+
+        // Fire async execution in background
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                var result = await _artificerHandler.ExecuteFullBlueprintAsync(blueprintId, sessionId, Context.ConnectionAborted).ConfigureAwait(false);
+
+                if (result.Success)
+                {
+                    await Clients.Group(sessionId).SendAsync("ExecutionComplete", new
+                    {
+                        blueprintId,
+                        completedMilestones = result.CompletedMilestones,
+                        totalMilestones = result.TotalMilestones
+                    }).ConfigureAwait(false);
+                }
+                else
+                {
+                    await Clients.Group(sessionId).SendAsync("ExecutionFailed", new
+                    {
+                        blueprintId,
+                        error = result.Error,
+                        completedMilestones = result.CompletedMilestones,
+                        totalMilestones = result.TotalMilestones
+                    }).ConfigureAwait(false);
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Blueprint execution failed for {BlueprintId}", blueprintId);
+                await Clients.Group(sessionId).SendAsync("ExecutionError", new
+                {
+                    blueprintId,
+                    error = ex.Message
+                }).ConfigureAwait(false);
+            }
+        }, Context.ConnectionAborted);
+
+        await Clients.Caller.SendAsync("ExecutionStarted", new
+        {
+            blueprintId,
+            message = "Execution started in background. Progress events will be streamed."
+        }).ConfigureAwait(false);
     }
 }

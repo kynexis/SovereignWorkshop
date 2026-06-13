@@ -37,7 +37,7 @@ public class AgenticExecutor
         _logger = logger;
     }
 
-    public async Task<AgenticResult> ExecuteAsync(
+    public virtual async Task<AgenticResult> ExecuteAsync(
         string prompt,
         string? systemInstruction,
         int slotId,

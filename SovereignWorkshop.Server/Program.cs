@@ -15,6 +15,7 @@ using SovereignWorkshop.Adapters.Interfaces;
 using SovereignWorkshop.Core;
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Configuration;
+using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Librarian.Services;
 using SovereignWorkshop.Server.Clients;
@@ -294,6 +295,12 @@ builder.Services.AddScoped<ISlotStateManager>(sp =>
 // Observer handler (pre-flight grounding + explorer)
 builder.Services.AddScoped<IObserverHandler, ObserverHandler>();
 
+// Checkpoint manager (file-level rollback for milestones)
+builder.Services.AddSingleton<ISessionStateTracker, CheckpointManager>();
+
+// Artificer handler (execution engine for Slot 2)
+builder.Services.AddScoped<IArtificerHandler, ArtificerHandler>();
+
 // register IEmbeddingProvider to point to the concrete adapter chosen by LLMSettings.
 // This is required because OpenAiEmbeddingGenerator depends on IEmbeddingProvider.
 builder.Services.AddScoped<IEmbeddingProvider>(sp =>
@@ -422,16 +429,17 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
     var settings = sp.GetRequiredService<LlmSettings>();
     var librarianClient = sp.GetService<ILibrarianClient>();
     var weaverApiClient = sp.GetService<IWeaverApiClient>();
-    var focusChainEngine = sp.GetRequiredService<FocusChainEngine>();
+      var focusChainEngine = sp.GetRequiredService<FocusChainEngine>();
     var commitPlanHandler = sp.GetRequiredService<CommitPlanHandler>();
     var observerHandler = sp.GetRequiredService<IObserverHandler>();
+    var artificerHandler = sp.GetRequiredService<IArtificerHandler>();
 
     return new ChatRequestHandler(
         chatClient, logger, sessionRepo, hub, attachmentStore, attachOpts,
         bgQueue, scopeFactory, db, serviceProvider,
         diagnosticsService, attachmentProcessor, mcpService, toolRegistryService,
         settings, librarianClient, weaverApiClient,
-        focusChainEngine, commitPlanHandler, observerHandler);
+        focusChainEngine, commitPlanHandler, observerHandler, artificerHandler);
 });
 
 builder.Services.AddScoped<IAttachmentProcessor, AttachmentProcessor>();
