@@ -109,3 +109,26 @@ public record WriteFileResult(
     [property: JsonPropertyName("path")] string Path,
     [property: JsonPropertyName("existed")] bool Existed
 );
+
+// run_build tool
+public record RunBuildArgs(
+    [property: JsonPropertyName("project_path")] string? ProjectPath = null,
+    [property: JsonPropertyName("no_restore")] bool? NoRestore = true
+);
+
+// run_build results
+public record CompilerErrorResult(
+    [property: JsonPropertyName("file_path")] string FilePath,
+    [property: JsonPropertyName("line")] int Line,
+    [property: JsonPropertyName("column")] int Column,
+    [property: JsonPropertyName("error_code")] string ErrorCode,
+    [property: JsonPropertyName("message")] string Message,
+    [property: JsonPropertyName("severity")] string Severity
+);
+
+public record BuildResultDto(
+    [property: JsonPropertyName("success")] bool Success,
+    [property: JsonPropertyName("errors")] CompilerErrorResult[] Errors,
+    [property: JsonPropertyName("warnings")] CompilerErrorResult[] Warnings,
+    [property: JsonPropertyName("duration_ms")] int DurationMs
+);
