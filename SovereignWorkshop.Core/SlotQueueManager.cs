@@ -55,6 +55,29 @@ namespace SovereignWorkshop.Core
             return EnqueueAsync(slotId, wrapper, priority, cancellationToken);
         }
 
+        public async Task<T> EnqueueWithResultAsync<T>(int slotId, Func<CancellationToken, Task<T>> work, SlotQueuePriority priority = SlotQueuePriority.Normal, CancellationToken cancellationToken = default)
+        {
+            if (work == null) throw new ArgumentNullException(nameof(work));
+
+            var tcs = new TaskCompletionSource<T>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            Func<CancellationToken, Task> wrapper = async ct =>
+            {
+                try
+                {
+                    var result = await work(ct).ConfigureAwait(false);
+                    tcs.TrySetResult(result);
+                }
+                catch (Exception ex)
+                {
+                    tcs.TrySetException(ex);
+                }
+            };
+
+            await EnqueueAsync(slotId, wrapper, priority, cancellationToken).ConfigureAwait(false);
+            return await tcs.Task.ConfigureAwait(false);
+        }
+
         public int GetQueueLength(int slotId)
         {
             if (_slots.TryGetValue(slotId, out var state))

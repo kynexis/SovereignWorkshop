@@ -21,4 +21,8 @@ public class ActiveBlueprintState
     public int SameErrorRecursionCount { get; set; } = 0;
 
     public bool RequiresHumanIntervention { get; set; } = false;
+
+    // Read-dirty flag: files with uncompiled/unverified changes.
+    // AST tools should fall back to grep-based parsing for these files.
+    public HashSet<string> DirtyFiles { get; set; } = new();
 }
