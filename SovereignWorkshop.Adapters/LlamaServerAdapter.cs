@@ -16,7 +16,7 @@ namespace SovereignWorkshop.Adapters
     /// Optionally includes a "grammar" field for GBNF-style structured output when provided in PromptSettings.Grammar.
     /// Returns the server response content (attempts JSON extraction and fence-stripping).
     /// </summary>
-    public class LlamaServerAdapter : ILLMClient
+    public class LlamaServerAdapter : ILLMClient, ISlotStateManager
     {
         private readonly IHttpClientFactory _httpFactory;
         private readonly ILogger<LlamaServerAdapter> _logger;
@@ -811,6 +811,70 @@ namespace SovereignWorkshop.Adapters
             }
 
             return contentElem.GetRawText();
+        }
+
+        // --- ISlotStateManager ---
+
+        public async Task SaveSlotStateAsync(int slotId, string snapshotFilename, CancellationToken cancellationToken = default)
+        {
+            var endpoint = $"/slots/{slotId}?action=save";
+            var body = new { filename = snapshotFilename };
+
+            _logger.LogDebug("SlotStateManager: saving slot {SlotId} state to {Filename}", slotId, snapshotFilename);
+
+            using var response = await Client.PostAsJsonAsync(endpoint, body, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                var errBody = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                _logger.LogError("SlotStateManager: save failed for slot {SlotId}: {Status} {Body}",
+                    slotId, response.StatusCode, errBody);
+                throw new InvalidOperationException($"Slot state save failed: {response.StatusCode} {errBody}");
+            }
+
+            _logger.LogInformation("SlotStateManager: slot {SlotId} state saved to {Filename}", slotId, snapshotFilename);
+        }
+
+        public async Task LoadSlotStateAsync(int slotId, string snapshotFilename, CancellationToken cancellationToken = default)
+        {
+            var endpoint = $"/slots/{slotId}?action=restore";
+            var body = new { filename = snapshotFilename };
+
+            _logger.LogDebug("SlotStateManager: restoring slot {SlotId} state from {Filename}", slotId, snapshotFilename);
+
+            using var response = await Client.PostAsJsonAsync(endpoint, body, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                var errBody = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                _logger.LogError("SlotStateManager: restore failed for slot {SlotId}: {Status} {Body}",
+                    slotId, response.StatusCode, errBody);
+                throw new InvalidOperationException($"Slot state restore failed: {response.StatusCode} {errBody}");
+            }
+
+            _logger.LogInformation("SlotStateManager: slot {SlotId} state restored from {Filename}", slotId, snapshotFilename);
+        }
+
+        public async Task ResetSlotAsync(int slotId, CancellationToken cancellationToken = default)
+        {
+            var endpoint = $"/slots/{slotId}?action=erase";
+
+            _logger.LogDebug("SlotStateManager: erasing slot {SlotId} context", slotId);
+
+            using var response = await Client.PostAsync(endpoint, null, cancellationToken)
+                .ConfigureAwait(false);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                var errBody = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                _logger.LogError("SlotStateManager: erase failed for slot {SlotId}: {Status} {Body}",
+                    slotId, response.StatusCode, errBody);
+                throw new InvalidOperationException($"Slot erase failed: {response.StatusCode} {errBody}");
+            }
+
+            _logger.LogInformation("SlotStateManager: slot {SlotId} context erased", slotId);
         }
     }
 }
