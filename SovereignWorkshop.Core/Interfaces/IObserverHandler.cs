@@ -13,4 +13,5 @@ public interface IObserverHandler
     Task<ExplorerResult?> RunExplorerAsync(string query, string[]? toolNames, CancellationToken ct = default);
     Task SavePrimaryContextAsync(Guid blueprintId, CancellationToken ct = default);
     Task RestorePrimaryContextAsync(Guid blueprintId, CancellationToken ct = default);
+    Task<ErrorAnalysisResult> AnalyzeErrorsAsync(ActiveBlueprintState blueprint, List<CompilerError> errors, CancellationToken ct = default);
 }
