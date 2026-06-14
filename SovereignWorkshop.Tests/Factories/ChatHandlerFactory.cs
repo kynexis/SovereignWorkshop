@@ -38,7 +38,8 @@ public class ChatHandlerFactory
         CommitPlanHandler? commitPlanHandler = null,
         IObserverHandler? observerHandler = null,
         IArtificerHandler? artificerHandler = null,
-        IExecutionArchiver? executionArchiver = null
+        IExecutionArchiver? executionArchiver = null,
+        ISlotStateManager? slotStateManager = null
     )
     {
         var llm = llmMock?.Object ?? SharedMocks.CreateLlmClientMock().Object;
@@ -78,6 +79,7 @@ public class ChatHandlerFactory
         var observerFinal = observerHandler ?? Mock.Of<IObserverHandler>();
         var artificerFinal = artificerHandler ?? Mock.Of<IArtificerHandler>();
         var archiverFinal = executionArchiver ?? Mock.Of<IExecutionArchiver>();
+        var slotStateFinal = slotStateManager ?? Mock.Of<ISlotStateManager>();
 
         return new ChatRequestHandler(
             llm,
@@ -101,7 +103,8 @@ public class ChatHandlerFactory
             commitPlanFinal,
             observerFinal,
             artificerFinal,
-            archiverFinal
+            archiverFinal,
+            slotStateFinal
         );
     }
 }
