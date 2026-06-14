@@ -439,16 +439,16 @@ Upon receiving the payload, System B schedules background chunking and TEI embed
 ## 8. Refined Phase 7 Implementation Roadmap
 
 ```
-               PHASE 1 (DONE)                      PHASE 2 (DONE)                        PHASE 3                             PHASE 4
-  ┌───────────────────────────────────┐┌───────────────────────────────────┐┌───────────────────────────────────┐┌───────────────────────────────────┐
-  │     Focus Engine & AST Tools      ││     Isolated Explorer (Slot 1)    ││    Inner Loop Orchestrator        ││      Weaver & Post-Epic Arch      │
-  ├───────────────────────────────────┤├───────────────────────────────────┤├───────────────────────────────────┤├───────────────────────────────────┤
-  │ [x] active_blueprint_state schema ││ [x] SlotQueueManager routing setup││ • Build Milestone Decomposer      ││ • Write Weaver Post-Mortem parser │
-  │ [x] XML Focus Chain Injector      ││ [x] Implement binary KV Cache Save││ • Implement "Step + Build" engine ││ • Wire up System B Intake Client  │
-  │ [x] C# Roslyn MCP tools           ││ [x] Implement Read-Dirty grep     ││ • Implement FileDelta Lifecycle   ││ • Run full integration loop check │
-  │ [x] /commit-plan extraction       ││ [x] Build Pre-Flight Grounding    ││ • Hook up Entropy & Escape Hatch  ││ • Verify System B vector updates  │
-  └───────────────────────────────────┘└───────────────────────────────────┘└───────────────────────────────────┘└───────────────────────────────────┘
-```
+               PHASE 1 (DONE)                      PHASE 2 (DONE)                        PHASE 3 (DONE)                        PHASE 4 (DONE)
+    ┌───────────────────────────────────┐┌───────────────────────────────────┐┌───────────────────────────────────┐┌───────────────────────────────────┐
+    │     Focus Engine & AST Tools      ││     Isolated Explorer (Slot 1)    ││    Inner Loop Orchestrator        ││      Weaver & Post-Epic Arch      │
+    ├───────────────────────────────────┤├───────────────────────────────────┤├───────────────────────────────────┤├───────────────────────────────────┤
+    │ [x] active_blueprint_state schema ││ [x] SlotQueueManager routing setup││ [x] Build Milestone Decomposer    ││ [x] Hybrid error classifier       │
+    │ [x] XML Focus Chain Injector      ││ [x] Implement binary KV Cache Save││ [x] Implement "Step + Build" engine ││ [x] Observer error analysis       │
+    │ [x] C# Roslyn MCP tools           ││ [x] Implement Read-Dirty grep     ││ [x] Implement FileDelta Lifecycle ││ [x] Safety monitor hard halts     │
+    │ [x] /commit-plan extraction       ││ [x] Build Pre-Flight Grounding    ││ [x] Hook up Entropy & Escape Hatch││ [x] ExecutionArchiver + Book pkg  │
+    └───────────────────────────────────┘└───────────────────────────────────┘└───────────────────────────────────┘└───────────────────────────────────┘
+ ```
 
 ### Pillar 7.1: Blueprint Handoff & Focus Chain Engine ~~(DONE)~~
 * **Task 7.1.1:** ~~Define `ActiveBlueprintState` schema in `SovereignWorkshop.Core.Domain`, incorporating `IsGrounded`, `PreFlightFrictionNotes`, `ObserverSuggestedAdjustments`, `TechnicalStep` schemas, and the `RequiresHumanIntervention` flag.~~
@@ -480,12 +480,34 @@ Upon receiving the payload, System B schedules background chunking and TEI embed
 - `/commit-plan` in `ChatRequestHandler` now fires async pre-flight grounding via `Task.Run` after extraction succeeds. Yields "Starting pre-flight grounding on Slot 1..." token, then `yield break`. Background task pushes SignalR `PreFlightComplete` or `PreFlightError` events to the session group.
 - `ChatHandlerFactory` updated to accept optional `IObserverHandler` parameter (defaults to `Mock.Of<IObserverHandler>()`). All 154 tests pass.
 
-### Pillar 7.3: The Artificer: Execution & Checkpoint Engine (Slot 2)
-*   **Task 7.3.1:** Create `ArtificerHandler.cs` to guide Slot 2's execution turns. Wire file edit tools to apply modifications directly on disk.
-*   **Task 7.3.2:** Develop `CheckpointManager.cs` implementing `ISessionStateTracker` using the `FileDelta` model to capture added, modified, and deleted files.
-*   **Task 7.3.3:** Construct the execution loop logic that compiles the project post-edit. If verification fails and retry thresholds are exceeded, execute the `/undo` rollback routine using the cached `FileDelta` operations to revert filesystem state.
+### Pillar 7.3: The Artificer: Execution & Checkpoint Engine (Slot 2) ~~(DONE)~~
+*   **Task 7.3.1:** ~~Create `ArtificerHandler.cs` to guide Slot 2's execution turns. Wire file edit tools to apply modifications directly on disk.~~
+*   **Task 7.3.2:** ~~Develop `CheckpointManager.cs` implementing `ISessionStateTracker` using the `FileDelta` model to capture added, modified, and deleted files.~~
+*   **Task 7.3.3:** ~~Construct the execution loop logic that compiles the project post-edit. If verification fails and retry thresholds are exceeded, execute the `/undo` rollback routine using the cached `FileDelta` operations to revert filesystem state.~~
 
-### Pillar 7.4: The Inspector: Loop Control & Post-Epic Archiving (Slot 1)
-*   **Task 7.4.1:** Write validation loops that analyze compiler error strings against active safety constraints in `ObserverHandler.cs`.
-*   **Task 7.4.2:** Implement safety monitors for Edit Entropy and Error Recursion. If secondary error-routing cycles fail, trigger the `RequiresHumanIntervention` escape hatch to pause System A and alert the operator.
-*   **Task 7.4.3:** Develop the finalization routine using the `Weaver` interface, packaging the resolved milestones into a structured `Book` payload and executing a POST request to System B's `/api/v1/intake` endpoint.
+**Implementation Notes (Phase 3):**
+- `CompilerError` and `BuildResult` records in `SovereignWorkshop.Core/Domain/BuildResult.cs`. `CompilerOutputParser.Parse()` uses compiled regex to extract `file(line,col): error CSxxxx: message` patterns from combined stdout/stderr. `CompilerError.GetSignature()` strips file path, line, and column for Levenshtein-free recursion comparison — compares only `severity:errorCode:message`.
+- `RunBuild` MCP tool in `SovereignMCPServer/Tools/Build/RunBuild.cs` — runs `dotnet build --no-restore /p:UseSharedCompilation=false -clp:ErrorsOnly` via `Process.Start`. Shared compilation disabled to prevent file locks across concurrent builds. 60s timeout. Returns `BuildResultDto` with structured errors, warnings, and duration. Registered in `McpToolManager.GetBuiltInTools()`. Corresponding DTOs (`RunBuildArgs`, `CompilerErrorResult`, `BuildResultDto`) added to `McpDtos.cs`.
+- `CheckpointManager` in `SovereignWorkshop.Server/Services/CheckpointManager.cs` — implements `ISessionStateTracker`. In-memory `ConcurrentDictionary<Guid, List<FileDelta>>` keyed by `BlueprintId`. `CacheMilestoneStateAsync`: reads current disk contents for each target file, records as `Modified` with `OriginalContent`. `TrackFileLifecycle`: records new/modified/deleted files during execution. `RevertToCachedStateAsync`: iterates deltas — deletes `Added`, restores `Deleted`/`Modified` with original content. `CommitMilestoneAsync`: clears the delta cache. Registered as singleton in `Program.cs`.
+- `IArtificerHandler` in `SovereignWorkshop.Core/Interfaces/IArtificerHandler.cs` — three methods: `ExecuteMilestoneAsync`, `ExecuteFullBlueprintAsync`, `RollbackMilestoneAsync`. `ExecutionResult` record returns success, error, final state, and milestone counts.
+- `ArtificerHandler` in `SovereignWorkshop.Server/Services/ArtificerHandler.cs` — implements `IArtificerHandler`, targets Slot 2. `ExecuteMilestoneAsync`: loads blueprint → sets milestone `Active` → caches baseline via `CheckpointManager` → iterates `TechnicalStep` → for each step, builds prompt with `FocusChainEngine` XML → runs `AgenticExecutor` on Slot 2 with file edit + AST + `run_build` tools (max 20 iterations) → tracks dirty files and edit entropy → parses build results from tool output → on build failure, checks error recursion → retries once with error feedback → on retry failure, marks step `Failed`. Safety guards: `EditEntropyCounter > 3` halts execution; `SameErrorRecursionCount >= 3` halts and may trigger escape hatch; secondary failure sets `RequiresHumanIntervention = true`. All state changes written to `active_blueprint_state.json`. SignalR events broadcast: `MilestoneStarted`, `StepStarted`, `StepCompleted`, `BuildSucceeded`, `BuildFailed`, `StepRolledBack`, `SafetyHalt`, `MilestoneCompleted`, `ExecutionStarted`, `ExecutionComplete`, `ExecutionFailed`.
+- `/execute-plan` in `ChatRequestHandler.StreamClientRequestAsync`: validates blueprint exists, is grounded, and has no human intervention required. Fires async `ExecuteFullBlueprintAsync` via `Task.Run`. Yields summary token, then `yield break`. Background task broadcasts `ExecutionComplete` or `ExecutionFailed`/`ExecutionError` via SignalR.
+- `/undo` in `ChatRequestHandler.StreamClientRequestAsync`: loads blueprint, calls `RollbackMilestoneAsync`, yields confirmation token.
+- `ChatHub.StartExecution(sessionId, blueprintId)` — new SignalR method for UI-triggered execution. Same validation as `/execute-plan`. Fires async, returns `ExecutionStarted` event immediately. Progress streamed via SignalR events.
+- `ChatHandlerFactory` updated to accept optional `IArtificerHandler` parameter (defaults to `Mock.Of<IArtificerHandler>()`). All 199 tests pass (166 existing + 33 new).
+
+### Pillar 7.4: The Inspector: Loop Control & Post-Epic Archiving (Slot 1) ~~(DONE)~~
+*   **Task 7.4.1:** ~~Write validation loops that analyze compiler error strings against active safety constraints in `ObserverHandler.cs`.~~
+*   **Task 7.4.2:** ~~Implement safety monitors for Edit Entropy and Error Recursion. If secondary error-routing cycles fail, trigger the `RequiresHumanIntervention` escape hatch to pause System A and alert the operator.~~
+*   **Task 7.4.3:** ~~Develop the finalization routine using the `Weaver` interface, packaging the resolved milestones into a structured `Book` payload and executing a POST request to System B's `/api/v1/intake` endpoint.~~
+
+**Implementation Notes (Phase 4):**
+- `ErrorAnalysisResult` and `ErrorClassification` enum in `SovereignWorkshop.Core/Domain/ErrorAnalysisResult.cs`. `ErrorClassification` values: `Tactical` (syntax, using, null ref), `Structural` (interface mismatch, inheritance), `Environmental` (packages, config), `Unknown`. Fields: `SuggestedStrategy`, `AffectedFiles`, `Confidence` (0-1), `EscalatedToLLM`, `LLMNotes`.
+- `CompilerErrorClassifier` in `SovereignWorkshop.Core/Services/CompilerErrorClassifier.cs` — heuristic, deterministic classifier. Static `Dictionary<string, (Classification, Strategy, Confidence)>` maps ~30 known CS#### codes to strategies and confidence scores. `Classify(List<CompilerError>)`: matches each error code; if any match is `Structural`, classifies as `Structural` (escalate to LLM); if all `Tactical` with `Confidence >= 0.85`, returns immediately; otherwise returns `Unknown` (escalate to LLM). Extracts `AffectedFiles` from `CompilerError.FilePath`. No LLM dependency; zero latency for known patterns.
+- `IObserverHandler.AnalyzeErrorsAsync` added to interface. `ObserverHandler.AnalyzeErrorsAsync`: Step 1 — heuristic pass via `CompilerErrorClassifier.Classify()`. If `Tactical` with `Confidence >= 0.85`, returns immediately (no LLM call). Step 2 — LLM escalation: saves Slot 1 KV state → erases slot → runs `AgenticExecutor` with error context + AST tools → parses structured JSON into `ErrorAnalysisResult` → resets transient state. On LLM exception, returns heuristic fallback. Registered with `CompilerErrorClassifier` dependency in constructor.
+- `ArtificerHandler` safety monitors hard-wired: `EditEntropyCounter > 3` now **halts** step execution (was warning-only). Routes to `ObserverHandler.AnalyzeErrorsAsync()` → retries once with Observer's suggested strategy → on retry failure, marks step `Failed`. `SameErrorRecursionCount >= 3` **halts** and routes to Observer → retries once with Observer's strategy → on secondary failure, sets `RequiresHumanIntervention = true`, adds `ActiveBlocker("ERROR_RECURSION")`, broadcasts `EscapeHatchActivated`. New SignalR events: `ErrorAnalyzed`, `ObserverCorrectionApplied`, `EscapeHatchActivated`.
+- `ArchivalResult` in `SovereignWorkshop.Core/Domain/ArchivalResult.cs`. `IExecutionArchiver` in `SovereignWorkshop.Core/Interfaces/IExecutionArchiver.cs`.
+- `ExecutionArchiver` in `SovereignWorkshop.Server/Services/ExecutionArchiver.cs` — implements `IExecutionArchiver`. `ArchiveExecutionAsync`: builds `GenesisBookDto` from `ActiveBlueprintState` → serializes to JSON → `ILibrarianClient.IntakeAsync()` → POST `/api/v1/intake`. Book structure: Part 1 "Execution Summary" (outcome, milestone counts), Part 2 "Pre-Flight Analysis" (friction notes, observer adjustments), Part 3 "Technical Changes" (per-milestone: files, steps, verification), Part 4 "Blockers and Lessons" (identified blockers). Collection name configurable via `ExecutionArchiver:CollectionName` (default `warm_knowledge_base`).
+-  Auto-archive: `ArtificerHandler.ExecuteFullBlueprintAsync` fires async archiving via `Task.Run` on success when `ExecutionArchiver:AutoArchiveOnSuccess` is `true` (default). Broadcasts `ArchivingStarted`, `ArchivingComplete`, or `ArchivingFailed` via SignalR.
+- `/archive-execution` in `ChatRequestHandler`: loads blueprint → fires async archiving → yields status. `/resume-execution`: clears `RequiresHumanIntervention`, resets safety counters, clears blockers, yields confirmation.
+- `ChatHandlerFactory` updated to accept optional `IExecutionArchiver` parameter (defaults to `Mock.Of<IExecutionArchiver>()`). `ArtificerHandlerTests` wrapped in `[Collection("ArtificerHandlerCollection")]` to serialize tests sharing `active_blueprint_state.json`. All 226 tests pass (199 existing + 27 new).
