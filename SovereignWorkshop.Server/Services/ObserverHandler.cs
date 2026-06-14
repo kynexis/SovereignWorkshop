@@ -65,7 +65,7 @@ public class ObserverHandler : IObserverHandler
 
         try
         {
-            // 1. Save current Slot 1 context
+            // 1. Save current Slot 0 context
             await _slotStateManager.SaveSlotStateAsync(ExplorerSlotId, snapshotFilename, ct).ConfigureAwait(false);
 
             // 2. Clear slot for transient exploration

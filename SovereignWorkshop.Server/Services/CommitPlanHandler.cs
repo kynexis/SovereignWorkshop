@@ -4,6 +4,8 @@ using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Models.LLM;
+using SovereignWorkshop.Core.Models.Domain;
+using SovereignWorkshop.Utils;
 
 namespace SovereignWorkshop.Server.Services;
 
@@ -18,7 +20,9 @@ public class CommitPlanHandler
         _logger = logger;
     }
 
-    public async Task<CommitPlanResult> ExtractBlueprintAsync(CancellationToken ct = default)
+    public async Task<CommitPlanResult> ExtractBlueprintAsync(
+        IEnumerable<ServerMessage>? conversationHistory = null,
+        CancellationToken ct = default)
     {
         var systemPrompt = @"You are the Strategist. Extract your current architectural plan into a structured execution blueprint.
 
@@ -51,21 +55,39 @@ Rules:
 - FileScopes should list all files that will be read or modified.
 - Order milestones and steps sequentially as they should be executed.";
 
+        var history = new List<LLMMessage>
+        {
+            new LLMMessage
+            {
+                Role = "system",
+                Content = systemPrompt
+            }
+        };
+
+        if (conversationHistory != null)
+        {
+            foreach (var msg in conversationHistory
+                .Where(m => m.IsForModel)
+                .Select(m => new LLMMessage
+                {
+                    Role = MessageMapper.ToLlmRole(m.SemanticRole),
+                    Content = string.Join("\n", m.Contents.Select(c => c.Text ?? string.Empty).Where(t => !string.IsNullOrWhiteSpace(t)))
+                })
+                .Where(m => m.Content is string s && !string.IsNullOrEmpty(s)))
+            {
+                history.Add(msg);
+            }
+        }
+
+        history.Add(new LLMMessage
+        {
+            Role = "user",
+            Content = "Extract the execution blueprint from our conversation. Output JSON only."
+        });
+
         var request = new LLMRequest
         {
-            History = new List<LLMMessage>
-            {
-                new LLMMessage
-                {
-                    Role = "system",
-                    Content = systemPrompt
-                },
-                new LLMMessage
-                {
-                    Role = "user",
-                    Content = "Extract the execution blueprint from our conversation. Output JSON only."
-                }
-            },
+            History = history,
             ModelSettings = new ModelSettings
             {
                 Prompt = new PromptSettings

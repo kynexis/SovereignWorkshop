@@ -179,7 +179,13 @@ namespace SovereignWorkshop.Server.Services
             {
                 yield return new ChatStreamItem("Token", Token: "Extracting blueprint from Strategist session...");
 
-                var planResult = await _commitPlanHandler.ExtractBlueprintAsync(ct).ConfigureAwait(false);
+                var recentMessages = sessionDataDto.Messages
+                    .Where(m => !string.Equals(m.SemanticRole, "system", StringComparison.OrdinalIgnoreCase))
+                    .OrderBy(m => m.CreatedUtc)
+                    .Take(10)
+                    .ToList();
+
+                var planResult = await _commitPlanHandler.ExtractBlueprintAsync(recentMessages, ct).ConfigureAwait(false);
 
                 if (!planResult.success)
                 {
