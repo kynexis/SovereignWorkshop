@@ -15,10 +15,10 @@ The system is split across two local hardware nodes to isolate real-time, low-la
 │ [SovereignMCPServer] (Tool Execution)         │        │ [ChromaDB] (Vector Store)                               │
 │                                               │ ◄────► │ [LibrarianDbContext] (Metadata Db - SQLite/Postgres)    │
 │ Model: Qwen3.6 27B via llama-server           │  HTTP  │                                                         │
-│ - 3 slots x ~60k context each                 │        │ Models:                                                 │
+│ - 2 slots x ~60k context each                 │        │ Models:                                                 │
 │ - 8-bit Quantized KV Cache (q8_0)             │        │ - Librarian: Qwen3.5 4B (Archival Decision-making)      │
-│ - Handles: Strategist (Slot 0)                │        │ - Reranker: gte-reranker-modernbert-base via TEI        │
-│   Observer (Slot 1), Artificer (Slot 2)       │        │ - Embedding: bge-large-en-v1.5 via TEI                  │
+│ - Handles: Strategist (Slot 0) [saved/erased] │        │ - Reranker: gte-reranker-modernbert-base via TEI        │
+│   Observer (Slot 0), Artificer (Slot 1)       │        │ - Embedding: bge-large-en-v1.5 via TEI                  │
 └───────────────────────┬───────────────────────┘        └─────────────────────────────────────────────────────────┘
                         ▼ Local WebSocket
        ┌─────────────────────────────────┐
@@ -29,7 +29,7 @@ The system is split across two local hardware nodes to isolate real-time, low-la
 ### System A (Primary / "Hot") - NVIDIA 3090 + 3080
 *   **Host Services:** `SovereignWorkshop.Server` (Composition Root/Orchestrator) and `SovereignMCPServer` (Tooling).
 *   **Primary LLM Engine:** Native `llama-server` instance hosting **Qwen3.6 27B** on System A.
-*   **Parallel Slots Configuration:** 3 parallel slots (`-np 3`), each with a **~60k context window** (can be raised to ~90k with lower model quant if necessary), running continuous batching (`-cb`).
+*   **Parallel Slots Configuration:** 2 parallel slots (`-np 2`), each with a **~60k context window** (can be raised to ~90k with lower model quant if necessary), running continuous batching (`-cb`).
 *   **User Interface:** SignalR hubs streaming responses using `IAsyncEnumerable<string>` directly to the web client and the `SovereignEmissary` IDE plugin.
 
 ### System B (Secondary / "Steward") - NVIDIA 1080TI
@@ -42,36 +42,29 @@ The system is split across two local hardware nodes to isolate real-time, low-la
 
 ## 2. Parallel Slot Allocation & Handoff Protocol
 
-To isolate interactive user chatting from long-running autonomous tasks, the three `llama-server` slots are partitioned into distinct operational planes:
+To isolate interactive user chatting from long-running autonomous tasks, the two `llama-server` slots are partitioned into distinct operational planes. Slot 0 is time-multiplexed: the Strategist's KV cache is saved to disk before the Observer takes over, and restored via `/restore-strategist` when needed.
 
 ```
                   +-----------------------------------+
                   |      User Interaction (UI)        |
                   +-----------------+-----------------+
-                                    |
-                                    v
+                                  |
+                                  v
 +-----------------------------------------------------------------------------+
-| SLOT 0: The Strategist / Chat Core                                          |
+| SLOT 0: The Strategist → The Observer (time-multiplexed)                    |
 | - Context: ~60k                                                            |
-| - Action: Interactive planning, architecting, and blueprint creation.       |
-| - Design: Bypasses the active execution loop; remains open for user chat    |
-|           and strategic course-corrections.                                 |
-+-----------------------------------+-----------------------------------------+
-                                    |
-                    Generates &     | (Handoff)
-                    Persists JSON   v
-+-----------------------------------------------------------------------------+
-| SLOT 1: The Observer (Loop PM & Inspector)                                  |
-| - Context: ~60k                                                            |
-| - Action: Ingests blueprint, decomposes steps, and reviews execution diffs. |
+| - Phase 1 (Strategist): Interactive planning, architecting, blueprint creation.|
+| - Handoff (/commit-plan): Save KV cache → erase slot → Observer takes over.  |
+| - Phase 2 (Observer): Ingests blueprint, decomposes steps, reviews diffs.   |
 | - Subagent Duty: Spawns transient codebase-search tasks using MCP.          |
+| - Restore (/restore-strategist): Load Strategist KV cache back into Slot 0.  |
 +-----------------------------------+-----------------------------------------+
-                                    |                 ^
-                        Instructs   |                 | Returns Diffs / 
-                        Artificer   |                 | Build Outputs
-                                    v                 |
+                                  |                 ^
+                      Instructs   |                 | Returns Diffs /
+                      Artificer   |                 | Build Outputs
+                                  v                 |
 +-----------------------------------------------------+------------------------+
-| SLOT 2: The Artificer (The Builder / Execution)                             |
+| SLOT 1: The Artificer (The Builder / Execution)                             |
 | - Context: ~60k                                                            |
 | - Action: Executes edits using Emissary/MCP tools based on active tasks.    |
 +-----------------------------------------------------------------------------+
@@ -114,20 +107,6 @@ public class SessionSummary {
     public DateTime CreatedUtc { get; set; }
 }
 
-// Structured Blueprint Handed to the Observer
-public class ExecutionBlueprint {
-    public Guid Id { get; set; }
-    public string MasterObjective { get; set; }
-    public string TargetProject { get; set; }
-    public List<string> FileScopes { get; set; } = new();
-    public List<BlueprintMilestone> Milestones { get; set; } = new();
-}
-
-public class BlueprintMilestone {
-    public int Order { get; set; }
-    public string Description { get; set; }
-    public List<string> Dependencies { get; set; } = new();
-}
 ```
 
 ---

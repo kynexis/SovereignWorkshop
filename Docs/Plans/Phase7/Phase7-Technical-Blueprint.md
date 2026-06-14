@@ -146,19 +146,20 @@ This provides the exact syntax tree of the code on disk to the LLM, addressing t
 
 ---
 
-## 4. The Pre-Flight Grounding Pipeline (Slot 0 $\rightarrow$ Slot 1 Bridge)
+## 4. The Pre-Flight Grounding Pipeline (Slot 0 Save/Restore Bridge)
 
 To minimize manual coordination and eliminate multi-turn clarification questions during handoff, the system automates the transition from strategic planning to concrete code execution through a background pre-flight check. This pipeline reconciles high-level architectural assumptions with live codebase realities.
 
 ```
  [Strategist (Slot 0) Chat] ──( /commit-plan )──> [1. Strategist Synthesis (Slot 0)]
-                                                         │ (In-Session extraction to disk via 27B)
-                                                         ▼
-                                                 [2. Observer Pre-Flight (Slot 1)]
-                                                         │ (AST Check vs. Live Files on Disk)
-                                                         ▼
-                                                 [3. Unified Grounded Blueprint]
-                                                   (Presented for execution approval)
+                                                          │ (In-Session extraction to disk via 27B)
+                                                          │ (Save Slot 0 KV cache → erase Slot 0)
+                                                          ▼
+                                                  [2. Observer Pre-Flight (Slot 0)]
+                                                          │ (AST Check vs. Live Files on Disk)
+                                                          ▼
+                                                  [3. Unified Grounded Blueprint]
+                                                    (Presented for execution approval)
 ```
 
 ### 4.1 Step 1: Raw Extraction (The Strategist In-Session Task)
@@ -169,7 +170,7 @@ Because Slot 0 already contains the entire strategic conversation in its active 
 The main conversational log stored in the database remains unpolluted, while the extraction process benefits from the full context of the 27B reasoning model.
 
 ### 4.2 Step 2: Automated Pre-Flight Check & Step Decomposition (The Observer)
-Before the blueprint is marked active, the Orchestrator initializes the **Observer (Slot 1)** in the background with a specialized transient system instruction:
+Before the blueprint is marked active, the Orchestrator saves the Strategist's Slot 0 KV cache to disk, erases Slot 0, then initializes the **Observer (Slot 0)** in the background with a specialized transient system instruction:
 
 > *"You are the Loop Inspector. You have been given a proposed architectural change strategy and a list of target files. Use your Roslyn AST tools to inspect these files on disk. Identify any immediate compiler risks, breaking interface changes, or logical contradictions between the proposed plan and the live code. Summarize your findings as actionable friction notes."*
 
@@ -186,18 +187,18 @@ The compiled state is marked as `Staged` and displayed in the user interface as 
 
 ---
 
-When the executing agent (Slot 2 - Artificer) requires structural context regarding dependencies or class hierarchies, it must avoid executing deep file searches within its own conversational thread. Doing so bloats Slot 2's KV cache, impacting attention performance and increasing processing latency.
+When the executing agent (Slot 1 - Artificer) requires structural context regarding dependencies or class hierarchies, it must avoid executing deep file searches within its own conversational thread. Doing so bloats Slot 1's KV cache, impacting attention performance and increasing processing latency.
 
-Instead, the Orchestrator runs a **Transient Explorer Subtask** on Slot 1. To protect the main Observer/Inspector's long-term coordination memory from being polluted by raw search results, the Orchestrator implements an in-memory **Context Swapping and Queue Management** routine.
+Instead, the Orchestrator runs a **Transient Explorer Subtask** on Slot 0. To protect the main Observer/Inspector's long-term coordination memory from being polluted by raw search results, the Orchestrator implements an in-memory **Context Swapping and Queue Management** routine.
 
 ```
-                                  [Artificer Slot 2 Context Requests]
+                                  [Artificer Slot 1 Context Requests]
                                                    │
                                                    ▼
                                        [FIFO Request Queue]
                                                    │
                                                    ▼
-       Primary Slot 1 State             [Slot 1 Queue Manager]            Transient Exploration Run
+       Primary Slot 0 State             [Slot 0 Queue Manager]            Transient Exploration Run
 ┌─────────────────────────────────┐                │                  ┌─────────────────────────────────┐
 │ • Main Inspector Context        │                │                  │ • Clean system prompt           │
 │ • Active Blueprint State        │ ──┐            │              ┌──►│ • Access to Read-Only search    │
@@ -205,23 +206,24 @@ Instead, the Orchestrator runs a **Transient Explorer Subtask** on Slot 1. To pr
 └─────────────────────────────────┘   │            │              │   └─────────────────────────────────┘
                                       │            ▼              │                    │
                                       ▼ Caches to Host RAM / DB   │                    ▼ Ingests file tree,
-                               ┌──────────────┐                   │             bloats transient VRAM
-                               │ Orchestrator │ ──[ Hijacks Slot ]┘                    │
-                               └──────────────┘                                        ▼
-                                      ▲                                        Outputs structured
-                                      │                                        1024-2048 token JSON
-                                      │                                                │
-                                      │ ──[ Restores Primary Context ]── Wipe Slot 1 ◄─┘
-                                      │                                 (Clear VRAM State)
-                                      ▼
+                              ┌──────────────┐                   │             bloats transient VRAM
+                                │ Orchestrator │ ──[ Hijacks Slot ]┘                    │
+                                └──────────────┘                                        ▼
+                                       ▲                                        Outputs structured
+                                       │                                        1024-2048 token JSON
+                                       │                                                │
+                                       │ ──[ Restores Primary Context ]── Wipe Slot 0 ◄─┘
+                                       │                                 (Clear VRAM State)
+                                       │
+                                       ▼
 ┌─────────────────────────────────┐
-│ • Main Inspector Context        │ ──► [ Structured JSON metadata block injected to Artificer Slot 2 ]
+│ • Main Inspector Context        │ ──► [ Structured JSON metadata block injected to Artificer Slot 1 ]
 │ • Active Blueprint State        │
 └─────────────────────────────────┘
 ```
 
-### 5.1 Slot 1 Queue Management & Liveness Discipline
-Because Slot 1 operates in a dual capacity (long-term Inspector orchestration and rapid codebase exploration), the Orchestrator maintains a **FIFO Request Queue** for Slot 1 access:
+### 5.1 Slot 0 Queue Management & Liveness Discipline
+Because Slot 0 operates in a dual capacity (long-term Inspector orchestration and rapid codebase exploration), the Orchestrator maintains a **FIFO Request Queue** for Slot 0 access:
 * **Serialization:** If the Artificer (Slot 2) emits multiple rapid exploratory requests (e.g., querying two interfaces and their structural implementations in quick succession), the Orchestrator serializes these demands into a queue.
 * **Mutual Exclusion (Mutex):** During the active execution turn of the Artificer, the Observer's long-term "Inspector" session remains idle. The Orchestrator takes advantage of this idle window to execute queued queries sequentially. This prevents state corruption, deadlocks, and slot-sharing liveness conflicts.
 
@@ -266,32 +268,33 @@ If the Artificer is in the middle of modifying a file and has not yet run a buil
 
 ---
 
-## 6. The "Inner Loop" Execution Engine (Slot 1 $\leftrightarrow$ Slot 2)
+## 6. The "Inner Loop" Execution Engine (Slot 0 $\leftrightarrow$ Slot 1)
 
-The main autonomous execution is structured around the **Observer (Slot 1)** and the **Artificer (Slot 2)** operating in tandem.
+The main autonomous execution is structured around the **Observer (Slot 0)** and the **Artificer (Slot 1)** operating in tandem.
 
 ```
        [Strategist (Slot 0)]
-                 │
-                 ▼ (Generates ExecutionBlueprint via In-Session Task)
-     ┌────────────────────────┐
-     │  active_blueprint_state│
-     └────────────────────────┘
-                 │
-                 ├─────────────────────────────────────────────────┐
-                 ▼                                                 ▼
-     ┌────────────────────────┐                        ┌────────────────────────┐
-     │   Observer (Slot 1)    │ ─────────────────────► │  Artificer (Slot 2)    │
-     │  - Evaluates & Steps   │                        │  - Write/Edit Task     │
-     │  - Read/Verify Loop    │ ◄───────────────────── │  - Evaluates Changes   │
-     └────────────────────────┘                        └────────────────────────┘
+                  │
+                  ▼ (Generates ExecutionBlueprint via In-Session Task)
+                  ▼ (Save KV cache → Erase Slot 0 → Observer takes over)
+      ┌────────────────────────┐
+      │  active_blueprint_state│
+      └────────────────────────┘
+                  │
+                  ├─────────────────────────────────────────────────┐
+                  ▼                                                 ▼
+      ┌────────────────────────┐                        ┌────────────────────────┐
+      │   Observer (Slot 0)    │ ─────────────────────► │  Artificer (Slot 1)    │
+      │  - Evaluates & Steps   │                        │  - Write/Edit Task     │
+      │  - Read/Verify Loop    │ ◄───────────────────── │  - Evaluates Changes   │
+      └────────────────────────┘                        └────────────────────────┘
 ```
 
 ### 6.1 Handoff, Decomposition, and Loop Sequencing
-* **Step 1: Strategist Session (Slot 0):** The user and Strategist design a refactor. Upon a `/commit-plan` command, Slot 0 runs the in-session extraction and saves the blueprint draft directly to disk.
-* **Step 2: Verification and Decomposition (Slot 1):** The Observer reads the blueprint, checks out the codebase state, creates `active_blueprint_state.json` initialized to `Pending`, and runs the pre-flight check. It decomposes the active milestone into its sequential `TechnicalStep` components.
-* **Step 3: Execution and Bounded Rollback (Slot 2):**
-  The Artificer receives the current `TechnicalStep` definition, the `<focus_chain>`, and any necessary `<context>` blocks generated by the exploration subtasks. It outputs the file modification command.
+* **Step 1: Strategist Session (Slot 0):** The user and Strategist design a refactor. Upon a `/commit-plan` command, Slot 0 runs the in-session extraction, saves the Strategist KV cache to disk, then erases Slot 0.
+* **Step 2: Verification and Decomposition (Slot 0):** The Observer takes over Slot 0, reads the blueprint, checks out the codebase state, creates `active_blueprint_state.json` initialized to `Pending`, and runs the pre-flight check. It decomposes the active milestone into its sequential `TechnicalStep` components.
+* **Step 3: Execution and Bounded Rollback (Slot 1):**
+  The Artificer receives the current `TechnicalStep` definition, the `<focus_chain>`, and any necessary `<context>` blocks generated by the exploration subtasks. It outputs the file modification command. The Artificer runs on Slot 1 while the Observer coordinates on Slot 0.
 
   Because verification is scoped to individual `TechnicalStep` units rather than entire milestones:
     * The rollback engine captures file states prior to each individual step.
@@ -465,8 +468,8 @@ Upon receiving the payload, System B schedules background chunking and TEI embed
 - `Microsoft.CodeAnalysis.CSharp` v4.14.0 already referenced; was unused before this work.
 
 ### Pillar 7.2: The Observer: Isolated Explorer & Milestone Decomposer (Slot 1) ~~(DONE)~~
-* **Task 7.2.1:** ~~Implement `SlotQueueManager` logic in System A to target specific slot IDs (`-np 3` indices: Slot 0, Slot 1, Slot 2) when sending queries, including a serialization queue for handling rapid, concurrent explorer context requests.~~
-* **Task 7.2.2:** ~~Build out the `ObserverHandler.cs` transient subagent task runner. Implement binary **KV Cache State Saving** support using slot-level saving APIs to avoid prompt re-evaluation delays during context restoration. Set the explorer output payload limit to a 1024-2048 token structured JSON block.~~
+* **Task 7.2.1:** ~~Implement `SlotQueueManager` logic in System A to target specific slot IDs (`-np 2` indices: Slot 0, Slot 1) when sending queries, including a serialization queue for handling rapid, concurrent explorer context requests.~~
+* **Task 7.2.2:** ~~Build out the `ObserverHandler.cs` transient subagent task runner. Implement binary **KV Cache State Saving** support using slot-level saving APIs to avoid prompt re-evaluation delays during context restoration. On `/commit-plan`, Strategist KV state is saved, Slot 0 erased, then Observer takes over Slot 0. Set the explorer output payload limit to a 1024-2048 token structured JSON block.~~
 * **Task 7.2.3:** ~~Add the **Read-Dirty Flag** check inside the explorer. Force transient searches to fall back to regex/grep parsing when querying a file currently containing uncompiled changes.~~
 * **Task 7.2.4:** ~~Implement the `PreFlightGrounding` loop within `ObserverHandler.cs`. Before setting milestones to `Active`, run a diagnostic turn using Slot 1's local AST tools against the extracted `FileScopes` to populate `PreFlightFrictionNotes`, generate the `TechnicalStep` decomposition sequence, and catalog `ObserverSuggestedAdjustments`.~~
 
@@ -477,11 +480,12 @@ Upon receiving the payload, System B schedules background chunking and TEI embed
 - `ObserverHandler` in `SovereignWorkshop.Server/Services/ObserverHandler.cs` — implements `IObserverHandler`. `RunExplorerAsync`: saves KV state → erases slot → runs `AgenticExecutor` loop with read-only explorer system prompt → parses structured JSON → erases transient state → returns `ExplorerResult`. Output limited to 2048 tokens. `RunPreFlightGroundingAsync`: builds grounding prompt from `FileScopes` and `Milestones` → saves primary context → runs `AgenticExecutor` on Slot 1 with AST tools → parses JSON result into `PreFlightFrictionNotes`, `ObserverSuggestedAdjustments`, and refined `TechnicalStep` decomposition → sets `IsGrounded = true` → writes updated state to disk → restores primary context.
 - `DirtyFiles` added to `ActiveBlueprintState` as `HashSet<string>`. Pre-flight grounding prompt includes dirty file section instructing the Observer to use `grep_file` instead of AST tools for those paths. Grep fallback patterns (`ClassPattern`, `InterfacePattern`, `MethodPattern`) compiled with `RegexOptions.Compiled | RegexOptions.Multiline`. `ExtractClassStructureFallback` method available for programmatic use.
 - `ExplorerResult` and `ExplorerDependency` records in `SovereignWorkshop.Core/Domain/ExplorerResult.cs`. `PreFlightResult` record in `SovereignWorkshop.Core/Interfaces/IObserverHandler.cs`.
-- `/commit-plan` in `ChatRequestHandler` now fires async pre-flight grounding via `Task.Run` after extraction succeeds. Yields "Starting pre-flight grounding on Slot 1..." token, then `yield break`. Background task pushes SignalR `PreFlightComplete` or `PreFlightError` events to the session group.
+- `/commit-plan` in `ChatRequestHandler` saves Strategist KV state to disk, erases Slot 0, then fires async pre-flight grounding via `Task.Run`. Yields "Starting pre-flight grounding on Slot 0..." token, then `yield break`. Background task pushes SignalR `PreFlightComplete` or `PreFlightError` events to the session group.
+- `/restore-strategist` in `ChatRequestHandler` loads the Strategist snapshot from disk back into Slot 0, restoring the pre-extraction conversation context.
 - `ChatHandlerFactory` updated to accept optional `IObserverHandler` parameter (defaults to `Mock.Of<IObserverHandler>()`). All 154 tests pass.
 
 ### Pillar 7.3: The Artificer: Execution & Checkpoint Engine (Slot 2) ~~(DONE)~~
-*   **Task 7.3.1:** ~~Create `ArtificerHandler.cs` to guide Slot 2's execution turns. Wire file edit tools to apply modifications directly on disk.~~
+*   **Task 7.3.1:** ~~Create `ArtificerHandler.cs` to guide Slot 1's execution turns. Wire file edit tools to apply modifications directly on disk.~~
 *   **Task 7.3.2:** ~~Develop `CheckpointManager.cs` implementing `ISessionStateTracker` using the `FileDelta` model to capture added, modified, and deleted files.~~
 *   **Task 7.3.3:** ~~Construct the execution loop logic that compiles the project post-edit. If verification fails and retry thresholds are exceeded, execute the `/undo` rollback routine using the cached `FileDelta` operations to revert filesystem state.~~
 
@@ -490,7 +494,7 @@ Upon receiving the payload, System B schedules background chunking and TEI embed
 - `RunBuild` MCP tool in `SovereignMCPServer/Tools/Build/RunBuild.cs` — runs `dotnet build --no-restore /p:UseSharedCompilation=false -clp:ErrorsOnly` via `Process.Start`. Shared compilation disabled to prevent file locks across concurrent builds. 60s timeout. Returns `BuildResultDto` with structured errors, warnings, and duration. Registered in `McpToolManager.GetBuiltInTools()`. Corresponding DTOs (`RunBuildArgs`, `CompilerErrorResult`, `BuildResultDto`) added to `McpDtos.cs`.
 - `CheckpointManager` in `SovereignWorkshop.Server/Services/CheckpointManager.cs` — implements `ISessionStateTracker`. In-memory `ConcurrentDictionary<Guid, List<FileDelta>>` keyed by `BlueprintId`. `CacheMilestoneStateAsync`: reads current disk contents for each target file, records as `Modified` with `OriginalContent`. `TrackFileLifecycle`: records new/modified/deleted files during execution. `RevertToCachedStateAsync`: iterates deltas — deletes `Added`, restores `Deleted`/`Modified` with original content. `CommitMilestoneAsync`: clears the delta cache. Registered as singleton in `Program.cs`.
 - `IArtificerHandler` in `SovereignWorkshop.Core/Interfaces/IArtificerHandler.cs` — three methods: `ExecuteMilestoneAsync`, `ExecuteFullBlueprintAsync`, `RollbackMilestoneAsync`. `ExecutionResult` record returns success, error, final state, and milestone counts.
-- `ArtificerHandler` in `SovereignWorkshop.Server/Services/ArtificerHandler.cs` — implements `IArtificerHandler`, targets Slot 2. `ExecuteMilestoneAsync`: loads blueprint → sets milestone `Active` → caches baseline via `CheckpointManager` → iterates `TechnicalStep` → for each step, builds prompt with `FocusChainEngine` XML → runs `AgenticExecutor` on Slot 2 with file edit + AST + `run_build` tools (max 20 iterations) → tracks dirty files and edit entropy → parses build results from tool output → on build failure, checks error recursion → retries once with error feedback → on retry failure, marks step `Failed`. Safety guards: `EditEntropyCounter > 3` halts execution; `SameErrorRecursionCount >= 3` halts and may trigger escape hatch; secondary failure sets `RequiresHumanIntervention = true`. All state changes written to `active_blueprint_state.json`. SignalR events broadcast: `MilestoneStarted`, `StepStarted`, `StepCompleted`, `BuildSucceeded`, `BuildFailed`, `StepRolledBack`, `SafetyHalt`, `MilestoneCompleted`, `ExecutionStarted`, `ExecutionComplete`, `ExecutionFailed`.
+- `ArtificerHandler` in `SovereignWorkshop.Server/Services/ArtificerHandler.cs` — implements `IArtificerHandler`, targets Slot 1. `ExecuteMilestoneAsync`: loads blueprint → sets milestone `Active` → caches baseline via `CheckpointManager` → iterates `TechnicalStep` → for each step, builds prompt with `FocusChainEngine` XML → runs `AgenticExecutor` on Slot 2 with file edit + AST + `run_build` tools (max 20 iterations) → tracks dirty files and edit entropy → parses build results from tool output → on build failure, checks error recursion → retries once with error feedback → on retry failure, marks step `Failed`. Safety guards: `EditEntropyCounter > 3` halts execution; `SameErrorRecursionCount >= 3` halts and may trigger escape hatch; secondary failure sets `RequiresHumanIntervention = true`. All state changes written to `active_blueprint_state.json`. SignalR events broadcast: `MilestoneStarted`, `StepStarted`, `StepCompleted`, `BuildSucceeded`, `BuildFailed`, `StepRolledBack`, `SafetyHalt`, `MilestoneCompleted`, `ExecutionStarted`, `ExecutionComplete`, `ExecutionFailed`.
 - `/execute-plan` in `ChatRequestHandler.StreamClientRequestAsync`: validates blueprint exists, is grounded, and has no human intervention required. Fires async `ExecuteFullBlueprintAsync` via `Task.Run`. Yields summary token, then `yield break`. Background task broadcasts `ExecutionComplete` or `ExecutionFailed`/`ExecutionError` via SignalR.
 - `/undo` in `ChatRequestHandler.StreamClientRequestAsync`: loads blueprint, calls `RollbackMilestoneAsync`, yields confirmation token.
 - `ChatHub.StartExecution(sessionId, blueprintId)` — new SignalR method for UI-triggered execution. Same validation as `/execute-plan`. Fires async, returns `ExecutionStarted` event immediately. Progress streamed via SignalR events.
