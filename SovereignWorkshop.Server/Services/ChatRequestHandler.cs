@@ -64,6 +64,7 @@ namespace SovereignWorkshop.Server.Services
         private readonly IObserverHandler _observerHandler;
         private readonly IArtificerHandler _artificerHandler;
         private readonly IExecutionArchiver _executionArchiver;
+        private readonly ISlotStateManager _slotStateManager;
 
         private static readonly Regex ToolCallRegex =
             new(@"<tool_code>(.*?)</tool_code>", RegexOptions.Singleline | RegexOptions.Compiled);
@@ -85,7 +86,8 @@ namespace SovereignWorkshop.Server.Services
             CommitPlanHandler commitPlanHandler,
             IObserverHandler observerHandler,
             IArtificerHandler artificerHandler,
-            IExecutionArchiver executionArchiver)
+            IExecutionArchiver executionArchiver,
+            ISlotStateManager slotStateManager)
         {
             _chatClient = chatClient;
             _logger = logger;
@@ -108,6 +110,7 @@ namespace SovereignWorkshop.Server.Services
             _observerHandler = observerHandler;
             _artificerHandler = artificerHandler;
             _executionArchiver = executionArchiver;
+            _slotStateManager = slotStateManager;
         }
 
         /// <summary>
@@ -185,8 +188,28 @@ namespace SovereignWorkshop.Server.Services
                 }
 
                 var bp = planResult.blueprint!;
-                var summary = $"Blueprint extracted: \"{bp.MasterObjective}\" — {bp.Milestones.Count} milestone(s), {bp.Milestones.Sum(m => m.Steps.Count)} step(s). Starting pre-flight grounding on Slot 1...";
-                yield return new ChatStreamItem("Token", Token: summary);
+                yield return new ChatStreamItem("Token", Token: $"Blueprint extracted: \"{bp.MasterObjective}\" — {bp.Milestones.Count} milestone(s), {bp.Milestones.Sum(m => m.Steps.Count)} step(s). Saving Strategist state...");
+
+                // Save Strategist KV cache state, then erase Slot 0 for Observer handoff
+                var strategistSnapshot = $"strategist_{bp.BlueprintId}.bin";
+                string? strategistSaveError = null;
+                try
+                {
+                    await _slotStateManager.SaveSlotStateAsync(0, strategistSnapshot, ct).ConfigureAwait(false);
+                    await _slotStateManager.ResetSlotAsync(0, ct).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Failed to save Strategist slot state for blueprint {BlueprintId}", bp.BlueprintId);
+                    strategistSaveError = ex.Message;
+                }
+
+                if (!string.IsNullOrEmpty(strategistSaveError))
+                {
+                    yield return new ChatStreamItem("Token", Token: $"Warning: Failed to save Strategist state: {strategistSaveError}. Pre-flight will proceed without state preservation.");
+                }
+
+                yield return new ChatStreamItem("Token", Token: "Starting pre-flight grounding on Slot 0...");
 
                 // Fire async pre-flight grounding in background
                 var targetSessionId = sessionDataDto.Id.ToString();
@@ -509,6 +532,67 @@ namespace SovereignWorkshop.Server.Services
                 await File.WriteAllTextAsync(resumeStatePath, resumeJson, ct).ConfigureAwait(false);
 
                 yield return new ChatStreamItem("Token", Token: "Intervention cleared. Safety counters reset. Use /execute-plan to resume.");
+                yield break;
+            }
+
+            // Handle /restore-strategist command
+            if (userMessageTextEarly.TrimStart().StartsWith("/restore-strategist", StringComparison.OrdinalIgnoreCase))
+            {
+                yield return new ChatStreamItem("Token", Token: "Restoring Strategist session...");
+
+                string? restoreError = null;
+                ActiveBlueprintState? restoreBlueprint = null;
+
+                var restoreStatePath = Path.Combine(Directory.GetCurrentDirectory(), "active_blueprint_state.json");
+                if (File.Exists(restoreStatePath))
+                {
+                    try
+                    {
+                        var json = await File.ReadAllTextAsync(restoreStatePath, ct).ConfigureAwait(false);
+                        restoreBlueprint = System.Text.Json.JsonSerializer.Deserialize<ActiveBlueprintState>(json);
+                    }
+                    catch (Exception ex)
+                    {
+                        restoreError = $"Failed to load blueprint: {ex.Message}";
+                    }
+                }
+                else
+                {
+                    restoreError = "No active blueprint found. Cannot restore Strategist state.";
+                }
+
+                if (!string.IsNullOrEmpty(restoreError))
+                {
+                    yield return new ChatStreamItem("Token", Token: restoreError);
+                    yield break;
+                }
+
+                if (restoreBlueprint == null)
+                {
+                    yield return new ChatStreamItem("Token", Token: "Blueprint is empty.");
+                    yield break;
+                }
+
+                var strategistSnapshot = $"strategist_{restoreBlueprint.BlueprintId}.bin";
+                string? restoreSlotError = null;
+                try
+                {
+                    await _slotStateManager.LoadSlotStateAsync(0, strategistSnapshot, ct).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Failed to restore Strategist slot state for blueprint {BlueprintId}", restoreBlueprint.BlueprintId);
+                    restoreSlotError = ex.Message;
+                }
+
+                if (!string.IsNullOrEmpty(restoreSlotError))
+                {
+                    yield return new ChatStreamItem("Token", Token: $"Failed to restore Strategist state: {restoreSlotError}");
+                }
+                else
+                {
+                    yield return new ChatStreamItem("Token", Token: "Strategist session restored successfully.");
+                }
                 yield break;
             }
 

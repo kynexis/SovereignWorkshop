@@ -17,7 +17,7 @@ public class ObserverHandler : IObserverHandler
     private readonly CompilerErrorClassifier _errorClassifier;
     private readonly ILogger<ObserverHandler> _logger;
     private readonly string _snapshotDir;
-    private const int ExplorerSlotId = 1;
+    private const int ExplorerSlotId = 0;
 
     // Grep fallback patterns for dirty files (compiled + multiline)
     private static readonly Regex ClassPattern = new(

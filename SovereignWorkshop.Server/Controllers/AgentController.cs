@@ -25,7 +25,7 @@ public class AgentController : ControllerBase
     public record ExploreRequest(
         string Prompt,
         string? SystemInstruction,
-        int SlotId = 1,
+        int SlotId = 0,
         string[]? ToolNames = null,
         int MaxIterations = 10);
 

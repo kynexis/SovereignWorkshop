@@ -24,7 +24,7 @@ public class ArtificerHandler : IArtificerHandler
     readonly string _snapshotDir;
     readonly bool _autoArchiveOnSuccess;
 
-    const int ArtificerSlotId = 2;
+    const int ArtificerSlotId = 1;
     const int MaxBuildRetries = 3;
     const int MaxEditEntropy = 3;
     const int MaxErrorRecursion = 3;
@@ -353,7 +353,7 @@ Output ONLY a JSON result:
 or
 {{""success"": false, ""notes"": ""why it failed""}}";
 
-        // Run agentic loop on Slot 2
+        // Run agentic loop on Slot 1
         var toolNames = new[]
         {
             "read_file", "edit_file", "write_file", "grep", "glob",

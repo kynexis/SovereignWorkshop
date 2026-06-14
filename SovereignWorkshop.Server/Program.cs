@@ -299,7 +299,7 @@ builder.Services.AddScoped<IObserverHandler, ObserverHandler>();
 // Checkpoint manager (file-level rollback for milestones)
 builder.Services.AddSingleton<ISessionStateTracker, CheckpointManager>();
 
-// Artificer handler (execution engine for Slot 2)
+// Artificer handler (execution engine for Slot 1)
 builder.Services.AddScoped<IArtificerHandler, ArtificerHandler>();
 
 // Compiler error classifier (heuristic + LLM escalation)
@@ -441,13 +441,14 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
     var observerHandler = sp.GetRequiredService<IObserverHandler>();
     var artificerHandler = sp.GetRequiredService<IArtificerHandler>();
     var executionArchiver = sp.GetRequiredService<IExecutionArchiver>();
+     var slotStateManager = sp.GetRequiredService<ISlotStateManager>();
 
     return new ChatRequestHandler(
         chatClient, logger, sessionRepo, hub, attachmentStore, attachOpts,
         bgQueue, scopeFactory, db, serviceProvider,
         diagnosticsService, attachmentProcessor, mcpService, toolRegistryService,
         settings, librarianClient, weaverApiClient,
-        focusChainEngine, commitPlanHandler, observerHandler, artificerHandler, executionArchiver);
+        focusChainEngine, commitPlanHandler, observerHandler, artificerHandler, executionArchiver, slotStateManager);
 });
 
 builder.Services.AddScoped<IAttachmentProcessor, AttachmentProcessor>();
