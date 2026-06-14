@@ -6,6 +6,7 @@ using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.LLM;
+using SovereignWorkshop.Core.Services;
 
 namespace SovereignWorkshop.Server.Services;
 
@@ -13,6 +14,7 @@ public class ObserverHandler : IObserverHandler
 {
     private readonly ISlotStateManager _slotStateManager;
     private readonly AgenticExecutor _agenticExecutor;
+    private readonly CompilerErrorClassifier _errorClassifier;
     private readonly ILogger<ObserverHandler> _logger;
     private readonly string _snapshotDir;
     private const int ExplorerSlotId = 1;
@@ -33,11 +35,13 @@ public class ObserverHandler : IObserverHandler
     public ObserverHandler(
         ISlotStateManager slotStateManager,
         AgenticExecutor agenticExecutor,
+        CompilerErrorClassifier errorClassifier,
         ILogger<ObserverHandler> logger,
         IConfiguration config)
     {
         _slotStateManager = slotStateManager ?? throw new ArgumentNullException(nameof(slotStateManager));
         _agenticExecutor = agenticExecutor ?? throw new ArgumentNullException(nameof(agenticExecutor));
+        _errorClassifier = errorClassifier ?? throw new ArgumentNullException(nameof(errorClassifier));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _snapshotDir = config.GetValue<string>("LlamaServer:Local:SlotSavePath")
             ?? Path.Combine(Directory.GetCurrentDirectory(), "slot-snapshots");
@@ -235,6 +239,197 @@ steps. Output a structured JSON with frictionNotes, suggestedAdjustments, and re
                 Success: false,
                 Error: ex.Message,
                 GroundedBlueprint: blueprint);
+        }
+    }
+
+    // --- Error Analysis (hybrid: heuristic + LLM escalation) ---
+
+    public async Task<ErrorAnalysisResult> AnalyzeErrorsAsync(
+        ActiveBlueprintState blueprint,
+        List<CompilerError> errors,
+        CancellationToken ct = default)
+    {
+        if (blueprint == null) throw new ArgumentNullException(nameof(blueprint));
+        if (errors == null || errors.Count == 0)
+        {
+            return new ErrorAnalysisResult
+            {
+                Classification = ErrorClassification.Unknown,
+                SuggestedStrategy = "No errors to analyze.",
+                Confidence = 1f
+            };
+        }
+
+        // Step 1: Heuristic pass
+        var heuristicResult = _errorClassifier.Classify(errors);
+
+        if (heuristicResult.Classification == ErrorClassification.Tactical && heuristicResult.Confidence >= 0.85f)
+        {
+            _logger.LogInformation("ObserverHandler: heuristic classified errors as Tactical (confidence {Confidence}). Strategy: {Strategy}",
+                heuristicResult.Confidence, heuristicResult.SuggestedStrategy);
+            return heuristicResult;
+        }
+
+        if (heuristicResult.Classification == ErrorClassification.Structural)
+        {
+            _logger.LogInformation("ObserverHandler: heuristic detected Structural errors. Escalating to LLM.");
+        }
+        else
+        {
+            _logger.LogInformation("ObserverHandler: heuristic confidence too low ({Confidence}). Escalating to LLM.",
+                heuristicResult.Confidence);
+        }
+
+        // Step 2: LLM escalation
+        return await AnalyzeErrorsWithLLMAsync(blueprint, errors, heuristicResult, ct).ConfigureAwait(false);
+    }
+
+    async Task<ErrorAnalysisResult> AnalyzeErrorsWithLLMAsync(
+        ActiveBlueprintState blueprint,
+        List<CompilerError> errors,
+        ErrorAnalysisResult heuristicFallback,
+        CancellationToken ct)
+    {
+        var snapshotFilename = $"error_analysis_{Guid.NewGuid():N}.bin";
+
+        try
+        {
+            // Save current Slot 1 context
+            await _slotStateManager.SaveSlotStateAsync(ExplorerSlotId, snapshotFilename, ct).ConfigureAwait(false);
+
+            // Clear slot for transient analysis
+            await _slotStateManager.ResetSlotAsync(ExplorerSlotId, ct).ConfigureAwait(false);
+
+            // Build error context
+            var errorText = string.Join("\n", errors.Select(e =>
+                $"{e.FilePath}({e.Line},{e.Column}): {e.Severity} {e.ErrorCode}: {e.Message}"));
+
+            var affectedFiles = errors
+                .Select(e => e.FilePath)
+                .Where(f => !string.IsNullOrEmpty(f))
+                .Distinct()
+                .Take(5)
+                .ToList();
+
+            var fileInspectionHints = affectedFiles.Count > 0
+                ? $"\n\nInspect these files with AST tools if needed:\n{string.Join("\n", affectedFiles.Select(f => $"  - {f}"))}"
+                : "";
+
+            var analysisPrompt = $@"Analyze these compiler errors and classify them.
+
+Errors:
+{errorText}
+
+Master Objective: {blueprint.MasterObjective}
+Current Step Notes: {blueprint.CurrentStepNotes}
+{fileInspectionHints}
+
+Classify the errors as one of:
+- Tactical: Simple syntax, missing using, null reference, type conversion
+- Structural: Interface mismatches, inheritance issues, architectural conflicts
+- Environmental: Missing packages, configuration issues, external dependencies
+
+Output ONLY valid JSON:
+{{
+  ""classification"": ""Tactical"" | ""Structural"" | ""Environmental"" | ""Unknown"",
+  ""suggestedStrategy"": ""Specific fix instructions"",
+  ""affectedFiles"": [""file1.cs"", ""file2.cs""],
+  ""confidence"": 0.0 to 1.0,
+  ""llmNotes"": ""Any additional context about the error pattern""
+}}";
+
+            var systemPrompt = @"You are the Error Analyst. Analyze compiler errors and classify them precisely. 
+Use AST tools to inspect files if the error requires structural context. 
+Output ONLY valid JSON matching the schema. No prose, no markdown fences.";
+
+            var astToolNames = new[] { "get_class_structure", "get_method_definition", "find_implementations", "read_file", "grep_file" };
+
+            var agenticResult = await _agenticExecutor.ExecuteAsync(
+                prompt: analysisPrompt,
+                systemInstruction: systemPrompt,
+                slotId: ExplorerSlotId,
+                toolNames: astToolNames,
+                maxIterations: 10,
+                ct: ct).ConfigureAwait(false);
+
+            // Parse result
+            var analysisContent = agenticResult.Content.Trim();
+            analysisContent = StripCodeFences(analysisContent);
+
+            var result = ParseErrorAnalysisResult(analysisContent);
+
+            result.EscalatedToLLM = true;
+
+            // Wipe transient state
+            await _slotStateManager.ResetSlotAsync(ExplorerSlotId, ct).ConfigureAwait(false);
+
+            return result;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "ObserverHandler: LLM error analysis failed. Returning heuristic fallback.");
+            try
+            {
+                await _slotStateManager.ResetSlotAsync(ExplorerSlotId, ct).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Best-effort
+            }
+            return heuristicFallback;
+        }
+    }
+
+    static ErrorAnalysisResult ParseErrorAnalysisResult(string jsonContent)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(jsonContent);
+            var root = doc.RootElement;
+
+            var classification = ErrorClassification.Unknown;
+            if (root.TryGetProperty("classification", out var clsProp))
+            {
+                var clsStr = clsProp.GetString();
+                _ = Enum.TryParse(clsStr, ignoreCase: true, out classification);
+            }
+
+            var strategy = root.TryGetProperty("suggestedStrategy", out var sProp)
+                ? sProp.GetString() ?? string.Empty
+                : string.Empty;
+
+            var affectedFiles = new List<string>();
+            if (root.TryGetProperty("affectedFiles", out var afProp) && afProp.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in afProp.EnumerateArray())
+                {
+                    var file = item.GetString();
+                    if (!string.IsNullOrEmpty(file))
+                        affectedFiles.Add(file);
+                }
+            }
+
+            float confidence = root.TryGetProperty("confidence", out var cProp) ? (float)cProp.GetDouble() : 0f;
+            var llmNotes = root.TryGetProperty("llmNotes", out var nProp) ? nProp.GetString() : null;
+
+            return new ErrorAnalysisResult
+            {
+                Classification = classification,
+                SuggestedStrategy = strategy,
+                AffectedFiles = affectedFiles,
+                Confidence = confidence,
+                EscalatedToLLM = true,
+                LLMNotes = llmNotes
+            };
+        }
+        catch
+        {
+            return new ErrorAnalysisResult
+            {
+                Classification = ErrorClassification.Unknown,
+                SuggestedStrategy = "Failed to parse LLM analysis. Use heuristic fallback.",
+                Confidence = 0f
+            };
         }
     }
 

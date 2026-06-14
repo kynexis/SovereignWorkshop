@@ -13,6 +13,7 @@ using SovereignWorkshop.Adapters.Embeddings;
 using SovereignWorkshop.Adapters.Helpers;
 using SovereignWorkshop.Adapters.Interfaces;
 using SovereignWorkshop.Core;
+using SovereignWorkshop.Core.Services;
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Configuration;
 using SovereignWorkshop.Core.Domain;
@@ -301,6 +302,12 @@ builder.Services.AddSingleton<ISessionStateTracker, CheckpointManager>();
 // Artificer handler (execution engine for Slot 2)
 builder.Services.AddScoped<IArtificerHandler, ArtificerHandler>();
 
+// Compiler error classifier (heuristic + LLM escalation)
+builder.Services.AddSingleton<CompilerErrorClassifier>();
+
+// Execution archiver (post-mortem packaging to Librarian)
+builder.Services.AddScoped<IExecutionArchiver, ExecutionArchiver>();
+
 // register IEmbeddingProvider to point to the concrete adapter chosen by LLMSettings.
 // This is required because OpenAiEmbeddingGenerator depends on IEmbeddingProvider.
 builder.Services.AddScoped<IEmbeddingProvider>(sp =>
@@ -433,13 +440,14 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
     var commitPlanHandler = sp.GetRequiredService<CommitPlanHandler>();
     var observerHandler = sp.GetRequiredService<IObserverHandler>();
     var artificerHandler = sp.GetRequiredService<IArtificerHandler>();
+    var executionArchiver = sp.GetRequiredService<IExecutionArchiver>();
 
     return new ChatRequestHandler(
         chatClient, logger, sessionRepo, hub, attachmentStore, attachOpts,
         bgQueue, scopeFactory, db, serviceProvider,
         diagnosticsService, attachmentProcessor, mcpService, toolRegistryService,
         settings, librarianClient, weaverApiClient,
-        focusChainEngine, commitPlanHandler, observerHandler, artificerHandler);
+        focusChainEngine, commitPlanHandler, observerHandler, artificerHandler, executionArchiver);
 });
 
 builder.Services.AddScoped<IAttachmentProcessor, AttachmentProcessor>();

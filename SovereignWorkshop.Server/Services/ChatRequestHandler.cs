@@ -63,6 +63,7 @@ namespace SovereignWorkshop.Server.Services
         private readonly CommitPlanHandler _commitPlanHandler;
         private readonly IObserverHandler _observerHandler;
         private readonly IArtificerHandler _artificerHandler;
+        private readonly IExecutionArchiver _executionArchiver;
 
         private static readonly Regex ToolCallRegex =
             new(@"<tool_code>(.*?)</tool_code>", RegexOptions.Singleline | RegexOptions.Compiled);
@@ -83,7 +84,8 @@ namespace SovereignWorkshop.Server.Services
             FocusChainEngine focusChainEngine,
             CommitPlanHandler commitPlanHandler,
             IObserverHandler observerHandler,
-            IArtificerHandler artificerHandler)
+            IArtificerHandler artificerHandler,
+            IExecutionArchiver executionArchiver)
         {
             _chatClient = chatClient;
             _logger = logger;
@@ -105,6 +107,7 @@ namespace SovereignWorkshop.Server.Services
             _commitPlanHandler = commitPlanHandler;
             _observerHandler = observerHandler;
             _artificerHandler = artificerHandler;
+            _executionArchiver = executionArchiver;
         }
 
         /// <summary>
@@ -367,6 +370,145 @@ namespace SovereignWorkshop.Server.Services
                 await _artificerHandler.RollbackMilestoneAsync(undoBlueprint.BlueprintId, undoSessionId, ct).ConfigureAwait(false);
 
                 yield return new ChatStreamItem("Token", Token: "Milestone rolled back successfully.");
+                yield break;
+            }
+
+            // Handle /archive-execution command
+            if (userMessageTextEarly.TrimStart().StartsWith("/archive-execution", StringComparison.OrdinalIgnoreCase))
+            {
+                yield return new ChatStreamItem("Token", Token: "Archiving execution results...");
+
+                string? archiveError = null;
+                ActiveBlueprintState? archiveBlueprint = null;
+
+                var archiveStatePath = Path.Combine(Directory.GetCurrentDirectory(), "active_blueprint_state.json");
+                if (File.Exists(archiveStatePath))
+                {
+                    try
+                    {
+                        var json = await File.ReadAllTextAsync(archiveStatePath, ct).ConfigureAwait(false);
+                        archiveBlueprint = System.Text.Json.JsonSerializer.Deserialize<ActiveBlueprintState>(json);
+                    }
+                    catch (Exception ex)
+                    {
+                        archiveError = $"Failed to load blueprint: {ex.Message}";
+                    }
+                }
+                else
+                {
+                    archiveError = "No active blueprint found. Use /commit-plan first.";
+                }
+
+                if (!string.IsNullOrEmpty(archiveError))
+                {
+                    yield return new ChatStreamItem("Token", Token: archiveError);
+                    yield break;
+                }
+
+                if (archiveBlueprint == null)
+                {
+                    yield return new ChatStreamItem("Token", Token: "Blueprint is empty.");
+                    yield break;
+                }
+
+                var archiveSessionId = sessionDataDto.Id.ToString();
+                var archiveBlueprintId = archiveBlueprint.BlueprintId;
+
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        await _hub.Clients.Group(archiveSessionId).SendAsync("ArchivingStarted", new
+                        {
+                            blueprintId = archiveBlueprintId,
+                            bookTitle = archiveBlueprint.MasterObjective
+                        }).ConfigureAwait(false);
+
+                        var archivalResult = await _executionArchiver.ArchiveExecutionAsync(archiveBlueprint, ct).ConfigureAwait(false);
+
+                        await _hub.Clients.Group(archiveSessionId).SendAsync(
+                            archivalResult.Success ? "ArchivingComplete" : "ArchivingFailed", new
+                            {
+                                blueprintId = archiveBlueprintId,
+                                success = archivalResult.Success,
+                                bookTitle = archivalResult.BookTitle,
+                                sectionsArchived = archivalResult.SectionsArchived,
+                                error = archivalResult.Error
+                            }).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex, "Archive execution failed for {BlueprintId}", archiveBlueprintId);
+                        await _hub.Clients.Group(archiveSessionId).SendAsync("ArchivingFailed", new
+                        {
+                            blueprintId = archiveBlueprintId,
+                            error = ex.Message
+                        }).ConfigureAwait(false);
+                    }
+                }, ct);
+
+                yield return new ChatStreamItem("Token", Token: "Archiving started in background. Check SignalR events for progress.");
+                yield break;
+            }
+
+            // Handle /resume-execution command
+            if (userMessageTextEarly.TrimStart().StartsWith("/resume-execution", StringComparison.OrdinalIgnoreCase))
+            {
+                yield return new ChatStreamItem("Token", Token: "Checking blueprint state...");
+
+                string? resumeError = null;
+                ActiveBlueprintState? resumeBlueprint = null;
+
+                var resumeStatePath = Path.Combine(Directory.GetCurrentDirectory(), "active_blueprint_state.json");
+                if (File.Exists(resumeStatePath))
+                {
+                    try
+                    {
+                        var json = await File.ReadAllTextAsync(resumeStatePath, ct).ConfigureAwait(false);
+                        resumeBlueprint = System.Text.Json.JsonSerializer.Deserialize<ActiveBlueprintState>(json);
+                    }
+                    catch (Exception ex)
+                    {
+                        resumeError = $"Failed to load blueprint: {ex.Message}";
+                    }
+                }
+                else
+                {
+                    resumeError = "No active blueprint found.";
+                }
+
+                if (!string.IsNullOrEmpty(resumeError))
+                {
+                    yield return new ChatStreamItem("Token", Token: resumeError);
+                    yield break;
+                }
+
+                if (resumeBlueprint == null)
+                {
+                    yield return new ChatStreamItem("Token", Token: "Blueprint is empty.");
+                    yield break;
+                }
+
+                if (!resumeBlueprint.RequiresHumanIntervention)
+                {
+                    yield return new ChatStreamItem("Token", Token: "Blueprint does not require human intervention. Use /execute-plan to run.");
+                    yield break;
+                }
+
+                // Clear intervention flag and reset safety counters
+                resumeBlueprint.RequiresHumanIntervention = false;
+                resumeBlueprint.EditEntropyCounter = 0;
+                resumeBlueprint.SameErrorRecursionCount = 0;
+                resumeBlueprint.LastCompilerErrorMessage = null;
+
+                // Clear blockers
+                resumeBlueprint.IdentifiedBlockers.Clear();
+
+                var resumeJson = System.Text.Json.JsonSerializer.Serialize(resumeBlueprint,
+                    new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
+                await File.WriteAllTextAsync(resumeStatePath, resumeJson, ct).ConfigureAwait(false);
+
+                yield return new ChatStreamItem("Token", Token: "Intervention cleared. Safety counters reset. Use /execute-plan to resume.");
                 yield break;
             }
 

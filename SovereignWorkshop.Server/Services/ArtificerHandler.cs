@@ -17,9 +17,12 @@ public class ArtificerHandler : IArtificerHandler
     readonly ISlotStateManager _slotStateManager;
     readonly ISessionStateTracker _checkpointManager;
     readonly FocusChainEngine _focusChainEngine;
+    readonly IObserverHandler _observerHandler;
+    readonly IExecutionArchiver _executionArchiver;
     readonly IHubContext<ChatHub> _hub;
     readonly ILogger<ArtificerHandler> _logger;
     readonly string _snapshotDir;
+    readonly bool _autoArchiveOnSuccess;
 
     const int ArtificerSlotId = 2;
     const int MaxBuildRetries = 3;
@@ -36,6 +39,8 @@ public class ArtificerHandler : IArtificerHandler
         ISlotStateManager slotStateManager,
         ISessionStateTracker checkpointManager,
         FocusChainEngine focusChainEngine,
+        IObserverHandler observerHandler,
+        IExecutionArchiver executionArchiver,
         IHubContext<ChatHub> hub,
         ILogger<ArtificerHandler> logger,
         IConfiguration config)
@@ -44,10 +49,14 @@ public class ArtificerHandler : IArtificerHandler
         _slotStateManager = slotStateManager ?? throw new ArgumentNullException(nameof(slotStateManager));
         _checkpointManager = checkpointManager ?? throw new ArgumentNullException(nameof(checkpointManager));
         _focusChainEngine = focusChainEngine ?? throw new ArgumentNullException(nameof(focusChainEngine));
+        _observerHandler = observerHandler ?? throw new ArgumentNullException(nameof(observerHandler));
+        _executionArchiver = executionArchiver ?? throw new ArgumentNullException(nameof(executionArchiver));
         _hub = hub ?? throw new ArgumentNullException(nameof(hub));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _snapshotDir = config.GetValue<string>("LlamaServer:Local:SlotSavePath")
             ?? Path.Combine(Directory.GetCurrentDirectory(), "slot-snapshots");
+        _autoArchiveOnSuccess = config.GetValue<bool?>("ExecutionArchiver:AutoArchiveOnSuccess")
+            ?? true;
     }
 
     public async Task<ExecutionResult> ExecuteMilestoneAsync(
@@ -222,6 +231,42 @@ public class ArtificerHandler : IArtificerHandler
             totalMilestones = blueprint.Milestones.Count
         }).ConfigureAwait(false);
 
+        // Auto-archive on success if configured
+        if (_autoArchiveOnSuccess)
+        {
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await BroadcastEvent(sessionId, "ArchivingStarted", new
+                    {
+                        blueprintId,
+                        bookTitle = blueprint.MasterObjective
+                    }).ConfigureAwait(false);
+
+                    var archivalResult = await _executionArchiver.ArchiveExecutionAsync(blueprint).ConfigureAwait(false);
+
+                    await BroadcastEvent(sessionId, archivalResult.Success ? "ArchivingComplete" : "ArchivingFailed", new
+                    {
+                        blueprintId,
+                        success = archivalResult.Success,
+                        bookTitle = archivalResult.BookTitle,
+                        sectionsArchived = archivalResult.SectionsArchived,
+                        error = archivalResult.Error
+                    }).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "ArtificerHandler: auto-archiving failed for blueprint {BlueprintId}", blueprintId);
+                    await BroadcastEvent(sessionId, "ArchivingFailed", new
+                    {
+                        blueprintId,
+                        error = ex.Message
+                    }).ConfigureAwait(false);
+                }
+            }, CancellationToken.None);
+        }
+
         return new ExecutionResult(
             true,
             null,
@@ -345,18 +390,6 @@ or
                                 filePath,
                                 FileOperation.Modified,
                                 null);
-
-                            // Check edit entropy safety guard
-                            if (blueprint.EditEntropyCounter > MaxEditEntropy)
-                            {
-                                await BroadcastEvent(sessionId, "SafetyHalt", new
-                                {
-                                    reason = $"Edit entropy exceeded: {filePath} modified {blueprint.EditEntropyCounter} times without build success",
-                                    requiresHumanIntervention = false
-                                }).ConfigureAwait(false);
-
-                                _logger.LogWarning("ArtificerHandler: edit entropy exceeded for {FilePath} ({Count} edits)", filePath, blueprint.EditEntropyCounter);
-                            }
                         }
                     }
                 }
@@ -365,6 +398,94 @@ or
                     // Best effort tracking
                 }
             }
+        }
+
+        // HARD HALT: Check edit entropy after agentic loop
+        if (blueprint.EditEntropyCounter > MaxEditEntropy)
+        {
+            await BroadcastEvent(sessionId, "SafetyHalt", new
+            {
+                reason = $"Edit entropy exceeded: {blueprint.EditEntropyCounter} edits without build success",
+                requiresHumanIntervention = false
+            }).ConfigureAwait(false);
+
+            _logger.LogWarning("ArtificerHandler: edit entropy hard halt ({Count} edits). Routing to Observer.", blueprint.EditEntropyCounter);
+
+            // Route to Observer for analysis
+            var lastBuildForEntropy = agenticResult.ToolResults
+                .Where(t => t.ToolName == "run_build")
+                .Select(t => ParseBuildResultFromToolOutput(t.Result))
+                .Where(r => r != null)
+                .LastOrDefault();
+
+            if (lastBuildForEntropy != null && lastBuildForEntropy.Errors.Count > 0)
+            {
+                var observerAnalysis = await _observerHandler.AnalyzeErrorsAsync(
+                    blueprint, lastBuildForEntropy.Errors, ct).ConfigureAwait(false);
+
+                await BroadcastEvent(sessionId, "ErrorAnalyzed", new
+                {
+                    classification = observerAnalysis.Classification.ToString(),
+                    strategy = observerAnalysis.SuggestedStrategy,
+                    confidence = observerAnalysis.Confidence,
+                    escalatedToLLM = observerAnalysis.EscalatedToLLM
+                }).ConfigureAwait(false);
+
+                // Retry with Observer's strategy
+                var observerRetryPrompt = $@"Previous edits caused high edit entropy ({blueprint.EditEntropyCounter} edits).
+The Observer analyzed the errors and suggests this strategy:
+
+{observerAnalysis.SuggestedStrategy}
+
+Affected files: {string.Join(", ", observerAnalysis.AffectedFiles)}
+
+Apply this strategy carefully. Make minimal, targeted edits. Then run run_build to verify.";
+
+                var observerRetryResult = await _agenticExecutor.ExecuteAsync(
+                    prompt: observerRetryPrompt,
+                    systemInstruction: "You are the Artificer. Apply the Observer's strategy precisely. Make minimal edits.",
+                    slotId: ArtificerSlotId,
+                    toolNames: toolNames,
+                    maxIterations: 10,
+                    ct: ct).ConfigureAwait(false);
+
+                var observerRetryBuild = observerRetryResult.ToolResults
+                    .Where(t => t.ToolName == "run_build")
+                    .Select(t => ParseBuildResultFromToolOutput(t.Result))
+                    .Where(r => r != null)
+                    .LastOrDefault();
+
+                if (observerRetryBuild != null && observerRetryBuild.Success)
+                {
+                    await BroadcastEvent(sessionId, "ObserverCorrectionApplied", new
+                    {
+                        blueprintId = blueprint.BlueprintId,
+                        milestoneOrder = milestone.Order,
+                        stepOrder = step.StepOrder
+                    }).ConfigureAwait(false);
+
+                    blueprint.EditEntropyCounter = 0;
+                    blueprint.SameErrorRecursionCount = 0;
+                    blueprint.LastCompilerErrorMessage = null;
+                    blueprint.DirtyFiles.Clear();
+                    step.Status = StepStatus.Completed;
+                    await WriteBlueprintAsync(blueprint).ConfigureAwait(false);
+
+                    await BroadcastEvent(sessionId, "StepCompleted", new
+                    {
+                        blueprintId = blueprint.BlueprintId,
+                        milestoneOrder = milestone.Order,
+                        stepOrder = step.StepOrder
+                    }).ConfigureAwait(false);
+
+                    return true;
+                }
+            }
+
+            // Observer retry failed — mark step as failed
+            step.Status = StepStatus.Failed;
+            await WriteBlueprintAsync(blueprint).ConfigureAwait(false);
+            return false;
         }
 
         // Parse build results from tool results to check for success
@@ -376,7 +497,7 @@ or
 
         if (lastBuildResult != null && !lastBuildResult.Success)
         {
-            // Build failed - attempt retry with error feedback
+            // Build failed - analyze errors
             var errors = lastBuildResult.Errors;
             var errorText = errors.Count > 0
                 ? string.Join("\n", errors.Select(e => $"{e.ErrorCode}: {e.Message}"))
@@ -416,25 +537,84 @@ or
 
             if (blueprint.SameErrorRecursionCount >= MaxErrorRecursion)
             {
-                // Check if this is a secondary failure
-                bool isSecondaryFailure = blueprint.SameErrorRecursionCount > MaxErrorRecursion;
+                // Route to Observer for analysis before deciding next action
+                var observerAnalysis = await _observerHandler.AnalyzeErrorsAsync(
+                    blueprint, errors, ct).ConfigureAwait(false);
 
-                if (isSecondaryFailure)
+                await BroadcastEvent(sessionId, "ErrorAnalyzed", new
                 {
-                    // Escape hatch
-                    blueprint.RequiresHumanIntervention = true;
-                    blueprint.IdentifiedBlockers.Add(new ActiveBlocker
+                    classification = observerAnalysis.Classification.ToString(),
+                    strategy = observerAnalysis.SuggestedStrategy,
+                    confidence = observerAnalysis.Confidence,
+                    escalatedToLLM = observerAnalysis.EscalatedToLLM
+                }).ConfigureAwait(false);
+
+                // Observer-guided retry
+                var observerRetryPrompt = $@"Build has failed with the same error {blueprint.SameErrorRecursionCount} times.
+The Observer analyzed the errors and suggests:
+
+{observerAnalysis.SuggestedStrategy}
+
+Classification: {observerAnalysis.Classification}
+      {(observerAnalysis.LLMNotes != null ? $"LLM Notes: {observerAnalysis.LLMNotes}" : "")}
+
+Apply this strategy. Make structural changes if needed. Then run run_build to verify.";
+
+                var observerRetryResult = await _agenticExecutor.ExecuteAsync(
+                    prompt: observerRetryPrompt,
+                    systemInstruction: "You are the Artificer. Apply the Observer's structural analysis. Make the necessary changes.",
+                    slotId: ArtificerSlotId,
+                    toolNames: toolNames,
+                    maxIterations: 15,
+                    ct: ct).ConfigureAwait(false);
+
+                var observerRetryBuild = observerRetryResult.ToolResults
+                    .Where(t => t.ToolName == "run_build")
+                    .Select(t => ParseBuildResultFromToolOutput(t.Result))
+                    .Where(r => r != null)
+                    .LastOrDefault();
+
+                if (observerRetryBuild != null && observerRetryBuild.Success)
+                {
+                    await BroadcastEvent(sessionId, "ObserverCorrectionApplied", new
                     {
-                        Code = "ERROR_RECURSION",
-                        Description = $"Same compilation error repeated {blueprint.SameErrorRecursionCount} times: {currentErrorSignature}",
-                        Timestamp = DateTime.UtcNow
-                    });
+                        blueprintId = blueprint.BlueprintId,
+                        milestoneOrder = milestone.Order,
+                        stepOrder = step.StepOrder
+                    }).ConfigureAwait(false);
+
+                    blueprint.SameErrorRecursionCount = 0;
+                    blueprint.LastCompilerErrorMessage = null;
+                    blueprint.EditEntropyCounter = 0;
+                    blueprint.DirtyFiles.Clear();
+                    step.Status = StepStatus.Completed;
+                    await WriteBlueprintAsync(blueprint).ConfigureAwait(false);
+
+                    await BroadcastEvent(sessionId, "StepCompleted", new
+                    {
+                        blueprintId = blueprint.BlueprintId,
+                        milestoneOrder = milestone.Order,
+                        stepOrder = step.StepOrder
+                    }).ConfigureAwait(false);
+
+                    return true;
                 }
 
-                await BroadcastEvent(sessionId, "SafetyHalt", new
+                // Observer retry failed — secondary failure, trigger escape hatch
+                blueprint.RequiresHumanIntervention = true;
+                blueprint.IdentifiedBlockers.Add(new ActiveBlocker
                 {
-                    reason = $"Error recursion exceeded: same error repeated {blueprint.SameErrorRecursionCount} times",
-                    requiresHumanIntervention = blueprint.RequiresHumanIntervention
+                    Code = "ERROR_RECURSION",
+                    Description = $"Same compilation error repeated {blueprint.SameErrorRecursionCount} times. Observer correction failed. {currentErrorSignature}",
+                    Timestamp = DateTime.UtcNow
+                });
+
+                await BroadcastEvent(sessionId, "EscapeHatchActivated", new
+                {
+                    reason = $"Error recursion exceeded after Observer correction: {blueprint.SameErrorRecursionCount} occurrences",
+                    requiresHumanIntervention = true,
+                    error = currentErrorSignature,
+                    observerStrategy = observerAnalysis.SuggestedStrategy
                 }).ConfigureAwait(false);
 
                 step.Status = StepStatus.Failed;
@@ -442,7 +622,7 @@ or
                 return false;
             }
 
-            // Retry: feed errors back to LLM
+            // Normal retry: feed errors back to LLM
             var retryPrompt = $@"The build failed with these errors:
 {errorText}
 
