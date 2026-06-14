@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using System.Text.RegularExpressions;
+using SovereignWorkshop.Core.Domain;
 using SovereignMCPServer.Models;
 using SovereignMCPServer.Services;
 
@@ -8,10 +8,6 @@ namespace SovereignMCPServer.Tools.Build;
 public class RunBuild : IMcpTool
 {
     readonly string _workspaceRoot;
-
-    private static readonly Regex ErrorLineRegex = new(
-        @"^(.+?)\((\d+),(\d+)\):\s*(error|warning)\s+(\w+)\s*:\s*(.+)$",
-        RegexOptions.Compiled | RegexOptions.Multiline);
 
     public RunBuild(string workspaceRoot)
     {
@@ -101,45 +97,19 @@ public class RunBuild : IMcpTool
             }
 
             stopwatch.Stop();
-            int exitCode = process.ExitCode;
             string stdout = tasks[0].Result;
             string stderr = tasks[1].Result;
 
-            var errors = new List<CompilerErrorResult>();
-            var warnings = new List<CompilerErrorResult>();
-
-            string combined = stdout + "\n" + stderr;
-
-            foreach (Match match in ErrorLineRegex.Matches(combined))
-            {
-                var filePath = match.Groups[1].Value.Trim();
-                int line = int.TryParse(match.Groups[2].Value, out var l) ? l : 0;
-                int column = int.TryParse(match.Groups[3].Value, out var c) ? c : 0;
-                var severity = match.Groups[4].Value.Trim();
-                var errorCode = match.Groups[5].Value.Trim();
-                var message = match.Groups[6].Value.Trim();
-
-                var errorResult = new CompilerErrorResult(filePath, line, column, errorCode, message, severity);
-
-                if (severity.Equals("error", StringComparison.OrdinalIgnoreCase))
-                {
-                    errors.Add(errorResult);
-                }
-                else
-                {
-                    warnings.Add(errorResult);
-                }
-            }
-
-            bool success = exitCode == 0 && errors.Count == 0;
+            // Use shared parser from Core to avoid duplicating regex logic
+            var buildResult = CompilerOutputParser.Parse(stdout, stderr, (int)stopwatch.ElapsedMilliseconds);
 
             return new ToolResponse
             {
                 Result = new BuildResultDto(
-                    Success: success,
-                    Errors: errors.ToArray(),
-                    Warnings: warnings.ToArray(),
-                    DurationMs: (int)stopwatch.ElapsedMilliseconds
+                    Success: buildResult.Success,
+                    Errors: buildResult.Errors.Select(MapToDto).ToArray(),
+                    Warnings: buildResult.Warnings.Select(MapToDto).ToArray(),
+                    DurationMs: buildResult.DurationMs
                 )
             };
         }
@@ -152,4 +122,7 @@ public class RunBuild : IMcpTool
             process?.Dispose();
         }
     }
+
+    static CompilerErrorResult MapToDto(CompilerError error) =>
+        new CompilerErrorResult(error.FilePath, error.Line, error.Column, error.ErrorCode, error.Message, error.Severity);
 }
