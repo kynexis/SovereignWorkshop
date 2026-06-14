@@ -23,6 +23,7 @@
       <ProjectReference Include="..\SovereignWorkshop.Illuminator\SovereignWorkshop.Illuminator.csproj" />
       <ProjectReference Include="..\SovereignWorkshop.Weaver.Api\SovereignWorkshop.Weaver.Api.csproj" />
       <ProjectReference Include="..\SovereignWorkshop.Server\SovereignWorkshop.Server.csproj" />
+      <ProjectReference Include="..\SovereignMCPServer\SovereignMCPServer.csproj" />
     </ItemGroup>
 
     <ItemGroup>

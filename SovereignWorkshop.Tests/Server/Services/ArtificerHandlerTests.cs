@@ -17,7 +17,7 @@ using Xunit;
 
 namespace SovereignWorkshop.Tests.Server.Services;
 
-public class ArtificerHandlerTests
+public class ArtificerHandlerTests : IDisposable
 {
     readonly Guid testBlueprintId;
     readonly Mock<AgenticExecutor> _mockExecutor;
@@ -45,6 +45,13 @@ public class ArtificerHandlerTests
         {
             { "LlamaServer:Local:SlotSavePath", Path.Combine(Path.GetTempPath(), "slot-snapshots-test") }
         });
+
+        CleanupBlueprintAsync();
+    }
+
+    public void Dispose()
+    {
+        CleanupBlueprintAsync();
     }
 
     ArtificerHandler CreateHandler() => new ArtificerHandler(
