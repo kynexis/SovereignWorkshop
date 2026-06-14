@@ -9,6 +9,7 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Core.Services;
 using SovereignWorkshop.Server.Hubs;
 using SovereignWorkshop.Server.Services;
 using SovereignWorkshop.Tests.Fakes;
@@ -17,6 +18,7 @@ using Xunit;
 
 namespace SovereignWorkshop.Tests.Server.Services;
 
+[Collection("ArtificerHandlerCollection")]
 public class ArtificerHandlerTests : IDisposable
 {
     readonly Guid testBlueprintId;
@@ -59,6 +61,8 @@ public class ArtificerHandlerTests : IDisposable
         _mockSlotState.Object,
         _mockCheckpoint.Object,
         _focusChain,
+        Mock.Of<IObserverHandler>(),
+        Mock.Of<IExecutionArchiver>(),
         _mockHub.Object,
         _logger,
         _config);
@@ -485,6 +489,8 @@ public class ArtificerHandlerTests : IDisposable
                 Mock.Of<ISlotStateManager>(),
                 Mock.Of<ISessionStateTracker>(),
                 focusChain,
+                Mock.Of<IObserverHandler>(),
+                Mock.Of<IExecutionArchiver>(),
                 Mock.Of<IHubContext<ChatHub>>(),
                 Mock.Of<ILogger<ArtificerHandler>>(),
                 SharedMocks.CreateConfiguration()
@@ -504,3 +510,7 @@ public class ArtificerHandlerTests : IDisposable
         return System.Text.Json.JsonSerializer.Deserialize<ActiveBlueprintState>(json);
     }
 }
+
+// Serialize tests that share active_blueprint_state.json
+[CollectionDefinition("ArtificerHandlerCollection")]
+public class ArtificerHandlerCollectionDefinition { }
