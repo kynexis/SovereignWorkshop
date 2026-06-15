@@ -103,7 +103,22 @@ export default function Chat() {
                     onMessageUpdated,
                     onMessageDeleted,
                     onInitializeStream,
-                    onReceiveToken
+                    onReceiveToken,
+                    (question: string) => {
+                        console.log('[Chat] Observer question:', question);
+                        const answer = prompt(`Observer question:\n\n${question}`);
+                        if (answer !== null) {
+                            getHub()?.invoke('AnswerObserverQuestion', answer).catch(err => console.error('[Chat] Failed to send answer:', err));
+                        }
+                    },
+                    (data) => {
+                        console.log('[Chat] Commit plan complete:', data);
+                        alert(`Commit plan complete!\n\nBlueprint: ${data.masterObjective}\nMilestones: ${data.milestoneCount}\nSteps: ${data.stepCount}`);
+                    },
+                    (error: string) => {
+                        console.error('[Chat] Commit plan error:', error);
+                        alert(`Commit plan failed:\n\n${error}`);
+                    }
                 );
 
                 console.log('SignalR framework connected successfully.');

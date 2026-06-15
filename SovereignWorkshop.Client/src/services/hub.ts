@@ -39,7 +39,10 @@ export async function startHub(
     onMessageUpdated: (dto: any, sessionId: string) => void,
     onMessageDeleted: (messageId: string, sessionId: string) => void,
     onInitializeStream: (sessionId: string) => void,
-    onReceiveToken: (token: string, sessionId: string) => void
+    onReceiveToken: (token: string, sessionId: string) => void,
+    onObserverQuestion?: (question: string) => void,
+    onCommitPlanComplete?: (data: { blueprintId: string, masterObjective: string, isGrounded: boolean, milestoneCount: number, stepCount: number }) => void,
+    onCommitPlanError?: (error: string) => void
 ) {
     const conn = getHub()
 
@@ -65,6 +68,20 @@ export async function startHub(
     conn.on('MessageDeleted', (messageId: string, sessionId: string) => {
         onMessageDeleted(messageId, sessionId)
     })
+
+    // Commit-plan / Observer events
+    conn.on('ObserverQuestion', (data: { question: string }) => {
+        console.log('[SignalR] ObserverQuestion received:', data.question);
+        onObserverQuestion?.(data.question);
+    });
+    conn.on('CommitPlanComplete', (data: { blueprintId: string, masterObjective: string, isGrounded: boolean, milestoneCount: number, stepCount: number }) => {
+        console.log('[SignalR] CommitPlanComplete received:', data);
+        onCommitPlanComplete?.(data);
+    });
+    conn.on('CommitPlanError', (data: { error: string }) => {
+        console.warn('[SignalR] CommitPlanError received:', data.error);
+        onCommitPlanError?.(data.error);
+    });
 
     if (conn.state === signalR.HubConnectionState.Connected) return
 
