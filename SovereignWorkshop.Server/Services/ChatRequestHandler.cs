@@ -115,6 +115,9 @@ namespace SovereignWorkshop.Server.Services
             _slotStateManager = slotStateManager;
             _questionService = questionService;
         }
+        
+        //TODO: Mark commands (e.g. /command) as IsForModel = False
+        //TODO: When /commit-plan is run and the Observer takes over Slot 0 from the Strategist, create a new session and update the client's session ID + UI.
 
         /// <summary>
         /// Orchestrates the process flow via an async enumerable. Yields structural and token

@@ -44,7 +44,6 @@ public class AgenticExecutor
         string[]? toolNames = null,
         int maxIterations = 10,
         CancellationToken ct = default,
-        string? sessionId = null,
         Func<string, Task<string>>? askQuestionCallback = null)
     {
         if (string.IsNullOrWhiteSpace(prompt))
@@ -136,12 +135,12 @@ public class AgenticExecutor
                 try
                 {
                     // Intercept ask_question - route through callback instead of MCP
-                    if (tc.FunctionName == "ask_question" && askQuestionCallback != null && !string.IsNullOrEmpty(sessionId))
+                    if (tc.FunctionName == "ask_question" && askQuestionCallback != null)
                     {
                         var question = ExtractQuestionFromArgs(tc.ArgumentsJson);
                         var answer = await askQuestionCallback(question).ConfigureAwait(false);
                         result = JsonSerializer.Serialize(new { answer });
-                        _logger.LogDebug("AgenticExecutor: ask_question answered for session {SessionId}", sessionId);
+                        _logger.LogDebug("AgenticExecutor: ask_question answered");
                     }
                     else
                     {

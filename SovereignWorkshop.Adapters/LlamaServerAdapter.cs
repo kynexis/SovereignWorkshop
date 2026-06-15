@@ -555,8 +555,9 @@ namespace SovereignWorkshop.Adapters
             }
         }
 
-        // HELPER METHODS          
+        // HELPER METHODS
 
+        //TODO: error, diagnostics, notification roles are only meant to be for UI display purposes, not for model consumption.
         private static string NormalizeRole(string? rawRole)
         {
             var role = (rawRole ?? "user").ToLowerInvariant();

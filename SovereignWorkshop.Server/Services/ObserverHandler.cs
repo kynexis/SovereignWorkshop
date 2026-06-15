@@ -116,7 +116,6 @@ Ground this plan against the actual codebase. Use glob, grep, and read_file to v
                 toolNames: toolNames,
                 maxIterations: 25,
                 ct: ct,
-                sessionId: null,
                 askQuestionCallback: askQuestionCallback).ConfigureAwait(false);
 
             if (agenticResult.HitMaxIterations)
