@@ -7,6 +7,8 @@ using SovereignWorkshop.Utils;
 
 namespace SovereignWorkshop.Server.Services;
 
+//TODO: Update CommitPlanHandler -> DraftPlanHandler
+
 public class CommitPlanHandler
 {
     readonly ILLMClient _llmClient;
@@ -55,7 +57,6 @@ Include:
 - Target Project (project name or path)
 - Key Architectural Decisions and rationale
 - Proposed Milestones with descriptions
-- Files that will be affected (File Scopes)
 - Known Risks and Open Questions
 
        Format as clean markdown with headings, lists, and code references. Do NOT output JSON.";
