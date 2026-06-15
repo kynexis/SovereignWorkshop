@@ -279,7 +279,7 @@ public class ArtificerHandlerTests : IDisposable
 
         // Setup executor to return success with a successful build
         _mockExecutor.Setup(e => e.ExecuteAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<string[]>(), It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<string>(), It.IsAny<Func<string, Task<string>>>()))
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<string[]>(), It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<Func<string, Task<string>>>()))
             .ReturnsAsync(new AgenticResult(
                 "{\"success\": true, \"notes\": \"done\"}",
                 1,
@@ -309,7 +309,7 @@ public class ArtificerHandlerTests : IDisposable
             .Returns(Task.CompletedTask);
 
         _mockExecutor.Setup(e => e.ExecuteAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<string[]>(), It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<string>(), It.IsAny<Func<string, Task<string>>>()))
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<string[]>(), It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<Func<string, Task<string>>>()))
             .ReturnsAsync(new AgenticResult(
                 "{\"success\": true, \"notes\": \"done\"}",
                 1,
@@ -372,7 +372,7 @@ public class ArtificerHandlerTests : IDisposable
         // Verify executor was never called
         _mockExecutor.Verify(e => e.ExecuteAsync(
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(),
-            It.IsAny<string[]>(), It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<string>(), It.IsAny<Func<string, Task<string>>>()),
+            It.IsAny<string[]>(), It.IsAny<int>(), It.IsAny<CancellationToken>(),It.IsAny<Func<string, Task<string>>>()),
             Times.Never);
 
         await CleanupBlueprintAsync();
