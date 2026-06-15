@@ -17,6 +17,7 @@ public class ObserverHandler : IObserverHandler
     private readonly CompilerErrorClassifier _errorClassifier;
     private readonly ILogger<ObserverHandler> _logger;
     private readonly string _snapshotDir;
+    private readonly string _workspaceContext;
     private const int ExplorerSlotId = 0;
 
     // Grep fallback patterns for dirty files (compiled + multiline)
@@ -45,6 +46,32 @@ public class ObserverHandler : IObserverHandler
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _snapshotDir = config.GetValue<string>("LlamaServer:Local:SlotSavePath")
             ?? Path.Combine(Directory.GetCurrentDirectory(), "slot-snapshots");
+        _workspaceContext = LoadWorkspaceContext(config["WorkspaceRoot"] ?? Environment.CurrentDirectory);
+    }
+
+    static string LoadWorkspaceContext(string workspaceRoot)
+    {
+        try
+        {
+            var agentsPath = Path.Combine(workspaceRoot, "AGENTS.md");
+            if (File.Exists(agentsPath))
+                return File.ReadAllText(agentsPath).Trim();
+        }
+        catch
+        {
+            // Non-fatal: workspace context is optional
+        }
+        return string.Empty;
+    }
+
+    string WithWorkspaceContext(string prompt)
+    {
+        if (_workspaceContext.Length == 0) return prompt;
+        return $@"<workspace_context>
+{_workspaceContext}
+</workspace_context>
+
+{prompt}";
     }
 
     public async Task<FinalizePlanResult> FinalizePlanAsync(
@@ -111,7 +138,7 @@ Ground this plan against the actual codebase. Use glob, grep, and read_file to v
 
             var agenticResult = await _agenticExecutor.ExecuteAsync(
                 prompt: userPrompt,
-                systemInstruction: systemPrompt,
+                systemInstruction: WithWorkspaceContext(systemPrompt),
                 slotId: ExplorerSlotId,
                 toolNames: toolNames,
                 maxIterations: 25,
@@ -200,7 +227,7 @@ Output this exact JSON schema:
 
             var result = await _agenticExecutor.ExecuteAsync(
                 prompt: query,
-                systemInstruction: explorerSystemPrompt,
+                systemInstruction: WithWorkspaceContext(explorerSystemPrompt),
                 slotId: ExplorerSlotId,
                 toolNames: toolNames,
                 maxIterations: 8,
@@ -311,7 +338,7 @@ steps. Output a structured JSON with frictionNotes, suggestedAdjustments, and re
 
             var agenticResult = await _agenticExecutor.ExecuteAsync(
                 prompt: groundingPrompt,
-                systemInstruction: systemPrompt,
+                systemInstruction: WithWorkspaceContext(systemPrompt),
                 slotId: ExplorerSlotId,
                 toolNames: astToolNames,
                 maxIterations: 15,
@@ -456,7 +483,7 @@ Output ONLY valid JSON matching the schema. No prose, no markdown fences.";
 
             var agenticResult = await _agenticExecutor.ExecuteAsync(
                 prompt: analysisPrompt,
-                systemInstruction: systemPrompt,
+                systemInstruction: WithWorkspaceContext(systemPrompt),
                 slotId: ExplorerSlotId,
                 toolNames: astToolNames,
                 maxIterations: 10,

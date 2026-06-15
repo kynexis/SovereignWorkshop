@@ -22,6 +22,7 @@ public class ArtificerHandler : IArtificerHandler
     readonly IHubContext<ChatHub> _hub;
     readonly ILogger<ArtificerHandler> _logger;
     readonly string _snapshotDir;
+    readonly string _workspaceContext;
     readonly bool _autoArchiveOnSuccess;
 
     const int ArtificerSlotId = 1;
@@ -55,8 +56,33 @@ public class ArtificerHandler : IArtificerHandler
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _snapshotDir = config.GetValue<string>("LlamaServer:Local:SlotSavePath")
             ?? Path.Combine(Directory.GetCurrentDirectory(), "slot-snapshots");
+        _workspaceContext = LoadWorkspaceContext(config["WorkspaceRoot"] ?? Environment.CurrentDirectory);
         _autoArchiveOnSuccess = config.GetValue<bool?>("ExecutionArchiver:AutoArchiveOnSuccess")
             ?? true;
+    }
+
+    static string LoadWorkspaceContext(string workspaceRoot)
+    {
+        try
+        {
+            var agentsPath = Path.Combine(workspaceRoot, "AGENTS.md");
+            if (File.Exists(agentsPath))
+                return File.ReadAllText(agentsPath).Trim();
+        }
+        catch
+        {
+        }
+        return string.Empty;
+    }
+
+    string WithWorkspaceContext(string prompt)
+    {
+        if (_workspaceContext.Length == 0) return prompt;
+        return $@"<workspace_context>
+{_workspaceContext}
+</workspace_context>
+
+{prompt}";
     }
 
     public async Task<ExecutionResult> ExecuteMilestoneAsync(
@@ -363,7 +389,7 @@ or
 
         var agenticResult = await _agenticExecutor.ExecuteAsync(
             prompt: stepPrompt,
-            systemInstruction: "You are the Artificer. Your job is to execute code changes precisely. Read files, make edits, and verify compilation. Use run_build to check your work.",
+            systemInstruction: WithWorkspaceContext("You are the Artificer. Your job is to execute code changes precisely. Read files, make edits, and verify compilation. Use run_build to check your work."),
             slotId: ArtificerSlotId,
             toolNames: toolNames,
             maxIterations: 20,
@@ -443,7 +469,7 @@ Apply this strategy carefully. Make minimal, targeted edits. Then run run_build 
 
                 var observerRetryResult = await _agenticExecutor.ExecuteAsync(
                     prompt: observerRetryPrompt,
-                    systemInstruction: "You are the Artificer. Apply the Observer's strategy precisely. Make minimal edits.",
+                    systemInstruction: WithWorkspaceContext("You are the Artificer. Apply the Observer's strategy precisely. Make minimal edits."),
                     slotId: ArtificerSlotId,
                     toolNames: toolNames,
                     maxIterations: 10,
@@ -562,7 +588,7 @@ Apply this strategy. Make structural changes if needed. Then run run_build to ve
 
                 var observerRetryResult = await _agenticExecutor.ExecuteAsync(
                     prompt: observerRetryPrompt,
-                    systemInstruction: "You are the Artificer. Apply the Observer's structural analysis. Make the necessary changes.",
+                    systemInstruction: WithWorkspaceContext("You are the Artificer. Apply the Observer's structural analysis. Make the necessary changes."),
                     slotId: ArtificerSlotId,
                     toolNames: toolNames,
                     maxIterations: 15,
@@ -632,7 +658,7 @@ Analyze the errors and fix them. Then run run_build again to verify.";
 
             var retryResult = await _agenticExecutor.ExecuteAsync(
                 prompt: retryPrompt,
-                systemInstruction: "You are the Artificer. Fix the compilation errors and rebuild.",
+                systemInstruction: WithWorkspaceContext("You are the Artificer. Fix the compilation errors and rebuild."),
                 slotId: ArtificerSlotId,
                 toolNames: toolNames,
                 maxIterations: 10,
