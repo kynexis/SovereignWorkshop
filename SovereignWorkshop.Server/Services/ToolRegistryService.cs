@@ -69,6 +69,15 @@ public class ToolRegistryService : IToolRegistryService
                     ["question"] = new PropertyDetails("string", "The question to ask the user"),
                     ["context"] = new PropertyDetails("string", "Brief context explaining why this question is being asked")
                 }, new List<string> { "question" })
+            ),
+            new ToolInfo(
+                "explore_codebase",
+                "Delegate a codebase exploration task to a transient explorer agent. Use for complex investigations requiring extensive search across many files or understanding complex flows. For quick lookups (1-3 files), use glob/grep/read_file directly instead. The explorer returns synthesized natural-language findings.",
+                new InputSchema("object", new Dictionary<string, PropertyDetails>
+                {
+                    ["query"] = new PropertyDetails("string", "Descriptive query for what to explore in the codebase. Be specific about what information is needed."),
+                    ["scope"] = new PropertyDetails("string", "Optional scope hint: e.g. 'all projects', 'SovereignMCPServer', 'SovereignWorkshop.Server'")
+                }, new List<string> { "query" })
             )
         };
 

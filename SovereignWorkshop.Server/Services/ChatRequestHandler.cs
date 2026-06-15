@@ -243,6 +243,33 @@ namespace SovereignWorkshop.Server.Services
                 // Fire async finalization in background
                 var targetSessionId = sessionDataDto.Id.ToString();
                 _logger.LogInformation("ChatRequestHandler: starting commit-plan finalization for session {SessionId}", targetSessionId);
+
+                // Build built-in tools dict for Observer
+                var builtInTools = new Dictionary<string, Func<string, CancellationToken, Task<string>>>
+                {
+                    ["ask_question"] = async (argsJson, _) =>
+                    {
+                        var question = SovereignWorkshop.Server.Services.AgenticExecutor.ExtractQuestionFromArgs(argsJson);
+                        _logger.LogInformation("ChatRequestHandler: broadcasting ObserverQuestion to session {SessionId}: {Question}", targetSessionId, question);
+                        await _hub.Clients.Group(targetSessionId).SendAsync("ObserverQuestion", new
+                        {
+                            question
+                        }).ConfigureAwait(false);
+
+                        _logger.LogInformation("ChatRequestHandler: waiting for user answer for session {SessionId}", targetSessionId);
+                        var answer = await _questionService.AskQuestionAsync(targetSessionId, question, ct).ConfigureAwait(false);
+                        _logger.LogInformation("ChatRequestHandler: received answer for session {SessionId}: {Answer}", targetSessionId, answer);
+                        return System.Text.Json.JsonSerializer.Serialize(new { answer });
+                    },
+                    ["explore_codebase"] = async (argsJson, toolCt) =>
+                    {
+                        var query = SovereignWorkshop.Server.Services.AgenticExecutor.ExtractExploreQueryFromArgs(argsJson);
+                        var exploreResult = await _observerHandler.ExploreCodebaseAsync(query, toolCt).ConfigureAwait(false);
+                        _logger.LogInformation("ChatRequestHandler: explore_codebase returned findings (length {Len})", exploreResult.Findings?.Length ?? 0);
+                        return exploreResult.Findings;
+                    }
+                };
+
                 _ = Task.Run(async () =>
                 {
                     try
@@ -250,19 +277,7 @@ namespace SovereignWorkshop.Server.Services
                         _logger.LogInformation("ChatRequestHandler: FinalizePlanAsync started for session {SessionId}", targetSessionId);
                         var finalizeResult = await _observerHandler.FinalizePlanAsync(
                             draftMarkdown,
-                            async (question) =>
-                            {
-                                _logger.LogInformation("ChatRequestHandler: broadcasting ObserverQuestion to session {SessionId}: {Question}", targetSessionId, question);
-                                await _hub.Clients.Group(targetSessionId).SendAsync("ObserverQuestion", new
-                                {
-                                    question
-                                }).ConfigureAwait(false);
-
-                                _logger.LogInformation("ChatRequestHandler: waiting for user answer for session {SessionId}", targetSessionId);
-                                var answer = await _questionService.AskQuestionAsync(targetSessionId, question, ct).ConfigureAwait(false);
-                                _logger.LogInformation("ChatRequestHandler: received answer for session {SessionId}: {Answer}", targetSessionId, answer);
-                                return answer;
-                            },
+                            builtInTools,
                             ct).ConfigureAwait(false);
 
                         if (finalizeResult.Success)

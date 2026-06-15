@@ -44,7 +44,7 @@ public class AgenticExecutor
         string[]? toolNames = null,
         int maxIterations = 10,
         CancellationToken ct = default,
-        Func<string, Task<string>>? askQuestionCallback = null)
+        Dictionary<string, Func<string, CancellationToken, Task<string>>>? builtInTools = null)
     {
         if (string.IsNullOrWhiteSpace(prompt))
             throw new ArgumentException("Prompt cannot be empty.", nameof(prompt));
@@ -137,14 +137,12 @@ public class AgenticExecutor
                 string result;
                 try
                 {
-                    // Intercept ask_question - route through callback instead of MCP
-                    if (tc.FunctionName == "ask_question" && askQuestionCallback != null)
+                    // Check built-in tools first (ask_question, explore_codebase, etc.)
+                    if (builtInTools != null && builtInTools.TryGetValue(tc.FunctionName, out var handler))
                     {
-                        var question = ExtractQuestionFromArgs(tc.ArgumentsJson);
-                        _logger.LogInformation("AgenticExecutor: ask_question asked for slot {SlotId}: {Question}", slotId, question);
-                        var answer = await askQuestionCallback(question).ConfigureAwait(false);
-                        result = JsonSerializer.Serialize(new { answer });
-                        _logger.LogInformation("AgenticExecutor: ask_question answered for slot {SlotId}", slotId);
+                        result = await handler(tc.ArgumentsJson, ct).ConfigureAwait(false);
+                        _logger.LogInformation("AgenticExecutor: built-in tool {ToolName} executed, result length {Len}",
+                            tc.FunctionName, result?.Length ?? 0);
                     }
                     else
                     {
@@ -175,7 +173,7 @@ public class AgenticExecutor
         return new AgenticResult(finalContent, maxIterations, allToolResults, true);
     }
 
-    static string ExtractQuestionFromArgs(string? argsJson)
+    internal static string ExtractQuestionFromArgs(string? argsJson)
     {
         if (string.IsNullOrWhiteSpace(argsJson)) return "Could you clarify what you need?";
 
@@ -191,5 +189,23 @@ public class AgenticExecutor
         }
 
         return "Could you clarify what you need?";
+    }
+
+    internal static string ExtractExploreQueryFromArgs(string? argsJson)
+    {
+        if (string.IsNullOrWhiteSpace(argsJson)) return "";
+
+        try
+        {
+            using var doc = JsonDocument.Parse(argsJson);
+            if (doc.RootElement.TryGetProperty("query", out var qProp))
+                return qProp.GetString() ?? "";
+        }
+        catch
+        {
+            // fallback below
+        }
+
+        return "";
     }
 }

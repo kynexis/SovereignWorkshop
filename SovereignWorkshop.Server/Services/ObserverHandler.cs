@@ -79,7 +79,7 @@ public class ObserverHandler : IObserverHandler
 
     public async Task<FinalizePlanResult> FinalizePlanAsync(
         string draftMarkdown,
-        Func<string, Task<string>> askQuestionCallback,
+        Dictionary<string, Func<string, CancellationToken, Task<string>>> builtInTools,
         CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(draftMarkdown))
@@ -111,12 +111,13 @@ public class ObserverHandler : IObserverHandler
   ]
 }";
 
-            var systemPrompt = $@"You are the Observer. You have been given a draft architectural plan in markdown. Your job is to ground this plan against the actual codebase and produce a structured execution blueprint. You are autonomously exploring this codebase. Do not stop until you have grounded all milestones in the blueprint against actual file paths and structures. If you need to pause, use ask_question. Otherwise, continue exploring.
+            var systemPrompt = $@"You are the Observer. You have been given a draft architectural plan in markdown. Your job is to ground this plan against the actual codebase and produce a structured execution blueprint.
 
-Use your tools to:
-1. Explore the codebase structure with glob and grep
-2. Read relevant files to understand current architecture
-3. Ask the user clarifying questions using ask_question when the plan has ambiguities or requires a decision
+Tool usage guidelines:
+- For quick lookups (1-3 files, simple searches), use glob, grep, and read_file directly.
+- For complex investigations requiring extensive codebase exploration across many files or understanding complex flows, use explore_codebase with a descriptive query. The explorer will return synthesized findings without polluting your context.
+- Ask the user clarifying questions using ask_question when the plan has ambiguities or requires a decision.
+- Do not stop until you have grounded all milestones in the blueprint against actual file paths and structures.
 
 After grounding, output ONLY valid JSON matching this exact schema. Do NOT include markdown code fences or prose:
 
@@ -135,9 +136,9 @@ Rules:
 {draftMarkdown}
 ---
 
-Ground this plan against the actual codebase. Use Roslyn AST, glob, grep, and read_file tools to verify file paths and understand the current structure. If anything is unclear, ask the user. When done, output ONLY valid JSON matching the blueprint schema.";
+Ground this plan against the actual codebase. Use glob, grep, and read_file for targeted lookups. Use explore_codebase for broader investigations. If anything is unclear, ask the user. When done, output ONLY valid JSON matching the blueprint schema.";
 
-            var toolNames = new[] { "get_class_structure", "get_method_definition", "find_implementations", "glob", "grep", "read_file", "ask_question" };
+            var toolNames = new[] { "glob", "grep", "read_file", "explore_codebase", "ask_question" };
 
             var agenticResult = await _agenticExecutor.ExecuteAsync(
                 prompt: userPrompt,
@@ -146,7 +147,7 @@ Ground this plan against the actual codebase. Use Roslyn AST, glob, grep, and re
                 toolNames: toolNames,
                 maxIterations: 25,
                 ct: ct,
-                askQuestionCallback: askQuestionCallback).ConfigureAwait(false);
+                builtInTools: builtInTools).ConfigureAwait(false);
 
             if (agenticResult.HitMaxIterations)
             {
@@ -271,6 +272,94 @@ Output this exact JSON schema:
         finally
         {
             // Clean up transient snapshot file (llama-server manages its own files)
+        }
+    }
+
+    /// <summary>
+    /// Delegates a codebase exploration task to a transient explorer session.
+    /// Saves Observer state, resets slot, runs explorer, restores Observer state.
+    /// Returns synthesized natural-language findings.
+    /// </summary>
+    public async Task<ExploreCodebaseResult> ExploreCodebaseAsync(string query, CancellationToken ct = default)
+    {
+        var snapshotFilename = $"observer_exploration_{Guid.NewGuid():N}.bin";
+
+        try
+        {
+            _logger.LogInformation("ObserverHandler: delegating exploration to transient session. Query: {Query}", query);
+
+            // 1. Save current Observer state
+            await _slotStateManager.SaveSlotStateAsync(ExplorerSlotId, snapshotFilename, ct).ConfigureAwait(false);
+
+            // 2. Clear slot for transient exploration
+            await _slotStateManager.ResetSlotAsync(ExplorerSlotId, ct).ConfigureAwait(false);
+
+            // 3. Run exploration via AgenticExecutor with natural-language findings prompt
+            var explorerSystemPrompt = @"You are a precise codebase explorer. Your job is to investigate the given query thoroughly and return concise, structured findings.
+
+Use your tools to search, read, and analyze the codebase. Focus on:
+- File locations and paths
+- Class/method signatures and relationships
+- Architecture patterns and dependencies
+- Current implementation details relevant to the query
+
+Return your findings as concise natural-language bullet points. Include specific file paths and relevant code references. Do NOT output JSON - provide readable findings.";
+
+            var explorerToolNames = new[]
+            {
+                "glob", "grep", "read_file",
+                "get_class_structure", "get_method_definition", "find_implementations"
+            };
+
+            var result = await _agenticExecutor.ExecuteAsync(
+                prompt: query,
+                systemInstruction: WithWorkspaceContext(explorerSystemPrompt),
+                slotId: ExplorerSlotId,
+                toolNames: explorerToolNames,
+                maxIterations: 15,
+                ct: ct).ConfigureAwait(false);
+
+            if (result.HitMaxIterations)
+            {
+                _logger.LogWarning("ObserverHandler: explorer hit max iterations for query: {Query}", query);
+            }
+
+            // 4. Wipe transient state
+            await _slotStateManager.ResetSlotAsync(ExplorerSlotId, ct).ConfigureAwait(false);
+
+            // 5. Restore primary Observer context
+            await _slotStateManager.LoadSlotStateAsync(ExplorerSlotId, snapshotFilename, ct).ConfigureAwait(false);
+
+            _logger.LogInformation("ObserverHandler: exploration complete. Findings length: {Len}", result.Content?.Length ?? 0);
+
+            return new ExploreCodebaseResult(
+                Findings: result.Content ?? "No findings returned.",
+                Iterations: result.Iterations,
+                HitMaxIterations: result.HitMaxIterations);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "ObserverHandler: explorer failed for query: {Query}", query);
+
+            // Attempt restore on failure
+            try
+            {
+                await _slotStateManager.LoadSlotStateAsync(ExplorerSlotId, snapshotFilename, ct).ConfigureAwait(false);
+            }
+            catch
+            {
+                // Best-effort reset
+                try
+                {
+                    await _slotStateManager.ResetSlotAsync(ExplorerSlotId, ct).ConfigureAwait(false);
+                }
+                catch { }
+            }
+
+            return new ExploreCodebaseResult(
+                Findings: $"Exploration failed: {ex.Message}",
+                Iterations: 0,
+                HitMaxIterations: false);
         }
     }
 
