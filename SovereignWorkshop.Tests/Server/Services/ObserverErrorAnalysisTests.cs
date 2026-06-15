@@ -90,7 +90,7 @@ public class ObserverErrorAnalysisTests
 
         // Mock LLM response
         _mockExecutor.Setup(e => e.ExecuteAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<string[]>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<string[]>(), It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<string>(), It.IsAny<Func<string, Task<string>>>()))
             .ReturnsAsync(new AgenticResult(
                 "{\"classification\":\"Structural\",\"suggestedStrategy\":\"Fix interface implementation\",\"affectedFiles\":[\"src/Impl.cs\"],\"confidence\":0.8,\"llmNotes\":\"Structural analysis\"}",
                 1,
@@ -124,7 +124,7 @@ public class ObserverErrorAnalysisTests
 
         // Mock LLM response
         _mockExecutor.Setup(e => e.ExecuteAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<string[]>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<string[]>(), It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<string>(), It.IsAny<Func<string, Task<string>>>()))
             .ReturnsAsync(new AgenticResult(
                 "{\"classification\":\"Environmental\",\"suggestedStrategy\":\"Check NuGet packages\",\"affectedFiles\":[\"src/X.cs\"],\"confidence\":0.7,\"llmNotes\":\"Package issue\"}",
                 1,
@@ -158,7 +158,7 @@ public class ObserverErrorAnalysisTests
         _mockSlotState.Verify(s => s.SaveSlotStateAsync(It.IsAny<int>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
         _mockExecutor.Verify(e => e.ExecuteAsync(
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(),
-            It.IsAny<string[]>(), It.IsAny<int>(), It.IsAny<CancellationToken>()), Times.Never);
+            It.IsAny<string[]>(), It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<string>(), It.IsAny<Func<string, Task<string>>>()), Times.Never);
     }
 
     [Fact]
@@ -191,7 +191,7 @@ public class ObserverErrorAnalysisTests
 
         // Mock LLM failure
         _mockExecutor.Setup(e => e.ExecuteAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<string[]>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<string[]>(), It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<string>(), It.IsAny<Func<string, Task<string>>>()))
             .ThrowsAsync(new InvalidOperationException("LLM error"));
 
         var result = await handler.AnalyzeErrorsAsync(blueprint, errors);
@@ -247,7 +247,7 @@ public class ObserverErrorAnalysisTests
 
         // Mock LLM response
         _mockExecutor.Setup(e => e.ExecuteAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<string[]>(), It.IsAny<int>(), It.IsAny<CancellationToken>()))
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<string[]>(), It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<string>(), It.IsAny<Func<string, Task<string>>>()))
             .ReturnsAsync(new AgenticResult(
                 "{\"classification\":\"Structural\",\"suggestedStrategy\":\"Fix both issues\",\"affectedFiles\":[\"src/A.cs\",\"src/B.cs\"],\"confidence\":0.85,\"llmNotes\":\"\"}",
                 1,

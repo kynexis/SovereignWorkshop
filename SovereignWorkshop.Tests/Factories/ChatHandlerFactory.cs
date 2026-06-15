@@ -80,6 +80,7 @@ public class ChatHandlerFactory
         var artificerFinal = artificerHandler ?? Mock.Of<IArtificerHandler>();
         var archiverFinal = executionArchiver ?? Mock.Of<IExecutionArchiver>();
         var slotStateFinal = slotStateManager ?? Mock.Of<ISlotStateManager>();
+        var questionServiceFinal = Mock.Of<IQuestionService>();
 
         return new ChatRequestHandler(
             llm,
@@ -104,7 +105,8 @@ public class ChatHandlerFactory
             observerFinal,
             artificerFinal,
             archiverFinal,
-            slotStateFinal
+            slotStateFinal,
+            questionServiceFinal
         );
     }
 }
