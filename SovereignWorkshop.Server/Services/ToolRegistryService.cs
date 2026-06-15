@@ -59,7 +59,20 @@ public class ToolRegistryService : IToolRegistryService
 
     public IEnumerable<ToolInfo> GetToolDefinitions()
     {
-        return _toolsCache.Values;
+        var builtIn = new[]
+        {
+            new ToolInfo(
+                "ask_question",
+                "Ask the user a clarifying question. Use when the plan has ambiguities or requires a decision. The user's answer will be returned as the tool result.",
+                new InputSchema("object", new Dictionary<string, PropertyDetails>
+                {
+                    ["question"] = new PropertyDetails("string", "The question to ask the user"),
+                    ["context"] = new PropertyDetails("string", "Brief context explaining why this question is being asked")
+                }, new List<string> { "question" })
+            )
+        };
+
+        return builtIn.Concat(_toolsCache.Values);
     }
     
     /// <summary>

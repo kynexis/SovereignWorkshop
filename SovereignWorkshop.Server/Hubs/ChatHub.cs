@@ -20,10 +20,11 @@ public class ChatHub : Hub
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ChatRequestHandler _chatRequestHandler;
     private readonly IArtificerHandler _artificerHandler;
+    private readonly IQuestionService _questionService;
 
     public ChatHub(ILogger<ChatHub> logger, IMcpService mcpService, ISessionRepository sessionRepository,
         ToolExecutionPolicyProvider policyProvider, ChatRequestHandler chatRequestHandler, IServiceScopeFactory scopeFactory,
-        IArtificerHandler artificerHandler)
+        IArtificerHandler artificerHandler, IQuestionService questionService)
     {
         _logger = logger;
         _mcpService = mcpService;
@@ -32,6 +33,7 @@ public class ChatHub : Hub
         _chatRequestHandler = chatRequestHandler;
         _scopeFactory = scopeFactory;
         _artificerHandler = artificerHandler;
+        _questionService = questionService;
     }
     
     public async Task JoinSessionGroup(string sessionId)
@@ -289,5 +291,26 @@ public class ChatHub : Hub
             blueprintId,
             message = "Execution started in background. Progress events will be streamed."
         }).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Called by the client to answer an Observer question during /commit-plan finalization.
+    /// </summary>
+    public async Task AnswerObserverQuestion(string sessionId, string answer)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId))
+        {
+            await Clients.Caller.SendAsync("ObserverQuestionError", new { error = "sessionId is required" }).ConfigureAwait(false);
+            return;
+        }
+
+        if (string.IsNullOrWhiteSpace(answer))
+        {
+            await Clients.Caller.SendAsync("ObserverQuestionError", new { error = "answer is required" }).ConfigureAwait(false);
+            return;
+        }
+
+        await _questionService.CompleteQuestionAsync(sessionId, answer).ConfigureAwait(false);
+        _logger.LogDebug("Hub: Observer question answered for session {SessionId}", sessionId);
     }
 }

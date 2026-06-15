@@ -65,6 +65,7 @@ namespace SovereignWorkshop.Server.Services
         private readonly IArtificerHandler _artificerHandler;
         private readonly IExecutionArchiver _executionArchiver;
         private readonly ISlotStateManager _slotStateManager;
+        private readonly IQuestionService _questionService;
 
         private static readonly Regex ToolCallRegex =
             new(@"<tool_code>(.*?)</tool_code>", RegexOptions.Singleline | RegexOptions.Compiled);
@@ -87,7 +88,8 @@ namespace SovereignWorkshop.Server.Services
             IObserverHandler observerHandler,
             IArtificerHandler artificerHandler,
             IExecutionArchiver executionArchiver,
-            ISlotStateManager slotStateManager)
+            ISlotStateManager slotStateManager,
+            IQuestionService questionService)
         {
             _chatClient = chatClient;
             _logger = logger;
@@ -111,6 +113,7 @@ namespace SovereignWorkshop.Server.Services
             _artificerHandler = artificerHandler;
             _executionArchiver = executionArchiver;
             _slotStateManager = slotStateManager;
+            _questionService = questionService;
         }
 
         /// <summary>
@@ -172,12 +175,14 @@ namespace SovereignWorkshop.Server.Services
             // Immediately yield an initial acknowledgement back with metadata
             yield return new ChatStreamItem("Ack", Ack: new ChatHubAck(sessionDataDto.Id, sessionDataDto.Name, clientMessageId));
 
-            // Handle /commit-plan command
+            // Handle commands
             var userMessageTextEarly =
                 string.Join(" ", clientDto.contents?.Select(c => c.Text) ?? Enumerable.Empty<string>());
-            if (userMessageTextEarly.TrimStart().StartsWith("/commit-plan", StringComparison.OrdinalIgnoreCase))
+
+            // Handle /draft-plan command
+            if (userMessageTextEarly.TrimStart().StartsWith("/draft-plan", StringComparison.OrdinalIgnoreCase))
             {
-                yield return new ChatStreamItem("Token", Token: "Extracting blueprint from Strategist session...");
+                yield return new ChatStreamItem("Token", Token: "Generating draft plan from Strategist session...");
 
                 var recentMessages = sessionDataDto.Messages
                     .Where(m => !string.Equals(m.SemanticRole, "system", StringComparison.OrdinalIgnoreCase))
@@ -185,79 +190,106 @@ namespace SovereignWorkshop.Server.Services
                     .Take(10)
                     .ToList();
 
-                var planResult = await _commitPlanHandler.ExtractBlueprintAsync(recentMessages, ct).ConfigureAwait(false);
+                var draftResult = await _commitPlanHandler.DraftPlanAsync(recentMessages, ct).ConfigureAwait(false);
 
-                if (!planResult.success)
+                if (!draftResult.success)
                 {
-                    yield return new ChatStreamItem("Token", Token: $"Blueprint extraction failed: {planResult.error}");
+                    yield return new ChatStreamItem("Token", Token: $"Draft plan failed: {draftResult.error}");
                     yield break;
                 }
 
-                var bp = planResult.blueprint!;
-                yield return new ChatStreamItem("Token", Token: $"Blueprint extracted: \"{bp.MasterObjective}\" — {bp.Milestones.Count} milestone(s), {bp.Milestones.Sum(m => m.Steps.Count)} step(s). Saving Strategist state...");
+                yield return new ChatStreamItem("Token", Token: $"Draft plan saved to active_plan_draft.md. Review and edit as needed.");
+                yield break;
+            }
+
+            // Handle /commit-plan command
+            if (userMessageTextEarly.TrimStart().StartsWith("/commit-plan", StringComparison.OrdinalIgnoreCase))
+            {
+                yield return new ChatStreamItem("Token", Token: "Reading draft plan...");
+
+                var draftPath = Path.Combine(Directory.GetCurrentDirectory(), "active_plan_draft.md");
+                if (!File.Exists(draftPath))
+                {
+                    yield return new ChatStreamItem("Token", Token: "No draft plan found. Run /draft-plan first.");
+                    yield break;
+                }
+
+                var draftMarkdown = await File.ReadAllTextAsync(draftPath, ct).ConfigureAwait(false);
+                yield return new ChatStreamItem("Token", Token: "Saving Strategist state and handing off to Observer...");
 
                 // Save Strategist KV cache state, then erase Slot 0 for Observer handoff
-                var strategistSnapshot = $"strategist_{bp.BlueprintId}.bin";
                 string? strategistSaveError = null;
                 try
                 {
-                    await _slotStateManager.SaveSlotStateAsync(0, strategistSnapshot, ct).ConfigureAwait(false);
+                    await _slotStateManager.SaveSlotStateAsync(0, $"strategist_pre_commit_{DateTime.UtcNow:yyyyMMddHHmmss}.bin", ct).ConfigureAwait(false);
                     await _slotStateManager.ResetSlotAsync(0, ct).ConfigureAwait(false);
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogError(ex, "Failed to save Strategist slot state for blueprint {BlueprintId}", bp.BlueprintId);
+                    _logger.LogError(ex, "Failed to save Strategist slot state for commit-plan");
                     strategistSaveError = ex.Message;
                 }
 
                 if (!string.IsNullOrEmpty(strategistSaveError))
                 {
-                    yield return new ChatStreamItem("Token", Token: $"Warning: Failed to save Strategist state: {strategistSaveError}. Pre-flight will proceed without state preservation.");
+                    yield return new ChatStreamItem("Token", Token: $"Warning: Failed to save Strategist state: {strategistSaveError}. Proceeding without state preservation.");
                 }
 
-                yield return new ChatStreamItem("Token", Token: "Starting pre-flight grounding on Slot 0...");
+                yield return new ChatStreamItem("Token", Token: "Observer is grounding the plan against the codebase...");
 
-                // Fire async pre-flight grounding in background
+                // Fire async finalization in background
                 var targetSessionId = sessionDataDto.Id.ToString();
                 _ = Task.Run(async () =>
                 {
                     try
                     {
-                        var groundingResult = await _observerHandler.RunPreFlightGroundingAsync(bp, ct).ConfigureAwait(false);
-
-                        if (groundingResult.Success)
-                        {
-                            var groundedBp = groundingResult.GroundedBlueprint!;
-                            await _hub.Clients.Group(targetSessionId).SendAsync("PreFlightComplete", new
+                        var finalizeResult = await _observerHandler.FinalizePlanAsync(
+                            draftMarkdown,
+                            async (question) =>
                             {
-                                blueprintId = groundedBp.BlueprintId,
-                                frictionNotes = groundedBp.PreFlightFrictionNotes,
-                                suggestedAdjustments = groundedBp.ObserverSuggestedAdjustments,
-                                isGrounded = groundedBp.IsGrounded,
-                                milestoneCount = groundedBp.Milestones.Count,
-                                stepCount = groundedBp.Milestones.Sum(m => m.Steps.Count)
+                                // Broadcast question to client
+                                await _hub.Clients.Group(targetSessionId).SendAsync("ObserverQuestion", new
+                                {
+                                    question
+                                }).ConfigureAwait(false);
+
+                                // Wait for user answer
+                                var answer = await _questionService.AskQuestionAsync(targetSessionId, question, ct).ConfigureAwait(false);
+                                return answer;
+                            },
+                            ct).ConfigureAwait(false);
+
+                        if (finalizeResult.Success)
+                        {
+                            var bp = finalizeResult.Blueprint!;
+                            await _hub.Clients.Group(targetSessionId).SendAsync("CommitPlanComplete", new
+                            {
+                                blueprintId = bp.BlueprintId,
+                                masterObjective = bp.MasterObjective,
+                                isGrounded = bp.IsGrounded,
+                                milestoneCount = bp.Milestones.Count,
+                                stepCount = bp.Milestones.Sum(m => m.Steps.Count)
                             }).ConfigureAwait(false);
                         }
                         else
                         {
-                            await _hub.Clients.Group(targetSessionId).SendAsync("PreFlightError", new
+                            await _hub.Clients.Group(targetSessionId).SendAsync("CommitPlanError", new
                             {
-                                blueprintId = bp.BlueprintId,
-                                error = groundingResult.Error
+                                error = finalizeResult.Error
                             }).ConfigureAwait(false);
                         }
                     }
                     catch (Exception ex)
                     {
-                        _logger.LogError(ex, "Pre-flight grounding failed for blueprint {BlueprintId}", bp.BlueprintId);
-                        await _hub.Clients.Group(targetSessionId).SendAsync("PreFlightError", new
+                        _logger.LogError(ex, "Commit-plan finalization failed");
+                        await _hub.Clients.Group(targetSessionId).SendAsync("CommitPlanError", new
                         {
-                            blueprintId = bp.BlueprintId,
                             error = ex.Message
                         }).ConfigureAwait(false);
                     }
                 }, ct);
 
+                yield return new ChatStreamItem("Token", Token: "Plan finalization started. Observer will ground the plan and may ask questions. Progress will be streamed.");
                 yield break;
             }
 

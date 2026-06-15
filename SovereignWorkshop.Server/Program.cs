@@ -441,14 +441,15 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
     var observerHandler = sp.GetRequiredService<IObserverHandler>();
     var artificerHandler = sp.GetRequiredService<IArtificerHandler>();
     var executionArchiver = sp.GetRequiredService<IExecutionArchiver>();
-     var slotStateManager = sp.GetRequiredService<ISlotStateManager>();
+      var slotStateManager = sp.GetRequiredService<ISlotStateManager>();
+     var questionService = sp.GetRequiredService<IQuestionService>();
 
     return new ChatRequestHandler(
         chatClient, logger, sessionRepo, hub, attachmentStore, attachOpts,
         bgQueue, scopeFactory, db, serviceProvider,
         diagnosticsService, attachmentProcessor, mcpService, toolRegistryService,
         settings, librarianClient, weaverApiClient,
-        focusChainEngine, commitPlanHandler, observerHandler, artificerHandler, executionArchiver, slotStateManager);
+        focusChainEngine, commitPlanHandler, observerHandler, artificerHandler, executionArchiver, slotStateManager, questionService);
 });
 
 builder.Services.AddScoped<IAttachmentProcessor, AttachmentProcessor>();
@@ -469,6 +470,8 @@ builder.Services.AddScoped<IMcpService, McpService>();
    builder.Services.AddScoped<AgenticExecutor>();
 builder.Services.AddScoped<FocusChainEngine>();
 builder.Services.AddScoped<CommitPlanHandler>();
+builder.Services.AddSingleton<IQuestionService, QuestionService>();
+
 builder.Services.AddSingleton<IToolRegistryService>(sp =>
 {
     var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();

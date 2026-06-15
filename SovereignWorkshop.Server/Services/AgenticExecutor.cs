@@ -43,7 +43,9 @@ public class AgenticExecutor
         int slotId,
         string[]? toolNames = null,
         int maxIterations = 10,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        string? sessionId = null,
+        Func<string, Task<string>>? askQuestionCallback = null)
     {
         if (string.IsNullOrWhiteSpace(prompt))
             throw new ArgumentException("Prompt cannot be empty.", nameof(prompt));
@@ -133,10 +135,21 @@ public class AgenticExecutor
                 string result;
                 try
                 {
-                    result = await _mcpService.ExecuteToolAsync(tc.FunctionName, tc.ArgumentsJson, ct)
-                        .ConfigureAwait(false);
-                    _logger.LogDebug("AgenticExecutor: executed tool {ToolName}, result length {Len}",
-                        tc.FunctionName, result?.Length ?? 0);
+                    // Intercept ask_question - route through callback instead of MCP
+                    if (tc.FunctionName == "ask_question" && askQuestionCallback != null && !string.IsNullOrEmpty(sessionId))
+                    {
+                        var question = ExtractQuestionFromArgs(tc.ArgumentsJson);
+                        var answer = await askQuestionCallback(question).ConfigureAwait(false);
+                        result = JsonSerializer.Serialize(new { answer });
+                        _logger.LogDebug("AgenticExecutor: ask_question answered for session {SessionId}", sessionId);
+                    }
+                    else
+                    {
+                        result = await _mcpService.ExecuteToolAsync(tc.FunctionName, tc.ArgumentsJson, ct)
+                            .ConfigureAwait(false);
+                        _logger.LogDebug("AgenticExecutor: executed tool {ToolName}, result length {Len}",
+                            tc.FunctionName, result?.Length ?? 0);
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -157,5 +170,23 @@ public class AgenticExecutor
 
         _logger.LogWarning("AgenticExecutor: hit max iterations ({Max}) for slot {SlotId}", maxIterations, slotId);
         return new AgenticResult(finalContent, maxIterations, allToolResults, true);
+    }
+
+    static string ExtractQuestionFromArgs(string? argsJson)
+    {
+        if (string.IsNullOrWhiteSpace(argsJson)) return "Could you clarify what you need?";
+
+        try
+        {
+            using var doc = JsonDocument.Parse(argsJson);
+            if (doc.RootElement.TryGetProperty("question", out var qProp))
+                return qProp.GetString() ?? "Could you clarify what you need?";
+        }
+        catch
+        {
+            // fallback below
+        }
+
+        return "Could you clarify what you need?";
     }
 }

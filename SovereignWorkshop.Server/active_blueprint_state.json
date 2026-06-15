@@ -1,0 +1,120 @@
+{
+  "BlueprintId": "e70e6f02-d0cd-4da7-827b-ec924697cfa3",
+  "MasterObjective": "Implement Phase 7.2 of the Sovereign Workshop autonomous loop by developing efficient, atomic codebase interaction tools (read, search, write) inspired by OpenCode\u0027s architecture to enable the Artificer agent to reliably navigate and modify code.",
+  "TargetProject": "SovereignWorkshop",
+  "FileScopes": [
+    "src/Tools/CodebaseTools.cs",
+    "src/Tools/SymbolSearcher.cs",
+    "src/Tools/FileChunkReader.cs",
+    "src/Tools/PatchApplier.cs",
+    "src/Orchestration/SlotQueueManager.cs",
+    "src/Agents/ArtificerAgent.cs",
+    "src/Config/ToolDefinitions.json"
+  ],
+  "IsGrounded": false,
+  "PreFlightFrictionNotes": [],
+  "ObserverSuggestedAdjustments": [],
+  "Milestones": [
+    {
+      "Order": 1,
+      "Description": "Research and analyze OpenCode source code to identify efficient patterns for file reading, symbolic search, and error handling.",
+      "Status": 0,
+      "ExecutionNotes": "",
+      "Steps": [
+        {
+          "StepOrder": 1,
+          "Description": "Locate and review OpenCode\u0027s tool definition files (e.g., tool_definitions.json) and implementation logic for file operations.",
+          "Status": 0,
+          "TargetFilePaths": [],
+          "VerificationConstraint": "Documented notes on OpenCode\u0027s approach to offset/limit reads, symbolic indexing, and error messaging."
+        },
+        {
+          "StepOrder": 2,
+          "Description": "Evaluate trade-offs between regex-based symbolic search vs. full AST/Roslyn indexing for the current codebase scale.",
+          "Status": 0,
+          "TargetFilePaths": [],
+          "VerificationConstraint": "Decision made on search strategy (e.g., \u0027Use optimized grep/regex for speed\u0027 or \u0027Use lightweight Roslyn symbol table\u0027)."
+        }
+      ]
+    },
+    {
+      "Order": 2,
+      "Description": "Implement core atomic codebase interaction tools with strict input validation and structured error responses.",
+      "Status": 0,
+      "ExecutionNotes": "",
+      "Steps": [
+        {
+          "StepOrder": 1,
+          "Description": "Implement \u0060read_chunk\u0060 tool that accepts file path, start line, and end line, returning only the specified range to minimize token usage.",
+          "Status": 0,
+          "TargetFilePaths": [
+            "src/Tools/FileChunkReader.cs"
+          ],
+          "VerificationConstraint": "Tool returns correct text segment for valid ranges and structured error for invalid paths/lines."
+        },
+        {
+          "StepOrder": 2,
+          "Description": "Implement \u0060search_symbol\u0060 tool using the chosen strategy (regex or lightweight index) to return exact file paths and line ranges for class/method definitions.",
+          "Status": 0,
+          "TargetFilePaths": [
+            "src/Tools/SymbolSearcher.cs"
+          ],
+          "VerificationConstraint": "Tool accurately locates symbols in test files and returns structured JSON with path and line numbers."
+        },
+        {
+          "StepOrder": 3,
+          "Description": "Implement \u0060apply_patch\u0060 tool that applies unified diffs to files atomically, ensuring no unrelated code is overwritten.",
+          "Status": 0,
+          "TargetFilePaths": [
+            "src/Tools/PatchApplier.cs"
+          ],
+          "VerificationConstraint": "Tool successfully applies a test diff and reverts cleanly if the patch fails."
+        },
+        {
+          "StepOrder": 4,
+          "Description": "Define tool signatures in \u0060ToolDefinitions.json\u0060 ensuring clear descriptions and parameter constraints for the LLM.",
+          "Status": 0,
+          "TargetFilePaths": [
+            "src/Config/ToolDefinitions.json"
+          ],
+          "VerificationConstraint": "JSON schema validates and matches the implemented C# method signatures."
+        }
+      ]
+    },
+    {
+      "Order": 3,
+      "Description": "Integrate tools into the Artificer Agent (Slot 2) with read-only permissions initially to verify reliability.",
+      "Status": 0,
+      "ExecutionNotes": "",
+      "Steps": [
+        {
+          "StepOrder": 1,
+          "Description": "Register new tools with the Artificer Agent\u0027s tool registry and ensure they are accessible via the SlotQueueManager.",
+          "Status": 0,
+          "TargetFilePaths": [
+            "src/Agents/ArtificerAgent.cs",
+            "src/Orchestration/SlotQueueManager.cs"
+          ],
+          "VerificationConstraint": "Agent can successfully invoke \u0060read_chunk\u0060 and \u0060search_symbol\u0060 without throwing unhandled exceptions."
+        },
+        {
+          "StepOrder": 2,
+          "Description": "Test error handling by providing invalid paths or symbols to ensure the agent receives clear, parseable error messages.",
+          "Status": 0,
+          "TargetFilePaths": [
+            "src/Agents/ArtificerAgent.cs"
+          ],
+          "VerificationConstraint": "Agent logs or responds appropriately to tool errors without crashing the slot."
+        }
+      ]
+    }
+  ],
+  "IdentifiedBlockers": [],
+  "CurrentStepNotes": "",
+  "EditEntropyCounter": 0,
+  "LastModifiedFilePath": null,
+  "LastCompilerErrorMessage": null,
+  "SameErrorRecursionCount": 0,
+  "RequiresHumanIntervention": false,
+  "DirtyFiles": []
+}
