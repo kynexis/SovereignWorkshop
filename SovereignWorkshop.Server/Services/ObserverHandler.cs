@@ -17,6 +17,7 @@ public class ObserverHandler : IObserverHandler
     private readonly CompilerErrorClassifier _errorClassifier;
     private readonly ILogger<ObserverHandler> _logger;
     private readonly string _snapshotDir;
+    private readonly string _workspaceRoot;
     private readonly string _workspaceContext;
     private const int ExplorerSlotId = 0;
 
@@ -46,7 +47,8 @@ public class ObserverHandler : IObserverHandler
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _snapshotDir = config.GetValue<string>("LlamaServer:Local:SlotSavePath")
             ?? Path.Combine(Directory.GetCurrentDirectory(), "slot-snapshots");
-        _workspaceContext = LoadWorkspaceContext(config["WorkspaceRoot"] ?? Environment.CurrentDirectory);
+        _workspaceRoot = config["WorkspaceRoot"] ?? Environment.CurrentDirectory;
+        _workspaceContext = LoadWorkspaceContext(_workspaceRoot);
     }
 
     static string LoadWorkspaceContext(string workspaceRoot)
@@ -66,8 +68,9 @@ public class ObserverHandler : IObserverHandler
 
     string WithWorkspaceContext(string prompt)
     {
-        if (_workspaceContext.Length == 0) return prompt;
-        return $@"<workspace_context>
+        var header = $"You have access to the workspace at: {_workspaceRoot}\nWhen using tools, prefer absolute paths or paths relative to the workspace root.\n";
+        if (_workspaceContext.Length == 0) return header + prompt;
+        return $@"{header}<workspace_context>
 {_workspaceContext}
 </workspace_context>
 

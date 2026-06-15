@@ -13,13 +13,15 @@ public class CommitPlanHandler
 {
     readonly ILLMClient _llmClient;
     readonly ILogger<CommitPlanHandler> _logger;
+    readonly string _workspaceRoot;
     readonly string _workspaceContext;
 
     public CommitPlanHandler(ILLMClient llmClient, ILogger<CommitPlanHandler> logger, IConfiguration config)
     {
         _llmClient = llmClient;
         _logger = logger;
-        _workspaceContext = LoadWorkspaceContext(config["WorkspaceRoot"] ?? Environment.CurrentDirectory);
+        _workspaceRoot = config["WorkspaceRoot"] ?? Environment.CurrentDirectory;
+        _workspaceContext = LoadWorkspaceContext(_workspaceRoot);
     }
 
     static string LoadWorkspaceContext(string workspaceRoot)
@@ -38,8 +40,9 @@ public class CommitPlanHandler
 
     string WithWorkspaceContext(string prompt)
     {
-        if (_workspaceContext.Length == 0) return prompt;
-        return $@"<workspace_context>
+        var header = $"You have access to the workspace at: {_workspaceRoot}\nWhen using tools, prefer absolute paths or paths relative to the workspace root.\n";
+        if (_workspaceContext.Length == 0) return header + prompt;
+        return $@"{header}<workspace_context>
 {_workspaceContext}
 </workspace_context>
 

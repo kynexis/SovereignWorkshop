@@ -22,6 +22,7 @@ public class ArtificerHandler : IArtificerHandler
     readonly IHubContext<ChatHub> _hub;
     readonly ILogger<ArtificerHandler> _logger;
     readonly string _snapshotDir;
+    readonly string _workspaceRoot;
     readonly string _workspaceContext;
     readonly bool _autoArchiveOnSuccess;
 
@@ -56,7 +57,8 @@ public class ArtificerHandler : IArtificerHandler
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _snapshotDir = config.GetValue<string>("LlamaServer:Local:SlotSavePath")
             ?? Path.Combine(Directory.GetCurrentDirectory(), "slot-snapshots");
-        _workspaceContext = LoadWorkspaceContext(config["WorkspaceRoot"] ?? Environment.CurrentDirectory);
+        _workspaceRoot = config["WorkspaceRoot"] ?? Environment.CurrentDirectory;
+        _workspaceContext = LoadWorkspaceContext(_workspaceRoot);
         _autoArchiveOnSuccess = config.GetValue<bool?>("ExecutionArchiver:AutoArchiveOnSuccess")
             ?? true;
     }
@@ -77,8 +79,9 @@ public class ArtificerHandler : IArtificerHandler
 
     string WithWorkspaceContext(string prompt)
     {
-        if (_workspaceContext.Length == 0) return prompt;
-        return $@"<workspace_context>
+        var header = $"You have access to the workspace at: {_workspaceRoot}\nWhen using tools, prefer absolute paths or paths relative to the workspace root.\n";
+        if (_workspaceContext.Length == 0) return header + prompt;
+        return $@"{header}<workspace_context>
 {_workspaceContext}
 </workspace_context>
 
@@ -441,8 +444,7 @@ or
             var lastBuildForEntropy = agenticResult.ToolResults
                 .Where(t => t.ToolName == "run_build")
                 .Select(t => ParseBuildResultFromToolOutput(t.Result))
-                .Where(r => r != null)
-                .LastOrDefault();
+                .LastOrDefault(r => r != null);
 
             if (lastBuildForEntropy != null && lastBuildForEntropy.Errors.Count > 0)
             {
@@ -478,8 +480,7 @@ Apply this strategy carefully. Make minimal, targeted edits. Then run run_build 
                 var observerRetryBuild = observerRetryResult.ToolResults
                     .Where(t => t.ToolName == "run_build")
                     .Select(t => ParseBuildResultFromToolOutput(t.Result))
-                    .Where(r => r != null)
-                    .LastOrDefault();
+                    .LastOrDefault(r => r != null);
 
                 if (observerRetryBuild != null && observerRetryBuild.Success)
                 {
@@ -518,8 +519,7 @@ Apply this strategy carefully. Make minimal, targeted edits. Then run run_build 
         var lastBuildResult = agenticResult.ToolResults
             .Where(t => t.ToolName == "run_build")
             .Select(t => ParseBuildResultFromToolOutput(t.Result))
-            .Where(r => r != null)
-            .LastOrDefault();
+            .LastOrDefault(r => r != null);
 
         if (lastBuildResult != null && !lastBuildResult.Success)
         {
@@ -597,8 +597,7 @@ Apply this strategy. Make structural changes if needed. Then run run_build to ve
                 var observerRetryBuild = observerRetryResult.ToolResults
                     .Where(t => t.ToolName == "run_build")
                     .Select(t => ParseBuildResultFromToolOutput(t.Result))
-                    .Where(r => r != null)
-                    .LastOrDefault();
+                    .LastOrDefault(r => r != null);
 
                 if (observerRetryBuild != null && observerRetryBuild.Success)
                 {
@@ -668,8 +667,7 @@ Analyze the errors and fix them. Then run run_build again to verify.";
             var retryBuildResult = retryResult.ToolResults
                 .Where(t => t.ToolName == "run_build")
                 .Select(t => ParseBuildResultFromToolOutput(t.Result))
-                .Where(r => r != null)
-                .LastOrDefault();
+                .LastOrDefault(r => r != null);
 
             if (retryBuildResult == null || !retryBuildResult.Success)
             {

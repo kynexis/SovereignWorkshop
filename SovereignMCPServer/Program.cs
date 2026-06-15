@@ -1,3 +1,4 @@
+using System.Linq;
 using System.Text;
 using Microsoft.AspNetCore.Authentication.Negotiate;
 using Microsoft.AspNetCore.Mvc;
@@ -11,7 +12,20 @@ var builder = WebApplication.CreateBuilder(args);
 // Add services to the container.
 // Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
 var workspaceRoot = builder.Configuration["WorkspaceRoot"]
+    ?? FindSolutionRoot(builder.Environment.ContentRootPath)
     ?? Environment.CurrentDirectory;
+
+static string? FindSolutionRoot(string startPath)
+{
+    var dir = new DirectoryInfo(startPath);
+    while (dir != null)
+    {
+        if (dir.EnumerateFiles("*.sln").Any())
+            return dir.FullName;
+        dir = dir.Parent;
+    }
+    return null;
+}
 builder.Services.AddSingleton<ISovereignEmissaryClient, SovereignEmissaryClient>();
 builder.Services.AddSingleton<McpToolManager>(sp =>
     new McpToolManager(
