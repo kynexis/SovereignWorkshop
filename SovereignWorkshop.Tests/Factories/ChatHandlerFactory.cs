@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
@@ -75,7 +76,7 @@ public class ChatHandlerFactory
 
         // Default no-op instances for Phase 7 services
         var focusChainFinal = focusChainEngine ?? new FocusChainEngine(new NullLogger<FocusChainEngine>());
-        var commitPlanFinal = commitPlanHandler ?? new CommitPlanHandler(llm, new NullLogger<CommitPlanHandler>());
+        var commitPlanFinal = commitPlanHandler ?? new CommitPlanHandler(llm, new NullLogger<CommitPlanHandler>(), Mock.Of<IConfiguration>());
         var observerFinal = observerHandler ?? Mock.Of<IObserverHandler>();
         var artificerFinal = artificerHandler ?? Mock.Of<IArtificerHandler>();
         var archiverFinal = executionArchiver ?? Mock.Of<IExecutionArchiver>();
