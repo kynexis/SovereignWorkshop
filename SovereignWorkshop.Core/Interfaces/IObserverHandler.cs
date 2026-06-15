@@ -12,11 +12,17 @@ public record FinalizePlanResult(
     string? Error,
     ActiveBlueprintState? Blueprint);
 
+public record ExploreCodebaseResult(
+    string Findings,
+    int Iterations,
+    bool HitMaxIterations);
+
 public interface IObserverHandler
 {
     Task<PreFlightResult> RunPreFlightGroundingAsync(ActiveBlueprintState blueprint, CancellationToken ct = default);
-    Task<FinalizePlanResult> FinalizePlanAsync(string draftMarkdown, Func<string, Task<string>> askQuestionCallback, CancellationToken ct = default);
+    Task<FinalizePlanResult> FinalizePlanAsync(string draftMarkdown, Dictionary<string, Func<string, CancellationToken, Task<string>>> builtInTools, CancellationToken ct = default);
     Task<ExplorerResult?> RunExplorerAsync(string query, string[]? toolNames, CancellationToken ct = default);
+    Task<ExploreCodebaseResult> ExploreCodebaseAsync(string query, CancellationToken ct = default);
     Task SavePrimaryContextAsync(Guid blueprintId, CancellationToken ct = default);
     Task RestorePrimaryContextAsync(Guid blueprintId, CancellationToken ct = default);
     Task<ErrorAnalysisResult> AnalyzeErrorsAsync(ActiveBlueprintState blueprint, List<CompilerError> errors, CancellationToken ct = default);
