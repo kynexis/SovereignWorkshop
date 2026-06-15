@@ -132,9 +132,9 @@ Rules:
 {draftMarkdown}
 ---
 
-Ground this plan against the actual codebase. Use glob, grep, and read_file to verify file paths and understand the current structure. If anything is unclear, ask the user. When done, output ONLY valid JSON matching the blueprint schema.";
+Ground this plan against the actual codebase. Use Roslyn AST, glob, grep, and read_file tools to verify file paths and understand the current structure. If anything is unclear, ask the user. When done, output ONLY valid JSON matching the blueprint schema.";
 
-            var toolNames = new[] { "glob", "grep", "read_file", "ask_question" };
+            var toolNames = new[] { "get_class_structure", "get_method_definition", "find_implementations", "glob", "grep", "read_file", "ask_question" };
 
             var agenticResult = await _agenticExecutor.ExecuteAsync(
                 prompt: userPrompt,
@@ -210,7 +210,7 @@ Ground this plan against the actual codebase. Use glob, grep, and read_file to v
 
             // 3. Run exploration via AgenticExecutor
             var explorerSystemPrompt = @"You are a precise, read-only codebase explorer. 
-Utilize your grep and directory tools to locate the target symbols, and output structural 
+Utilize your Roslyn AST, grep, and directory tools to locate the target symbols, and output structural 
 metadata strictly in the defined JSON format. Do not write natural language summaries or 
 code implementation details.
 
@@ -297,7 +297,7 @@ Output this exact JSON schema:
 
             // Dirty files: use grep fallback for these
             var dirtyFileSection = blueprint.DirtyFiles.Count > 0
-                ? $"\nDirty Files (uncompiled, use grep_file instead of AST tools):\n{string.Join("\n", blueprint.DirtyFiles.Select(f => $"  - {f}"))}"
+                ? $"\nDirty Files (uncompiled, use grep + glob instead of AST tools):\n{string.Join("\n", blueprint.DirtyFiles.Select(f => $"  - {f}"))}"
                 : "";
 
             var groundingPrompt = $@"Perform a pre-flight grounding check on this execution blueprint.
@@ -328,7 +328,7 @@ Output ONLY valid JSON. No prose, no markdown fences.";
             await SavePrimaryContextAsync(blueprint.BlueprintId, ct).ConfigureAwait(false);
 
             // Run grounding on Slot 1
-            var astToolNames = new[] { "get_class_structure", "get_method_definition", "find_implementations", "read_file", "grep_file" };
+            var astToolNames = new[] { "get_class_structure", "get_method_definition", "find_implementations", "read_file", "grep", "glob" };
 
             var systemPrompt = @"You are the Loop Inspector. You have been given a proposed architectural change strategy 
 and a list of target files. Use your Roslyn AST tools to inspect these files on disk. 
@@ -475,11 +475,11 @@ Output ONLY valid JSON:
   ""llmNotes"": ""Any additional context about the error pattern""
 }}";
 
-            var systemPrompt = @"You are the Error Analyst. Analyze compiler errors and classify them precisely. 
+            var systemPrompt = @"You are the Error Analyst. Analyze compiler errors and classify them precisely.
 Use AST tools to inspect files if the error requires structural context. 
 Output ONLY valid JSON matching the schema. No prose, no markdown fences.";
 
-            var astToolNames = new[] { "get_class_structure", "get_method_definition", "find_implementations", "read_file", "grep_file" };
+            var astToolNames = new[] { "get_class_structure", "get_method_definition", "find_implementations", "read_file", "grep", "glob" };
 
             var agenticResult = await _agenticExecutor.ExecuteAsync(
                 prompt: analysisPrompt,
