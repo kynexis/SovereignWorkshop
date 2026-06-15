@@ -37,7 +37,7 @@ public class GetMethodDefinition : IMcpTool
 
         try
         {
-            string fullPath = Path.GetFullPath(toolArgs.RelativePath);
+            string fullPath = ResolvePath(toolArgs.RelativePath);
 
             if (!McpToolManager.IsWithinWorkspace(fullPath, _workspaceRoot))
                 return new ToolResponse { Error = $"Path is outside workspace root: {_workspaceRoot}" };
@@ -95,6 +95,13 @@ public class GetMethodDefinition : IMcpTool
         {
             return new ToolResponse { Error = $"AST parse error: {ex.Message}" };
         }
+    }
+
+    string ResolvePath(string relativePath)
+    {
+        return Path.IsPathRooted(relativePath)
+            ? relativePath
+            : Path.Combine(_workspaceRoot, relativePath);
     }
 }
 

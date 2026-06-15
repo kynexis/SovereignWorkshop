@@ -34,9 +34,7 @@ public class FindImplementations : IMcpTool
 
         try
         {
-            string searchRoot = !string.IsNullOrEmpty(toolArgs.SearchRoot)
-                ? Path.GetFullPath(toolArgs.SearchRoot)
-                : _workspaceRoot;
+            string searchRoot = ResolvePath(toolArgs.SearchRoot);
 
             if (!McpToolManager.IsWithinWorkspace(searchRoot, _workspaceRoot))
                 return new ToolResponse { Error = $"Search root is outside workspace: {_workspaceRoot}" };
@@ -110,6 +108,14 @@ public class FindImplementations : IMcpTool
         {
             return new ToolResponse { Error = $"Search error: {ex.Message}" };
         }
+    }
+
+    string ResolvePath(string? searchRoot)
+    {
+        if (string.IsNullOrEmpty(searchRoot)) return _workspaceRoot;
+        return Path.IsPathRooted(searchRoot)
+            ? searchRoot
+            : Path.Combine(_workspaceRoot, searchRoot);
     }
 
     static string GetSimpleName(string name)
