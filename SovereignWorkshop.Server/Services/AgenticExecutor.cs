@@ -74,7 +74,7 @@ public class AgenticExecutor
 
         for (int i = 0; i < maxIterations; i++)
         {
-            _logger.LogDebug("AgenticExecutor iteration {Iteration} for slot {SlotId}", i + 1, slotId);
+            _logger.LogInformation("AgenticExecutor iteration {Iteration}/{MaxIterations} for slot {SlotId}", i + 1, maxIterations, slotId);
 
             var request = new LLMRequest
             {
@@ -116,7 +116,7 @@ public class AgenticExecutor
 
             if (response.ToolCalls == null || response.ToolCalls.Count == 0)
             {
-                _logger.LogDebug("AgenticExecutor: no tool calls on iteration {Iteration}, returning final answer", i + 1);
+                _logger.LogInformation("AgenticExecutor: no tool calls on iteration {Iteration}, returning final answer", i + 1);
                 return new AgenticResult(finalContent, i + 1, allToolResults, false);
             }
 
@@ -128,6 +128,9 @@ public class AgenticExecutor
                 ToolCalls = response.ToolCalls
             });
 
+            _logger.LogInformation("AgenticExecutor: received {ToolCallCount} tool call(s) on iteration {Iteration}: {ToolNames}",
+                    response.ToolCalls.Count, i + 1, string.Join(", ", response.ToolCalls.Select(tc => tc.FunctionName)));
+
             // Execute each tool call
             foreach (var tc in response.ToolCalls)
             {
@@ -138,15 +141,16 @@ public class AgenticExecutor
                     if (tc.FunctionName == "ask_question" && askQuestionCallback != null)
                     {
                         var question = ExtractQuestionFromArgs(tc.ArgumentsJson);
+                        _logger.LogInformation("AgenticExecutor: ask_question asked for slot {SlotId}: {Question}", slotId, question);
                         var answer = await askQuestionCallback(question).ConfigureAwait(false);
                         result = JsonSerializer.Serialize(new { answer });
-                        _logger.LogDebug("AgenticExecutor: ask_question answered");
+                        _logger.LogInformation("AgenticExecutor: ask_question answered for slot {SlotId}", slotId);
                     }
                     else
                     {
                         result = await _mcpService.ExecuteToolAsync(tc.FunctionName, tc.ArgumentsJson, ct)
                             .ConfigureAwait(false);
-                        _logger.LogDebug("AgenticExecutor: executed tool {ToolName}, result length {Len}",
+                        _logger.LogInformation("AgenticExecutor: executed tool {ToolName}, result length {Len}",
                             tc.FunctionName, result?.Length ?? 0);
                     }
                 }

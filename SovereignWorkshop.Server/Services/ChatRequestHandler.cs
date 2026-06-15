@@ -242,22 +242,25 @@ namespace SovereignWorkshop.Server.Services
 
                 // Fire async finalization in background
                 var targetSessionId = sessionDataDto.Id.ToString();
+                _logger.LogInformation("ChatRequestHandler: starting commit-plan finalization for session {SessionId}", targetSessionId);
                 _ = Task.Run(async () =>
                 {
                     try
                     {
+                        _logger.LogInformation("ChatRequestHandler: FinalizePlanAsync started for session {SessionId}", targetSessionId);
                         var finalizeResult = await _observerHandler.FinalizePlanAsync(
                             draftMarkdown,
                             async (question) =>
                             {
-                                // Broadcast question to client
+                                _logger.LogInformation("ChatRequestHandler: broadcasting ObserverQuestion to session {SessionId}: {Question}", targetSessionId, question);
                                 await _hub.Clients.Group(targetSessionId).SendAsync("ObserverQuestion", new
                                 {
                                     question
                                 }).ConfigureAwait(false);
 
-                                // Wait for user answer
+                                _logger.LogInformation("ChatRequestHandler: waiting for user answer for session {SessionId}", targetSessionId);
                                 var answer = await _questionService.AskQuestionAsync(targetSessionId, question, ct).ConfigureAwait(false);
+                                _logger.LogInformation("ChatRequestHandler: received answer for session {SessionId}: {Answer}", targetSessionId, answer);
                                 return answer;
                             },
                             ct).ConfigureAwait(false);
@@ -265,6 +268,8 @@ namespace SovereignWorkshop.Server.Services
                         if (finalizeResult.Success)
                         {
                             var bp = finalizeResult.Blueprint!;
+                            _logger.LogInformation("ChatRequestHandler: commit-plan succeeded for session {SessionId}. Blueprint {BlueprintId}, {MilestoneCount} milestones, {StepCount} steps.",
+                                targetSessionId, bp.BlueprintId, bp.Milestones.Count, bp.Milestones.Sum(m => m.Steps.Count));
                             await _hub.Clients.Group(targetSessionId).SendAsync("CommitPlanComplete", new
                             {
                                 blueprintId = bp.BlueprintId,
@@ -276,6 +281,7 @@ namespace SovereignWorkshop.Server.Services
                         }
                         else
                         {
+                            _logger.LogWarning("ChatRequestHandler: commit-plan failed for session {SessionId}: {Error}", targetSessionId, finalizeResult.Error);
                             await _hub.Clients.Group(targetSessionId).SendAsync("CommitPlanError", new
                             {
                                 error = finalizeResult.Error
@@ -284,7 +290,7 @@ namespace SovereignWorkshop.Server.Services
                     }
                     catch (Exception ex)
                     {
-                        _logger.LogError(ex, "Commit-plan finalization failed");
+                        _logger.LogError(ex, "ChatRequestHandler: commit-plan finalization exception for session {SessionId}", targetSessionId);
                         await _hub.Clients.Group(targetSessionId).SendAsync("CommitPlanError", new
                         {
                             error = ex.Message
