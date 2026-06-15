@@ -108,7 +108,7 @@ public class ObserverHandler : IObserverHandler
   ]
 }";
 
-            var systemPrompt = $@"You are the Observer. You have been given a draft architectural plan in markdown. Your job is to ground this plan against the actual codebase and produce a structured execution blueprint.
+            var systemPrompt = $@"You are the Observer. You have been given a draft architectural plan in markdown. Your job is to ground this plan against the actual codebase and produce a structured execution blueprint. You are autonomously exploring this codebase. Do not stop until you have grounded all milestones in the blueprint against actual file paths and structures. If you need to pause, use ask_question. Otherwise, continue exploring.
 
 Use your tools to:
 1. Explore the codebase structure with glob and grep
