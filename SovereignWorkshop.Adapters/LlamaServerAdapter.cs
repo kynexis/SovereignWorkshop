@@ -162,7 +162,7 @@ namespace SovereignWorkshop.Adapters
             body["stream"] = p?.Stream;
             body["seed"] = p?.Seed;
             body["stop"] = p?.Stop;
-            body["cache_prompt"] = p?.CachePrompt ?? false;
+            body["cache_prompt"] = p?.CachePrompt ?? true;
             body["slot_id"] = p?.SlotId;
 
             // Inject native tool definitions for llama-server function calling
