@@ -4,6 +4,16 @@ SovereignWorkshop.Illuminator/wwwroot
 SovereignWorkshop.Librarian-Release-*.*/
 SovereignWorkshop.Weaver-Release-*.*/
 Docs/ImageReference
+/Docs/AudioQADocs/16126_outbound_2292212364_06a19bb9128a1061143_result.txt
+/Docs/AudioQADocs/Audio-Pipeline.txt
+/Docs/AudioQADocs/Call-Center-QA-Prompt.md
+/Docs/Prompts/Librarian-Metadata-Prompt.md
+/Docs/Prompts/Strategist_Prompt_v3.md
+/Docs/Prompts/Strategist_Prompt_v4.md
+/Docs/Prompts/WeaverPrompt-v2.md
+/SovereignWorkshop.Server/SovereignWorkshop.db.bak
+/SovereignWorkshop.Server/active_blueprint_state.json
+/SovereignWorkshop.Server/active_plan_draft.md
 
 # Build output
 bin/
@@ -46,11 +56,3 @@ Thumbs.db
 *.log
 /SovereignWorkshop.Server/ggml-small.en.bin
 /NuGet.config
-/Docs/AudioQADocs/16126_outbound_2292212364_06a19bb9128a1061143_result.txt
-/Docs/AudioQADocs/Audio-Pipeline.txt
-/Docs/AudioQADocs/Call-Center-QA-Prompt.md
-/Docs/Prompts/Librarian-Metadata-Prompt.md
-/Docs/Prompts/Strategist_Prompt_v3.md
-/Docs/Prompts/Strategist_Prompt_v4.md
-/Docs/Prompts/WeaverPrompt-v2.md
-/SovereignWorkshop.Server/SovereignWorkshop.db.bak
