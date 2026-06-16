@@ -818,16 +818,34 @@ Output ONLY valid JSON matching the schema. No prose, no markdown fences.";
     static string StripCodeFences(string content)
     {
         content = content.Trim();
-        if (content.StartsWith("```"))
+
+        // Handle ```json ... ``` fences, with optional preamble text before them
+        int openFence = content.IndexOf("```");
+        if (openFence >= 0)
         {
-            var lines = content.Split('\n');
-            var result = lines.Skip(1).ToList();
-            if (result.Count > 0 && result[^1].Trim() == "```")
-            {
-                result.RemoveAt(result.Count - 1);
-            }
-            content = string.Join("\n", result);
+            // Find start of content after opening fence line
+            int newlineAfterOpen = content.IndexOf('\n', openFence);
+            if (newlineAfterOpen < 0) newlineAfterOpen = content.Length;
+            int contentStart = newlineAfterOpen + 1;
+
+            // Find closing fence (search forward from after opening line)
+            int closeFence = content.IndexOf("```", contentStart);
+            if (closeFence < 0) closeFence = content.Length;
+
+            // Extract content between fences
+            content = content.Substring(contentStart, closeFence - contentStart);
         }
+        else
+        {
+            // No fences — try to find the first { and last } as a fallback
+            int firstBrace = content.IndexOf('{');
+            int lastBrace = content.LastIndexOf('}');
+            if (firstBrace >= 0 && lastBrace > firstBrace)
+            {
+                content = content.Substring(firstBrace, lastBrace - firstBrace + 1);
+            }
+        }
+
         return content.Trim();
     }
 
