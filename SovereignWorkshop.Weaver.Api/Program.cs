@@ -131,8 +131,6 @@ builder.Services.AddSingleton<ITokenCountingClient, TokenCountingClient>(); // W
 builder.Services.AddScoped<ISummarizer, WeaverSummarizer>();
 builder.Services.AddScoped<IBatchProcessor, BatchProcessor>();
 
-// TODO: Add HTTP Polly policies for Weaver API calls (When package manager works)
-
 // Register ILibrarianClient if Weaver needs to call Librarian directly (or allow host to be configured)
 var librarianBase = builder.Configuration["Librarian:BaseUrl"] ?? "http://archivist:5000";
 
