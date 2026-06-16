@@ -3,9 +3,12 @@ import { useChatStore } from '../store/chatStore'
 import { ChatHeader } from './ChatHeader'
 import { ChatWindow } from './ChatWindow'
 import { MessageInput } from './MessageInput'
+import { ObserverQuestionModal } from './ObserverQuestionModal'
+import { CommitPlanNotification } from './CommitPlanNotification'
 import {getHub, startHub, stopHub} from '../services/hub'
 import { sendChat, streamChat, buildCreateMessageRequest, deleteMessage } from '../services/api'
 import { useSettingsStore } from '../store/settingsStore'
+import { useNotificationStore, useCommitPlanStore } from '../store/notificationStore'
 import type {MessageDto, UiMessage, ClientAttachment, ChatHubAck} from '../types/chat'
 import { mapDtoToUi } from '../types/mappers'
 
@@ -31,6 +34,8 @@ export default function Chat() {
         isSending: state.isSending,
         currentSessionId: state.currentSessionId,
     }))
+    const setPendingQuestion = useNotificationStore(state => state.setPendingQuestion)
+    const setCommitPlanResult = useCommitPlanStore(state => state.setCommitPlanResult)
 
     const sendingCounterRef = useRef(0)
     const hubInitialized = useRef(false)
@@ -106,18 +111,15 @@ export default function Chat() {
                     onReceiveToken,
                     (question: string) => {
                         console.log('[Chat] Observer question:', question);
-                        const answer = prompt(`Observer question:\n\n${question}`);
-                        if (answer !== null) {
-                            getHub()?.invoke('AnswerObserverQuestion', answer).catch(err => console.error('[Chat] Failed to send answer:', err));
-                        }
+                        setPendingQuestion(question);
                     },
                     (data) => {
                         console.log('[Chat] Commit plan complete:', data);
-                        alert(`Commit plan complete!\n\nBlueprint: ${data.masterObjective}\nMilestones: ${data.milestoneCount}\nSteps: ${data.stepCount}`);
+                        setCommitPlanResult({ type: 'success', ...data });
                     },
                     (error: string) => {
                         console.error('[Chat] Commit plan error:', error);
-                        alert(`Commit plan failed:\n\n${error}`);
+                        setCommitPlanResult({ type: 'error', error });
                     }
                 );
 
@@ -338,6 +340,8 @@ export default function Chat() {
             <ChatHeader />
             <ChatWindow messages={messages} onEditMessage={handleEditMessage} onDeleteMessage={handleDeleteMessage} />
             <MessageInput onSend={handleSend} disabled={isSending} />
+            <ObserverQuestionModal />
+            <CommitPlanNotification />
         </div>
     )
 }

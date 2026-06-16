@@ -336,10 +336,204 @@ small { color: rgba(255,255,255,0.55); }
 }
 
 .modal-content {
-    background-color: #3c3c3c;
+    background-color: #1a1d23;
     padding: 2rem;
     border-radius: 8px;
     min-width: 500px;
     max-width: 80%;
     box-shadow: 0 5px 15px rgba(0,0,0,0.3);
+}
+
+/* Observer Question Modal */
+.observer-question-backdrop {
+    z-index: 1100;
+}
+
+.observer-question-modal {
+    max-width: 650px;
+    min-width: 480px;
+}
+
+.observer-question-header {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    margin-bottom: 4px;
+}
+
+.observer-question-header h2 {
+    margin: 0;
+    font-size: 1.1rem;
+    color: #d6e9ff;
+}
+
+.observer-question-icon {
+    font-size: 1.2rem;
+}
+
+.observer-question-subtitle {
+    font-size: 0.85rem;
+    color: rgba(230,238,248,0.55);
+    margin: 0 0 12px 0;
+}
+
+.observer-question-text {
+    background: rgba(0,0,0,0.3);
+    border: 1px solid rgba(255,255,255,0.06);
+    border-radius: 6px;
+    padding: 12px;
+    margin-bottom: 12px;
+    font-size: 0.9rem;
+    line-height: 1.5;
+    white-space: pre-wrap;
+    color: #e6eef8;
+    max-height: 240px;
+    overflow-y: auto;
+}
+
+.observer-question-textarea {
+    width: 100%;
+    min-height: 80px;
+    padding: 10px;
+    border: 1px solid rgba(255,255,255,0.08);
+    border-radius: 6px;
+    background: rgba(0,0,0,0.25);
+    color: #e6eef8;
+    font-family: inherit;
+    font-size: 0.9rem;
+    line-height: 1.45;
+    resize: vertical;
+    outline: none;
+    transition: border-color 150ms ease;
+    margin-bottom: 12px;
+}
+
+.observer-question-textarea:focus {
+    border-color: rgba(76,192,255,0.6);
+}
+
+.observer-question-actions {
+    display: flex;
+    gap: 10px;
+    justify-content: flex-end;
+}
+
+.observer-btn-submit {
+    background: linear-gradient(180deg, #2a6ef6, #1557d6);
+    color: white;
+    border: none;
+    padding: 8px 18px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.85rem;
+    font-weight: 600;
+    transition: transform 120ms ease, box-shadow 120ms ease;
+}
+
+.observer-btn-submit:hover {
+    transform: translateY(-1px);
+    box-shadow: 0 6px 18px rgba(21,87,214,0.15);
+}
+
+.observer-btn-skip {
+    background: rgba(255,255,255,0.04);
+    color: rgba(230,238,248,0.6);
+    border: 1px solid rgba(255,255,255,0.06);
+    padding: 8px 18px;
+    border-radius: 6px;
+    cursor: pointer;
+    font-size: 0.85rem;
+    transition: background 100ms ease, color 100ms ease;
+}
+
+.observer-btn-skip:hover {
+    background: rgba(255,255,255,0.08);
+    color: rgba(230,238,248,0.85);
+}
+
+/* Toast Notifications */
+.toast-notification {
+    position: fixed;
+    bottom: 80px;
+    right: 24px;
+    min-width: 340px;
+    max-width: 420px;
+    padding: 14px 16px;
+    border-radius: 8px;
+    z-index: 1050;
+    animation: toast-slide-in 250ms cubic-bezier(.2,.9,.2,1);
+    box-shadow: 0 10px 30px rgba(0,0,0,0.4);
+}
+
+@keyframes toast-slide-in {
+    from { transform: translateY(12px); opacity: 0; }
+    to   { transform: translateY(0); opacity: 1; }
+}
+
+.toast-header {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 6px;
+}
+
+.toast-icon {
+    font-size: 0.9rem;
+}
+
+.toast-title {
+    font-size: 0.9rem;
+    font-weight: 600;
+}
+
+.toast-message {
+    font-size: 0.85rem;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    margin-bottom: 8px;
+}
+
+.toast-stats {
+    display: flex;
+    gap: 12px;
+    margin-top: 6px;
+    font-size: 0.8rem;
+    opacity: 0.7;
+}
+
+.toast-dismiss {
+    background: transparent;
+    border: 1px solid rgba(255,255,255,0.1);
+    color: rgba(230,238,248,0.6);
+    padding: 4px 12px;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 0.8rem;
+    transition: background 100ms ease, color 100ms ease;
+}
+
+.toast-dismiss:hover {
+    background: rgba(255,255,255,0.06);
+    color: rgba(230,238,248,0.85);
+}
+
+/* Toast variants */
+.toast-success {
+    background: #0f1a14;
+    border: 1px solid rgba(34,197,94,0.35);
+    color: #eafaf0;
+}
+
+.toast-success .toast-icon {
+    color: #22c55e;
+}
+
+.toast-error {
+    background: #1a0f0f;
+    border: 1px solid rgba(239,68,68,0.35);
+    color: #fef2f2;
+}
+
+.toast-error .toast-icon {
+    color: #ef4444;
 }
