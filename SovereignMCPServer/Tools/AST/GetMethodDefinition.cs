@@ -71,10 +71,12 @@ public class GetMethodDefinition : IMcpTool
                     ? method.Body.ToString()
                     : method.ExpressionBody?.Expression.ToString() ?? string.Empty;
 
+                var signature = $"{method.ReturnType} {method.Identifier}{method.ParameterList}";
+
                 results.Add(new MethodDefinitionEntry
                 {
                     MethodName = toolArgs.MethodName,
-                    Signature = method.ToString(),
+                    Signature = signature,
                     Body = bodyText,
                     XmlDoc = xmlDoc ?? string.Empty,
                     LineStart = method.GetLocation().GetLineSpan().StartLinePosition.Line + 1,

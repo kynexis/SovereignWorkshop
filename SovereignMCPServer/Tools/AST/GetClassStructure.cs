@@ -137,7 +137,7 @@ public class GetClassStructure : IMcpTool
                     entry.Members.Add(new MemberEntry
                     {
                         Kind = "Property",
-                        Name = prop.ToString(),
+                        Name = $"{prop.Type} {prop.Identifier}{prop.AccessorList?.ToString() ?? string.Empty}",
                         Accessibility = GetAccessibilityProp(prop),
                         IsStatic = prop.Modifiers.Any(m => m.IsKind(SyntaxKind.StaticKeyword))
                     });
@@ -147,7 +147,7 @@ public class GetClassStructure : IMcpTool
                     entry.Members.Add(new MemberEntry
                     {
                         Kind = "Method",
-                        Name = method.ToString(),
+                        Name = $"{method.ReturnType} {method.Identifier}{method.ParameterList}",
                         Accessibility = GetAccessibilityMethod(method),
                         IsStatic = method.Modifiers.Any(m => m.IsKind(SyntaxKind.StaticKeyword)),
                         IsAbstract = method.Modifiers.Any(m => m.IsKind(SyntaxKind.AbstractKeyword)),
@@ -160,7 +160,7 @@ public class GetClassStructure : IMcpTool
                     entry.Members.Add(new MemberEntry
                     {
                         Kind = "Event",
-                        Name = evt.ToString(),
+                        Name = $"{evt.Type} {evt.Identifier}",
                         Accessibility = GetAccessibilityEvent(evt),
                         IsStatic = evt.Modifiers.Any(m => m.IsKind(SyntaxKind.StaticKeyword))
                     });
@@ -170,7 +170,7 @@ public class GetClassStructure : IMcpTool
                     entry.Members.Add(new MemberEntry
                     {
                         Kind = "Constructor",
-                        Name = ctor.ToString(),
+                        Name = $"{ctor.Identifier}{ctor.ParameterList}",
                         Accessibility = GetAccessibilityCtor(ctor)
                     });
                     break;
@@ -179,7 +179,7 @@ public class GetClassStructure : IMcpTool
                     entry.Members.Add(new MemberEntry
                     {
                         Kind = "ConversionOperator",
-                        Name = conv.ToString(),
+                        Name = $"{conv.ImplicitOrExplicitKeyword} {conv.Type} {conv.ParameterList}",
                         Accessibility = GetAccessibilityBase(conv)
                     });
                     break;
@@ -188,7 +188,7 @@ public class GetClassStructure : IMcpTool
                     entry.Members.Add(new MemberEntry
                     {
                         Kind = "Operator",
-                        Name = op.ToString(),
+                        Name = $"{op.ReturnType} {op.OperatorKeyword}{op.ParameterList}",
                         Accessibility = GetAccessibilityBase(op)
                     });
                     break;
