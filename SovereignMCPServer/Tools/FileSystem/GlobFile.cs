@@ -51,6 +51,7 @@ public class GlobFile : IMcpTool
 
         var files = result.Files
             .Select(f => f.Path)
+            .Where(p => !McpToolManager.IsIgnoredPath(p))
             .OrderBy(p => p, StringComparer.Ordinal)
             .ToList();
 

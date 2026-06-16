@@ -132,6 +132,8 @@ public class GrepFile : IMcpTool
             });
         }
 
+        matches = matches.Where(m => !McpToolManager.IsIgnoredPath(m.Path)).ToList();
+
         bool truncated = matches.Count >= limit;
 
         string outputText = FormatOutput(matches.ToArray(), truncated, limit);

@@ -58,6 +58,17 @@ public class McpToolManager
             || fullPath.Equals(workspaceRoot, StringComparison.Ordinal);
     }
 
+    public static readonly HashSet<string> IgnoredDirectories = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "bin", "obj", "node_modules", ".git", ".idea", ".vs", ".vscode", "packages", "dist", ".vite"
+    };
+
+    public static bool IsIgnoredPath(string relativePath)
+    {
+        var segments = relativePath.Split('/', '\\');
+        return segments.Any(s => IgnoredDirectories.Contains(s));
+    }
+
     private List<IMcpTool> GetBuiltInTools(ISovereignEmissaryClient emissaryClient, string workspaceRoot)
     {
         return new List<IMcpTool>
