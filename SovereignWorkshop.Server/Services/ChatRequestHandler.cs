@@ -705,26 +705,6 @@ namespace SovereignWorkshop.Server.Services
             string? synthesizedContext = null;
             List<string> turnContextChunks = new List<string>();
 
-            // Gather attachment descriptions early
-            var inlineAttachmentDescriptions = sessionDataDto.Messages
-                .SelectMany(m => m.Contents)
-                .Where(p => !string.IsNullOrWhiteSpace(p.Description))
-                .Select(p => p.Description!.Trim())
-                .ToList();
-
-            // Refactored to non-blocking async DB fetch
-            var persistedAttachmentDescriptions = await _db.Attachments
-                .Where(a => a.SessionId == sessionDataDto.Id && !string.IsNullOrWhiteSpace(a.Description))
-                .Select(a => a.Description!.Trim())
-                .ToListAsync(ct)
-                .ConfigureAwait(false);
-
-            var combinedAttachmentDescriptions = inlineAttachmentDescriptions
-                .Concat(persistedAttachmentDescriptions)
-                .Where(d => !string.IsNullOrWhiteSpace(d))
-                .Distinct(StringComparer.OrdinalIgnoreCase)
-                .ToList();
-
             // 1. Gather Linked Collections
             var session = await _db.Sessions.Include(s => s.CollectionLinks)
                 .FirstOrDefaultAsync(s => s.Id == sessionDataDto.Id, ct).ConfigureAwait(false);
@@ -769,12 +749,6 @@ namespace SovereignWorkshop.Server.Services
                         turnContextChunks.AddRange(retrieveResp.Contexts.Select(c => c.Trim()));
                     }
 
-                    // Append attachment descriptions to context
-                    if (combinedAttachmentDescriptions.Any())
-                    {
-                        turnContextChunks.AddRange(combinedAttachmentDescriptions);
-                    }
-
                     _diagnosticsService.LogRagOperation(new RagOperationDto
                     {
                         UserQuery = userMessageText,
@@ -788,56 +762,60 @@ namespace SovereignWorkshop.Server.Services
                 }
             }
             
-            // Pre-load image attachment bytes for native vision processing
+            // Pre-load image attachment bytes for native vision processing (current-turn only)
             var imageBase64Map = new Dictionary<string, (string MediaType, string Base64)>();
             try
             {
-                var sessionAttachments = await _db.Attachments
-                    .Where(a => a.SessionId == sessionDataDto.Id)
-                    .AsNoTracking()
-                    .ToListAsync(ct)
-                    .ConfigureAwait(false);
+                var imageAttachmentIds = userDto.Contents
+                    .Where(c => !string.IsNullOrWhiteSpace(c.AttachmentId)
+                                && c.MediaType != null
+                                && c.MediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+                    .Select(c => c.AttachmentId!)
+                    .Distinct()
+                    .ToList();
 
-                var basePath = _attachOpts.BasePath ?? "Attachments";
-                if (!Path.IsPathRooted(basePath))
+                if (imageAttachmentIds.Any())
                 {
-                    basePath = Path.Combine(Directory.GetCurrentDirectory(), basePath);
-                }
+                    var attachments = await _db.Attachments
+                        .Where(a => imageAttachmentIds.Contains(a.Id))
+                        .AsNoTracking()
+                        .ToListAsync(ct)
+                        .ConfigureAwait(false);
 
-                foreach (var attachment in sessionAttachments)
-                {
-                    var mediaType = attachment.ContentType ?? "application/octet-stream";
-                    if (mediaType.StartsWith("image/", StringComparison.OrdinalIgnoreCase))
+                    var basePath = _attachOpts.BasePath ?? "Attachments";
+                    if (!Path.IsPathRooted(basePath))
                     {
+                        basePath = Path.Combine(Directory.GetCurrentDirectory(), basePath);
+                    }
+
+                    foreach (var attachment in attachments)
+                    {
+                        var mediaType = attachment.ContentType ?? "application/octet-stream";
                         var physicalPath = Path.Combine(basePath, attachment.RelativePath);
                         if (File.Exists(physicalPath))
                         {
                             try
                             {
                                 var bytes = await File.ReadAllBytesAsync(physicalPath, ct).ConfigureAwait(false);
-                                
-                                // Validate that the bytes look like a valid image file.
-                                // This prevents corrupted or mislabeled files (e.g. a .cs file saved with image/ ContentType)
-                                // from being sent to llama-server, which would cause mtmd decode failures.
+
                                 if (bytes.Length < 12)
                                 {
                                     _logger.LogWarning("Image attachment {AttachmentId} is too small ({Length} bytes) to be valid. Skipping.", attachment.Id, bytes.Length);
                                     continue;
                                 }
-                                
-                                // Check magic bytes for common image formats
-                                bool isValidImage = (bytes[0] == 0xFF && bytes[1] == 0xD8) || // JPEG
-                                                    (bytes[0] == 0x89 && bytes[1] == 0x50) || // PNG
-                                                    (bytes[0] == 0x47 && bytes[1] == 0x49) || // GIF
-                                                    (bytes[0] == 0x52 && bytes[1] == 0x57) || // WebP (RIFF header)
-                                                    (bytes[0] == 0x42 && bytes[1] == 0x4D);    // BMP
+
+                                bool isValidImage = (bytes[0] == 0xFF && bytes[1] == 0xD8) ||
+                                                    (bytes[0] == 0x89 && bytes[1] == 0x50) ||
+                                                    (bytes[0] == 0x47 && bytes[1] == 0x49) ||
+                                                    (bytes[0] == 0x52 && bytes[1] == 0x57) ||
+                                                    (bytes[0] == 0x42 && bytes[1] == 0x4D);
                                 if (!isValidImage)
                                 {
-                                    _logger.LogWarning("Image attachment {AttachmentId} has invalid magic bytes for {MediaType}. Skipping. This may indicate a mislabeled file or corrupted data.", attachment.Id, mediaType);
+                                    _logger.LogWarning("Image attachment {AttachmentId} has invalid magic bytes for {MediaType}. Skipping.", attachment.Id, mediaType);
                                     continue;
                                 }
-                                var base64 = Convert.ToBase64String(bytes);
-                                imageBase64Map[attachment.Id] = (mediaType, base64);
+
+                                imageBase64Map[attachment.Id] = (mediaType, Convert.ToBase64String(bytes));
                             }
                             catch (Exception exRead)
                             {
