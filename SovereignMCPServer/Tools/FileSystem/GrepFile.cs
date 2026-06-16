@@ -71,18 +71,30 @@ public class GrepFile : IMcpTool
                 try
                 {
                     using JsonDocument doc = JsonDocument.Parse(line);
-                    int type = doc.RootElement.GetProperty("type").GetInt32();
-
-                    if (type != 2)
+        
+                    // 1. Ripgrep types are ALWAYS strings ("begin", "match", "context", "end", "summary")
+                    string type = doc.RootElement.GetProperty("type").GetString() ?? string.Empty;
+                    
+                    if (type == "begin")
+                    {
+                        var data = doc.RootElement.GetProperty("data");
+                        currentPath = data.GetProperty("path").GetProperty("text").GetString() ?? string.Empty;
                         continue;
+                    }
 
-                    var data = doc.RootElement.GetProperty("data");
-                    currentPath = data.GetProperty("path").GetProperty("text").GetString() ?? string.Empty;
+                    // 2. Skip summary, context, or end types; we only care about actual matches
+                    if (type != "match")
+                        continue;
+                    
+                    var matchData = doc.RootElement.GetProperty("data");
+        
+                    // Fallback for path string (ripgrep provides it on "match" events too)
+                    currentPath = matchData.GetProperty("path").GetProperty("text").GetString() ?? currentPath;
 
-                    int lineNumber = data.GetProperty("submatches")[0].GetProperty("line_number").GetInt32();
-                    string lineText = data.GetProperty("lines").GetProperty("text").GetString()
-                        ?? string.Empty;
+                    int lineNumber = matchData.GetProperty("line_number").GetInt32();
+                    string lineText = matchData.GetProperty("lines").GetProperty("text").GetString() ?? string.Empty;
 
+                    // 3. Clean up line endings and truncate long preview strings
                     lineText = lineText.Replace("\r\n", "\n").Replace("\r", "\n").TrimEnd('\n');
                     if (lineText.Length > 240)
                         lineText = lineText[..240] + "...";
@@ -93,9 +105,10 @@ public class GrepFile : IMcpTool
                         LineText: lineText
                     ));
                 }
-                catch
+                catch (Exception ex)
                 {
-                    // Skip unparseable JSON lines from rg output
+                    // Debugging tip: If things still fail, log `ex.Message` here temporary. 
+                    // Otherwise, skip unparseable global metadata blocks like "summary".
                 }
             }
         }
