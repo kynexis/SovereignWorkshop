@@ -1026,8 +1026,8 @@ namespace SovereignWorkshop.Server.Services
             yield return new ChatStreamItem("AssistantMessageAdded", Message: assistantDto, ClientMessageId: clientMessageId);
 
             // --- Archive Trigger (non-blocking) ---
-            const int archiveTokenThreshold = 70_000;
-            const int targetRemovalTokens = 35_000;
+            const int archiveTokenThreshold = 64_000;
+            const int targetRemovalTokens = 32_000;
             try
             {
                 var estimatedTokens = TokenEstimator.EstimateTokens(sessionDataDto.Messages);

@@ -80,7 +80,7 @@ public class LibrarianSessionSummarizer : ILibrarianSessionSummarizer
 
         var promptSettings = new PromptSettings
         {
-            Temperature = 0.65f,
+            Temperature = 0.6f,
             TopP = 0.85f,
             MaxTokens = 4096,
             TopK = 20,

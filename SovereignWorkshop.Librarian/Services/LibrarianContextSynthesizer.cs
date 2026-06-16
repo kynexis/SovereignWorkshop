@@ -189,7 +189,7 @@ namespace SovereignWorkshop.Librarian.Services
                         Prompt = new PromptSettings
                         {
                             SlotId = _targetSlotId,
-                            Temperature = 0.7f,
+                            Temperature = 0.65f,
                             MaxTokens = _maxSynthesisTokens,
                             TopP = 0.85f,
                             TopK = 20,
