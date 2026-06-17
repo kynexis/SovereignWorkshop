@@ -3,7 +3,13 @@ import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebglAddon } from '@xterm/addon-webgl'
 import '@xterm/xterm/css/xterm.css'
-import { terminalSendInput, terminalRequestCompletion, startTerminalHub, stopTerminalHub } from '../services/terminalHub'
+import {
+    terminalSendInput,
+    terminalRequestCompletion,
+    startTerminalHub,
+    stopTerminalHub,
+    terminalJoinSession
+} from '../services/terminalHub'
 import { useTerminalStore } from '../store/terminalStore'
 import { useChatStore } from '../store/chatStore'
 
@@ -36,16 +42,13 @@ export const XtermTerminal: React.FC = () => {
     const containerRef = useRef<HTMLDivElement | null>(null)
     const termRef = useRef<Terminal | null>(null)
     const fitAddonRef = useRef<FitAddon | null>(null)
-    const hubInitialized = useRef(false)
     const inputBufferRef = useRef('')
     const promptRef = useRef('$ ')
 
     const setNotification = useTerminalStore((state: any) => state.setNotification)
 
+    // First useEffect: Manage the lifecycle of the hub connection
     useEffect(() => {
-        if (hubInitialized.current) return
-        hubInitialized.current = true
-
         void startTerminalHub(
             (text: string) => {
                 termRef.current?.write(text)
@@ -70,13 +73,20 @@ export const XtermTerminal: React.FC = () => {
                 setNotification(message)
                 setTimeout(() => setNotification(null), 5000)
             }
-        )
+        ).then(() => {
+            // Safe to join session now that connection has succeeded
+            const currentSessionId = useChatStore.getState().currentSessionId
+            if (currentSessionId) {
+                void terminalJoinSession(currentSessionId)
+            }
+        })
 
         return () => {
-            stopTerminalHub()
+            void stopTerminalHub()
         }
     }, [setNotification])
 
+    // Second useEffect: Manage the local xterm.js instance
     useEffect(() => {
         const term = new Terminal({
             theme: TERMINAL_THEME,
@@ -107,13 +117,6 @@ export const XtermTerminal: React.FC = () => {
             fitAddon.fit()
         }
 
-        const currentSessionId = useChatStore.getState().currentSessionId
-        if (currentSessionId) {
-            void import('../services/terminalHub').then(({ terminalJoinSession }) =>
-                terminalJoinSession(currentSessionId)
-            )
-        }
-
         term.onData((data) => {
             const term = termRef.current
             if (!term) return
@@ -123,11 +126,9 @@ export const XtermTerminal: React.FC = () => {
                     term.write('\r\n')
                     const buffered = inputBufferRef.current.trim()
                     if (buffered.length > 0) {
-                        // Send the command to the server; wait for the server to output results and prompt
                         void terminalSendInput(buffered)
                         inputBufferRef.current = ''
                     } else {
-                        // If the user pressed enter on an empty line, just print a fresh prompt locally
                         term.write(promptRef.current)
                     }
                     break
@@ -175,7 +176,7 @@ export const XtermTerminal: React.FC = () => {
             fitAddonRef.current = null
         }
     }, [])
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+
     return (
         <div
             ref={containerRef}
