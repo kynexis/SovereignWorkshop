@@ -437,19 +437,14 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
     var librarianClient = sp.GetService<ILibrarianClient>();
     var weaverApiClient = sp.GetService<IWeaverApiClient>();
       var focusChainEngine = sp.GetRequiredService<FocusChainEngine>();
-    var commitPlanHandler = sp.GetRequiredService<CommitPlanHandler>();
-    var observerHandler = sp.GetRequiredService<IObserverHandler>();
-    var artificerHandler = sp.GetRequiredService<IArtificerHandler>();
-    var executionArchiver = sp.GetRequiredService<IExecutionArchiver>();
-      var slotStateManager = sp.GetRequiredService<ISlotStateManager>();
-     var questionService = sp.GetRequiredService<IQuestionService>();
+    var commandRouter = sp.GetRequiredService<ICommandRouter>();
 
     return new ChatRequestHandler(
         chatClient, logger, sessionRepo, hub, attachmentStore, attachOpts,
         bgQueue, scopeFactory, db, serviceProvider,
         diagnosticsService, attachmentProcessor, mcpService, toolRegistryService,
         settings, librarianClient, weaverApiClient,
-        focusChainEngine, commitPlanHandler, observerHandler, artificerHandler, executionArchiver, slotStateManager, questionService);
+        focusChainEngine, commandRouter);
 });
 
 builder.Services.AddScoped<IAttachmentProcessor, AttachmentProcessor>();
@@ -469,8 +464,38 @@ builder.Services.AddToolExecutionPolicies(opts =>
 builder.Services.AddScoped<IMcpService, McpService>();
    builder.Services.AddScoped<AgenticExecutor>();
 builder.Services.AddScoped<FocusChainEngine>();
-builder.Services.AddScoped<CommitPlanHandler>();
+builder.Services.AddScoped<ICommitPlanHandler, CommitPlanHandler>();
 builder.Services.AddSingleton<IQuestionService, QuestionService>();
+
+// Command handlers
+builder.Services.AddScoped<SovereignWorkshop.Core.Interfaces.ICommandHandler, SovereignWorkshop.Server.Services.Commands.DraftPlanCommandHandler>();
+builder.Services.AddScoped<SovereignWorkshop.Core.Interfaces.ICommandHandler, SovereignWorkshop.Server.Services.Commands.CommitPlanCommandHandler>();
+builder.Services.AddScoped<SovereignWorkshop.Core.Interfaces.ICommandHandler, SovereignWorkshop.Server.Services.Commands.ExecutePlanCommandHandler>();
+builder.Services.AddScoped<SovereignWorkshop.Core.Interfaces.ICommandHandler, SovereignWorkshop.Server.Services.Commands.UndoCommandHandler>();
+builder.Services.AddScoped<SovereignWorkshop.Core.Interfaces.ICommandHandler, SovereignWorkshop.Server.Services.Commands.ArchiveExecutionCommandHandler>();
+builder.Services.AddScoped<SovereignWorkshop.Core.Interfaces.ICommandHandler, SovereignWorkshop.Server.Services.Commands.ResumeExecutionCommandHandler>();
+builder.Services.AddScoped<SovereignWorkshop.Core.Interfaces.ICommandHandler, SovereignWorkshop.Server.Services.Commands.RestoreStrategistCommandHandler>();
+builder.Services.AddScoped<ICommandRouter, CommandRouter>();
+
+// Terminal services
+builder.Services.AddSingleton<TerminalWriteBuffer>(sp =>
+{
+    var logger = sp.GetRequiredService<ILogger<TerminalWriteBuffer>>();
+    var hubContext = sp.GetRequiredService<IHubContext<TerminalHub>>();
+    Func<string, string, Task> flush = async (connectionId, text) =>
+    {
+        try
+        {
+            await hubContext.Clients.Client(connectionId).SendAsync("TerminalWrite", text).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to flush terminal write to {ConnectionId}", connectionId);
+        }
+    };
+    return new TerminalWriteBuffer(flush);
+});
+builder.Services.AddScoped<TabCompletionService>();
 
 builder.Services.AddSingleton<IToolRegistryService>(sp =>
 {
@@ -566,5 +591,6 @@ if (attachOpts != null && attachOpts.ServeFilesFromStatic && Directory.Exists(at
 
 app.MapControllers().RequireCors("LocalDev");
 app.MapHub<ChatHub>("/hubs/chat").RequireCors("LocalDev");
+app.MapHub<TerminalHub>("/hubs/terminal").RequireCors("LocalDev");
 
 app.Run();
