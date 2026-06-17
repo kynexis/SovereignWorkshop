@@ -1,0 +1,116 @@
+/* START OF FILE TerminalPanel.css */
+
+.terminal-panel {
+    display: flex;
+    flex-direction: column;
+    background: #0b0f13;
+    border-left: 1px solid rgba(76, 192, 255, 0.25);
+    box-shadow: -4px 0 24px rgba(0, 0, 0, 0.5);
+    position: fixed;
+    top: 0;
+    bottom: 0;
+    right: 0;
+    height: 100vh;
+    z-index: 1000; /* Keeps it layered above both layout columns */
+}
+
+/* Disable transitions during horizontal drag resizing */
+.terminal-panel.is-dragging {
+    transition: none !important;
+}
+
+/* Vertical Drag Handle on the left boundary */
+.terminal-drag-handle {
+    position: absolute;
+    top: 0;
+    bottom: 0;
+    left: -4px;
+    width: 8px;
+    cursor: ew-resize;
+    z-index: 1010;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+}
+
+/* Visual Grab Bar Indicator */
+.terminal-drag-handle::after {
+    content: '';
+    width: 3px;
+    height: 40px;
+    border-radius: 2px;
+    background: rgba(76, 192, 255, 0.15);
+    transition: background 120ms ease, height 120ms ease;
+}
+
+.terminal-drag-handle:hover::after,
+.terminal-panel.is-dragging .terminal-drag-handle::after {
+    background: rgba(76, 192, 255, 0.6);
+    height: 80px;
+}
+
+.terminal-header {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 14px;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.03), rgba(255, 255, 255, 0.01));
+    border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+    user-select: none;
+    min-height: 32px;
+}
+
+.terminal-title {
+    font-size: 0.8rem;
+    font-weight: 600;
+    color: rgba(230, 238, 248, 0.7);
+    letter-spacing: 0.03em;
+    text-transform: uppercase;
+}
+
+.terminal-header-actions {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+}
+
+.terminal-notification {
+    font-size: 0.75rem;
+    color: rgba(234, 179, 8, 0.9);
+    max-width: 300px;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.terminal-close-btn {
+    background: transparent;
+    border: none;
+    color: rgba(230, 238, 248, 0.5);
+    font-size: 1.1rem;
+    cursor: pointer;
+    padding: 2px 6px;
+    border-radius: 4px;
+    line-height: 1;
+    transition: background 100ms ease, color 100ms ease;
+}
+
+.terminal-close-btn:hover {
+    background: rgba(255, 255, 255, 0.08);
+    color: rgba(230, 238, 248, 0.9);
+}
+
+.terminal-body {
+    flex: 1;
+    overflow: hidden;
+    position: relative;
+}
+
+.terminal-body .terminal {
+    padding: 4px 8px;
+    height: 100%;
+}
+
+.terminal-body .xterm-screen {
+    padding-top: 4px;
+}
