@@ -36,11 +36,7 @@ public class ChatHandlerFactory
         ILibrarianClient? librarianClient = null,
         IWeaverApiClient? weaverApiClient = null,
         FocusChainEngine? focusChainEngine = null,
-        CommitPlanHandler? commitPlanHandler = null,
-        IObserverHandler? observerHandler = null,
-        IArtificerHandler? artificerHandler = null,
-        IExecutionArchiver? executionArchiver = null,
-        ISlotStateManager? slotStateManager = null
+        ICommandRouter? commandRouter = null
     )
     {
         var llm = llmMock?.Object ?? SharedMocks.CreateLlmClientMock().Object;
@@ -74,14 +70,13 @@ public class ChatHandlerFactory
         var librarianClientFinal = librarianClient ?? SharedMocks.CreateLibrarianClientMock().Object;
         var weaverClientFinal = weaverApiClient ?? SharedMocks.CreateWeaverApiClientMock().Object;
 
-        // Default no-op instances for Phase 7 services
+        // Default no-op instances
         var focusChainFinal = focusChainEngine ?? new FocusChainEngine(new NullLogger<FocusChainEngine>());
-        var commitPlanFinal = commitPlanHandler ?? new CommitPlanHandler(llm, new NullLogger<CommitPlanHandler>(), Mock.Of<IConfiguration>());
-        var observerFinal = observerHandler ?? Mock.Of<IObserverHandler>();
-        var artificerFinal = artificerHandler ?? Mock.Of<IArtificerHandler>();
-        var archiverFinal = executionArchiver ?? Mock.Of<IExecutionArchiver>();
-        var slotStateFinal = slotStateManager ?? Mock.Of<ISlotStateManager>();
-        var questionServiceFinal = Mock.Of<IQuestionService>();
+
+        // Default mock command router that returns null (falls through to normal chat)
+        var commandRouterFinal = commandRouter ?? Mock.Of<ICommandRouter>(r =>
+            r.TryExecuteAsync(It.IsAny<string>(), It.IsAny<CommandContext>(), It.IsAny<CancellationToken>()) == Task.FromResult<CommandResult?>(null) &&
+            r.GetCommandNames() == Array.Empty<string>().AsReadOnly());
 
         return new ChatRequestHandler(
             llm,
@@ -102,12 +97,7 @@ public class ChatHandlerFactory
             librarianClientFinal,
             weaverClientFinal,
             focusChainFinal,
-            commitPlanFinal,
-            observerFinal,
-            artificerFinal,
-            archiverFinal,
-            slotStateFinal,
-            questionServiceFinal
+            commandRouterFinal
         );
     }
 }
