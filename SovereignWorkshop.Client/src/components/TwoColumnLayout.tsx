@@ -3,9 +3,10 @@ import React, { useRef, useState, useEffect } from 'react'
 type Props = {
     left: React.ReactNode
     right: React.ReactNode
+    overlay?: React.ReactNode
 }
 
-export const TwoColumnLayout: React.FC<Props> = ({ left, right }) => {
+export const TwoColumnLayout: React.FC<Props> = ({ left, right, overlay }) => {
     // Start with a sane default width for the left column (px)
     const [leftWidth, setLeftWidth] = useState<number>(400)
     const rootRef = useRef<HTMLDivElement | null>(null)
@@ -86,7 +87,10 @@ export const TwoColumnLayout: React.FC<Props> = ({ left, right }) => {
                 aria-valuenow={leftWidth}
                 style={{ cursor: 'col-resize', width: 4, background: '#444' }}
             />
-            <div className="right-col" style={{ flexGrow: 1, display: 'flex', flexDirection: 'column', overflow: 'auto' }}>{right}</div>
+            <div className="right-col" style={{ flexGrow: 1, display: 'flex', flexDirection: 'column', overflow: 'hidden', position: 'relative' }}>
+                <div style={{ flexGrow: 1, display: 'flex', flexDirection: 'column', overflow: 'auto' }}>{right}</div>
+                {overlay}
+            </div>
         </div>
     )
 }
