@@ -1,5 +1,6 @@
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.LLM;
 using SovereignWorkshop.Core.Models.Domain;
@@ -9,7 +10,7 @@ namespace SovereignWorkshop.Server.Services;
 
 //TODO: Update CommitPlanHandler -> DraftPlanHandler
 
-public class CommitPlanHandler
+public class CommitPlanHandler : ICommitPlanHandler
 {
     readonly ILLMClient _llmClient;
     readonly ILogger<CommitPlanHandler> _logger;
@@ -163,8 +164,3 @@ Include:
     }
 
 }
-
-public record DraftPlanResult(
-    bool success,
-    string? error,
-    string? draftPath);
