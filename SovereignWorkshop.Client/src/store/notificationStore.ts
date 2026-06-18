@@ -1,17 +1,5 @@
 import { create } from 'zustand'
 
-export interface ObserverQuestionState {
-    pendingQuestion: string | null
-    setPendingQuestion: (question: string) => void
-    clearPendingQuestion: () => void
-}
-
-export const useNotificationStore = create<ObserverQuestionState>((set) => ({
-    pendingQuestion: null,
-    setPendingQuestion: (question) => set({ pendingQuestion: question }),
-    clearPendingQuestion: () => set({ pendingQuestion: null }),
-}))
-
 export interface CommitPlanSuccessData {
     type: 'success'
     blueprintId: string

@@ -41,6 +41,7 @@ export async function startTerminalHub(
     conn.off('completion')
     conn.off('promptChanged')
     conn.off('notification')
+    conn.off('DisplayQuestion')
 
     conn.on('terminalWrite', (text: string) => {
         onTerminalWrite(text)
@@ -56,6 +57,10 @@ export async function startTerminalHub(
 
     conn.on('notification', (message: string) => {
         onNotification?.(message)
+    })
+
+    conn.on('DisplayQuestion', async (targetSessionId: string, question: string) => {
+        await conn.invoke('DisplayQuestion', targetSessionId, question)
     })
 
     // If the connection is already connecting or connected, do not start it again

@@ -1,14 +1,13 @@
 import React, { useEffect, useRef } from 'react'
 import { useChatStore } from '../store/chatStore'
-import { ChatHeader } from './ChatHeader'
+  import { ChatHeader } from './ChatHeader'
 import { ChatWindow } from './ChatWindow'
 import { MessageInput } from './MessageInput'
-import { ObserverQuestionModal } from './ObserverQuestionModal'
 import { CommitPlanNotification } from './CommitPlanNotification'
 import {getHub, startHub, stopHub} from '../services/hub'
 import { sendChat, streamChat, buildCreateMessageRequest, deleteMessage } from '../services/api'
 import { useSettingsStore } from '../store/settingsStore'
-import { useNotificationStore, useCommitPlanStore } from '../store/notificationStore'
+import { useCommitPlanStore } from '../store/notificationStore'
 import type {MessageDto, UiMessage, ClientAttachment, ChatHubAck} from '../types/chat'
 import { mapDtoToUi } from '../types/mappers'
 
@@ -34,7 +33,6 @@ export default function Chat() {
         isSending: state.isSending,
         currentSessionId: state.currentSessionId,
     }))
-    const setPendingQuestion = useNotificationStore(state => state.setPendingQuestion)
     const setCommitPlanResult = useCommitPlanStore(state => state.setCommitPlanResult)
 
     const sendingCounterRef = useRef(0)
@@ -109,10 +107,6 @@ export default function Chat() {
                     onMessageDeleted,
                     onInitializeStream,
                     onReceiveToken,
-                    (question: string) => {
-                        console.log('[Chat] Observer question:', question);
-                        setPendingQuestion(question);
-                    },
                     (data) => {
                         console.log('[Chat] Commit plan complete:', data);
                         setCommitPlanResult({ type: 'success', ...data });
@@ -340,7 +334,6 @@ export default function Chat() {
             <ChatHeader />
             <ChatWindow messages={messages} onEditMessage={handleEditMessage} onDeleteMessage={handleDeleteMessage} />
             <MessageInput onSend={handleSend} disabled={isSending} />
-            <ObserverQuestionModal />
             <CommitPlanNotification />
         </div>
     )

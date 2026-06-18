@@ -40,7 +40,6 @@ export async function startHub(
     onMessageDeleted: (messageId: string, sessionId: string) => void,
     onInitializeStream: (sessionId: string) => void,
     onReceiveToken: (token: string, sessionId: string) => void,
-    onObserverQuestion?: (question: string) => void,
     onCommitPlanComplete?: (data: { blueprintId: string, masterObjective: string, isGrounded: boolean, milestoneCount: number, stepCount: number }) => void,
     onCommitPlanError?: (error: string) => void
 ) {
@@ -69,11 +68,7 @@ export async function startHub(
         onMessageDeleted(messageId, sessionId)
     })
 
-    // Commit-plan / Observer events
-    conn.on('ObserverQuestion', (data: { question: string }) => {
-        console.log('[SignalR] ObserverQuestion received:', data.question);
-        onObserverQuestion?.(data.question);
-    });
+    // Commit-plan events
     conn.on('CommitPlanComplete', (data: { blueprintId: string, masterObjective: string, isGrounded: boolean, milestoneCount: number, stepCount: number }) => {
         console.log('[SignalR] CommitPlanComplete received:', data);
         onCommitPlanComplete?.(data);
