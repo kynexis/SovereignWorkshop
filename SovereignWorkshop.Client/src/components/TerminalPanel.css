@@ -11,7 +11,20 @@
     bottom: 0;
     right: 0;
     height: 100vh;
-    z-index: 1000; /* Keeps it layered above both layout columns */
+    z-index: 1000;
+    opacity: 1;
+    visibility: visible;
+    transition: opacity 200ms ease, visibility 200ms ease, width 200ms ease;
+    transition-behavior: allow-discrete;
+}
+
+/* Hidden state — keeps terminal mounted so SignalR stays alive */
+.terminal-panel.is-closed {
+    opacity: 0;
+    visibility: hidden;
+    pointer-events: none;
+    border-left: none;
+    box-shadow: none;
 }
 
 /* Disable transitions during horizontal drag resizing */

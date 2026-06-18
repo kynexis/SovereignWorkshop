@@ -4,7 +4,6 @@ import { XtermTerminal } from './XtermTerminal'
 import './TerminalPanel.css'
 
 export const TerminalPanel: React.FC = () => {
-    // Separate selectors prevent reference equality issues and unneeded re-renders
     const isOpen = useTerminalStore(state => state.isOpen)
     const notification = useTerminalStore(state => state.notification)
     const setOpen = useTerminalStore(state => state.setOpen)
@@ -23,7 +22,7 @@ export const TerminalPanel: React.FC = () => {
     }, [width])
 
     useEffect(() => {
-        if (!isOpen || !isDragging) return
+        if (!isDragging) return
 
         const handleMouseMove = (e: MouseEvent) => {
             const deltaX = dragStartRef.current - e.clientX
@@ -41,18 +40,16 @@ export const TerminalPanel: React.FC = () => {
             window.removeEventListener('mousemove', handleMouseMove)
             window.removeEventListener('mouseup', handleMouseUp)
         }
-    }, [isOpen, isDragging, setWidth])
-
-    if (!isOpen) return null
+    }, [isDragging, setWidth])
 
     return (
         <div
-            className={`terminal-panel ${isDragging ? 'is-dragging' : ''}`}
-            style={{ width: `${width}px` }} // Explicitly define pixels to prevent rendering as 0 width
+            className={`terminal-panel ${isDragging ? 'is-dragging' : ''} ${!isOpen ? 'is-closed' : ''}`}
+            style={{ width: `${width}px` }}
         >
             <div
                 className="terminal-drag-handle"
-                onMouseDown={handleDragStart}
+                onMouseDown={isOpen ? handleDragStart : undefined}
             />
             <div className="terminal-header">
                 <span className="terminal-title">Terminal</span>
