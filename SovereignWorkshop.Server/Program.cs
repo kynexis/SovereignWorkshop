@@ -476,6 +476,7 @@ builder.Services.AddScoped<SovereignWorkshop.Core.Interfaces.ICommandHandler, So
 builder.Services.AddScoped<SovereignWorkshop.Core.Interfaces.ICommandHandler, SovereignWorkshop.Server.Services.Commands.ResumeExecutionCommandHandler>();
 builder.Services.AddScoped<SovereignWorkshop.Core.Interfaces.ICommandHandler, SovereignWorkshop.Server.Services.Commands.RestoreStrategistCommandHandler>();
 builder.Services.AddScoped<SovereignWorkshop.Core.Interfaces.ICommandHandler, SovereignWorkshop.Server.Services.Commands.CacheCommandHandler>();
+builder.Services.AddScoped<SovereignWorkshop.Core.Interfaces.ICommandHandler, SovereignWorkshop.Server.Services.Commands.HelpCommandHandler>();
 builder.Services.AddScoped<ICommandRouter, CommandRouter>();
 
 // Terminal services
