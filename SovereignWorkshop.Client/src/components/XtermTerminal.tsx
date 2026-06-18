@@ -44,6 +44,7 @@ export const XtermTerminal: React.FC = () => {
     const fitAddonRef = useRef<FitAddon | null>(null)
     const inputBufferRef = useRef('')
     const promptRef = useRef('$ ')
+    const lastJoinedSessionRef = useRef<string | null>(null)
 
     const setNotification = useTerminalStore((state: any) => state.setNotification)
 
@@ -74,10 +75,11 @@ export const XtermTerminal: React.FC = () => {
                 setTimeout(() => setNotification(null), 5000)
             }
         ).then(() => {
-            // Safe to join session now that connection has succeeded
-            const currentSessionId = useChatStore.getState().currentSessionId
-            if (currentSessionId) {
-                void terminalJoinSession(currentSessionId)
+            // Hub connected — join current session if one exists
+            const sessionId = useChatStore.getState().currentSessionId
+            if (sessionId) {
+                lastJoinedSessionRef.current = sessionId
+                void terminalJoinSession(sessionId)
             }
         })
 
@@ -85,6 +87,15 @@ export const XtermTerminal: React.FC = () => {
             void stopTerminalHub()
         }
     }, [setNotification])
+
+    // Third useEffect: Rejoin when session changes
+    const currentSessionId = useChatStore(state => state.currentSessionId)
+    useEffect(() => {
+        if (!currentSessionId || currentSessionId === lastJoinedSessionRef.current) return
+        lastJoinedSessionRef.current = currentSessionId
+        // May fail if hub isn't connected yet — the .then() callback above will handle the initial join
+        void terminalJoinSession(currentSessionId).catch(() => {})
+    }, [currentSessionId])
 
     // Second useEffect: Manage the local xterm.js instance
     useEffect(() => {
