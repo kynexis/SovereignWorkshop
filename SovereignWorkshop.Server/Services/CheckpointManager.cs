@@ -8,11 +8,13 @@ public class CheckpointManager : ISessionStateTracker
 {
     readonly ILogger<CheckpointManager> _logger;
     readonly ConcurrentDictionary<Guid, List<FileDelta>> _checkpoints;
+    readonly ConcurrentDictionary<Guid, List<FileDelta>> _redoStack;
 
     public CheckpointManager(ILogger<CheckpointManager> logger)
     {
         _logger = logger;
         _checkpoints = new ConcurrentDictionary<Guid, List<FileDelta>>();
+        _redoStack = new ConcurrentDictionary<Guid, List<FileDelta>>();
     }
 
     public async Task CacheMilestoneStateAsync(Guid blueprintId, IEnumerable<string> targetFilePaths)
@@ -91,6 +93,39 @@ public class CheckpointManager : ISessionStateTracker
 
         _logger.LogInformation("CheckpointManager: reverting {Count} file states for blueprint {BlueprintId}", deltas.Count, blueprintId);
 
+        // Capture current file state for potential redo
+        var redoDeltas = new List<FileDelta>();
+        foreach (var delta in deltas)
+        {
+            try
+            {
+                if (File.Exists(delta.FilePath))
+                {
+                    var currentContent = await File.ReadAllTextAsync(delta.FilePath).ConfigureAwait(false);
+                    redoDeltas.Add(new FileDelta
+                    {
+                        FilePath = delta.FilePath,
+                        Operation = delta.Operation,
+                        OriginalContent = currentContent
+                    });
+                }
+                else
+                {
+                    redoDeltas.Add(new FileDelta
+                    {
+                        FilePath = delta.FilePath,
+                        Operation = delta.Operation,
+                        OriginalContent = null
+                    });
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "CheckpointManager: failed to capture redo state for {FilePath}", delta.FilePath);
+            }
+        }
+        _redoStack[blueprintId] = redoDeltas;
+
         foreach (var delta in deltas)
         {
             try
@@ -140,8 +175,68 @@ public class CheckpointManager : ISessionStateTracker
     public Task CommitMilestoneAsync(Guid blueprintId)
     {
         _checkpoints.TryRemove(blueprintId, out _);
+        _redoStack.TryRemove(blueprintId, out _);
         _logger.LogDebug("CheckpointManager: committed milestone for blueprint {BlueprintId}", blueprintId);
         return Task.CompletedTask;
+    }
+
+    public async Task RedoLastDeltaAsync(Guid blueprintId)
+    {
+        if (!_redoStack.TryGetValue(blueprintId, out var redoDeltas))
+        {
+            _logger.LogWarning("CheckpointManager: no redo state found for blueprint {BlueprintId}", blueprintId);
+            return;
+        }
+
+        _logger.LogInformation("CheckpointManager: redoing {Count} file states for blueprint {BlueprintId}", redoDeltas.Count, blueprintId);
+
+        foreach (var delta in redoDeltas)
+        {
+            try
+            {
+                if (string.IsNullOrEmpty(delta.OriginalContent))
+                {
+                    continue;
+                }
+
+                switch (delta.Operation)
+                {
+                    case FileOperation.Added:
+                        // File was created during the rolled-back milestone — recreate it
+                        {
+                            var dir = Path.GetDirectoryName(delta.FilePath);
+                            if (!string.IsNullOrEmpty(dir) && !Directory.Exists(dir))
+                            {
+                                Directory.CreateDirectory(dir);
+                            }
+                            await File.WriteAllTextAsync(delta.FilePath, delta.OriginalContent).ConfigureAwait(false);
+                            _logger.LogDebug("CheckpointManager: redid added file {FilePath}", delta.FilePath);
+                        }
+                        break;
+
+                    case FileOperation.Deleted:
+                        // File was deleted during the rolled-back milestone — delete it again
+                        if (File.Exists(delta.FilePath))
+                        {
+                            await Task.Run(() => File.Delete(delta.FilePath)).ConfigureAwait(false);
+                            _logger.LogDebug("CheckpointManager: redid deleted file {FilePath}", delta.FilePath);
+                        }
+                        break;
+
+                    case FileOperation.Modified:
+                        // File was modified — re-apply the modified content
+                        await File.WriteAllTextAsync(delta.FilePath, delta.OriginalContent).ConfigureAwait(false);
+                        _logger.LogDebug("CheckpointManager: redid modified file {FilePath}", delta.FilePath);
+                        break;
+                }
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "CheckpointManager: failed to redo file {FilePath}", delta.FilePath);
+            }
+        }
+
+        _redoStack.TryRemove(blueprintId, out _);
     }
 
     /// <summary>

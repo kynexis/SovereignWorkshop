@@ -338,6 +338,35 @@ public class ArtificerHandler : IArtificerHandler
         }).ConfigureAwait(false);
     }
 
+    public async Task RedoMilestoneAsync(
+        Guid blueprintId,
+        string? sessionId,
+        CancellationToken ct = default)
+    {
+        var blueprint = await LoadBlueprintAsync(blueprintId).ConfigureAwait(false);
+        if (blueprint == null) return;
+
+        _logger.LogInformation("ArtificerHandler: redoing last rolled-back milestone for blueprint {BlueprintId}", blueprintId);
+
+        await _checkpointManager.RedoLastDeltaAsync(blueprintId).ConfigureAwait(false);
+
+        // Mark the first pending milestone as active again
+        var pendingMilestone = blueprint.Milestones.FirstOrDefault(m => m.Status == MilestoneStatus.Pending);
+        if (pendingMilestone != null)
+        {
+            pendingMilestone.Status = MilestoneStatus.Active;
+        }
+
+        await WriteBlueprintAsync(blueprint).ConfigureAwait(false);
+
+        await BroadcastEvent(sessionId, "MilestoneRedone", new
+        {
+            blueprintId,
+            milestoneOrder = pendingMilestone?.Order,
+            milestoneDescription = pendingMilestone?.Description
+        }).ConfigureAwait(false);
+    }
+
     // --- Private helpers ---
 
     async Task<bool> ExecuteStepAsync(
