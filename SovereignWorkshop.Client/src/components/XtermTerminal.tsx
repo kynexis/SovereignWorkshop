@@ -8,7 +8,8 @@ import {
     terminalRequestCompletion,
     startTerminalHub,
     stopTerminalHub,
-    terminalJoinSession
+    terminalJoinSession,
+    getTerminalHub
 } from '../services/terminalHub'
 import { useTerminalStore } from '../store/terminalStore'
 import { useChatStore } from '../store/chatStore'
@@ -76,6 +77,16 @@ export const XtermTerminal: React.FC = () => {
             }
         ).then(() => {
             // Hub connected — join current session if one exists
+            const sessionId = useChatStore.getState().currentSessionId
+            if (sessionId) {
+                lastJoinedSessionRef.current = sessionId
+                void terminalJoinSession(sessionId)
+            }
+        })
+
+        // Re-join session after auto-reconnect
+        const conn = getTerminalHub()
+        conn.onreconnected(() => {
             const sessionId = useChatStore.getState().currentSessionId
             if (sessionId) {
                 lastJoinedSessionRef.current = sessionId
