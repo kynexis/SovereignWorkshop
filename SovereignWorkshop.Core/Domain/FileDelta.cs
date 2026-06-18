@@ -23,5 +23,7 @@ public interface ISessionStateTracker
 
     Task RevertToCachedStateAsync(Guid blueprintId);
 
+    Task RedoLastDeltaAsync(Guid blueprintId);
+
     Task CommitMilestoneAsync(Guid blueprintId);
 }

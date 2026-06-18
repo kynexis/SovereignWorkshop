@@ -25,4 +25,9 @@ public interface IArtificerHandler
     /// Rolls back the current milestone's file changes using cached checkpoints.
     /// </summary>
     Task RollbackMilestoneAsync(Guid blueprintId, string? sessionId, CancellationToken ct = default);
+
+    /// <summary>
+    /// Re-applies the last rolled-back milestone's file changes.
+    /// </summary>
+    Task RedoMilestoneAsync(Guid blueprintId, string? sessionId, CancellationToken ct = default);
 }
