@@ -13,7 +13,6 @@ public class TerminalHub : Hub
     readonly IQuestionService _questionService;
     readonly ILogger<TerminalHub> _logger;
     string? _sessionId;
-    bool _awaitingQuestion;
 
     public TerminalHub(
         TerminalWriteBuffer writeBuffer,
@@ -31,7 +30,7 @@ public class TerminalHub : Hub
 
     private string GetPrompt()
     {
-        if (_awaitingQuestion)
+        if (_questionService.HasPendingQuestion(Context.ConnectionId))
         {
             return "\x1b[33m[Observer] > \x1b[0m";
         }
@@ -74,19 +73,6 @@ public class TerminalHub : Hub
         SendWrite($"\r\nJoined session: {sessionId}\r\n{prompt}");
     }
 
-    public Task DisplayQuestion(string targetSessionId, string question)
-    {
-        if (_sessionId != targetSessionId)
-        {
-            return Task.CompletedTask;
-        }
-
-        _awaitingQuestion = true;
-        _logger.LogInformation("Terminal {Conn} displaying question for session {SessionId}", Context.ConnectionId, targetSessionId);
-        SendWrite($"\n\x1b[33m[Observer]\x1b[0m {question}\n{GetPrompt()}");
-        return Task.CompletedTask;
-    }
-
     public async Task SendInput(string rawInput)
     {
         try
@@ -98,11 +84,10 @@ public class TerminalHub : Hub
 
             _logger.LogDebug("Terminal input: '{Input}' from {Conn}", rawInput, Context.ConnectionId);
 
-            if (_awaitingQuestion && !string.IsNullOrWhiteSpace(_sessionId))
+            if (_questionService.HasPendingQuestion(Context.ConnectionId))
             {
-                await _questionService.CompleteQuestionAsync(_sessionId, rawInput).ConfigureAwait(false);
-                _awaitingQuestion = false;
-                _logger.LogInformation("Question answered for session {SessionId}: {Answer}", _sessionId, rawInput);
+                await _questionService.CompleteQuestionAsync(Context.ConnectionId, rawInput).ConfigureAwait(false);
+                _logger.LogInformation("Question answered for connection {Conn}: {Answer}", Context.ConnectionId, rawInput);
                 SendWrite($"\n\x1b[32m[Answer submitted]\x1b[0m\n{GetPrompt()}");
                 await Clients.Caller.SendAsync("promptChanged", GetPrompt()).ConfigureAwait(false);
                 return;
@@ -117,6 +102,7 @@ public class TerminalHub : Hub
             var context = new CommandContext
             {
                 SessionId = _sessionId ?? string.Empty,
+                ConnectionId = Context.ConnectionId,
                 SessionUuid = Guid.TryParse(_sessionId, out var guid) ? guid : (Guid?)null
             };
 

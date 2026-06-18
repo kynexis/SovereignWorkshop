@@ -478,23 +478,23 @@ builder.Services.AddScoped<SovereignWorkshop.Core.Interfaces.ICommandHandler, So
 builder.Services.AddScoped<ICommandRouter, CommandRouter>();
 
 // Terminal services
-builder.Services.AddSingleton<TerminalWriteBuffer>(sp =>
-{
-    var logger = sp.GetRequiredService<ILogger<TerminalWriteBuffer>>();
-    var hubContext = sp.GetRequiredService<IHubContext<TerminalHub>>();
-    Func<string, string, Task> flush = async (connectionId, text) =>
+  builder.Services.AddSingleton<TerminalWriteBuffer>(sp =>
     {
-        try
+        var logger = sp.GetRequiredService<ILogger<TerminalWriteBuffer>>();
+        var hubContext = sp.GetRequiredService<IHubContext<TerminalHub>>();
+        Func<string, string, Task> flush = async (connectionId, text) =>
         {
-            await hubContext.Clients.Client(connectionId).SendAsync("terminalWrite", text).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Failed to flush terminal write to {ConnectionId}", connectionId);
-        }
-    };
-    return new TerminalWriteBuffer(flush);
-});
+            try
+            {
+                await hubContext.Clients.Client(connectionId).SendAsync("terminalWrite", text).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Failed to flush terminal write to {ConnectionId}", connectionId);
+            }
+        };
+        return new TerminalWriteBuffer(flush, logger);
+    });
 builder.Services.AddScoped<TabCompletionService>();
 
 builder.Services.AddSingleton<IToolRegistryService>(sp =>

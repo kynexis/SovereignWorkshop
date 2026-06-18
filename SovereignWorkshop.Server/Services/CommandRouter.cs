@@ -120,6 +120,7 @@ public class CommandRouter : ICommandRouter
         return new CommandContext
         {
             SessionId = baseContext.SessionId,
+            ConnectionId = baseContext.ConnectionId,
             SessionUuid = baseContext.SessionUuid,
             Blueprint = blueprint,
             RawArguments = baseContext.RawArguments,

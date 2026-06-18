@@ -63,6 +63,7 @@ public class CommitPlanCommandHandler : ICommandHandler
         }
 
         var targetSessionId = context.SessionId;
+        var connectionId = context.ConnectionId;
         _logger.LogInformation("Starting commit-plan finalization for session {SessionId}", targetSessionId);
 
         var builtInTools = new Dictionary<string, Func<string, CancellationToken, Task<string>>>
@@ -75,11 +76,15 @@ public class CommitPlanCommandHandler : ICommandHandler
                 {
                     question
                 }).ConfigureAwait(false);
-                await _terminalHub.Clients.All.SendAsync("DisplayQuestion", targetSessionId, question).ConfigureAwait(false);
+                // Send question text directly to terminal + switch prompt to Observer mode
+                await _terminalHub.Clients.Client(connectionId).SendAsync("terminalWrite",
+                    $"\n\x1b[33m[Observer]\x1b[0m {question}\n\x1b[33m[Observer] > \x1b[0m").ConfigureAwait(false);
+                await _terminalHub.Clients.Client(connectionId).SendAsync("promptChanged",
+                    "\x1b[33m[Observer] > \x1b[0m").ConfigureAwait(false);
 
-                _logger.LogInformation("Waiting for user answer for session {SessionId}", targetSessionId);
-                var answer = await _questionService.AskQuestionAsync(targetSessionId, question, ct).ConfigureAwait(false);
-                _logger.LogInformation("Received answer for session {SessionId}: {Answer}", targetSessionId, answer);
+                _logger.LogInformation("Waiting for user answer for connection {Conn}", connectionId);
+                var answer = await _questionService.AskQuestionAsync(connectionId, question, ct).ConfigureAwait(false);
+                _logger.LogInformation("Received answer for connection {Conn}: {Answer}", connectionId, answer);
                 return System.Text.Json.JsonSerializer.Serialize(new { answer });
             },
             ["explore_codebase"] = async (argsJson, toolCt) =>
