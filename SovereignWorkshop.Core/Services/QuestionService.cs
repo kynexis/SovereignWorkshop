@@ -58,4 +58,9 @@ public class QuestionService : IQuestionService
         _logger.LogWarning("QuestionService: no pending question for session {SessionId}", sessionId);
         return Task.CompletedTask;
     }
+
+    public bool HasPendingQuestion(string key)
+    {
+        return _pendingQuestions.ContainsKey(key);
+    }
 }
