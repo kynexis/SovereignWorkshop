@@ -13,7 +13,7 @@ public class QuestionService : IQuestionService
     public QuestionService(ILogger<QuestionService>? logger = null, TimeSpan? questionTimeout = null)
     {
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
-        _questionTimeout = questionTimeout ?? TimeSpan.FromMinutes(5);
+        _questionTimeout = questionTimeout ?? TimeSpan.FromMinutes(10);
     }
 
     public async Task<string> AskQuestionAsync(string sessionId, string question, CancellationToken ct = default)
@@ -35,7 +35,7 @@ public class QuestionService : IQuestionService
             if (completedTask == timeoutTask)
             {
                 _logger.LogWarning("QuestionService: question timeout for session {SessionId} after {Timeout}s. Returning default answer.", sessionId, _questionTimeout.TotalSeconds);
-                return "Proceed with your best judgment based on the available context.";
+                return "No response received within timeout. Proceed with your best judgment based on the available context.";
             }
 
             return await answerTask.ConfigureAwait(false);
