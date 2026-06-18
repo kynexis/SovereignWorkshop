@@ -11,7 +11,8 @@ public class CommitPlanCommandHandler : ICommandHandler
     private readonly ISlotStateManager _slotStateManager;
     private readonly IObserverHandler _observerHandler;
     private readonly IQuestionService _questionService;
-    private readonly IHubContext<ChatHub> _hub;
+    private readonly IHubContext<ChatHub> _chatHub;
+    private readonly IHubContext<TerminalHub> _terminalHub;
     private readonly ILogger<CommitPlanCommandHandler> _logger;
 
     public string Name => "/commit-plan";
@@ -21,13 +22,15 @@ public class CommitPlanCommandHandler : ICommandHandler
         ISlotStateManager slotStateManager,
         IObserverHandler observerHandler,
         IQuestionService questionService,
-        IHubContext<ChatHub> hub,
+        IHubContext<ChatHub> chatHub,
+        IHubContext<TerminalHub> terminalHub,
         ILogger<CommitPlanCommandHandler> logger)
     {
         _slotStateManager = slotStateManager;
         _observerHandler = observerHandler;
         _questionService = questionService;
-        _hub = hub;
+        _chatHub = chatHub;
+        _terminalHub = terminalHub;
         _logger = logger;
     }
 
@@ -68,10 +71,11 @@ public class CommitPlanCommandHandler : ICommandHandler
             {
                 var question = AgenticExecutor.ExtractQuestionFromArgs(argsJson);
                 _logger.LogInformation("Broadcasting ObserverQuestion to session {SessionId}: {Question}", targetSessionId, question);
-                await _hub.Clients.Group(targetSessionId).SendAsync("ObserverQuestion", new
+                await _chatHub.Clients.Group(targetSessionId).SendAsync("ObserverQuestion", new
                 {
                     question
                 }).ConfigureAwait(false);
+                await _terminalHub.Clients.All.SendAsync("DisplayQuestion", targetSessionId, question).ConfigureAwait(false);
 
                 _logger.LogInformation("Waiting for user answer for session {SessionId}", targetSessionId);
                 var answer = await _questionService.AskQuestionAsync(targetSessionId, question, ct).ConfigureAwait(false);
@@ -103,7 +107,7 @@ public class CommitPlanCommandHandler : ICommandHandler
                     var bp = finalizeResult.Blueprint!;
                     _logger.LogInformation("commit-plan succeeded for session {SessionId}. Blueprint {BlueprintId}, {MilestoneCount} milestones, {StepCount} steps.",
                         targetSessionId, bp.BlueprintId, bp.Milestones.Count, bp.Milestones.Sum(m => m.Steps.Count));
-                    await _hub.Clients.Group(targetSessionId).SendAsync("CommitPlanComplete", new
+                    await _chatHub.Clients.Group(targetSessionId).SendAsync("CommitPlanComplete", new
                     {
                         blueprintId = bp.BlueprintId,
                         masterObjective = bp.MasterObjective,
@@ -115,7 +119,7 @@ public class CommitPlanCommandHandler : ICommandHandler
                 else
                 {
                     _logger.LogWarning("commit-plan failed for session {SessionId}: {Error}", targetSessionId, finalizeResult.Error);
-                    await _hub.Clients.Group(targetSessionId).SendAsync("CommitPlanError", new
+                    await _chatHub.Clients.Group(targetSessionId).SendAsync("CommitPlanError", new
                     {
                         error = finalizeResult.Error
                     }).ConfigureAwait(false);
@@ -124,7 +128,7 @@ public class CommitPlanCommandHandler : ICommandHandler
             catch (Exception ex)
             {
                 _logger.LogError(ex, "commit-plan finalization exception for session {SessionId}", targetSessionId);
-                await _hub.Clients.Group(targetSessionId).SendAsync("CommitPlanError", new
+                await _chatHub.Clients.Group(targetSessionId).SendAsync("CommitPlanError", new
                 {
                     error = ex.Message
                 }).ConfigureAwait(false);

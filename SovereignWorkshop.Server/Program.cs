@@ -486,7 +486,7 @@ builder.Services.AddSingleton<TerminalWriteBuffer>(sp =>
     {
         try
         {
-            await hubContext.Clients.Client(connectionId).SendAsync("TerminalWrite", text).ConfigureAwait(false);
+            await hubContext.Clients.Client(connectionId).SendAsync("terminalWrite", text).ConfigureAwait(false);
         }
         catch (Exception ex)
         {

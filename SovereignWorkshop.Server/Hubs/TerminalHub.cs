@@ -9,44 +9,45 @@ public class TerminalHub : Hub
 {
     readonly TerminalWriteBuffer _writeBuffer;
     readonly TabCompletionService _tabCompletion;
-    readonly ICommandRouter _commandRouter; // Inject directly
+    readonly ICommandRouter _commandRouter;
+    readonly IQuestionService _questionService;
     readonly ILogger<TerminalHub> _logger;
     string? _sessionId;
+    bool _awaitingQuestion;
 
     public TerminalHub(
         TerminalWriteBuffer writeBuffer,
         TabCompletionService tabCompletion,
-        ICommandRouter commandRouter, // Resolve via dependency injection
+        ICommandRouter commandRouter,
+        IQuestionService questionService,
         ILogger<TerminalHub> logger)
     {
         _writeBuffer = writeBuffer;
         _tabCompletion = tabCompletion;
         _commandRouter = commandRouter;
+        _questionService = questionService;
         _logger = logger;
     }
 
     private string GetPrompt()
     {
+        if (_awaitingQuestion)
+        {
+            return "\x1b[33m[Observer] > \x1b[0m";
+        }
         return string.IsNullOrWhiteSpace(_sessionId) ? "$ " : $"[{_sessionId}] $ ";
     }
 
-    private async Task SendWriteAsync(string text)
+    private void SendWrite(string text)
     {
-        try
-        {
-            await Clients.Caller.SendAsync("terminalWrite", text).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "SendWriteAsync failed for {ConnectionId}", Context.ConnectionId);
-        }
+        _writeBuffer.Write(Context.ConnectionId, text);
     }
 
     public override async Task OnConnectedAsync()
     {
         _writeBuffer.EnsureBuffer(Context.ConnectionId);
         _logger.LogInformation("Terminal connected: {ConnectionId}", Context.ConnectionId);
-        await SendWriteAsync($"\n\x1b[32mSovereign Terminal\x1b[0m — type /help for commands.\n{GetPrompt()}").ConfigureAwait(false);
+        SendWrite($"\n\x1b[32mSovereign Terminal\x1b[0m — type /help for commands.\n{GetPrompt()}");
         await base.OnConnectedAsync().ConfigureAwait(false);
     }
 
@@ -67,10 +68,23 @@ public class TerminalHub : Hub
 
         _sessionId = sessionId;
         _logger.LogDebug("Terminal {Conn} joined session {SessionId}", Context.ConnectionId, sessionId);
-        
+
         var prompt = GetPrompt();
         await Clients.Caller.SendAsync("promptChanged", prompt).ConfigureAwait(false);
-        await SendWriteAsync($"\r\nJoined session: {sessionId}\r\n{prompt}").ConfigureAwait(false);
+        SendWrite($"\r\nJoined session: {sessionId}\r\n{prompt}");
+    }
+
+    public Task DisplayQuestion(string targetSessionId, string question)
+    {
+        if (_sessionId != targetSessionId)
+        {
+            return Task.CompletedTask;
+        }
+
+        _awaitingQuestion = true;
+        _logger.LogInformation("Terminal {Conn} displaying question for session {SessionId}", Context.ConnectionId, targetSessionId);
+        SendWrite($"\n\x1b[33m[Observer]\x1b[0m {question}\n{GetPrompt()}");
+        return Task.CompletedTask;
     }
 
     public async Task SendInput(string rawInput)
@@ -84,9 +98,19 @@ public class TerminalHub : Hub
 
             _logger.LogDebug("Terminal input: '{Input}' from {Conn}", rawInput, Context.ConnectionId);
 
+            if (_awaitingQuestion && !string.IsNullOrWhiteSpace(_sessionId))
+            {
+                await _questionService.CompleteQuestionAsync(_sessionId, rawInput).ConfigureAwait(false);
+                _awaitingQuestion = false;
+                _logger.LogInformation("Question answered for session {SessionId}: {Answer}", _sessionId, rawInput);
+                SendWrite($"\n\x1b[32m[Answer submitted]\x1b[0m\n{GetPrompt()}");
+                await Clients.Caller.SendAsync("promptChanged", GetPrompt()).ConfigureAwait(false);
+                return;
+            }
+
             if (_commandRouter == null)
             {
-                await SendWriteAsync($"Error: command router unavailable.\n{GetPrompt()}").ConfigureAwait(false);
+                SendWrite($"Error: command router unavailable.\n{GetPrompt()}");
                 return;
             }
 
@@ -104,7 +128,7 @@ public class TerminalHub : Hub
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Command execution failed for {Conn}", Context.ConnectionId);
-                await SendWriteAsync($"Error: {ex.Message}\n{GetPrompt()}").ConfigureAwait(false);
+                SendWrite($"Error: {ex.Message}\n{GetPrompt()}");
                 return;
             }
 
@@ -112,27 +136,27 @@ public class TerminalHub : Hub
 
             if (result == null)
             {
-                await SendWriteAsync($"Unrecognized command or not a command. Type /help for available commands.\n{prompt}").ConfigureAwait(false);
+                SendWrite($"Unrecognized command or not a command. Type /help for available commands.\n{prompt}");
                 return;
             }
 
             if (result.Success && !string.IsNullOrEmpty(result.Output))
             {
-                await SendWriteAsync(result.Output + "\n" + prompt).ConfigureAwait(false);
+                SendWrite(result.Output + "\n" + prompt);
             }
             else if (!result.Success && !string.IsNullOrEmpty(result.Error))
             {
-                await SendWriteAsync($"\x1b[31m{result.Error}\x1b[0m\n" + prompt).ConfigureAwait(false);
+                SendWrite($"\x1b[31m{result.Error}\x1b[0m\n" + prompt);
             }
             else
             {
-                await SendWriteAsync("Command executed.\n" + prompt).ConfigureAwait(false);
+                SendWrite("Command executed.\n" + prompt);
             }
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "SendInput failed for {Conn}", Context.ConnectionId);
-            await SendWriteAsync($"Error: {ex.Message}\n{GetPrompt()}").ConfigureAwait(false);
+            SendWrite($"Error: {ex.Message}\n{GetPrompt()}");
         }
     }
 
