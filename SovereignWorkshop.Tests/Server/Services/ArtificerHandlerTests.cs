@@ -269,6 +269,38 @@ public class ArtificerHandlerTests : IDisposable
     }
 
     [Fact]
+    public async Task RedoMilestoneAsync_BlueprintNotFound_DoesNotThrow()
+    {
+        var handler = CreateHandler();
+        await handler.RedoMilestoneAsync(Guid.NewGuid(), null);
+        await CleanupBlueprintAsync();
+    }
+
+    [Fact]
+    public async Task RedoMilestoneAsync_PendingMilestone_BecomesActive()
+    {
+        var blueprint = CreateTestBlueprint();
+        blueprint.Milestones[0].Status = MilestoneStatus.Pending;
+        blueprint.Milestones[0].Order = 3;
+        blueprint.Milestones[0].Description = "Test milestone";
+        await WriteBlueprintAsync(blueprint);
+
+        _mockCheckpoint.Setup(c => c.RedoLastDeltaAsync(testBlueprintId))
+            .Returns(Task.CompletedTask);
+
+        var handler = CreateHandler();
+        await handler.RedoMilestoneAsync(testBlueprintId, null);
+
+        _mockCheckpoint.Verify(c => c.RedoLastDeltaAsync(testBlueprintId), Times.Once);
+
+        var persisted = await LoadBlueprintAsync();
+        Assert.NotNull(persisted);
+        Assert.Equal(MilestoneStatus.Active, persisted.Milestones[0].Status);
+
+        await CleanupBlueprintAsync();
+    }
+
+    [Fact]
     public async Task ExecuteMilestoneAsync_CachesCheckpointBeforeExecution()
     {
         var blueprint = CreateTestBlueprint();

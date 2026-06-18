@@ -247,6 +247,118 @@ public class CheckpointManagerTests
         }
     }
 
+    [Fact]
+    public async Task RedoLastDeltaAsync_NoRedoState_LogsWarning()
+    {
+        var manager = CreateManager();
+        await manager.RedoLastDeltaAsync(Guid.NewGuid());
+        Assert.Contains(_logger.LogEntries, e => e.Contains("no redo state found"));
+    }
+
+    [Fact]
+    public async Task RedoLastDeltaAsync_ModifiedFile_ReappliesChanges()
+    {
+        using var tmpDir = new TempDirectory();
+        var filePath = Path.Combine(tmpDir.DirPath, "Foo.cs");
+        var originalContent = "original content";
+        await File.WriteAllTextAsync(filePath, originalContent);
+
+        var statePath = Path.Combine(Directory.GetCurrentDirectory(), "active_blueprint_state.json");
+        var stateJson = $"{{\"BlueprintId\":\"{testBlueprintId}\"}}";
+        await File.WriteAllTextAsync(statePath, stateJson);
+
+        var manager = CreateManager();
+        await manager.CacheMilestoneStateAsync(testBlueprintId, new[] { filePath });
+
+        // Modify the file
+        await File.WriteAllTextAsync(filePath, "modified content");
+
+        // Revert — should restore original and capture modified state for redo
+        await manager.RevertToCachedStateAsync(testBlueprintId);
+        Assert.Equal("original content", await File.ReadAllTextAsync(filePath));
+
+        // Redo — should re-apply the modified content
+        await manager.RedoLastDeltaAsync(testBlueprintId);
+        Assert.Equal("modified content", await File.ReadAllTextAsync(filePath));
+
+        if (File.Exists(statePath))
+        {
+            File.Delete(statePath);
+        }
+    }
+
+    [Fact]
+    public async Task RedoLastDeltaAsync_AddedFile_RecreatesIt()
+    {
+        using var tmpDir = new TempDirectory();
+        var filePath = Path.Combine(tmpDir.DirPath, "New.cs");
+
+        var statePath = Path.Combine(Directory.GetCurrentDirectory(), "active_blueprint_state.json");
+        var stateJson = $"{{\"BlueprintId\":\"{testBlueprintId}\"}}";
+        await File.WriteAllTextAsync(statePath, stateJson);
+
+        var manager = CreateManager();
+        await manager.CacheMilestoneStateAsync(testBlueprintId, new[] { filePath });
+
+        // Create the file (simulating Added during milestone)
+        await File.WriteAllTextAsync(filePath, "newly created content");
+        manager.TrackFileLifecycle(filePath, FileOperation.Added, null);
+
+        // Revert — should delete the file
+        await manager.RevertToCachedStateAsync(testBlueprintId);
+        Assert.False(File.Exists(filePath));
+
+        // Redo — should recreate the file
+        await manager.RedoLastDeltaAsync(testBlueprintId);
+        Assert.True(File.Exists(filePath));
+        Assert.Equal("newly created content", await File.ReadAllTextAsync(filePath));
+
+        if (File.Exists(statePath))
+        {
+            File.Delete(statePath);
+        }
+    }
+
+    [Fact]
+    public async Task RedoLastDeltaAsync_ClearedAfterRedo()
+    {
+        using var tmpDir = new TempDirectory();
+        var filePath = Path.Combine(tmpDir.DirPath, "Foo.cs");
+        await File.WriteAllTextAsync(filePath, "original");
+
+        var manager = CreateManager();
+        await manager.CacheMilestoneStateAsync(testBlueprintId, new[] { filePath });
+
+        await File.WriteAllTextAsync(filePath, "modified");
+        await manager.RevertToCachedStateAsync(testBlueprintId);
+        await manager.RedoLastDeltaAsync(testBlueprintId);
+
+        // Second redo should be a no-op (no redo state)
+        await File.WriteAllTextAsync(filePath, "tampered");
+        await manager.RedoLastDeltaAsync(testBlueprintId);
+        Assert.Equal("tampered", await File.ReadAllTextAsync(filePath));
+    }
+
+    [Fact]
+    public async Task CommitMilestoneAsync_AlsoClearsRedoStack()
+    {
+        using var tmpDir = new TempDirectory();
+        var filePath = Path.Combine(tmpDir.DirPath, "Foo.cs");
+        await File.WriteAllTextAsync(filePath, "original");
+
+        var manager = CreateManager();
+        await manager.CacheMilestoneStateAsync(testBlueprintId, new[] { filePath });
+
+        await File.WriteAllTextAsync(filePath, "modified");
+        await manager.RevertToCachedStateAsync(testBlueprintId);
+        await manager.CommitMilestoneAsync(testBlueprintId);
+
+        // Redo should be a no-op after commit
+        await manager.RedoLastDeltaAsync(testBlueprintId);
+        // File was reverted, commit doesn't change files, so it stays reverted
+        Assert.Equal("original", await File.ReadAllTextAsync(filePath));
+    }
+
     /// <summary>
     /// Helper to create and clean up a temporary directory.
     /// </summary>
