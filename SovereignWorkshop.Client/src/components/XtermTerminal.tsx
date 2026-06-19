@@ -54,6 +54,11 @@ export const XtermTerminal: React.FC = () => {
     const handledRef = useRef(false)
     const lastJoinedSessionRef = useRef<string | null>(null)
 
+    // Track previous states for coordinate translation during redraws/resizes
+    const prevCursorPosRef = useRef(0)
+    const prevBufferLenRef = useRef(0)
+    const prevColsRef = useRef(80)
+
     const setNotification = useTerminalStore((state: any) => state.setNotification)
 
     // First useEffect: Manage the lifecycle of the hub connection
@@ -140,6 +145,7 @@ export const XtermTerminal: React.FC = () => {
         if (containerRef.current) {
             term.open(containerRef.current)
             fitAddon.fit()
+            prevColsRef.current = term.cols || 80
         }
 
         // Redraw the current input line: prompt + buffer with cursor at correct position
@@ -147,12 +153,61 @@ export const XtermTerminal: React.FC = () => {
             const prompt = promptRef.current
             const buf = inputBufferRef.current
             const pos = cursorPosRef.current
-            t.write('\r\u001b[K' + prompt + buf)
-            if (pos < buf.length) {
-                const promptLen = (prompt.replace(STRIP_ANSI, '') || '').length
-                const col = promptLen + pos + 1
-                t.write(`\u001b[${col}G`)
+
+            const promptLen = (prompt.replace(STRIP_ANSI, '') || '').length
+            const currentCols = t.cols || 80
+            const oldCols = prevColsRef.current || currentCols
+
+            // Helper to get actual terminal cursor coordinates for a given character offset
+            const getTerminalCoords = (offset: number, cols: number) => {
+                if (offset > 0 && offset % cols === 0) {
+                    return {
+                        row: Math.floor(offset / cols) - 1,
+                        col: cols
+                    }
+                }
+                return {
+                    row: Math.floor(offset / cols),
+                    col: (offset % cols) + 1
+                }
             }
+
+            // 1. Calculate where the cursor physically is using the OLD columns.
+            // Since xterm.js doesn't reflow the cursor line on resize, its shape
+            // matches the columns used in the previous render.
+            const oldOffset = promptLen + prevCursorPosRef.current
+            const oldCoords = getTerminalCoords(oldOffset, oldCols)
+
+            // 2. Move cursor up to the first line of the prompt and to the first column
+            let clearSeq = ''
+            if (oldCoords.row > 0) {
+                clearSeq += `\x1b[${oldCoords.row}A` // Move up 'oldCoords.row' lines
+            }
+            clearSeq += '\r\x1b[J' // Move to column 1, and clear to end of screen
+
+            // 3. Write the clear sequence, prompt, and current buffer
+            t.write(clearSeq + prompt + buf)
+
+            // 4. Position the cursor at the target position using the NEW columns
+            const newTotalLen = promptLen + buf.length
+            const newTargetOffset = promptLen + pos
+
+            const endCoords = getTerminalCoords(newTotalLen, currentCols)
+            const targetCoords = getTerminalCoords(newTargetOffset, currentCols)
+
+            const rowsToMoveUp = endCoords.row - targetCoords.row
+            let cursorSeq = ''
+            if (rowsToMoveUp > 0) {
+                cursorSeq += `\x1b[${rowsToMoveUp}A`
+            }
+            cursorSeq += `\x1b[${targetCoords.col}G`
+
+            t.write(cursorSeq)
+
+            // 5. Save the current state for the next redraw
+            prevCursorPosRef.current = pos
+            prevBufferLenRef.current = buf.length
+            prevColsRef.current = currentCols
         }
         redrawLineRef.current = redrawLine
 
@@ -272,6 +327,9 @@ export const XtermTerminal: React.FC = () => {
                 inputBufferRef.current = ''
                 cursorPosRef.current = 0
                 historyIndexRef.current = -1
+                // Reset tracking state
+                prevCursorPosRef.current = 0
+                prevBufferLenRef.current = 0
                 return
             }
 
@@ -318,6 +376,9 @@ export const XtermTerminal: React.FC = () => {
                     inputBufferRef.current = ''
                     cursorPosRef.current = 0
                     historyIndexRef.current = -1
+                    // Reset tracking state
+                    prevCursorPosRef.current = 0
+                    prevBufferLenRef.current = 0
                     break
                 }
 
@@ -357,6 +418,10 @@ export const XtermTerminal: React.FC = () => {
 
         const resizeObserver = new ResizeObserver(() => {
             fitAddon.fit()
+            // Force redraw immediately when width or height changes
+            if (termRef.current) {
+                redrawLineRef.current?.(termRef.current)
+            }
         })
         if (containerRef.current) {
             resizeObserver.observe(containerRef.current)

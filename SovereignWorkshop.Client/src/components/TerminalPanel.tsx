@@ -6,9 +6,17 @@ import './TerminalPanel.css'
 export const TerminalPanel: React.FC = () => {
     const isOpen = useTerminalStore(state => state.isOpen)
     const notification = useTerminalStore(state => state.notification)
+    const hasUnread = useTerminalStore(state => state.hasUnreadNotification)
     const setOpen = useTerminalStore(state => state.setOpen)
+    const clearUnread = useTerminalStore(state => state.clearUnreadNotification)
     const width = useTerminalStore(state => state.width)
     const setWidth = useTerminalStore(state => state.setWidth)
+
+    useEffect(() => {
+        if (isOpen && hasUnread) {
+            clearUnread()
+        }
+    }, [isOpen, hasUnread, clearUnread])
 
     const [isDragging, setIsDragging] = useState(false)
     const dragStartRef = useRef(0)
@@ -43,10 +51,14 @@ export const TerminalPanel: React.FC = () => {
     }, [isDragging, setWidth])
 
     return (
-        <div
-            className={`terminal-panel ${isDragging ? 'is-dragging' : ''} ${!isOpen ? 'is-closed' : ''}`}
-            style={{ width: `${width}px` }}
-        >
+        <>
+            {hasUnread && !isOpen && (
+                <div className="terminal-notification-badge" title="Terminal notification — press Ctrl+~ to open" />
+            )}
+            <div
+                className={`terminal-panel ${isDragging ? 'is-dragging' : ''} ${!isOpen ? 'is-closed' : ''} ${notification && isOpen ? 'has-notification' : ''}`}
+                style={{ width: `${width}px` }}
+            >
             <div
                 className="terminal-drag-handle"
                 onMouseDown={isOpen ? handleDragStart : undefined}
@@ -70,5 +82,6 @@ export const TerminalPanel: React.FC = () => {
                 <XtermTerminal />
             </div>
         </div>
+        </>
     )
 }
