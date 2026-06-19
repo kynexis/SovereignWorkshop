@@ -52,7 +52,7 @@ public class ObserverCommandHandler : ICommandHandler
             history.Add($"User: {instruction}");
             history.Add($"Observer: {result.Response}");
 
-            var output = $"[Observer]\n{result.Response}";
+            var output = $"\x1b[33m[Observer]\x1b[0m\n{result.Response}";
             return new CommandResult(true, null, output, null);
         }
         catch (Exception ex)
