@@ -13,7 +13,6 @@ using SovereignWorkshop.Tests.Helpers;
 using Xunit;
 using SovereignWorkshop.Server.Data.Entities;
 using SovereignWorkshop.Server.Services;
-using SovereignWorkshop.Server.Services.AudioProcessing;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Options;
 using SovereignWorkshop.Core.Configuration;
@@ -59,14 +58,12 @@ public class AttachmentProcessorTests
         };
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(inMemoryConfig).Build();
 
-        var qaSynthesizer = new CallCenterQaSynthesizer(new LocalAudioProcessor(), new LocalSttEngine());
-
         var processor = new AttachmentProcessor(
             mockAttachmentStore.Object,
             new NullLogger<AttachmentProcessor>(),
             dbContext,
             mockAttachmentOptions,
-            configuration, qaSynthesizer);
+            configuration);
 
         var clientRequest = new ClientRequestDto
         {
@@ -83,14 +80,14 @@ public class AttachmentProcessorTests
 
         // Act
         var result = await processor.ProcessAsync(clientRequest, sessionId);
-    
+
         // Assert
         mockAttachmentStore.Verify(s => s.SaveAttachmentAsync(
-                It.IsAny<string>(), 
-                It.IsAny<string>(), 
-                It.IsAny<string>(), 
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<string>(),
                 It.IsAny<Guid?>()), Times.Once);
-    
+
         var attachmentEntity = await dbContext.Attachments.FirstOrDefaultAsync(e => e.Id == testAttachmentId);
         Assert.NotNull(attachmentEntity);
         Assert.Null(attachmentEntity.Description); // Non-textual files have no description
@@ -100,7 +97,7 @@ public class AttachmentProcessorTests
         Assert.NotNull(result[0].AttachmentId);
         Assert.Null(result[0].DataUri);
     }
-    
+
     [Fact]
     public async Task ProcessAsync_NoDataUri_ReturnsUnchangedContent()
     {
@@ -115,14 +112,12 @@ public class AttachmentProcessorTests
         var inMemoryConfig = new Dictionary<string, string?> { ["Illuminator:Enabled"] = "true" };
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(inMemoryConfig).Build();
 
-        var qaSynthesizer = new CallCenterQaSynthesizer(new LocalAudioProcessor(), new LocalSttEngine());
-
         var processor = new AttachmentProcessor(
             mockAttachmentStore.Object,
             new NullLogger<AttachmentProcessor>(),
             dbContext,
             mockAttachmentOptions,
-            configuration, qaSynthesizer);
+            configuration);
 
         var clientRequest = new ClientRequestDto
         {
@@ -179,14 +174,12 @@ public class AttachmentProcessorTests
         };
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(inMemoryConfig).Build();
 
-        var qaSynthesizer = new CallCenterQaSynthesizer(new LocalAudioProcessor(), new LocalSttEngine());
-
         var processor = new AttachmentProcessor(
             mockAttachmentStore.Object,
             new NullLogger<AttachmentProcessor>(),
             dbContext,
             mockAttachmentOptions,
-            configuration, qaSynthesizer);
+            configuration);
 
         var testMediaType = "image/jpeg";
         var testFilename = "test.jpg";
@@ -209,9 +202,9 @@ public class AttachmentProcessorTests
 
         // Assert
         mockAttachmentStore.Verify(s => s.SaveAttachmentAsync(
-                It.IsAny<string>(), 
-                It.IsAny<string>(), 
-                It.IsAny<string>(), 
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<string>(),
                 It.IsAny<Guid?>()), Times.Once);
 
         // On failure, the processor preserves the original content as fallback
@@ -252,16 +245,12 @@ public class AttachmentProcessorTests
         var inMemoryConfig = new Dictionary<string, string?> { ["Illuminator:Enabled"] = "false" };
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(inMemoryConfig).Build();
 
-        var qaSynthesizer = new CallCenterQaSynthesizer(new LocalAudioProcessor(), new LocalSttEngine());
-
         var processor = new AttachmentProcessor(
             mockAttachmentStore.Object,
             new NullLogger<AttachmentProcessor>(),
             dbContext,
             mockAttachmentOptions,
-            configuration, qaSynthesizer);
-
-        // Ensure the local file exists and contains text we can use as a preview.
+            configuration);
         var testBasePath = mockAttachmentOptions.Value.BasePath!;
         var expectedLocalPath = Path.GetFullPath(Path.Combine(testBasePath, testRelativePath));
         Directory.CreateDirectory(Path.GetDirectoryName(expectedLocalPath)!);
@@ -335,16 +324,12 @@ public class AttachmentProcessorTests
         var inMemoryConfig = new Dictionary<string, string?> { };
         var configuration = new ConfigurationBuilder().AddInMemoryCollection(inMemoryConfig).Build();
 
-        var qaSynthesizer = new CallCenterQaSynthesizer(new LocalAudioProcessor(), new LocalSttEngine());
-
         var processor = new AttachmentProcessor(
             mockAttachmentStore.Object,
             new NullLogger<AttachmentProcessor>(),
             dbContext,
             mockAttachmentOptions,
-            configuration, qaSynthesizer);
-
-        // Ensure the local file exists with JSON content.
+            configuration);
         var testBasePath = mockAttachmentOptions.Value.BasePath!;
         var expectedLocalPath = Path.GetFullPath(Path.Combine(testBasePath, testRelativePath));
         Directory.CreateDirectory(Path.GetDirectoryName(expectedLocalPath)!);
@@ -397,14 +382,12 @@ public class AttachmentProcessorTests
             { ServeFilesFromStatic = true, BasePath = "/tmp/attachments" });
         var configuration = new ConfigurationBuilder().Build();
 
-        var qaSynthesizer = new CallCenterQaSynthesizer(new LocalAudioProcessor(), new LocalSttEngine());
-
         var processor = new AttachmentProcessor(
             mockAttachmentStore.Object,
             new NullLogger<AttachmentProcessor>(),
             dbContext,
             mockAttachmentOptions,
-            configuration, qaSynthesizer);
+            configuration);
 
         var clientRequest = new ClientRequestDto { contents = null };
 
@@ -414,9 +397,9 @@ public class AttachmentProcessorTests
         // Assert
         Assert.Empty(result);
         mockAttachmentStore.Verify(s => s.SaveAttachmentAsync(
-                It.IsAny<string>(), 
-                It.IsAny<string>(), 
-                It.IsAny<string>(), 
+                It.IsAny<string>(),
+                It.IsAny<string>(),
+                It.IsAny<string>(),
                 It.IsAny<Guid?>()), Times.Never);
     }
 
@@ -433,14 +416,12 @@ public class AttachmentProcessorTests
             { ServeFilesFromStatic = true, BasePath = "/tmp/attachments" });
         var configuration = new ConfigurationBuilder().Build();
 
-        var qaSynthesizer = new CallCenterQaSynthesizer(new LocalAudioProcessor(), new LocalSttEngine());
-
         var processor = new AttachmentProcessor(
             mockAttachmentStore.Object,
             new NullLogger<AttachmentProcessor>(),
             dbContext,
             mockAttachmentOptions,
-            configuration, qaSynthesizer);
+            configuration);
 
         var clientRequest = new ClientRequestDto { contents = new List<ServerMessageContentPart>() };
 
@@ -500,14 +481,12 @@ public class AttachmentProcessorTests
         var mockAttachmentOptions = Options.Create(new AttachmentsOptions { ServeFilesFromStatic = true, BasePath = "/tmp/attachments" });
         var configuration = new ConfigurationBuilder().Build();
 
-        var qaSynthesizer = new CallCenterQaSynthesizer(new LocalAudioProcessor(), new LocalSttEngine());
-
         var processor = new AttachmentProcessor(
             mockAttachmentStore.Object,
             new NullLogger<AttachmentProcessor>(),
             dbContext,
             mockAttachmentOptions,
-            configuration, qaSynthesizer);
+            configuration);
 
         var testBasePath = mockAttachmentOptions.Value.BasePath!;
         var expectedLocalPath = Path.GetFullPath(Path.Combine(testBasePath, testRelativePath));
