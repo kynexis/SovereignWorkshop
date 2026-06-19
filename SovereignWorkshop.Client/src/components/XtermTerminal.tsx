@@ -39,12 +39,19 @@ const TERMINAL_THEME = {
     brightWhite: '#ffffff',
 }
 
+const STRIP_ANSI = /\x1b\[[0-9;]*[a-zA-Z]/g
+
 export const XtermTerminal: React.FC = () => {
     const containerRef = useRef<HTMLDivElement | null>(null)
     const termRef = useRef<Terminal | null>(null)
     const fitAddonRef = useRef<FitAddon | null>(null)
     const inputBufferRef = useRef('')
+    const cursorPosRef = useRef(0)
     const promptRef = useRef('$ ')
+    const historyRef = useRef<string[]>([])
+    const historyIndexRef = useRef(-1)
+    const redrawLineRef = useRef<((term: Terminal) => void) | null>(null)
+    const handledRef = useRef(false)
     const lastJoinedSessionRef = useRef<string | null>(null)
 
     const setNotification = useTerminalStore((state: any) => state.setNotification)
@@ -56,15 +63,12 @@ export const XtermTerminal: React.FC = () => {
                 termRef.current?.write(text)
             },
             (suggestions: string[]) => {
-                if (suggestions.length > 0 && termRef.current) {
-                    const term = termRef.current
-                    const currentBuffer = inputBufferRef.current
+                if (suggestions.length > 0 && termRef.current && redrawLineRef.current) {
                     const completion = suggestions[0]
-
-                    if (completion && completion.startsWith(currentBuffer)) {
-                        const remainder = completion.slice(currentBuffer.length)
+                    if (completion && completion.startsWith(inputBufferRef.current)) {
                         inputBufferRef.current = completion
-                        term.write(remainder)
+                        cursorPosRef.current = completion.length
+                        redrawLineRef.current(termRef.current)
                     }
                 }
             },
@@ -104,7 +108,6 @@ export const XtermTerminal: React.FC = () => {
     useEffect(() => {
         if (!currentSessionId || currentSessionId === lastJoinedSessionRef.current) return
         lastJoinedSessionRef.current = currentSessionId
-        // May fail if hub isn't connected yet — the .then() callback above will handle the initial join
         void terminalJoinSession(currentSessionId).catch(() => {})
     }, [currentSessionId])
 
@@ -139,47 +142,215 @@ export const XtermTerminal: React.FC = () => {
             fitAddon.fit()
         }
 
+        // Redraw the current input line: prompt + buffer with cursor at correct position
+        const redrawLine = (t: Terminal) => {
+            const prompt = promptRef.current
+            const buf = inputBufferRef.current
+            const pos = cursorPosRef.current
+            t.write('\r\u001b[K' + prompt + buf)
+            if (pos < buf.length) {
+                const promptLen = (prompt.replace(STRIP_ANSI, '') || '').length
+                const col = promptLen + pos + 1
+                t.write(`\u001b[${col}G`)
+            }
+        }
+        redrawLineRef.current = redrawLine
+
+        // Intercept keys, navigation, and editing combinations via DOM event properties
+        term.onKey(({ domEvent: e }) => {
+            const ctrl = e.ctrlKey || e.metaKey
+
+            // Backspace handling (Standard and Ctrl)
+            if (e.key === 'Backspace') {
+                e.preventDefault()
+                handledRef.current = true
+
+                const buf = inputBufferRef.current
+                const pos = cursorPosRef.current
+                if (pos > 0) {
+                    if (ctrl) {
+                        // Ctrl + Backspace: Delete previous word
+                        let wd = pos
+                        while (wd > 0 && buf[wd - 1] === ' ') wd--
+                        while (wd > 0 && buf[wd - 1] !== ' ') wd--
+                        inputBufferRef.current = buf.slice(0, wd) + buf.slice(pos)
+                        cursorPosRef.current = wd
+                    } else {
+                        // Standard Backspace: Delete previous character
+                        inputBufferRef.current = buf.slice(0, pos - 1) + buf.slice(pos)
+                        cursorPosRef.current = pos - 1
+                    }
+                    if (termRef.current) redrawLine(termRef.current)
+                }
+                return
+            }
+
+            if (e.key === 'ArrowLeft') {
+                e.preventDefault()
+                handledRef.current = true
+                if (cursorPosRef.current > 0) {
+                    cursorPosRef.current--
+                    if (termRef.current) redrawLine(termRef.current)
+                }
+                return
+            }
+
+            if (e.key === 'ArrowRight') {
+                e.preventDefault()
+                handledRef.current = true
+                if (cursorPosRef.current < inputBufferRef.current.length) {
+                    cursorPosRef.current++
+                    if (termRef.current) redrawLine(termRef.current)
+                }
+                return
+            }
+
+            if (e.key === 'ArrowUp') {
+                e.preventDefault()
+                handledRef.current = true
+                const hist = historyRef.current
+                if (hist.length > 0) {
+                    const idx = Math.min(historyIndexRef.current + 1, hist.length - 1)
+                    historyIndexRef.current = idx
+                    inputBufferRef.current = hist[hist.length - 1 - idx]
+                    cursorPosRef.current = inputBufferRef.current.length
+                    if (termRef.current) redrawLine(termRef.current)
+                }
+                return
+            }
+
+            if (e.key === 'ArrowDown') {
+                e.preventDefault()
+                handledRef.current = true
+                if (historyIndexRef.current > 0) {
+                    historyIndexRef.current--
+                    inputBufferRef.current = historyRef.current[historyRef.current.length - 1 - historyIndexRef.current]
+                    cursorPosRef.current = inputBufferRef.current.length
+                } else {
+                    historyIndexRef.current = -1
+                    inputBufferRef.current = ''
+                    cursorPosRef.current = 0
+                }
+                if (termRef.current) redrawLine(termRef.current)
+                return
+            }
+
+            if (e.key === 'Home') {
+                e.preventDefault()
+                handledRef.current = true
+                if (cursorPosRef.current > 0) {
+                    cursorPosRef.current = 0
+                    if (termRef.current) redrawLine(termRef.current)
+                }
+                return
+            }
+
+            if (e.key === 'End') {
+                e.preventDefault()
+                handledRef.current = true
+                const len = inputBufferRef.current.length
+                if (cursorPosRef.current < len) {
+                    cursorPosRef.current = len
+                    if (termRef.current) redrawLine(termRef.current)
+                }
+                return
+            }
+
+            if (e.key === 'Enter') {
+                e.preventDefault()
+                // Do not set handledRef.current = true here so that onData handles the execution
+                return
+            }
+
+            // Ctrl + C handling
+            if ((e.key === 'c' || e.key === 'C') && ctrl) {
+                const t = termRef.current
+                if (!t) return
+                e.preventDefault()
+                handledRef.current = true
+                t.write('\r\n^C\r\n' + promptRef.current)
+                inputBufferRef.current = ''
+                cursorPosRef.current = 0
+                historyIndexRef.current = -1
+                return
+            }
+
+            // Ctrl + A handling
+            if ((e.key === 'a' || e.key === 'A') && ctrl) {
+                e.preventDefault()
+                handledRef.current = true
+                if (cursorPosRef.current > 0) {
+                    cursorPosRef.current = 0
+                    if (termRef.current) redrawLine(termRef.current)
+                }
+                return
+            }
+
+            // Ctrl + E handling
+            if ((e.key === 'e' || e.key === 'E') && ctrl) {
+                e.preventDefault()
+                handledRef.current = true
+                const len = inputBufferRef.current.length
+                if (cursorPosRef.current < len) {
+                    cursorPosRef.current = len
+                    if (termRef.current) redrawLine(termRef.current)
+                }
+                return
+            }
+        })
+
         term.onData((data) => {
-            const term = termRef.current
-            if (!term) return
+            if (handledRef.current) {
+                handledRef.current = false
+                return
+            }
 
             switch (data) {
-                case '\r':
-                    term.write('\r\n')
-                    const buffered = inputBufferRef.current.trim()
-                    if (buffered.length > 0) {
-                        void terminalSendInput(buffered)
-                        inputBufferRef.current = ''
-                    } else {
-                        term.write(promptRef.current)
+                case '\r': {
+                    const t = termRef.current
+                    if (!t) return
+                    t.write('\r\n')
+                    const trimmed = inputBufferRef.current.trim()
+                    if (trimmed.length > 0) {
+                        historyRef.current.push(inputBufferRef.current)
+                        void terminalSendInput(trimmed)
                     }
-                    break
-
-                case '\u0003': // Ctrl+C
-                    term.write('\r\n^C\r\n' + promptRef.current)
                     inputBufferRef.current = ''
+                    cursorPosRef.current = 0
+                    historyIndexRef.current = -1
                     break
+                }
 
-                case '\u007F': { // Backspace
-                    const buf = inputBufferRef.current
-                    if (buf.length > 0) {
-                        inputBufferRef.current = buf.slice(0, -1)
-                        term.write('\b \b')
+                case '\u0009': {
+                    if (inputBufferRef.current.length > 0) {
+                        void terminalRequestCompletion(inputBufferRef.current)
                     }
                     break
                 }
 
-                case '\u0009': { // Tab
+                case '\u007F':
+                case '\b': {
                     const buf = inputBufferRef.current
-                    if (buf.length > 0) {
-                        void terminalRequestCompletion(buf)
+                    if (buf.length > 0 && cursorPosRef.current > 0) {
+                        cursorPosRef.current--
+                        inputBufferRef.current = buf.slice(0, cursorPosRef.current) + buf.slice(cursorPosRef.current + 1)
+                        if (termRef.current) redrawLine(termRef.current)
                     }
                     break
                 }
 
                 default:
-                    inputBufferRef.current += data
-                    term.write(data)
+                    if (data.startsWith('\u001b')) break
+                    // Avoid appending unhandled control codes to the textual inputBuffer
+                    if (data.charCodeAt(0) < 32 && data !== '\n' && data !== '\r' && data !== '\t') {
+                        break
+                    }
+                    inputBufferRef.current =
+                        inputBufferRef.current.slice(0, cursorPosRef.current) +
+                        data +
+                        inputBufferRef.current.slice(cursorPosRef.current)
+                    cursorPosRef.current += data.length
+                    if (termRef.current) redrawLine(termRef.current)
                     break
             }
         })
@@ -196,6 +367,7 @@ export const XtermTerminal: React.FC = () => {
             term.dispose()
             termRef.current = null
             fitAddonRef.current = null
+            redrawLineRef.current = null
         }
     }, [])
 
