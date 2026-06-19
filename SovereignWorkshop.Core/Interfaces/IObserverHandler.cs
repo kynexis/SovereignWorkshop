@@ -26,4 +26,5 @@ public interface IObserverHandler
     Task SavePrimaryContextAsync(Guid blueprintId, CancellationToken ct = default);
     Task RestorePrimaryContextAsync(Guid blueprintId, CancellationToken ct = default);
     Task<ErrorAnalysisResult> AnalyzeErrorsAsync(ActiveBlueprintState blueprint, List<CompilerError> errors, CancellationToken ct = default);
+    Task<ObserverChatResult> ChatWithObserverAsync(string userMessage, List<string>? conversationHistory, CancellationToken ct = default);
 }
