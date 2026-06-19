@@ -44,7 +44,8 @@ public class AgenticExecutor
         string[]? toolNames = null,
         int maxIterations = 10,
         CancellationToken ct = default,
-        Dictionary<string, Func<string, CancellationToken, Task<string>>>? builtInTools = null)
+        Dictionary<string, Func<string, CancellationToken, Task<string>>>? builtInTools = null,
+        List<LLMMessage>? previousMessages = null)
     {
         if (string.IsNullOrWhiteSpace(prompt))
             throw new ArgumentException("Prompt cannot be empty.", nameof(prompt));
@@ -61,6 +62,12 @@ public class AgenticExecutor
                 Role = "system",
                 Content = systemInstruction.Trim()
             });
+        }
+
+        // Inject prior conversation history between system message and current prompt
+        if (previousMessages != null && previousMessages.Count > 0)
+        {
+            history.AddRange(previousMessages);
         }
 
         history.Add(new LLMMessage

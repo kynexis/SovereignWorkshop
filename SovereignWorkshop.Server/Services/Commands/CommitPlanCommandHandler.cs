@@ -71,16 +71,15 @@ public class CommitPlanCommandHandler : ICommandHandler
             ["ask_question"] = async (argsJson, _) =>
             {
                 var question = AgenticExecutor.ExtractQuestionFromArgs(argsJson);
-                _logger.LogInformation("Broadcasting ObserverQuestion to session {SessionId}: {Question}", targetSessionId, question);
-                await _chatHub.Clients.Group(targetSessionId).SendAsync("ObserverQuestion", new
-                {
-                    question
-                }).ConfigureAwait(false);
+                _logger.LogInformation("Observer question for session {SessionId}: {Question}", targetSessionId, question);
                 // Send question text directly to terminal + switch prompt to Observer mode
                 await _terminalHub.Clients.Client(connectionId).SendAsync("terminalWrite",
                     $"\n\x1b[33m[Observer]\x1b[0m {question}\n\x1b[33m[Observer] > \x1b[0m").ConfigureAwait(false);
                 await _terminalHub.Clients.Client(connectionId).SendAsync("promptChanged",
                     "\x1b[33m[Observer] > \x1b[0m").ConfigureAwait(false);
+                // Trigger notification pulse for the terminal panel
+                await _terminalHub.Clients.Client(connectionId).SendAsync("notification",
+                    $"Observer: {question}").ConfigureAwait(false);
 
                 _logger.LogInformation("Waiting for user answer for connection {Conn}", connectionId);
                 var answer = await _questionService.AskQuestionAsync(connectionId, question, ct).ConfigureAwait(false);

@@ -609,6 +609,85 @@ Output ONLY valid JSON matching the schema. No prose, no markdown fences.";
         }
     }
 
+    // --- Observer Chat (terminal-local conversational mode) ---
+
+    public async Task<ObserverChatResult> ChatWithObserverAsync(
+        string userMessage,
+        List<string>? conversationHistory,
+        CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(userMessage))
+        {
+            return new ObserverChatResult("Please provide a message.", 0, false);
+        }
+
+        try
+        {
+            _logger.LogInformation("ObserverHandler: direct chat query. History turns: {Count}", conversationHistory?.Count ?? 0);
+
+            var systemPrompt = @"You are the Observer — a senior technical advisor with deep knowledge of this codebase.
+You help the operator reason through architectural decisions, investigate issues, and plan changes.
+
+Tool usage guidelines:
+- For quick lookups (1-3 tool calls), use glob, grep, and read_file directly.
+- For complex investigations requiring extensive codebase exploration across many files or understanding complex flows, use explore_codebase with a descriptive query.
+- Be concise but thorough. Reference specific file paths and code when relevant.
+- If the operator asks a follow-up, use the conversation context to provide a coherent response.";
+
+            // Convert string-based conversation history into structured LLM messages
+            List<LLMMessage>? previousMessages = null;
+            if (conversationHistory != null && conversationHistory.Count > 0)
+            {
+                previousMessages = new List<LLMMessage>();
+                foreach (var line in conversationHistory)
+                {
+                    if (line.StartsWith("User: ", StringComparison.Ordinal))
+                    {
+                        previousMessages.Add(new LLMMessage
+                        {
+                            Role = "user",
+                            Content = line.Substring(6)
+                        });
+                    }
+                    else if (line.StartsWith("Observer: ", StringComparison.Ordinal))
+                    {
+                        previousMessages.Add(new LLMMessage
+                        {
+                            Role = "assistant",
+                            Content = line.Substring(10)
+                        });
+                    }
+                }
+            }
+
+            var toolNames = new[] { "glob", "grep", "read_file", "explore_codebase" };
+
+            var agenticResult = await _agenticExecutor.ExecuteAsync(
+                prompt: userMessage,
+                systemInstruction: WithWorkspaceContext(systemPrompt),
+                slotId: ExplorerSlotId,
+                toolNames: toolNames,
+                maxIterations: 15,
+                ct: ct,
+                previousMessages: previousMessages).ConfigureAwait(false);
+
+            if (agenticResult.HitMaxIterations)
+            {
+                _logger.LogWarning("ObserverHandler: direct chat hit max iterations");
+            }
+
+            return new ObserverChatResult(
+                Response: agenticResult.Content ?? "No response.",
+                Iterations: agenticResult.Iterations,
+                HitMaxIterations: agenticResult.HitMaxIterations);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "ObserverHandler: direct chat failed");
+            return new ObserverChatResult($"Chat failed: {ex.Message}", 0, false);
+        }
+    }
+
     static ErrorAnalysisResult ParseErrorAnalysisResult(string jsonContent)
     {
         try

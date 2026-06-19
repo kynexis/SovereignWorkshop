@@ -1,4 +1,6 @@
+using System.Collections.Concurrent;
 using Microsoft.Extensions.Logging;
+using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Interfaces;
 
 namespace SovereignWorkshop.Server.Services.Commands;
@@ -6,7 +8,11 @@ namespace SovereignWorkshop.Server.Services.Commands;
 public class ObserverCommandHandler : ICommandHandler
 {
     public string Name => "/observer";
-    public string Description => "Query the Observer directly with an instruction or question (bypasses commit-plan flow).";
+    public string Description => "Chat with the Observer directly. Supports follow-ups with conversation history. Use /observer clear to reset.";
+
+    private readonly IObserverHandler _observerHandler;
+    private readonly ILogger<ObserverCommandHandler> _logger;
+    private static readonly ConcurrentDictionary<string, List<string>> _conversationHistories = new();
 
     public ObserverCommandHandler(
         IObserverHandler observerHandler,
@@ -16,9 +22,6 @@ public class ObserverCommandHandler : ICommandHandler
         _logger = logger;
     }
 
-    private readonly IObserverHandler _observerHandler;
-    private readonly ILogger<ObserverCommandHandler> _logger;
-
     public async Task<CommandResult?> ExecuteAsync(CommandContext context, CancellationToken ct = default)
     {
         var instruction = context.RawArguments;
@@ -27,18 +30,34 @@ public class ObserverCommandHandler : ICommandHandler
             return new CommandResult(false, "Usage: /observer <instruction or question>", null, null);
         }
 
-        _logger.LogInformation("Observer direct query: '{Instruction}' for session {SessionId}", instruction, context.SessionId);
+        var key = context.ConnectionId;
+
+        // Handle /observer clear
+        if (instruction.Trim().Equals("clear", StringComparison.OrdinalIgnoreCase))
+        {
+            _conversationHistories.TryRemove(key, out _);
+            return new CommandResult(true, null, "Observer conversation history cleared.", null);
+        }
+
+        // Get or create conversation history for this connection
+        var history = _conversationHistories.GetOrAdd(key, _ => new List<string>());
+
+        _logger.LogInformation("Observer chat for {Conn}. History turns: {Count}", key, history.Count / 2);
 
         try
         {
-            var result = await _observerHandler.ExploreCodebaseAsync(instruction, ct).ConfigureAwait(false);
+            var result = await _observerHandler.ChatWithObserverAsync(instruction, history, ct).ConfigureAwait(false);
 
-            var output = $"[Observer]\n{result.Findings}";
+            // Append this exchange to history
+            history.Add($"User: {instruction}");
+            history.Add($"Observer: {result.Response}");
+
+            var output = $"[Observer]\n{result.Response}";
             return new CommandResult(true, null, output, null);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Observer direct query failed for session {SessionId}", context.SessionId);
+            _logger.LogError(ex, "Observer chat failed for {Conn}", key);
             return new CommandResult(false, $"Observer error: {ex.Message}", null, null);
         }
     }
