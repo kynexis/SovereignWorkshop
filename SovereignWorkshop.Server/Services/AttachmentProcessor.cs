@@ -6,7 +6,6 @@ using SovereignWorkshop.Server.Storage;
 using SovereignWorkshop.Core.Configuration;
 using SovereignWorkshop.Server.Data;
 using SovereignWorkshop.Server.Data.Entities;
-using SovereignWorkshop.Server.Services.AudioProcessing;
 
 namespace SovereignWorkshop.Server.Services;
 
@@ -17,22 +16,19 @@ public class AttachmentProcessor : IAttachmentProcessor
     private readonly ApplicationDbContext _db;
     private readonly AttachmentsOptions _attachmentOptions;
     private readonly IConfiguration _configuration;
-    private readonly CallCenterQaSynthesizer _qaSynthesizer;
 
     public AttachmentProcessor(
         IAttachmentStore attachmentStore,
         ILogger<AttachmentProcessor> logger,
         ApplicationDbContext db,
         IOptions<AttachmentsOptions> attachmentOptions,
-        IConfiguration configuration,
-        CallCenterQaSynthesizer qaSynthesizer)
+        IConfiguration configuration)
     {
         _attachmentStore = attachmentStore ?? throw new ArgumentNullException(nameof(attachmentStore));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _db = db ?? throw new ArgumentNullException(nameof(db));
         _attachmentOptions = attachmentOptions.Value ?? throw new ArgumentNullException(nameof(attachmentOptions));
         _configuration = configuration ?? throw new ArgumentNullException(nameof(configuration));
-        _qaSynthesizer = qaSynthesizer ?? throw new ArgumentNullException(nameof(qaSynthesizer));
     }
     
     private static readonly Regex Base64ImageRegex = new(
@@ -68,10 +64,7 @@ public class AttachmentProcessor : IAttachmentProcessor
                                      || mediaType.Equals("application/xml", StringComparison.OrdinalIgnoreCase)
                                      || mediaType.Equals("application/javascript", StringComparison.OrdinalIgnoreCase)
                                      || mediaType.Equals("application/x-sh", StringComparison.OrdinalIgnoreCase));
-                    
-                    var isAudio = mediaType != null &&
-                                  (mediaType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase));
-                    
+
                     // 1. Save attachment to file system and DB
                     var metadata = await _attachmentStore.SaveAttachmentAsync(base64Data, filename, mediaType, sessionId);
 
@@ -92,34 +85,16 @@ public class AttachmentProcessor : IAttachmentProcessor
                             if (File.Exists(localFullPath))
                             {
                                 var fileText = await File.ReadAllTextAsync(localFullPath, ct).ConfigureAwait(false);
-            
+
                                 // Clean base64 image strings to protect your database size and avoid prompt parser issues
                                 description = Base64ImageRegex.Replace(fileText, "[REDACTED BASE64 IMAGE DATA]");
-            
+
                                 _logger.LogDebug("Extracted textual attachment content for {FileName}, length: {Len}", filename, description.Length);
                             }
                         }
                         catch (Exception exText)
                         {
                             _logger.LogWarning(exText, "Failed to read textual attachment at path relative to {RelativePath}", metadata.RelativePath);
-                        }
-                    }
-                    else if (isAudio)
-                    {
-                        try
-                        {
-                            if (File.Exists(localFullPath))
-                            {
-                                _logger.LogInformation("Audio file detected inline. Initiating call center QA STT and acoustic metrics pipeline on {FileName}", filename);
-                                var cacheDirectory = Path.Combine(basePath, "AudioCache", metadata.Id.ToString());
-                                
-                                description = await _qaSynthesizer.GenerateStructuredTranscriptForLlmAsync(localFullPath, cacheDirectory);
-                                _logger.LogInformation("Successfully generated structured audio transcription for inline {FileName}", filename);
-                            }
-                        }
-                        catch (Exception exAudio)
-                        {
-                            _logger.LogError(exAudio, "Failed to run audio QA pipeline on {FileName}", filename);
                         }
                     }
 
@@ -194,9 +169,6 @@ public class AttachmentProcessor : IAttachmentProcessor
                                                  || mediaType.Equals("application/javascript", StringComparison.OrdinalIgnoreCase)
                                                  || mediaType.Equals("application/x-sh", StringComparison.OrdinalIgnoreCase));
 
-                                var isAudio = mediaType != null &&
-                                               (mediaType.StartsWith("audio/", StringComparison.OrdinalIgnoreCase));
-
                                 var basePath = _attachmentOptions.BasePath ?? "Attachments";
                                 if (!Path.IsPathRooted(basePath))
                                 {
@@ -209,17 +181,6 @@ public class AttachmentProcessor : IAttachmentProcessor
                                     var fileText = await File.ReadAllTextAsync(localFullPath, ct).ConfigureAwait(false);
                                     description = fileText;
                                     _logger.LogDebug("Extracted pre-uploaded textual content for {FileName}, length: {Len}", filename, fileText.Length);
-                                    
-                                    attachmentEntity.Description = description;
-                                    await _db.SaveChangesAsync(ct).ConfigureAwait(false);
-                                }
-                                else if (isAudio && File.Exists(localFullPath))
-                                {
-                                    _logger.LogInformation("Pre-uploaded audio file detected. Initiating call center QA STT and acoustic metrics pipeline on {FileName}", filename);
-                                    var cacheDirectory = Path.Combine(basePath, "AudioCache", attachmentEntity.Id.ToString());
-
-                                    description = await _qaSynthesizer.GenerateStructuredTranscriptForLlmAsync(localFullPath, cacheDirectory);
-                                    _logger.LogInformation("Successfully generated structured audio transcription for pre-uploaded {FileName}", filename);
 
                                     attachmentEntity.Description = description;
                                     await _db.SaveChangesAsync(ct).ConfigureAwait(false);
@@ -271,17 +232,6 @@ public class AttachmentProcessor : IAttachmentProcessor
             "application/xml" => ".xml",
             "application/javascript" => ".javascript",
             "application/x-sh" => ".sh",
-            
-            // Audio formats (with extended WAV MIME types mapped correctly)
-            "audio/wav" => ".wav",
-            "audio/wave" => ".wav",
-            "audio/x-wav" => ".wav",
-            "audio/vnd.wave" => ".wav",
-            "audio/vnd.wav" => ".wav",
-            "audio/mpeg" => ".mp3",
-            "audio/mp3" => ".mp3",
-            "audio/ogg" => ".ogg",
-            "audio/m4a" => ".m4a",
             _ => ".bin"
         };
     }

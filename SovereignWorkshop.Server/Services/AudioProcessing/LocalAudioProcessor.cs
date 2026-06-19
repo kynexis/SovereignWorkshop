@@ -62,41 +62,41 @@ namespace SovereignWorkshop.Server.Services.AudioProcessing
                 var format = reader.WaveFormat;
                 var sampleProvider = reader.ToSampleProvider();
 
-                if (format.Channels == 1)
-                {
-                    // Single channel: Resample to 16kHz for Whisper compatibility
-                    string outputPath = Path.Combine(outputDirectory,
-                        $"{Path.GetFileNameWithoutExtension(inputWavPath)}_Resampled.wav");
+           if (format.Channels == 1)
+            {
+                // Single channel: Resample to 16kHz for Whisper compatibility
+                string outputPath = Path.Combine(outputDirectory,
+                    $"{Path.GetFileNameWithoutExtension(inputWavPath)}_Resampled.wav");
 
-                    // Calculate total samples based on duration
-                    int totalSamples = (int)(reader.TotalTime.TotalSeconds * format.SampleRate);
-                    float[] buffer = new float[totalSamples];
-                    int read = sampleProvider.Read(buffer, 0, buffer.Length);
-                    var samples = buffer.Take(read).ToList();
+                // Calculate total samples based on duration
+                int totalSamples = (int)(reader.TotalTime.TotalSeconds * format.SampleRate);
+                float[] buffer = new float[totalSamples];
+                int read = sampleProvider.Read(buffer, 0, buffer.Length);
+                var samples = buffer.Take(read).ToList();
 
-                    SaveResampledTrack(samples, format.SampleRate, outputPath);
+                SaveResampledTrack(samples, format.SampleRate, outputPath);
 
-                    var singleChannelEvents = AnalyzeMonoChannel(samples, format.SampleRate, "Combined");
-                    return new AudioChannelTracks(outputPath, null, false, singleChannelEvents);
-                }
+                var singleChannelEvents = AnalyzeMonoChannel(samples, format.SampleRate, "Combined");
+                return new AudioChannelTracks(outputPath, null, false, singleChannelEvents);
+            }
 
-                if (format.Channels == 2)
-                {
-                    string agentPath = Path.Combine(outputDirectory,
-                        $"{Path.GetFileNameWithoutExtension(inputWavPath)}_Agent.wav");
-                    string customerPath = Path.Combine(outputDirectory,
-                        $"{Path.GetFileNameWithoutExtension(inputWavPath)}_Customer.wav");
+            if (format.Channels == 2)
+            {
+                string channel1Path = Path.Combine(outputDirectory,
+                    $"{Path.GetFileNameWithoutExtension(inputWavPath)}_Channel1.wav");
+                string channel2Path = Path.Combine(outputDirectory,
+                    $"{Path.GetFileNameWithoutExtension(inputWavPath)}_Channel2.wav");
 
-                    var splitEvents = await SplitStereoAndAnalyzeAsync(reader, agentPath, customerPath);
-                    return new AudioChannelTracks(agentPath, customerPath, true, splitEvents);
-                }
+                var splitEvents = await SplitStereoAndAnalyzeAsync(reader, channel1Path, channel2Path);
+                return new AudioChannelTracks(channel1Path, channel2Path, true, splitEvents);
+            }
 
                 throw new NotSupportedException($"Unsupported channel count: {format.Channels}");
             }
         }
 
         private async Task<List<AudioMetadata>> SplitStereoAndAnalyzeAsync(
-            WaveStream reader, string agentPath, string customerPath)
+            WaveStream reader, string channel1Path, string channel2Path)
         {
             var format = reader.WaveFormat;
             var sampleProvider = reader.ToSampleProvider();
@@ -104,46 +104,46 @@ namespace SovereignWorkshop.Server.Services.AudioProcessing
             float[] buffer = new float[(int)(format.SampleRate * format.Channels * (FrameSizeMs / 1000.0))];
 
             var acousticEvents = new List<AudioMetadata>();
-            var allAgentSamples = new List<float>();
-            var allCustomerSamples = new List<float>();
+            var allChannel1Samples = new List<float>();
+            var allChannel2Samples = new List<float>();
 
             double currentTime = 0.0;
             int samplesRead;
 
             while ((samplesRead = sampleProvider.Read(buffer, 0, buffer.Length)) > 0)
             {
-                var agentSamples = new List<float>();
-                var customerSamples = new List<float>();
+                var channel1Samples = new List<float>();
+                var channel2Samples = new List<float>();
 
                 for (int i = 0; i < samplesRead; i += format.Channels)
                 {
-                    agentSamples.Add(buffer[i]);
+                    channel1Samples.Add(buffer[i]);
                     if (format.Channels > 1 && i + 1 < samplesRead)
                     {
-                        customerSamples.Add(buffer[i + 1]);
+                        channel2Samples.Add(buffer[i + 1]);
                     }
                 }
 
-                allAgentSamples.AddRange(agentSamples);
-                allCustomerSamples.AddRange(customerSamples);
+                allChannel1Samples.AddRange(channel1Samples);
+                allChannel2Samples.AddRange(channel2Samples);
 
-                double duration = (double)agentSamples.Count / format.SampleRate;
+                double duration = (double)channel1Samples.Count / format.SampleRate;
                 double endTime = currentTime + duration;
 
-                ProcessChannelFrameMetrics(agentSamples, "Agent", currentTime, endTime, acousticEvents);
-                ProcessChannelFrameMetrics(customerSamples, "Customer", currentTime, endTime, acousticEvents);
+                ProcessChannelFrameMetrics(channel1Samples, "Channel1", currentTime, endTime, acousticEvents);
+                ProcessChannelFrameMetrics(channel2Samples, "Channel2", currentTime, endTime, acousticEvents);
 
                 currentTime = endTime;
             }
 
             // Use the helper to resample and save
-            SaveResampledTrack(allAgentSamples, format.SampleRate, agentPath);
-            SaveResampledTrack(allCustomerSamples, format.SampleRate, customerPath);
+            SaveResampledTrack(allChannel1Samples, format.SampleRate, channel1Path);
+            SaveResampledTrack(allChannel2Samples, format.SampleRate, channel2Path);
 
             return acousticEvents;
         }
 
-        private List<AudioMetadata> AnalyzeMonoChannel(List<float> allSamples, int sampleRate, string role)
+        private List<AudioMetadata> AnalyzeMonoChannel(List<float> allSamples, int sampleRate, string channel)
         {
             int samplesPerFrame = (int)(sampleRate * (FrameSizeMs / 1000.0));
             var events = new List<AudioMetadata>();
@@ -155,7 +155,7 @@ namespace SovereignWorkshop.Server.Services.AudioProcessing
                 double duration = (double)samples.Count / sampleRate;
                 double endTime = currentTime + duration;
 
-                ProcessChannelFrameMetrics(samples, role, currentTime, endTime, events);
+                ProcessChannelFrameMetrics(samples, channel, currentTime, endTime, events);
                 currentTime = endTime;
             }
 
@@ -186,7 +186,7 @@ namespace SovereignWorkshop.Server.Services.AudioProcessing
         }
 
         private void ProcessChannelFrameMetrics(
-            List<float> samples, string role, double start, double end, List<AudioMetadata> events)
+            List<float> samples, string channel, double start, double end, List<AudioMetadata> events)
         {
             if (!samples.Any()) return;
 
@@ -202,7 +202,7 @@ namespace SovereignWorkshop.Server.Services.AudioProcessing
             double peakDb = peakSample > 0 ? 20 * Math.Log10(peakSample) : -100.0;
 
             events.Add(new AudioMetadata(
-                Role: role,
+                Channel: channel,
                 StartTime: start,
                 EndTime: end,
                 AverageDecibels: Math.Round(db, 2),

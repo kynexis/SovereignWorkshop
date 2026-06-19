@@ -1,7 +1,7 @@
 namespace SovereignWorkshop.Server.Services.AudioProcessing.Dtos;
 
 public record AudioMetadata(
-    string Role, // "Agent" or "Customer"
+    string Channel,
     double StartTime,
     double EndTime,
     double AverageDecibels,
@@ -11,8 +11,8 @@ public record AudioMetadata(
 );
 
 public record AudioChannelTracks(
-    string? AgentWavPath,
-    string? CustomerWavPath,
+    string? Channel1WavPath,
+    string? Channel2WavPath,
     bool IsStereo,
     List<AudioMetadata> AcousticEvents
 );

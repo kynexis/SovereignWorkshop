@@ -254,25 +254,13 @@ builder.Services.AddScoped<OpenAiEmbeddingGenerator>();
 // TEI embedding provider (used when running local TEI as primary)
 builder.Services.AddScoped<TeiEmbeddingProvider>();
 
-// PROTOTYPE CALL CENTER QA
+// Local STT pipeline (Whisper-based, kept for potential future use)
 builder.Services.AddSingleton<LocalAudioProcessor>();
-builder.Services.AddSingleton<LocalSttEngine>(sp => 
+builder.Services.AddSingleton<LocalSttEngine>(sp =>
 {
-    // Point this to where your downloaded .bin file is saved in your project structure
     var modelPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ggml-small.en.bin");
     return new LocalSttEngine(modelPath);
 });
-builder.Services.AddSingleton<CallCenterQaSynthesizer>();
-
-// PROTOTYPE CALL CENTER QA
-builder.Services.AddSingleton<LocalAudioProcessor>();
-builder.Services.AddSingleton<LocalSttEngine>(sp => 
-{
-    // Point this to where your downloaded .bin file is saved in your project structure
-    var modelPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ggml-small.en.bin");
-    return new LocalSttEngine(modelPath);
-});
-builder.Services.AddSingleton<CallCenterQaSynthesizer>();
 
 // Add LlamaServerChatAdapter (direct HTTP adapter) so we can target LlamaServer endpoints with explicit request-body mapping.
 builder.Services.AddScoped<LlamaServerAdapter>(sp =>

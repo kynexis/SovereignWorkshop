@@ -80,10 +80,4 @@
     </None>
     </ItemGroup>
     
-    <ItemGroup>
-    <None Update="ggml-small.en.bin">
-        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-    </None>
-    </ItemGroup>
-    
 </Project>
