@@ -37,6 +37,16 @@ class TtsAudioPlayer {
             float32[i] = dv.getFloat32(i * 4, true);
         }
 
+        // --- NEW INT16 TO FLOAT32 CONVERTER ---
+        // const int16SampleCount = bytes.length / 2; // Int16 uses 2 bytes per sample
+        // const float32 = new Float32Array(int16SampleCount);
+        // const dv = new DataView(bytes.buffer);
+        //
+        // for (let i = 0; i < float32.length; i++) {
+        //     // Read 16-bit signed integer (little-endian) and normalize to [-1.0, 1.0]
+        //     float32[i] = dv.getInt16(i * 2, true) / 32768.0;
+        // }
+
         const buffer = this.audioContext.createBuffer(1, float32.length, sampleRate);
         buffer.getChannelData(0).set(float32);
 
