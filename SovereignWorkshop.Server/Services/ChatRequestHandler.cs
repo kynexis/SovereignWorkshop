@@ -22,6 +22,7 @@ using SovereignWorkshop.Core.Models.RAG;
 using SovereignWorkshop.Core.Models.Weaver;
 using SovereignWorkshop.Server.Data;
 using SovereignWorkshop.Server.Hubs;
+using SovereignWorkshop.Server.Services.AudioProcessing;
 using SovereignWorkshop.Server.Models;
 using SovereignWorkshop.Server.Repositories;
 using SovereignWorkshop.Core.Models.LLM;
@@ -34,11 +35,13 @@ namespace SovereignWorkshop.Server.Services
 
     // Unified streaming envelope structure returned directly over SignalR
     public sealed record ChatStreamItem(
-        string Type, // "Ack", "UserMessageAdded", "Token", "Error", "AssistantMessageAdded"
+        string Type, // "Ack", "UserMessageAdded", "Token", "Error", "AssistantMessageAdded", "AudioReady"
         string? Token = null,
         ServerMessage? Message = null,
         ChatHubAck? Ack = null,
-        string? ClientMessageId = null
+        string? ClientMessageId = null,
+        string? AudioBase64 = null,
+        int? AudioSampleRate = null
     );
 
     public class ChatRequestHandler
@@ -61,6 +64,8 @@ namespace SovereignWorkshop.Server.Services
         private readonly LlmSettings _llmSettings;
         private readonly FocusChainEngine _focusChainEngine;
        private readonly ICommandRouter _commandRouter;
+        private readonly ChatterboxTtsClient? _ttsClient;
+        private readonly TtsOptions _ttsOptions;
 
         private static readonly Regex ToolCallRegex =
             new(@"<tool_code>(.*?)</tool_code>", RegexOptions.Singleline | RegexOptions.Compiled);
@@ -79,7 +84,9 @@ namespace SovereignWorkshop.Server.Services
             ILibrarianClient? librarianClient,
             IWeaverApiClient? weaverApiClient,
             FocusChainEngine focusChainEngine,
-            ICommandRouter commandRouter)
+            ICommandRouter commandRouter,
+            ChatterboxTtsClient? ttsClient = null,
+            TtsOptions? ttsOptions = null)
         {
             _chatClient = chatClient;
             _logger = logger;
@@ -99,6 +106,8 @@ namespace SovereignWorkshop.Server.Services
             _llmSettings = llmSettings;
             _focusChainEngine = focusChainEngine;
             _commandRouter = commandRouter;
+            _ttsClient = ttsClient;
+            _ttsOptions = ttsOptions ?? new TtsOptions();
         }
 
         /// <summary>
@@ -528,6 +537,35 @@ namespace SovereignWorkshop.Server.Services
 
             // 6. Yield final completed assistant DTO back directly to Caller connection
             yield return new ChatStreamItem("AssistantMessageAdded", Message: assistantDto, ClientMessageId: clientMessageId);
+
+            // --- Async TTS (non-blocking, cancellation-safe) ---
+            if (_ttsClient != null && _ttsOptions.Enabled && !string.IsNullOrWhiteSpace(fullContent))
+            {
+                var sessionIdStr = sessionDataDto.Id.ToString();
+                var assistantId = assistantDto.Id.ToString();
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        var ttsCt = ct.IsCancellationRequested ? CancellationToken.None : ct;
+                        var ttsResult = await _ttsClient.GenerateAsync(fullContent, ttsCt).ConfigureAwait(false);
+                        if (ttsCt.IsCancellationRequested) return;
+
+                        var audioBase64 = Convert.ToBase64String(ttsResult.PcmData);
+                        await _hub.Clients.Group(sessionIdStr)
+                            .SendAsync("AudioReady", audioBase64, ttsResult.SampleRate, assistantId, ttsCt)
+                            .ConfigureAwait(false);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        _logger.LogDebug("TTS generation cancelled for session {SessionId}.", sessionDataDto.Id);
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogWarning(ex, "TTS generation failed for session {SessionId}.", sessionDataDto.Id);
+                    }
+                }, ct);
+            }
 
             // --- Archive Trigger (non-blocking) ---
             const int archiveTokenThreshold = 64_000;

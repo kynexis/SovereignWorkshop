@@ -26,6 +26,7 @@ using SovereignWorkshop.Server.Policies;
 using SovereignWorkshop.Server.Repositories;
 using SovereignWorkshop.Server.Services;
 using SovereignWorkshop.Server.Services.AudioProcessing;
+using TtsOptions = SovereignWorkshop.Core.Configuration.TtsOptions;
 using SovereignWorkshop.Server.Services.BackgroundWorkers;
 using SovereignWorkshop.Server.Storage;
 using SovereignWorkshop.Utils;
@@ -262,6 +263,16 @@ builder.Services.AddSingleton<LocalSttEngine>(sp =>
     return new LocalSttEngine(modelPath);
 });
 
+// TTS pipeline (Chatterbox, remote on System B)
+builder.Services.Configure<TtsOptions>(builder.Configuration.GetSection("ChatterboxTts"));
+builder.Services.AddHttpClient("ChatterboxTts", client =>
+{
+    var ttsOpts = builder.Configuration.GetSection("ChatterboxTts").Get<TtsOptions>() ?? new TtsOptions();
+    client.BaseAddress = new Uri(ttsOpts.BaseUrl);
+    client.Timeout = TimeSpan.FromSeconds(ttsOpts.TimeoutSeconds);
+});
+builder.Services.AddSingleton<ChatterboxTtsClient>();
+
 // Add LlamaServerChatAdapter (direct HTTP adapter) so we can target LlamaServer endpoints with explicit request-body mapping.
 builder.Services.AddScoped<LlamaServerAdapter>(sp =>
 {
@@ -447,13 +458,15 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
     var weaverApiClient = sp.GetService<IWeaverApiClient>();
       var focusChainEngine = sp.GetRequiredService<FocusChainEngine>();
     var commandRouter = sp.GetRequiredService<ICommandRouter>();
+    var ttsClient = sp.GetService<ChatterboxTtsClient>();
+    var ttsOptions = sp.GetService<TtsOptions>() ?? new TtsOptions();
 
     return new ChatRequestHandler(
         chatClient, logger, sessionRepo, hub, attachmentStore, attachOpts,
         bgQueue, scopeFactory, db, serviceProvider,
         diagnosticsService, attachmentProcessor, mcpService, toolRegistryService,
         settings, librarianClient, weaverApiClient,
-        focusChainEngine, commandRouter);
+        focusChainEngine, commandRouter, ttsClient, ttsOptions);
 });
 
 builder.Services.AddScoped<IAttachmentProcessor, AttachmentProcessor>();
