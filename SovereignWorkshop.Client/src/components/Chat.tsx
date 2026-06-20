@@ -4,10 +4,12 @@ import { useChatStore } from '../store/chatStore'
 import { ChatWindow } from './ChatWindow'
 import { MessageInput } from './MessageInput'
 import { CommitPlanNotification } from './CommitPlanNotification'
+import Live2DAvatar from './Live2DAvatar'
 import {getHub, startHub, stopHub} from '../services/hub'
 import { sendChat, streamChat, buildCreateMessageRequest, deleteMessage } from '../services/api'
 import { useSettingsStore } from '../store/settingsStore'
 import { useCommitPlanStore } from '../store/notificationStore'
+import { ttsAudioPlayer } from '../services/ttsAudioPlayer'
 import type {MessageDto, UiMessage, ClientAttachment, ChatHubAck} from '../types/chat'
 import { mapDtoToUi } from '../types/mappers'
 
@@ -34,6 +36,7 @@ export default function Chat() {
         currentSessionId: state.currentSessionId,
     }))
     const setCommitPlanResult = useCommitPlanStore(state => state.setCommitPlanResult)
+    const ttsEnabled = useSettingsStore(state => state.ttsEnabled)
 
     const sendingCounterRef = useRef(0)
     const hubInitialized = useRef(false)
@@ -114,6 +117,11 @@ export default function Chat() {
                     (error: string) => {
                         console.error('[Chat] Commit plan error:', error);
                         setCommitPlanResult({ type: 'error', error });
+                    },
+                    (pcmBase64: string, sampleRate: number) => {
+                        if (ttsEnabled) {
+                            ttsAudioPlayer.play(pcmBase64, sampleRate);
+                        }
                     }
                 );
 
@@ -330,11 +338,12 @@ export default function Chat() {
     }
 
     return (
-        <div className="flex flex-col h-screen">
+        <div className="flex flex-col h-screen" style={{ position: 'relative' }}>
             <ChatHeader />
             <ChatWindow messages={messages} onEditMessage={handleEditMessage} onDeleteMessage={handleDeleteMessage} />
             <MessageInput onSend={handleSend} disabled={isSending} />
             <CommitPlanNotification />
+            {ttsEnabled && <Live2DAvatar />}
         </div>
     )
 }

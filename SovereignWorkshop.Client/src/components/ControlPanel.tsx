@@ -176,6 +176,13 @@ export const ControlPanel: React.FC = () => {
                     </label>
                 </div>
 
+                <div>
+                    <label style={{ marginLeft: 12 }}>
+                        <input type="checkbox" checked={useSettingsStore.getState().ttsEnabled ?? false} onChange={(e) => set('ttsEnabled' as any, e.target.checked as any)} />
+                        TTS + Avatar
+                    </label>
+                </div>
+
                 <div style={{ marginTop: 12 }}>
                     <label style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                         <input

@@ -15,6 +15,7 @@ type SettingsState = {
     developerMode: boolean
     settingsLoaded: boolean;
     streamingMode: boolean
+    ttsEnabled: boolean
 
     // Qwen Thinking Settings
     enableThinking: boolean
@@ -73,6 +74,7 @@ export const useSettingsStore = create<SettingsState>()(
             developerMode: false,
             settingsLoaded: false,
             streamingMode: false,
+            ttsEnabled: false,
             isGeminiEnabled: false,
             isVertexAiEnabled: false,
 
