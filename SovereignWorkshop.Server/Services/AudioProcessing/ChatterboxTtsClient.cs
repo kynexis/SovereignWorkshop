@@ -32,34 +32,43 @@ public sealed class ChatterboxTtsClient
             return new TtsAudioResult();
 
         text = text.Trim();
+        TtsAudioResult result;
+
+        // 1. Process either single chunk or multi-chunk PCM
         if (text.Length <= MaxChunkChars)
         {
-            return await GenerateChunkAsync(text, ct).ConfigureAwait(false);
+            result = await GenerateChunkAsync(text, ct).ConfigureAwait(false);
         }
-
-        var chunks = SplitIntoChunks(text);
-        _logger.LogInformation("TTS: splitting {TextLength} chars into {ChunkCount} chunks for Chatterbox.", text.Length, chunks.Count);
-
-        var result = new TtsAudioResult();
-        var totalBytes = 0;
-
-        for (int i = 0; i < chunks.Count; i++)
+        else
         {
-            ct.ThrowIfCancellationRequested();
-            var chunkResult = await GenerateChunkAsync(chunks[i], ct).ConfigureAwait(false);
-            totalBytes += chunkResult.PcmData.Length;
+            var chunks = SplitIntoChunks(text);
+            _logger.LogInformation("TTS: splitting {TextLength} chars into {ChunkCount} chunks for Chatterbox.", text.Length, chunks.Count);
 
-            if (i == 0)
+            result = new TtsAudioResult();
+            var totalBytes = 0;
+
+            for (int i = 0; i < chunks.Count; i++)
             {
-                result.SampleRate = chunkResult.SampleRate;
-                result.BitsPerSample = chunkResult.BitsPerSample;
-                result.Channels = chunkResult.Channels;
+                ct.ThrowIfCancellationRequested();
+                var chunkResult = await GenerateChunkAsync(chunks[i], ct).ConfigureAwait(false);
+                totalBytes += chunkResult.PcmData.Length;
+
+                if (i == 0)
+                {
+                    result.SampleRate = chunkResult.SampleRate;
+                    result.BitsPerSample = chunkResult.BitsPerSample;
+                    result.Channels = chunkResult.Channels;
+                }
+
+                result.PcmData = Concatenate(result.PcmData, chunkResult.PcmData);
             }
 
-            result.PcmData = Concatenate(result.PcmData, chunkResult.PcmData);
+            _logger.LogInformation("TTS: concatenated {ChunkCount} chunks, {TotalBytes} bytes of PCM.", chunks.Count, totalBytes);
         }
 
-        _logger.LogInformation("TTS: concatenated {ChunkCount} chunks, {TotalBytes} bytes of PCM.", chunks.Count, totalBytes);
+        // 2. Always repack the PCM data (regardless of message size) back into a standard WAV byte array before returning
+        result.PcmData = PackPcmIntoWav(result.PcmData, result.SampleRate, (short)result.Channels, (short)result.BitsPerSample);
+    
         return result;
     }
 
@@ -180,5 +189,37 @@ public sealed class ChatterboxTtsClient
                 return pos;
         }
         return -1;
+    }
+    
+    public static byte[] PackPcmIntoWav(byte[] pcmData, int sampleRate, short channels, short bitsPerSample)
+    {
+        if (pcmData == null || pcmData.Length == 0)
+            return Array.Empty<byte>();
+
+        var wavBytes = new byte[44 + pcmData.Length];
+        using (var ms = new MemoryStream(wavBytes))
+        using (var writer = new BinaryWriter(ms))
+        {
+            // 1. "RIFF" chunk descriptor
+            writer.Write(System.Text.Encoding.ASCII.GetBytes("RIFF"));
+            writer.Write(36 + pcmData.Length); // File size - 8 bytes
+            writer.Write(System.Text.Encoding.ASCII.GetBytes("WAVE"));
+
+            // 2. "fmt " sub-chunk
+            writer.Write(System.Text.Encoding.ASCII.GetBytes("fmt "));
+            writer.Write(16); // Sub-chunk size
+            writer.Write((short)1); // Audio format: 1 = PCM (Uncompressed Integer)
+            writer.Write(channels);
+            writer.Write(sampleRate);
+            writer.Write(sampleRate * channels * (bitsPerSample / 8)); // Byte rate
+            writer.Write((short)(channels * (bitsPerSample / 8))); // Block align
+            writer.Write(bitsPerSample);
+
+            // 3. "data" sub-chunk
+            writer.Write(System.Text.Encoding.ASCII.GetBytes("data"));
+            writer.Write(pcmData.Length);
+            writer.Write(pcmData);
+        }
+        return wavBytes;
     }
 }

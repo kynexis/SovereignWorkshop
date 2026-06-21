@@ -459,7 +459,7 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
       var focusChainEngine = sp.GetRequiredService<FocusChainEngine>();
     var commandRouter = sp.GetRequiredService<ICommandRouter>();
     var ttsClient = sp.GetService<ChatterboxTtsClient>();
-    var ttsOptions = sp.GetService<TtsOptions>() ?? new TtsOptions();
+    var ttsOptions = sp.GetRequiredService<IOptions<TtsOptions>>().Value;
 
     return new ChatRequestHandler(
         chatClient, logger, sessionRepo, hub, attachmentStore, attachOpts,

@@ -553,7 +553,7 @@ namespace SovereignWorkshop.Server.Services
 
                         var audioBase64 = Convert.ToBase64String(ttsResult.PcmData);
                         await _hub.Clients.Group(sessionIdStr)
-                            .SendAsync("AudioReady", audioBase64, ttsResult.SampleRate, assistantId, ttsCt)
+                            .SendAsync("AudioReady", audioBase64, ttsResult.SampleRate, ttsResult.BitsPerSample, assistantId, ttsCt)
                             .ConfigureAwait(false);
                     }
                     catch (OperationCanceledException)
