@@ -9,7 +9,7 @@ import {getHub, startHub, stopHub} from '../services/hub'
 import { sendChat, streamChat, buildCreateMessageRequest, deleteMessage } from '../services/api'
 import { useSettingsStore } from '../store/settingsStore'
 import { useCommitPlanStore } from '../store/notificationStore'
-import { ttsAudioPlayer } from '../services/ttsAudioPlayer'
+import { speakAvatarBase64 } from './Live2DAvatar'
 import type {MessageDto, UiMessage, ClientAttachment, ChatHubAck} from '../types/chat'
 import { mapDtoToUi } from '../types/mappers'
 
@@ -102,7 +102,7 @@ export default function Chat() {
                     console.log(`[SignalR] Token received for ${sessionId}: ${token}`);
                     useChatStore.getState().receiveTokenLocal(token, sessionId);
                 };
-                
+
                 await startHub(
                     onMessageAdded,
                     onMessageReceived,
@@ -118,9 +118,14 @@ export default function Chat() {
                         console.error('[Chat] Commit plan error:', error);
                         setCommitPlanResult({ type: 'error', error });
                     },
-                    (pcmBase64: string, sampleRate: number) => {
-                        if (ttsEnabled) {
-                            ttsAudioPlayer.play(pcmBase64, sampleRate);
+                    // Rename parameters for clarity since we are receiving WAV format now
+                    (wavBase64: string, sampleRate: number, bitsPerSample: number) => {
+                        const currentTtsEnabled = useSettingsStore.getState().ttsEnabled;
+
+                        console.log(`[SignalR Callback] Audio payload received. Length: ${wavBase64?.length ?? 0} chars. ttsEnabled is: ${currentTtsEnabled}`);
+
+                        if (currentTtsEnabled) {
+                            speakAvatarBase64(wavBase64);
                         }
                     }
                 );

@@ -1,11 +1,24 @@
 import { useEffect, useRef, useState } from 'react';
 import { Application } from 'pixi.js';
-import { ttsAudioPlayer } from '../services/ttsAudioPlayer';
 
 const CUBISM_CORE_URL = 'https://cubism.live2d.com/sdk-web/cubismcore/live2dcubismcore.min.js';
 const MODEL_PATH = '/live2d/models/hiyori/hiyori_free_t08.model3.json';
 const CANVAS_WIDTH = 300;
 const CANVAS_HEIGHT = 400;
+
+interface SpeakEventDetail {
+    audioUrl?: string;
+    base64?: string;
+}
+
+// --- GLOBAL DISPATCHERS ---
+export function speakAvatar(audioUrl: string) {
+    window.dispatchEvent(new CustomEvent('avatar-speak', { detail: { audioUrl } }));
+}
+
+export function speakAvatarBase64(base64: string) {
+    window.dispatchEvent(new CustomEvent('avatar-speak', { detail: { base64 } }));
+}
 
 export default function Live2DAvatar() {
     const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -13,10 +26,9 @@ export default function Live2DAvatar() {
     const modelRef = useRef<any>(null);
     const [engineReady, setEngineReady] = useState(false);
 
-    // 1. Prepare environment sequentially (Load Cubism Core Runtime -> Dynamic Imports)
+    // 1. Prepare environment sequentially
     useEffect(() => {
         const prepareEngine = async () => {
-            // Load Cubism Core if missing
             if (!(window as any).Live2DCubismCore) {
                 await new Promise<void>((resolve) => {
                     const script = document.createElement('script');
@@ -26,17 +38,12 @@ export default function Live2DAvatar() {
                 });
             }
 
-            // Expose PIXI to window so the engine can discover it if needed
             const PIXI = await import('pixi.js');
             if (!(window as any).PIXI) {
                 (window as any).PIXI = PIXI;
             }
 
-            // Now that Live2DCubismCore is guaranteed to be loaded on window,
-            // we dynamically import the Live2D engine and register the plugin.
             const { Live2DModel, Live2DPlugin } = await import('untitled-pixi-live2d-engine/cubism');
-
-            // Register the render pipe dynamically with PixiJS v8
             PIXI.extensions.add(Live2DPlugin);
 
             (window as any).DynamicLive2DModel = Live2DModel;
@@ -46,7 +53,7 @@ export default function Live2DAvatar() {
         prepareEngine();
     }, []);
 
-    // 2. Initialize PixiJS v8 + Live2D model once preparation succeeds
+    // 2. Initialize PixiJS + Live2D Model
     useEffect(() => {
         const canvas = canvasRef.current;
         if (!canvas || !engineReady) return;
@@ -55,7 +62,6 @@ export default function Live2DAvatar() {
 
         const loadModelAndApp = async () => {
             try {
-                // Initialize PixiJS v8 Application
                 app = new Application();
                 await app.init({
                     canvas: canvas,
@@ -68,35 +74,31 @@ export default function Live2DAvatar() {
                 });
                 appRef.current = app;
 
-                // Load the model using modern hit-test and focus options to clear the deprecation warning
                 const Live2DModel = (window as any).DynamicLive2DModel;
+
                 const model = await Live2DModel.from(MODEL_PATH, {
                     autoHitTest: true,
-                    autoFocus: true
+                    autoFocus: true,
+                    autoInteract: true
                 });
                 modelRef.current = model;
 
-                // Position model in the center of the canvas frame
                 model.anchor.set(0.5, 0.5);
                 model.x = CANVAS_WIDTH / 2;
                 model.y = CANVAS_HEIGHT / 2;
 
-                // Dynamically fit the model to the canvas size
                 const ratio = Math.min(CANVAS_WIDTH / model.width, CANVAS_HEIGHT / model.height);
-                model.scale.set(ratio * 0.9); // Adjust the multiplier (e.g. 0.9) to scale her up/down
+                model.scale.set(ratio * 0.9);
+
+                // --- PERMANENTLY DISABLE IDLE MOTIONS ---
+                // Stops the looping motions but preserves blinking, physics sway, and breathing
+                if (model.internalModel?.motionManager) {
+                    console.log("[Live2D Model] Permanently disabling idle motions to allow clean lipsync.");
+                    model.internalModel.motionManager.groups.idle = "none";
+                    model.internalModel.motionManager.stopAllMotions();
+                }
 
                 app.stage.addChild(model);
-
-                // Pipe your existing amplitude analysis straight into the rendering loop
-                app.ticker.add(() => {
-                    const amp = ttsAudioPlayer.getAmplitude();
-                    const mouthValue = Math.min(amp * 3, 1);
-
-                    const internalModel = model.internalModel as any;
-                    if (internalModel?.coreModel?.setParameterValueById) {
-                        internalModel.coreModel.setParameterValueById('ParamMouthOpenY', mouthValue);
-                    }
-                });
 
             } catch (err) {
                 console.error("Failed to initialize PixiJS application or load model:", err);
@@ -111,6 +113,49 @@ export default function Live2DAvatar() {
             }
             appRef.current = null;
             modelRef.current = null;
+        };
+    }, [engineReady]);
+
+    // 3. Listen to Speech Events
+    useEffect(() => {
+        if (!engineReady) return;
+
+        const handleSpeakEvent = async (e: Event) => {
+            const customEvent = e as CustomEvent<SpeakEventDetail>;
+            const { audioUrl, base64 } = customEvent.detail;
+
+            console.log(`[Live2D speak] Speech event captured. Model ready: ${!!modelRef.current}`);
+
+            if (!modelRef.current) {
+                console.warn("[Live2D speak] Speech event received, but the Live2D model is still loading.");
+                return;
+            }
+
+            try {
+                let url = audioUrl;
+
+                // Convert base64 WAV string to local Blob URL
+                if (base64 && !url) {
+                    const response = await fetch(`data:audio/wav;base64,${base64}`);
+                    const blob = await response.blob();
+                    url = URL.createObjectURL(blob);
+                }
+
+                if (url) {
+                    console.log("[Live2D speak] Invoking native model.speak with URL:", url);
+                    await modelRef.current.speak(url);
+                }
+            } catch (err) {
+                console.error("Failed playing native lip-sync speech:", err);
+            }
+        };
+
+        console.log("[Live2D Listener] Registering 'avatar-speak' window event listener.");
+        window.addEventListener('avatar-speak', handleSpeakEvent);
+
+        return () => {
+            console.log("[Live2D Listener] Cleaning up 'avatar-speak' window event listener.");
+            window.removeEventListener('avatar-speak', handleSpeakEvent);
         };
     }, [engineReady]);
 

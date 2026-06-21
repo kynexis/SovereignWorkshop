@@ -42,7 +42,7 @@ export async function startHub(
     onReceiveToken: (token: string, sessionId: string) => void,
     onCommitPlanComplete?: (data: { blueprintId: string, masterObjective: string, isGrounded: boolean, milestoneCount: number, stepCount: number }) => void,
     onCommitPlanError?: (error: string) => void,
-    onAudioReady?: (pcmBase64: string, sampleRate: number, messageId: string) => void
+    onAudioReady?: (pcmBase64: string, sampleRate: number, bitsPerSample: number, messageId: string) => void
 ) {
     const conn = getHub()
 
@@ -79,9 +79,9 @@ export async function startHub(
         onCommitPlanError?.(data.error);
     });
 
-    conn.on('AudioReady', (pcmBase64: string, sampleRate: number, messageId: string) => {
+    conn.on('AudioReady', (pcmBase64: string, sampleRate: number, bitsPerSample: number, messageId: string) => {
         console.log('[SignalR] AudioReady received for message:', messageId);
-        onAudioReady?.(pcmBase64, sampleRate, messageId);
+        onAudioReady?.(pcmBase64, sampleRate, bitsPerSample, messageId);
     });
 
     if (conn.state === signalR.HubConnectionState.Connected) return
