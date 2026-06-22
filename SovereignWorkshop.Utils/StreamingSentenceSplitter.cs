@@ -1,23 +1,49 @@
 using System;
 using System.Collections.Generic;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace SovereignWorkshop.Server.Services.AudioProcessing;
 
 public sealed class StreamingSentenceSplitter
 {
     private readonly StringBuilder _buffer = new();
+    
     private static readonly HashSet<string> Abbreviations = new(StringComparer.OrdinalIgnoreCase)
     {
         "mr", "mrs", "ms", "dr", "prof", "sr", "jr", "vs", "eg", "ie", "etc", "st"
     };
 
-    private static readonly char[] Terminators = { '.', '!', '?', '\n' };
+    // Added ',' to act as a clause-level boundary for natural pauses and faster initial TTS chunks
+    private static readonly char[] Terminators = { '.', '!', '?', ',', '\n' };
+
+    // Matches emoticons, ornamental dingbats, private use areas, other symbols, and surrogate skin tone ranges
+    private static readonly Regex EmojiRegex = new(
+        @"[\u2700-\u27BF]|[\uE000-\uF8FF]|\uD83C[\uDC00-\uDFFF]|\uD83D[\uDC00-\uDFFF]|[\u2011-\u26FF]|\uD83E[\uDD10-\uDDFF]|\p{So}",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant);
+
+    // Prevents double spaces from accumulating when emojis are stripped out of a sentence
+    private static readonly Regex MultipleSpacesRegex = new(
+        @" {2,}", 
+        RegexOptions.Compiled);
 
     public List<string> ProcessToken(string token)
     {
+        if (string.IsNullOrEmpty(token))
+            return new List<string>();
+
+        // Strip emoji characters from the incoming token before adding to the buffer
+        token = EmojiRegex.Replace(token, "");
+
         _buffer.Append(token);
         var text = _buffer.ToString();
+
+        // Safe cleanup for duplicate spaces
+        text = MultipleSpacesRegex.Replace(text, " ");
+
+        _buffer.Clear();
+        _buffer.Append(text);
+
         var sentences = new List<string>();
         int lastSearchIndex = 0;
 
