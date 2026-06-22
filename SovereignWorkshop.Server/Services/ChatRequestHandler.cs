@@ -394,6 +394,15 @@ namespace SovereignWorkshop.Server.Services
                 imageBase64Map: imageBase64Map
             ); 
 
+            // Pre-generate the assistant message ID so we can match incoming audio chunks to it
+            var assistantMessageId = Guid.NewGuid();
+            var sessionIdStr = sessionDataDto.Id.ToString();
+
+            // Prepare stateful TTS sentence pipelines
+            var sentenceSplitter = new StreamingSentenceSplitter();
+            int sentenceIndex = 0;
+            Task ttsDispatchChain = Task.CompletedTask;
+
             string fullContent = string.Empty;
             ServerMessage? errMsg = null;
             bool hasError = false;
@@ -458,9 +467,30 @@ namespace SovereignWorkshop.Server.Services
                         {
                             tokenBuilder.Append(token);
 
+                            // --- TTS STREAMING INTERCEPTION ---
+                            if (_ttsClient != null && _ttsOptions.Enabled)
+                            {
+                                var sentences = sentenceSplitter.ProcessToken(token);
+                                foreach (var sentence in sentences)
+                                {
+                                    var currentSentence = sentence;
+                                    var currentIndex = sentenceIndex++;
+
+                                    // Chain tasks to maintain strict delivery order, while allowing parallel generation
+                                    ttsDispatchChain = ChainTtsTask(
+                                        ttsDispatchChain,
+                                        currentSentence,
+                                        currentIndex,
+                                        sessionIdStr,
+                                        assistantMessageId.ToString(),
+                                        ct
+                                    );
+                                }
+                            }
+
                             // Yield directly back to Caller connection stream (Safe: outside any catch block)
                             yield return new ChatStreamItem("Token", Token: token);
-                            
+
                         }
                     }
                 }
@@ -516,18 +546,48 @@ namespace SovereignWorkshop.Server.Services
                 yield break; // Exit execution early on error
             }
 
-            // 3. Create completed assistant message
-            var assistantDto = CreateAssistantDto(sessionDataDto.Id, fullContent, sessionDataDto.CurrentGhostIdentity);
+            // Ensure we process any remaining text still stuck in the sentence buffer
+            if (_ttsClient != null && _ttsOptions.Enabled && !string.IsNullOrWhiteSpace(fullContent))
+            {
+                // For non-streaming fallback, process sentences here
+                if (clientDto.modelSettings?.prompt?.stream != true)
+                {
+                    var sentences = sentenceSplitter.ProcessToken(fullContent);
+                    foreach (var sentence in sentences)
+                    {
+                        var currentSentence = sentence;
+                        var currentIndex = sentenceIndex++;
+                        ttsDispatchChain = ChainTtsTask(ttsDispatchChain, currentSentence, currentIndex, sessionIdStr, assistantMessageId.ToString(), ct);
+                    }
+                }
 
-            // 4. Save and enqueue persistence asynchronously
+                var remaining = sentenceSplitter.Flush();
+                if (!string.IsNullOrWhiteSpace(remaining))
+                {
+                    var currentIndex = sentenceIndex++;
+                    ttsDispatchChain = ChainTtsTask(
+                        ttsDispatchChain,
+                        remaining,
+                        currentIndex,
+                        sessionIdStr,
+                        assistantMessageId.ToString(),
+                        ct
+                    );
+                }
+            }
+
+            // Create completed assistant message using the pre-generated assistantMessageId
+            var assistantDto = CreateAssistantDto(sessionDataDto.Id, fullContent, sessionDataDto.CurrentGhostIdentity, assistantMessageId);
+
+            // Save and enqueue persistence asynchronously
             sessionDataDto.Messages.Add(assistantDto);
             await EnqueuePersistMessageAsync(sessionDataDto.Id, assistantDto).ConfigureAwait(false);
 
-            // 5. Broadcast final synced state to passive listeners in the group
+            // Broadcast final synced state to passive listeners in the group
             try
             {
-                await _hub.Clients.Group(sessionDataDto.Id.ToString())
-                    .SendAsync("MessageAdded", assistantDto, sessionDataDto.Id.ToString(), clientMessageId, ct)
+                await _hub.Clients.Group(sessionIdStr)
+                    .SendAsync("MessageAdded", assistantDto, sessionIdStr, clientMessageId, ct)
                     .ConfigureAwait(false);
             }
             catch (Exception exCast)
@@ -535,37 +595,7 @@ namespace SovereignWorkshop.Server.Services
                 _logger.LogWarning(exCast, "Assistant message group broadcast failed.");
             }
 
-            // 6. Yield final completed assistant DTO back directly to Caller connection
             yield return new ChatStreamItem("AssistantMessageAdded", Message: assistantDto, ClientMessageId: clientMessageId);
-
-            // --- Async TTS (non-blocking, cancellation-safe) ---
-            if (_ttsClient != null && _ttsOptions.Enabled && !string.IsNullOrWhiteSpace(fullContent))
-            {
-                var sessionIdStr = sessionDataDto.Id.ToString();
-                var assistantId = assistantDto.Id.ToString();
-                _ = Task.Run(async () =>
-                {
-                    try
-                    {
-                        var ttsCt = ct.IsCancellationRequested ? CancellationToken.None : ct;
-                        var ttsResult = await _ttsClient.GenerateAsync(fullContent, ttsCt).ConfigureAwait(false);
-                        if (ttsCt.IsCancellationRequested) return;
-
-                        var audioBase64 = Convert.ToBase64String(ttsResult.PcmData);
-                        await _hub.Clients.Group(sessionIdStr)
-                            .SendAsync("AudioReady", audioBase64, ttsResult.SampleRate, ttsResult.BitsPerSample, assistantId, ttsCt)
-                            .ConfigureAwait(false);
-                    }
-                    catch (OperationCanceledException)
-                    {
-                        _logger.LogDebug("TTS generation cancelled for session {SessionId}.", sessionDataDto.Id);
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogWarning(ex, "TTS generation failed for session {SessionId}.", sessionDataDto.Id);
-                    }
-                }, ct);
-            }
 
             // --- Archive Trigger (non-blocking) ---
             const int archiveTokenThreshold = 64_000;
@@ -727,11 +757,11 @@ namespace SovereignWorkshop.Server.Services
             return userDto;
         }
 
-        private ServerMessage CreateAssistantDto(Guid sessionId, string assistantText, string? ghostIdentity)
+        private ServerMessage CreateAssistantDto(Guid sessionId, string assistantText, string? ghostIdentity, Guid? messageId = null)
         {
             return new ServerMessage
             {
-                Id = Guid.NewGuid(),
+                Id = messageId ?? Guid.NewGuid(),
                 SessionId = sessionId,
                 SemanticRole = "Assistant",
                 Contents = new List<ServerMessageContentPart> { new(assistantText) },
@@ -791,6 +821,57 @@ namespace SovereignWorkshop.Server.Services
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Failed to enqueue background persistence for message {MessageId}.", message?.Id);
+            }
+        }
+
+        /// <summary>
+        /// Starts TTS processing concurrently in the background, but blocks delivery until the preceding
+        /// audio chunks are completed. This achieves seamless parallel preprocessing with in-order playback.
+        /// </summary>
+        private async Task ChainTtsTask(
+            Task previousChain,
+            string sentence,
+            int index,
+            string sessionIdStr,
+            string assistantId,
+            CancellationToken ct)
+        {
+            try
+            {
+                // 1. Immediately initiate TTS generation in the background (concurrent generation)
+                var ttsTask = _ttsClient!.GenerateAsync(sentence, ct);
+
+                // 2. Wait for the prior link in the dispatch chain to complete
+                try
+                {
+                    await previousChain.ConfigureAwait(false);
+                }
+                catch (Exception)
+                {
+                    // Allow processing to continue even if prior chunks encountered unexpected errors
+                }
+
+                if (ct.IsCancellationRequested) return;
+
+                // 3. Wait for our own generation to finish
+                var ttsResult = await ttsTask.ConfigureAwait(false);
+
+                if (ct.IsCancellationRequested) return;
+
+                var audioBase64 = Convert.ToBase64String(ttsResult.PcmData);
+
+                // 4. Send sequentially aligned data to the clients
+                await _hub.Clients.Group(sessionIdStr)
+                    .SendAsync("AudioReady", audioBase64, ttsResult.SampleRate, ttsResult.BitsPerSample, assistantId, index, ct)
+                    .ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                _logger.LogDebug("TTS chunk generation cancelled for index {Index}.", index);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "TTS chunk generation/dispatch failed for index {Index}.", index);
             }
         }
     }

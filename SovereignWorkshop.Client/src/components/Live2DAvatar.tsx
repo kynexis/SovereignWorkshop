@@ -9,6 +9,8 @@ const CANVAS_HEIGHT = 600;
 interface SpeakEventDetail {
     audioUrl?: string;
     base64?: string;
+    assistantId?: string;
+    index?: number;
 }
 
 // --- GLOBAL DISPATCHERS & TOGGLES ---
@@ -23,8 +25,8 @@ export function speakAvatar(audioUrl: string) {
     window.dispatchEvent(new CustomEvent('avatar-speak', { detail: { audioUrl } }));
 }
 
-export function speakAvatarBase64(base64: string) {
-    window.dispatchEvent(new CustomEvent('avatar-speak', { detail: { base64 } }));
+export function speakAvatarBase64(base64: string, assistantId: string, index: number) {
+    window.dispatchEvent(new CustomEvent('avatar-speak', { detail: { base64, assistantId, index } }));
 }
 
 export default function Live2DAvatar() {
@@ -32,6 +34,12 @@ export default function Live2DAvatar() {
     const appRef = useRef<Application | null>(null);
     const modelRef = useRef<any>(null);
     const [engineReady, setEngineReady] = useState(false);
+
+    // Queue Refs to protect state across React render cycles
+    const audioQueueRef = useRef<{ url: string; index: number; assistantId: string }[]>([]);
+    const isPlayingRef = useRef<boolean>(false);
+    const expectedIndexRef = useRef<number>(0);
+    const currentAssistantIdRef = useRef<string | null>(null);
 
     // 1. Prepare environment sequentially
     useEffect(() => {
@@ -233,37 +241,111 @@ export default function Live2DAvatar() {
         };
     }, [engineReady]);
 
-    // 3. Listen to Speech Events
+    // 3. Listen to Speech Events with Stateful Playback Queue
     useEffect(() => {
         if (!engineReady) return;
 
-        const handleSpeakEvent = async (e: Event) => {
-            const customEvent = e as CustomEvent<SpeakEventDetail>;
-            const { audioUrl, base64 } = customEvent.detail;
+        const processQueue = async () => {
+            if (isPlayingRef.current || audioQueueRef.current.length === 0) return;
 
-            console.log(`[Live2D speak] Speech event captured. Model ready: ${!!modelRef.current}`);
+            const nextItem = audioQueueRef.current[0];
 
-            if (!modelRef.current) {
-                console.warn("[Live2D speak] Speech event received, but the Live2D model is still loading.");
+            if (nextItem.index > expectedIndexRef.current) {
+                console.log(`[Audio Queue] Gap detected! Waiting for chunk #${expectedIndexRef.current}. Next is #${nextItem.index}`);
                 return;
             }
 
-            try {
-                let url = audioUrl;
-
-                if (base64 && !url) {
-                    const response = await fetch(`data:audio/wav;base64,${base64}`);
-                    const blob = await response.blob();
-                    url = URL.createObjectURL(blob);
-                }
-
-                if (url) {
-                    console.log("[Live2D speak] Invoking native model.speak with URL:", url);
-                    await modelRef.current.speak(url);
-                }
-            } catch (err) {
-                console.error("Failed playing native lip-sync speech:", err);
+            if (nextItem.index < expectedIndexRef.current) {
+                console.log(`[Audio Queue] Dropping late/obsolete chunk #${nextItem.index}. Expected was #${expectedIndexRef.current}`);
+                audioQueueRef.current.shift();
+                void processQueue();
+                return;
             }
+
+            // Chunk matches expected sequence. Remove from queue.
+            audioQueueRef.current.shift();
+            isPlayingRef.current = true;
+
+            const urlToRevoke = nextItem.url;
+            const advanceQueue = () => {
+                URL.revokeObjectURL(urlToRevoke); // Prevent browser memory leaks
+                isPlayingRef.current = false;
+                expectedIndexRef.current++;
+                void processQueue();
+            };
+
+            try {
+                console.log(`[Audio Queue] Playing chunk #${nextItem.index} for Assistant ${nextItem.assistantId}`);
+
+                // Wrap native speak callbacks in a Promise to block queue advancement until playback completes
+                const speakPromise = new Promise<void>((resolve) => {
+                    modelRef.current.speak(nextItem.url, {
+                        onFinish: () => {
+                            console.log(`[Audio Queue] Finished playing chunk #${nextItem.index} successfully.`);
+                            resolve();
+                        },
+                        onError: (err: any) => {
+                            console.error(`[Audio Queue] Native error playing chunk #${nextItem.index}:`, err);
+                            resolve(); // Resolve anyway so the queue can recover and advance
+                        }
+                    });
+                });
+
+                await speakPromise;
+                advanceQueue();
+            } catch (err) {
+                console.error(`[Audio Queue] model.speak threw an exception for chunk #${nextItem.index}:`, err);
+                advanceQueue();
+            }
+        };
+
+        const handleSpeakEvent = async (e: Event) => {
+            const customEvent = e as CustomEvent<SpeakEventDetail>;
+            const { audioUrl, base64, assistantId, index } = customEvent.detail;
+
+            if (!modelRef.current) {
+                console.warn("[Live2D speak] Speech event ignored. Live2D Model not loaded.");
+                return;
+            }
+
+            // Unpack binary data
+            let url = audioUrl;
+            if (base64 && !url) {
+                const response = await fetch(`data:audio/wav;base64,${base64}`);
+                const blob = await response.blob();
+                url = URL.createObjectURL(blob);
+            }
+
+            if (!url) return;
+
+            const resolvedId = assistantId || 'default-session';
+            const resolvedIndex = index !== undefined ? index : 0;
+
+            // Context switch: if a new assistant turn starts, wipe pending queues and start clean
+            if (currentAssistantIdRef.current !== resolvedId) {
+                console.log(`[Audio Queue] Turn context changed from ${currentAssistantIdRef.current} to ${resolvedId}. Wiping queue.`);
+
+                if (modelRef.current?.internalModel?.lipSync?.currentAudio) {
+                    try {
+                        modelRef.current.internalModel.lipSync.currentAudio.pause();
+                    } catch (pauseError) {
+                        console.warn("[Audio Queue] Error pausing active model speech:", pauseError);
+                    }
+                }
+
+                // Revoke old blob URLs still stuck in the queue
+                audioQueueRef.current.forEach(item => URL.revokeObjectURL(item.url));
+                audioQueueRef.current = [];
+                currentAssistantIdRef.current = resolvedId;
+                expectedIndexRef.current = 0;
+                isPlayingRef.current = false;
+            }
+
+            // Add item to queue and sort by index (handles out-of-order network arrival)
+            audioQueueRef.current.push({ url, index: resolvedIndex, assistantId: resolvedId });
+            audioQueueRef.current.sort((a, b) => a.index - b.index);
+
+            void processQueue();
         };
 
         console.log("[Live2D Listener] Registering 'avatar-speak' window event listener.");

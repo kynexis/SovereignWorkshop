@@ -118,14 +118,14 @@ export default function Chat() {
                         console.error('[Chat] Commit plan error:', error);
                         setCommitPlanResult({ type: 'error', error });
                     },
-                    // Rename parameters for clarity since we are receiving WAV format now
-                    (wavBase64: string, sampleRate: number, bitsPerSample: number) => {
+                    // Updated signature: receives WAV base64, metadata, assistant Id and chronological sequence index
+                    (wavBase64: string, sampleRate: number, bitsPerSample: number, assistantId: string, index: number) => {
                         const currentTtsEnabled = useSettingsStore.getState().ttsEnabled;
 
-                        console.log(`[SignalR Callback] Audio payload received. Length: ${wavBase64?.length ?? 0} chars. ttsEnabled is: ${currentTtsEnabled}`);
+                        console.log(`[SignalR Callback] Received chunk #${index} for assistant: ${assistantId}. length: ${wavBase64?.length ?? 0}`);
 
                         if (currentTtsEnabled) {
-                            speakAvatarBase64(wavBase64);
+                            speakAvatarBase64(wavBase64, assistantId, index);
                         }
                     }
                 );
