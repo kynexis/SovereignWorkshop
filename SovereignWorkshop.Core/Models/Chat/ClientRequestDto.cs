@@ -57,6 +57,7 @@ public sealed record ClientToolSettings
     public bool? useUrlContext { get; init; }
     public bool? useComputerUse { get; init; }
     public bool? useFileSearch { get; init; }
+    public string[]? enabledCategories { get; init; }
 }
 
 public sealed record ClientProviderOverrides

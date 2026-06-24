@@ -13,7 +13,13 @@ public record ToolInfo
     string Description,
 
     [property: JsonPropertyName("input_schema")]
-    InputSchema? InputSchema
+    InputSchema? InputSchema,
+
+    [property: JsonPropertyName("category")]
+    string Category = "general",
+
+    [property: JsonPropertyName("source_server")]
+    string SourceServer = ""
 );
 
 // Flexible JSON Schema-ish shape used to describe tool parameters.
