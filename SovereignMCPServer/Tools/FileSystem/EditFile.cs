@@ -18,6 +18,8 @@ public class EditFile : IMcpTool
     public string Description =>
         @"Replace exact text in one file. The oldString must match exactly, including whitespace and indentation. Set replaceAll to true to replace all occurrences.";
 
+    public string Category => "edit";
+
     public Type ArgType => typeof(EditFileArgs);
 
     public async Task<object> ExecuteAsync(object args)

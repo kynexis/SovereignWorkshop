@@ -19,6 +19,8 @@ public class GlobFile : IMcpTool
     public string Description =>
         @"Find files by glob pattern. Use path to narrow the search and limit to bound results. Returns relative file paths.";
 
+    public string Category => "search";
+
     public Type ArgType => typeof(GlobArgs);
 
     public const int DefaultLimit = 50;

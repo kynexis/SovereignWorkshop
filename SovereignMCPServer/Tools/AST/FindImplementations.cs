@@ -22,6 +22,8 @@ public class FindImplementations : IMcpTool
     public string Description =>
         @"Searches all C# files in the workspace to find concrete types that implement a given interface or inherit from an abstract class. Performs file-level symbol mapping across projects using Roslyn AST parsing.";
 
+    public string Category => "inspect";
+
     public Type ArgType => typeof(FindImplementationsArgs);
 
     public async Task<object> ExecuteAsync(object args)

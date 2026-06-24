@@ -17,6 +17,8 @@ public class ReadFile : IMcpTool
     public string Description =>
         @"Read a text file. Use offset (1-based line number) and limit to page through large files.";
 
+    public string Category => "inspect";
+
     public Type ArgType => typeof(ReadFileArgs);
 
     public async Task<object> ExecuteAsync(object args)

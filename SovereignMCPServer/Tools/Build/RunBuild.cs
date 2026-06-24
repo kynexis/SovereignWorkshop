@@ -19,6 +19,8 @@ public class RunBuild : IMcpTool
     public string Description =>
         @"Run 'dotnet build' on the workspace or a specific project. Returns structured compiler errors and warnings. Use this to verify code compiles after edits. The build runs in isolation (shared compilation disabled) to prevent file locks.";
 
+    public string Category => "build";
+
     public Type ArgType => typeof(RunBuildArgs);
 
     public async Task<object> ExecuteAsync(object args)

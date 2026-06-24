@@ -17,6 +17,8 @@ public class ListDirectory : IMcpTool
     public string Description =>
         @"List directory contents. Use offset (0-based) and limit to page through large directories.";
 
+    public string Category => "search";
+
     public Type ArgType => typeof(ListDirectoryArgs);
 
     public Task<object> ExecuteAsync(object args)

@@ -30,7 +30,8 @@ builder.Services.AddSingleton<ISovereignEmissaryClient, SovereignEmissaryClient>
 builder.Services.AddSingleton<McpToolManager>(sp =>
     new McpToolManager(
         sp.GetRequiredService<ISovereignEmissaryClient>(),
-        workspaceRoot));
+        workspaceRoot,
+        builder.Configuration.GetValue<string>("McpServerName") ?? "SovereignLocal"));
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddAuthentication(NegotiateDefaults.AuthenticationScheme)
@@ -62,14 +63,16 @@ var jsonOptions = new JsonSerializerOptions
 // Endpoint to list all available tools
 app.MapGet("/mcp/list_tools", (McpToolManager manager) =>
 {
+    var serverName = manager.ServerName;
     var tools = manager.GetAllTools();
     var toolInfos = tools.Select(tool => new ToolInfo(
         tool.Name,
         tool.Description,
-        // No more generation! We now retrieve from the Treasury.
-        manager.GetSchemaForTool(tool.Name) ?? throw new InvalidOperationException() 
+        manager.GetSchemaForTool(tool.Name) ?? throw new InvalidOperationException(),
+        tool.Category,
+        serverName
     ));
-    
+
     var jsonResponse = JsonSerializer.Serialize(toolInfos, jsonOptions);
     return Results.Content(jsonResponse, "application/json", Encoding.UTF8);
 });

@@ -17,6 +17,8 @@ public class WriteFile : IMcpTool
     public string Description =>
         "Write content to a file. Creates parent directories if they don't exist.";
 
+    public string Category => "edit";
+
     public Type ArgType => typeof(WriteFileArgs);
 
     public async Task<object> ExecuteAsync(object args)

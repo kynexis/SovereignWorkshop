@@ -6,7 +6,9 @@ namespace SovereignMCPServer.Models;
 public record ToolInfo(
     [property: JsonPropertyName("name")] string Name,
     [property: JsonPropertyName("description")] string Description,
-    [property: JsonPropertyName("input_schema")] object? InputSchema
+    [property: JsonPropertyName("input_schema")] object? InputSchema,
+    [property: JsonPropertyName("category")] string Category = "general",
+    [property: JsonPropertyName("source_server")] string SourceServer = ""
 );
 
 public record ToolResponse(

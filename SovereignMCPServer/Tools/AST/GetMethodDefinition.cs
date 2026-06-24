@@ -22,6 +22,8 @@ public class GetMethodDefinition : IMcpTool
     public string Description =>
         @"Extracts the full definition of a specific method from a C# file, including XML documentation comments. Returns the exact source text from opening to closing brace.";
 
+    public string Category => "inspect";
+
     public Type ArgType => typeof(GetMethodDefinitionArgs);
 
     public async Task<object> ExecuteAsync(object args)

@@ -22,6 +22,8 @@ public class GetClassStructure : IMcpTool
     public string Description =>
         @"Returns the class definitions, interface declarations, field definitions, and method signatures within a C# file, omitting long method bodies. Use this to quickly understand a file's structural skeleton.";
 
+    public string Category => "inspect";
+
     public Type ArgType => typeof(GetClassStructureArgs);
 
     public async Task<object> ExecuteAsync(object args)

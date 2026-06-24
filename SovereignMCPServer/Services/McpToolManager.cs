@@ -1,8 +1,8 @@
-﻿using SovereignMCPServer.Tools;
-using System;
-using System.Collections.Generic;
-using System.Linq;
-using SovereignMCPServer.Clients;
+﻿using SovereignMCPServer.Clients;
+using SovereignMCPServer.Tools;
+using SovereignMCPServer.Tools.AST;
+using SovereignMCPServer.Tools.Build;
+using SovereignMCPServer.Tools.FileSystem;
 
 namespace SovereignMCPServer.Services;
 
@@ -12,11 +12,13 @@ public class McpToolManager
     private readonly Dictionary<string, object> _schemaCache;
     private readonly ISovereignEmissaryClient _emissaryClient;
     public string WorkspaceRoot { get; }
+    public string ServerName { get; }
 
-    public McpToolManager(ISovereignEmissaryClient emissaryClient, string workspaceRoot)
+    public McpToolManager(ISovereignEmissaryClient emissaryClient, string workspaceRoot, string serverName = "SovereignLocal")
     {
         _emissaryClient = emissaryClient;
         WorkspaceRoot = Path.GetFullPath(workspaceRoot);
+        ServerName = serverName;
 
         var builtInTools = GetBuiltInTools(_emissaryClient, WorkspaceRoot);
         _tools = builtInTools.ToDictionary(tool => tool.Name, tool => tool);
@@ -73,16 +75,16 @@ public class McpToolManager
     {
         return new List<IMcpTool>
         {
-            new SovereignMCPServer.Tools.FileSystem.ReadFile(workspaceRoot),
-            new SovereignMCPServer.Tools.FileSystem.EditFile(workspaceRoot),
-            new SovereignMCPServer.Tools.FileSystem.ListDirectory(workspaceRoot),
-            new SovereignMCPServer.Tools.FileSystem.GrepFile(workspaceRoot),
-            new SovereignMCPServer.Tools.FileSystem.GlobFile(workspaceRoot),
-            new SovereignMCPServer.Tools.FileSystem.WriteFile(workspaceRoot),
-            new SovereignMCPServer.Tools.AST.GetClassStructure(workspaceRoot),
-            new SovereignMCPServer.Tools.AST.GetMethodDefinition(workspaceRoot),
-            new SovereignMCPServer.Tools.AST.FindImplementations(workspaceRoot),
-            new SovereignMCPServer.Tools.Build.RunBuild(workspaceRoot)
+            new ReadFile(workspaceRoot),
+            new EditFile(workspaceRoot),
+            new ListDirectory(workspaceRoot),
+            new GrepFile(workspaceRoot),
+            new GlobFile(workspaceRoot),
+            new WriteFile(workspaceRoot),
+            new GetClassStructure(workspaceRoot),
+            new GetMethodDefinition(workspaceRoot),
+            new FindImplementations(workspaceRoot),
+            new RunBuild(workspaceRoot)
         };
     }
 }
