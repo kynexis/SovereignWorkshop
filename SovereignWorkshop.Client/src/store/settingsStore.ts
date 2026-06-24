@@ -28,6 +28,9 @@ type SettingsState = {
     contextSynthesisInjectedBudget?: number
     contextSynthesisStyle: string
 
+    // Tool categories — null means "use server default"
+    enabledCategories: string[] | null
+
     // Local Actions
     set: <K extends keyof SettingsState>(key: K, value: SettingsState[K]) => void
     toggleDeveloperMode: () => void
@@ -90,6 +93,9 @@ export const useSettingsStore = create<SettingsState>()(
 
             // default for final output max tokens (optional)
             chatMaxTokens: 2480,
+
+            // Tool categories — null = use server default (StrategistDefault: all workspace tools)
+            enabledCategories: null,
 
             set: (key, value) => set({ [key as string]: value } as any),
 

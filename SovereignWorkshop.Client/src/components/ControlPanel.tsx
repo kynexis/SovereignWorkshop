@@ -6,6 +6,7 @@ import * as api from '../services/api'
 import { SessionList } from './SessionList'
 import { SessionSummary } from '../types/chat'
 import { CollectionManagerModal } from './CollectionManagerModal';
+import type { ToolCategoryDto } from '../services/api';
 
 export const ControlPanel: React.FC = () => {
     // Hooks for chat and session state
@@ -51,6 +52,18 @@ export const ControlPanel: React.FC = () => {
     // Local state for UI elements
     // const [systemInstructions, setSystemInstructions] = useState<string>('')
 
+    // Tool categories — fetched from server on mount
+    const [toolCategories, setToolCategories] = useState<ToolCategoryDto[]>([]);
+    const { enabledCategories, set: setSettings } = useSettingsStore();
+
+    const toggleCategory = (cat: string) => {
+        const current = enabledCategories ?? [];
+        const next = current.includes(cat)
+            ? current.filter(c => c !== cat)
+            : [...current, cat];
+        setSettings('enabledCategories', next.length > 0 ? next : null);
+    };
+
     // Local state for context synthesis UI (persist briefly into settings store)
     const [synthTemp, setSynthTemp] = useState<number>((useSettingsStore.getState() as any).contextSynthesisTemperature ?? 0.15);
     const [synthMaxTokens, setSynthMaxTokens] = useState<number>((useSettingsStore.getState() as any).contextSynthesisMaxOutputTokens ?? 1500);
@@ -77,6 +90,15 @@ export const ControlPanel: React.FC = () => {
                 set('activeModelName', llmSettingsRes.ActiveModelName);
                 set('isGeminiEnabled', llmSettingsRes.UseGemini);
                 set('settingsLoaded', true);
+
+                // Load tool categories
+                const categories = await api.getToolCategories();
+                setToolCategories(categories);
+
+                // If no user preference yet, default to all categories
+                if (useSettingsStore.getState().enabledCategories === null) {
+                    setSettings('enabledCategories', categories.map(c => c.category));
+                }
 
             } catch (e) {
                 console.warn('Failed to load initial data', e)
@@ -137,10 +159,34 @@ export const ControlPanel: React.FC = () => {
             <hr />
             
             <div className="section">
-                <h4>Ghost Constitution</h4>
-                <label><input type="checkbox" /> Execute Safe Commands</label><br/>
-                <label><input type="checkbox" /> Read Project Files</label><br/>
-                <label><input type="checkbox" /> Edit Project Files</label>
+                <h4>Tool Categories</h4>
+                {toolCategories.length === 0 ? (
+                    <span style={{ fontSize: 12, color: 'gray' }}>Loading...</span>
+                ) : (
+                    toolCategories.map(cat => {
+                        const current = enabledCategories ?? [];
+                        const checked = current.length === 0 || current.includes(cat.category);
+                        return (
+                            <div key={cat.category} style={{ marginBottom: 4 }}>
+                                <label style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
+                                    <input
+                                        type="checkbox"
+                                        checked={checked}
+                                        onChange={() => toggleCategory(cat.category)}
+                                    />
+                                    <div>
+                                        <strong>{cat.category}</strong>
+                                        <span style={{ marginLeft: 6, fontSize: 11, color: 'gray' }}>({cat.tools.length} tools)</span>
+                                        <div style={{ fontSize: 11, color: 'gray' }}>{cat.description}</div>
+                                    </div>
+                                </label>
+                            </div>
+                        );
+                    })
+                )}
+                <div style={{ fontSize: 11, color: 'gray', marginTop: 6 }}>
+                    Uncheck a category to hide its tools from the LLM. All unchecked = server default.
+                </div>
             </div>
 
             <hr/>

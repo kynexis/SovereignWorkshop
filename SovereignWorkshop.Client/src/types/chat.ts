@@ -47,6 +47,7 @@ export interface ClientToolSettings {
     useUrlContext?: boolean;
     useComputerUse?: boolean;
     useFileSearch?: boolean;
+    enabledCategories?: string[];
 }
 
 export interface ClientProviderOverrides {

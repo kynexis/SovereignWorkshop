@@ -81,7 +81,8 @@ export async function buildCreateMessageRequest(
             useGrounding: g.useGrounding,
             useUrlContext: g.useUrlContext,
             useComputerUse: g.useComputerUse,
-            useFileSearch: g.useFileSearch
+            useFileSearch: g.useFileSearch,
+            enabledCategories: s.enabledCategories ?? undefined
         },
         contextSynthesis: {
             minRelevanceScore: s.minRelevanceScore,
@@ -202,6 +203,13 @@ export interface CollectionDto {
     dimension?: number | null;
 }
 
+// DTO returned from GET /mcp/categories
+export interface ToolCategoryDto {
+    category: string;
+    description: string;
+    tools: string[];
+}
+
 // Linked collection info returned by session collection endpoints
 export interface SessionCollectionLinkInfo {
     collectionId: string;
@@ -270,4 +278,10 @@ export async function uploadToLibrarianSeed(file: File, collectionName: string, 
 export async function getLlmSettings(): Promise<{ UseLocalLLM: boolean; UseGemini: boolean; GeminiModelName?: string; ActiveModelName: string }> {
     const res = await api.get('/api/diagnostics/llm-settings');
     return res.data;
+}
+
+// --- Tools API ---
+export async function getToolCategories(): Promise<ToolCategoryDto[]> {
+    const res = await api.get('/mcp/categories');
+    return res.data as ToolCategoryDto[];
 }
