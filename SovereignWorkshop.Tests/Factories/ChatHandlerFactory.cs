@@ -16,6 +16,7 @@ using SovereignWorkshop.Server.Hubs;
 using SovereignWorkshop.Server.Repositories;
 using SovereignWorkshop.Server.Services;
 using SovereignWorkshop.Core.Configuration;
+using SovereignWorkshop.Server.Services.Agentic;
 
 namespace SovereignWorkshop.Tests.Factories;
 

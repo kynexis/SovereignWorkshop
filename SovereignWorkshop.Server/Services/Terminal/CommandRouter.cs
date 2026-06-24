@@ -1,10 +1,9 @@
-using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Server.Repositories;
 
-namespace SovereignWorkshop.Server.Services;
+namespace SovereignWorkshop.Server.Services.Terminal;
 
 public class CommandRouter : ICommandRouter
 {

@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
 using SovereignWorkshop.Server.Services;
+using SovereignWorkshop.Server.Services.Agentic;
 
 namespace SovereignWorkshop.Server.Controllers;
 

@@ -1,9 +1,7 @@
-using System;
-using System.Collections.Generic;
 using System.Text;
 using System.Text.RegularExpressions;
 
-namespace SovereignWorkshop.Server.Services.AudioProcessing;
+namespace SovereignWorkshop.Utils;
 
 public sealed class StreamingSentenceSplitter
 {

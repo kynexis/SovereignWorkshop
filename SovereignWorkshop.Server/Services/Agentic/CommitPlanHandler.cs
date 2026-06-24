@@ -1,12 +1,10 @@
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Interfaces;
-using SovereignWorkshop.Core.Models.LLM;
 using SovereignWorkshop.Core.Models.Domain;
+using SovereignWorkshop.Core.Models.LLM;
 using SovereignWorkshop.Utils;
 
-namespace SovereignWorkshop.Server.Services;
+namespace SovereignWorkshop.Server.Services.Agentic;
 
 //TODO: Update CommitPlanHandler -> DraftPlanHandler
 

@@ -1,15 +1,11 @@
-using System.Text;
 using System.Text.Json;
-using Microsoft.AspNetCore.SignalR;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Server.Hubs;
 
-namespace SovereignWorkshop.Server.Services;
+namespace SovereignWorkshop.Server.Services.Agentic;
 
 public class ExecutionArchiver : IExecutionArchiver
 {

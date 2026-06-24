@@ -1,9 +1,7 @@
-using System.Text;
 using System.Text.Json;
-using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Domain;
 
-namespace SovereignWorkshop.Server.Services;
+namespace SovereignWorkshop.Server.Services.Agentic;
 
 public class FocusChainEngine
 {

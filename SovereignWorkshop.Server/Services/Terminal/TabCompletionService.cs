@@ -1,7 +1,6 @@
-using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Interfaces;
 
-namespace SovereignWorkshop.Server.Services;
+namespace SovereignWorkshop.Server.Services.Terminal;
 
 public class TabCompletionService
 {

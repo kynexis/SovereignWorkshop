@@ -13,6 +13,7 @@ using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Server.Hubs;
 using SovereignWorkshop.Server.Services;
+using SovereignWorkshop.Server.Services.Agentic;
 using Xunit;
 
 namespace SovereignWorkshop.Tests.Server.Services;

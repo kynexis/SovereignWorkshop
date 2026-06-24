@@ -1,7 +1,6 @@
 using System.Collections.Concurrent;
-using System.Threading;
 
-namespace SovereignWorkshop.Server.Services;
+namespace SovereignWorkshop.Server.Services.Terminal;
 
 public sealed class TerminalWriteBuffer : IDisposable
 {

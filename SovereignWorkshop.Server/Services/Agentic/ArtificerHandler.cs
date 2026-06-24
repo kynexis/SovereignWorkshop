@@ -1,15 +1,9 @@
-using System.Text;
 using System.Text.Json;
-using System.Text.RegularExpressions;
-using Microsoft.AspNetCore.SignalR;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Interfaces;
-using SovereignWorkshop.Core.Models.LLM;
 using SovereignWorkshop.Server.Hubs;
 
-namespace SovereignWorkshop.Server.Services;
+namespace SovereignWorkshop.Server.Services.Agentic;
 
 public class ArtificerHandler : IArtificerHandler
 {

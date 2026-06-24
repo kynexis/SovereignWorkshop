@@ -8,6 +8,7 @@ using Moq;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.LLM;
 using SovereignWorkshop.Server.Services;
+using SovereignWorkshop.Server.Services.Agentic;
 using Xunit;
 
 namespace SovereignWorkshop.Tests.Server.Services;

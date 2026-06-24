@@ -13,6 +13,7 @@ using SovereignWorkshop.Core.Models.LLM;
 using SovereignWorkshop.Core.Services;
 using SovereignWorkshop.Server.Hubs;
 using SovereignWorkshop.Server.Services;
+using SovereignWorkshop.Server.Services.Agentic;
 using SovereignWorkshop.Tests.Fakes;
 using SovereignWorkshop.Tests.Helpers;
 using Xunit;

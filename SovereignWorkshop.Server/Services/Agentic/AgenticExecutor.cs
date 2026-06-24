@@ -1,9 +1,8 @@
 using System.Text.Json;
-using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.LLM;
 
-namespace SovereignWorkshop.Server.Services;
+namespace SovereignWorkshop.Server.Services.Agentic;
 
 public record AgenticResult(
     string Content,

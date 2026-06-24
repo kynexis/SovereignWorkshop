@@ -2,6 +2,7 @@ using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Server.Services;
+using SovereignWorkshop.Server.Services.Terminal;
 
 namespace SovereignWorkshop.Server.Hubs;
 

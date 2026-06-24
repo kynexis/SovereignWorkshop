@@ -26,6 +26,7 @@ using SovereignWorkshop.Server.Services.AudioProcessing;
 using SovereignWorkshop.Server.Models;
 using SovereignWorkshop.Server.Repositories;
 using SovereignWorkshop.Core.Models.LLM;
+using SovereignWorkshop.Server.Services.Agentic;
 using SovereignWorkshop.Utils;
 
 namespace SovereignWorkshop.Server.Services
