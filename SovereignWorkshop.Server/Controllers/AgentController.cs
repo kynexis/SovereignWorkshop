@@ -27,6 +27,7 @@ public class AgentController : ControllerBase
         string Prompt,
         string? SystemInstruction,
         int SlotId = 0,
+        string[]? EnabledCategories = null,
         string[]? ToolNames = null,
         int MaxIterations = 10);
 
@@ -52,6 +53,7 @@ public class AgentController : ControllerBase
                 req.Prompt,
                 systemInstruction,
                 req.SlotId,
+                req.EnabledCategories,
                 req.ToolNames,
                 req.MaxIterations,
                 ct);

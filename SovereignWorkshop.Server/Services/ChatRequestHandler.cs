@@ -370,7 +370,10 @@ namespace SovereignWorkshop.Server.Services
             }
             
             // --- Agentic Loop ---
-            var toolsXml = _toolRegistryService.GetToolsForSystemPrompt();
+            // Determine tool categories: client-requested > default workspace
+            var strategistCategories = clientDto.modelSettings?.tools?.enabledCategories
+                ?? ToolProfiles.StrategistDefault;
+            var toolsXml = BuildToolsXml(strategistCategories);
 
             // Inject focus chain from active blueprint state
             try
@@ -874,6 +877,26 @@ namespace SovereignWorkshop.Server.Services
             {
                 _logger.LogWarning(ex, "TTS chunk generation/dispatch failed for index {Index}.", index);
             }
+        }
+
+        string BuildToolsXml(IEnumerable<string> categories)
+        {
+            var tools = _toolRegistryService.GetToolDefinitionsForCategories(categories);
+            if (!tools.Any()) return string.Empty;
+
+            var sb = new StringBuilder();
+            sb.AppendLine("<tool_code>");
+            sb.AppendLine("[");
+            var toolList = new List<string>();
+            foreach (var tool in tools)
+            {
+                var parametersJson = tool.InputSchema?.ToString() ?? "{}";
+                toolList.Add($@"{{""name"": ""{tool.Name}"", ""description"": ""{tool.Description}"", ""parameters"": {parametersJson}}}");
+            }
+            sb.AppendLine(string.Join(",\n", toolList));
+            sb.AppendLine("]");
+            sb.AppendLine("</tool_code>");
+            return sb.ToString();
         }
     }
 }

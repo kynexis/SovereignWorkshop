@@ -40,6 +40,7 @@ public class AgenticExecutor
         string prompt,
         string? systemInstruction,
         int slotId,
+        IEnumerable<string>? categories = null,
         string[]? toolNames = null,
         int maxIterations = 10,
         CancellationToken ct = default,
@@ -49,7 +50,17 @@ public class AgenticExecutor
         if (string.IsNullOrWhiteSpace(prompt))
             throw new ArgumentException("Prompt cannot be empty.", nameof(prompt));
 
-        var toolDefsJson = _toolRegistry.GetToolDefinitionsForLlamaServer(toolNames);
+        // Categories take precedence over toolNames if both provided
+        string toolDefsJson;
+        if (categories != null && categories.Any())
+        {
+            toolDefsJson = _toolRegistry.GetToolDefinitionsForLlamaServer(categories);
+        }
+        else
+        {
+            toolDefsJson = _toolRegistry.GetToolDefinitionsForLlamaServer(toolNames);
+        }
+
         var hasTools = !string.IsNullOrWhiteSpace(toolDefsJson) && toolDefsJson != "[]";
 
         var history = new List<LLMMessage>();

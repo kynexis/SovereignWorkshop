@@ -406,18 +406,11 @@ or
 {{""success"": false, ""notes"": ""why it failed""}}";
 
         // Run agentic loop on Slot 1
-        var toolNames = new[]
-        {
-            "read_file", "edit_file", "write_file", "grep", "glob",
-            "get_class_structure", "get_method_definition", "find_implementations",
-            "run_build"
-        };
-
         var agenticResult = await _agenticExecutor.ExecuteAsync(
             prompt: stepPrompt,
             systemInstruction: WithWorkspaceContext("You are the Artificer. Your job is to execute code changes precisely. Read files, make edits, and verify compilation. Use run_build to check your work."),
             slotId: ArtificerSlotId,
-            toolNames: toolNames,
+            categories: ToolProfiles.Artificer,
             maxIterations: 20,
             ct: ct).ConfigureAwait(false);
 
@@ -496,7 +489,7 @@ Apply this strategy carefully. Make minimal, targeted edits. Then run run_build 
                     prompt: observerRetryPrompt,
                     systemInstruction: WithWorkspaceContext("You are the Artificer. Apply the Observer's strategy precisely. Make minimal edits."),
                     slotId: ArtificerSlotId,
-                    toolNames: toolNames,
+                    categories: ToolProfiles.Artificer,
                     maxIterations: 10,
                     ct: ct).ConfigureAwait(false);
 
@@ -613,7 +606,7 @@ Apply this strategy. Make structural changes if needed. Then run run_build to ve
                     prompt: observerRetryPrompt,
                     systemInstruction: WithWorkspaceContext("You are the Artificer. Apply the Observer's structural analysis. Make the necessary changes."),
                     slotId: ArtificerSlotId,
-                    toolNames: toolNames,
+                    categories: ToolProfiles.Artificer,
                     maxIterations: 15,
                     ct: ct).ConfigureAwait(false);
 
@@ -682,7 +675,7 @@ Analyze the errors and fix them. Then run run_build again to verify.";
                 prompt: retryPrompt,
                 systemInstruction: WithWorkspaceContext("You are the Artificer. Fix the compilation errors and rebuild."),
                 slotId: ArtificerSlotId,
-                toolNames: toolNames,
+                categories: ToolProfiles.Artificer,
                 maxIterations: 10,
                 ct: ct).ConfigureAwait(false);
 

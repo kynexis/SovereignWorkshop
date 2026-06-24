@@ -134,13 +134,11 @@ Rules:
 
 Ground this plan against the actual codebase. Use glob, grep, and read_file for targeted lookups. Use explore_codebase for broader investigations. If anything is unclear, ask the user. When done, output ONLY valid JSON matching the blueprint schema.";
 
-            var toolNames = new[] { "glob", "grep", "read_file", "explore_codebase", "ask_question" };
-
             var agenticResult = await _agenticExecutor.ExecuteAsync(
                 prompt: userPrompt,
                 systemInstruction: WithWorkspaceContext(systemPrompt),
                 slotId: ExplorerSlotId,
-                toolNames: toolNames,
+                categories: ToolProfiles.Planner,
                 maxIterations: 25,
                 ct: ct,
                 builtInTools: builtInTools).ConfigureAwait(false);
@@ -196,7 +194,7 @@ Ground this plan against the actual codebase. Use glob, grep, and read_file for 
         await _slotStateManager.LoadSlotStateAsync(ExplorerSlotId, filename, ct).ConfigureAwait(false);
     }
 
-    public async Task<ExplorerResult?> RunExplorerAsync(string query, string[]? toolNames, CancellationToken ct = default)
+    public async Task<ExplorerResult?> RunExplorerAsync(string query, IEnumerable<string>? categories = null, CancellationToken ct = default)
     {
         var snapshotFilename = $"explorer_transient_{Guid.NewGuid():N}.bin";
 
@@ -229,7 +227,7 @@ Output this exact JSON schema:
                 prompt: query,
                 systemInstruction: WithWorkspaceContext(explorerSystemPrompt),
                 slotId: ExplorerSlotId,
-                toolNames: toolNames,
+                categories: categories,
                 maxIterations: 8,
                 ct: ct).ConfigureAwait(false);
 
@@ -301,17 +299,11 @@ Use your tools to search, read, and analyze the codebase. Focus on:
 
 Return your findings as concise natural-language bullet points. Include specific file paths and relevant code references. Do NOT output JSON - provide readable findings.";
 
-            var explorerToolNames = new[]
-            {
-                "glob", "grep", "read_file",
-                "get_class_structure", "get_method_definition", "find_implementations"
-            };
-
             var result = await _agenticExecutor.ExecuteAsync(
                 prompt: query,
                 systemInstruction: WithWorkspaceContext(explorerSystemPrompt),
                 slotId: ExplorerSlotId,
-                toolNames: explorerToolNames,
+                categories: ToolProfiles.Explorer,
                 maxIterations: 15,
                 ct: ct).ConfigureAwait(false);
 
@@ -415,20 +407,17 @@ Output ONLY valid JSON. No prose, no markdown fences.";
             // Save primary context before grounding
             await SavePrimaryContextAsync(blueprint.BlueprintId, ct).ConfigureAwait(false);
 
-            // Run grounding on Slot 1
-            var astToolNames = new[] { "get_class_structure", "get_method_definition", "find_implementations", "read_file", "grep", "glob" };
-
-            var systemPrompt = @"You are the Loop Inspector. You have been given a proposed architectural change strategy 
-and a list of target files. Use your Roslyn AST tools to inspect these files on disk. 
-Identify any immediate compiler risks, breaking interface changes, or logical contradictions 
-between the proposed plan and the live code. Decompose each milestone into atomic technical 
+            var systemPrompt = @"You are the Loop Inspector. You have been given a proposed architectural change strategy
+and a list of target files. Use your Roslyn AST tools to inspect these files on disk.
+Identify any immediate compiler risks, breaking interface changes, or logical contradictions
+between the proposed plan and the live code. Decompose each milestone into atomic technical
 steps. Output a structured JSON with frictionNotes, suggestedAdjustments, and refinedSteps.";
 
             var agenticResult = await _agenticExecutor.ExecuteAsync(
                 prompt: groundingPrompt,
                 systemInstruction: WithWorkspaceContext(systemPrompt),
                 slotId: ExplorerSlotId,
-                toolNames: astToolNames,
+                categories: ToolProfiles.Explorer,
                 maxIterations: 15,
                 ct: ct).ConfigureAwait(false);
 
@@ -567,13 +556,11 @@ Output ONLY valid JSON:
 Use AST tools to inspect files if the error requires structural context. 
 Output ONLY valid JSON matching the schema. No prose, no markdown fences.";
 
-            var astToolNames = new[] { "get_class_structure", "get_method_definition", "find_implementations", "read_file", "grep", "glob" };
-
             var agenticResult = await _agenticExecutor.ExecuteAsync(
                 prompt: analysisPrompt,
                 systemInstruction: WithWorkspaceContext(systemPrompt),
                 slotId: ExplorerSlotId,
-                toolNames: astToolNames,
+                categories: ToolProfiles.Explorer,
                 maxIterations: 10,
                 ct: ct).ConfigureAwait(false);
 
@@ -656,13 +643,11 @@ Tool usage guidelines:
                 }
             }
 
-            var toolNames = new[] { "glob", "grep", "read_file", "explore_codebase" };
-
             var agenticResult = await _agenticExecutor.ExecuteAsync(
                 prompt: userMessage,
                 systemInstruction: WithWorkspaceContext(systemPrompt),
                 slotId: ExplorerSlotId,
-                toolNames: toolNames,
+                categories: ToolProfiles.Planner,
                 maxIterations: 15,
                 ct: ct,
                 previousMessages: previousMessages).ConfigureAwait(false);
