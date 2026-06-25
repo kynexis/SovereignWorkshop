@@ -93,11 +93,12 @@ export const ControlPanel: React.FC = () => {
 
                 // Load tool categories
                 const categories = await api.getToolCategories();
-                setToolCategories(categories);
+                const catList = Array.isArray(categories) ? categories : [];
+                setToolCategories(catList);
 
                 // If no user preference yet, default to all categories
-                if (useSettingsStore.getState().enabledCategories === null) {
-                    setSettings('enabledCategories', categories.map(c => c.category));
+                if (catList.length > 0 && useSettingsStore.getState().enabledCategories === null) {
+                    setSettings('enabledCategories', catList.map(c => c.category));
                 }
 
             } catch (e) {

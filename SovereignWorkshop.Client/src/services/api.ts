@@ -282,6 +282,11 @@ export async function getLlmSettings(): Promise<{ UseLocalLLM: boolean; UseGemin
 
 // --- Tools API ---
 export async function getToolCategories(): Promise<ToolCategoryDto[]> {
-    const res = await api.get('/mcp/categories');
-    return res.data as ToolCategoryDto[];
+    try {
+        const res = await api.get('/mcp/categories');
+        return Array.isArray(res.data) ? (res.data as ToolCategoryDto[]) : [];
+    } catch (e) {
+        console.warn('Failed to load tool categories', e);
+        return [];
+    }
 }

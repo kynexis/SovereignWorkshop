@@ -22,6 +22,11 @@ export default defineConfig(({ mode }) => {
           changeOrigin: true,
           secure: false,
         },
+        '/mcp': {
+          target: target,
+          changeOrigin: true,
+          secure: false,
+        },
       },
     },
   }
