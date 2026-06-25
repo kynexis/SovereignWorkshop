@@ -17,6 +17,7 @@ public class McpService : IMcpService
     private readonly ToolExecutionPolicyProvider _policyProvider;
     private readonly List<McpServerConfig> _mcpServers;
     private Dictionary<string, string> _toolToServer = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, McpServerConfig?> _toolToServerConfig = new(StringComparer.OrdinalIgnoreCase);
 
     // Thread-safe stateful session and semaphore cache
     private readonly ConcurrentDictionary<string, string> _serverSessions = new(StringComparer.OrdinalIgnoreCase);
@@ -133,6 +134,7 @@ public class McpService : IMcpService
     {
         var merged = new Dictionary<string, ToolInfo>(StringComparer.OrdinalIgnoreCase);
         var localToolToServer = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var localToolToServerConfig = new Dictionary<string, McpServerConfig?>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var server in _mcpServers)
         {
@@ -178,6 +180,7 @@ public class McpService : IMcpService
                     {
                         merged[enriched.Name] = enriched;
                         localToolToServer[enriched.Name] = server.BaseAddress;
+                        localToolToServerConfig[enriched.Name] = server;
                     }
                 }
             }
@@ -200,6 +203,7 @@ public class McpService : IMcpService
 
         // Atomic swap — thread-safe, no locking needed
         _toolToServer = localToolToServer;
+        _toolToServerConfig = localToolToServerConfig;
 
         return merged.Values.ToList();
     }
@@ -346,32 +350,26 @@ public class McpService : IMcpService
 
     public async Task<string> ExecuteToolAsync(string toolName, string payloadJson, CancellationToken cancellationToken = default)
     {
-        // Try direct routing first
-        if (_toolToServer.TryGetValue(toolName, out var directAddress))
+        // Route to the owning server — no cross-server fallback
+        if (_toolToServerConfig.TryGetValue(toolName, out var owningServer))
         {
-            var directServer = _mcpServers.FirstOrDefault(s => s.BaseAddress == directAddress);
-            if (directServer != null)
+            if (owningServer == null)
             {
-                var result = await TryExecuteOnServer(toolName, payloadJson, directServer, cancellationToken).ConfigureAwait(false);
-                if (result != null) return result;
+                // Built-in tool — not routable via MCP
+                _logger.LogWarning("Tool {ToolName} is a built-in tool and cannot be routed via McpService.", toolName);
+                return JsonSerializer.Serialize(new { ok = false, error = $"Tool '{toolName}' is a built-in tool (not an MCP tool)." });
             }
+
+            var result = await TryExecuteOnServer(toolName, payloadJson, owningServer, true, cancellationToken).ConfigureAwait(false);
+            return result ?? JsonSerializer.Serialize(new { ok = false, error = $"Tool '{toolName}' execution failed on server '{owningServer.Name}'." });
         }
 
-        // Fallback: try all servers
-        foreach (var server in _mcpServers)
-        {
-            if (server.BaseAddress == directAddress)
-                continue; // Already tried via direct routing
-
-            var result = await TryExecuteOnServer(toolName, payloadJson, server, cancellationToken).ConfigureAwait(false);
-            if (result != null) return result;
-        }
-
-        _logger.LogError("Tool {ToolName} could not be executed on any configured MCP server.", toolName);
-        return JsonSerializer.Serialize(new { ok = false, error = "No MCP servers available" });
+        // Tool not registered in any server — likely a built-in or unknown tool
+        _logger.LogError("Tool {ToolName} is not registered in any MCP server.", toolName);
+        return JsonSerializer.Serialize(new { ok = false, error = $"Tool '{toolName}' is not registered." });
     }
 
-    async Task<string?> TryExecuteOnServer(string toolName, string payloadJson, McpServerConfig server, CancellationToken ct)
+    async Task<string?> TryExecuteOnServer(string toolName, string payloadJson, McpServerConfig server, bool isOwningServer, CancellationToken ct)
     {
         try
         {
@@ -388,11 +386,21 @@ public class McpService : IMcpService
         }
         catch (BrokenCircuitException<string>)
         {
+            if (isOwningServer)
+            {
+                _logger.LogWarning("Tool execution blocked by circuit breaker for MCP at {BaseAddr}.", server.BaseAddress);
+                return JsonSerializer.Serialize(new { ok = false, error = $"Circuit breaker open for server '{server.Name}'." });
+            }
             _logger.LogWarning("Tool execution blocked by circuit breaker for MCP at {BaseAddr}; trying next.", server.BaseAddress);
             return null;
         }
         catch (Exception ex)
         {
+            if (isOwningServer)
+            {
+                _logger.LogError(ex, "Failed to execute tool {ToolName} on owning MCP server {BaseAddr}.", toolName, server.BaseAddress);
+                return JsonSerializer.Serialize(new { ok = false, error = $"Tool execution failed on server '{server.Name}': {ex.Message}" });
+            }
             _logger.LogWarning(ex, "Failed to execute tool {ToolName} on MCP at {BaseAddr}; trying next.", toolName, server.BaseAddress);
             return null;
         }
