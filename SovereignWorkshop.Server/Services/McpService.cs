@@ -17,7 +17,6 @@ public class McpService : IMcpService
     private readonly ToolExecutionPolicyProvider _policyProvider;
     private readonly List<McpServerConfig> _mcpServers;
     private Dictionary<string, string> _toolToServer = new(StringComparer.OrdinalIgnoreCase);
-    private Dictionary<string, McpServerConfig?> _toolToServerConfig = new(StringComparer.OrdinalIgnoreCase);
 
     // Thread-safe stateful session and semaphore cache
     private readonly ConcurrentDictionary<string, string> _serverSessions = new(StringComparer.OrdinalIgnoreCase);
@@ -134,7 +133,6 @@ public class McpService : IMcpService
     {
         var merged = new Dictionary<string, ToolInfo>(StringComparer.OrdinalIgnoreCase);
         var localToolToServer = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        var localToolToServerConfig = new Dictionary<string, McpServerConfig?>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var server in _mcpServers)
         {
@@ -180,7 +178,6 @@ public class McpService : IMcpService
                     {
                         merged[enriched.Name] = enriched;
                         localToolToServer[enriched.Name] = server.BaseAddress;
-                        localToolToServerConfig[enriched.Name] = server;
                     }
                 }
             }
@@ -203,7 +200,9 @@ public class McpService : IMcpService
 
         // Atomic swap — thread-safe, no locking needed
         _toolToServer = localToolToServer;
-        _toolToServerConfig = localToolToServerConfig;
+
+        _logger.LogInformation("McpService: tool routing map updated. {ToolCount} tools registered.",
+            localToolToServer.Count);
 
         return merged.Values.ToList();
     }
@@ -351,13 +350,13 @@ public class McpService : IMcpService
     public async Task<string> ExecuteToolAsync(string toolName, string payloadJson, CancellationToken cancellationToken = default)
     {
         // Route to the owning server — no cross-server fallback
-        if (_toolToServerConfig.TryGetValue(toolName, out var owningServer))
+        if (_toolToServer.TryGetValue(toolName, out var directAddress))
         {
+            var owningServer = _mcpServers.FirstOrDefault(s => s.BaseAddress == directAddress);
             if (owningServer == null)
             {
-                // Built-in tool — not routable via MCP
-                _logger.LogWarning("Tool {ToolName} is a built-in tool and cannot be routed via McpService.", toolName);
-                return JsonSerializer.Serialize(new { ok = false, error = $"Tool '{toolName}' is a built-in tool (not an MCP tool)." });
+                _logger.LogError("Tool {ToolName} maps to address {Address} but no matching server config found.", toolName, directAddress);
+                return JsonSerializer.Serialize(new { ok = false, error = $"Tool '{toolName}' server config not found." });
             }
 
             var result = await TryExecuteOnServer(toolName, payloadJson, owningServer, true, cancellationToken).ConfigureAwait(false);
@@ -365,7 +364,7 @@ public class McpService : IMcpService
         }
 
         // Tool not registered in any server — likely a built-in or unknown tool
-        _logger.LogError("Tool {ToolName} is not registered in any MCP server.", toolName);
+        _logger.LogWarning("Tool {ToolName} is not registered in any MCP server (routing map size: {MapSize}).", toolName, _toolToServer.Count);
         return JsonSerializer.Serialize(new { ok = false, error = $"Tool '{toolName}' is not registered." });
     }
 
