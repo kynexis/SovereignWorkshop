@@ -138,7 +138,9 @@ public class ToolRegistryService : IToolRegistryService
         var toolList = new List<string>();
         foreach (var tool in tools)
         {
-            var parametersJson = tool.InputSchema?.ToString() ?? "{}";
+            var parametersJson = tool.InputSchema != null 
+                ? System.Text.Json.JsonSerializer.Serialize(tool.InputSchema) 
+                : "{}";
             toolList.Add($@"{{""name"": ""{tool.Name}"", ""description"": ""{tool.Description}"", ""parameters"": {parametersJson}}}");
         }
         sb.AppendLine(string.Join(",\n", toolList));
