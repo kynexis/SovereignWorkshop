@@ -19,12 +19,12 @@ public static class ToolProfiles
     // Planner: explorer + built-in tools (ask_question, explore_codebase)
     public static readonly string[] Planner =
     {
-        ToolCategories.Search, ToolCategories.Inspect, ToolCategories.Builtin
+        ToolCategories.Search, ToolCategories.Inspect, ToolCategories.Builtin, ToolCategories.Web
     };
 
     // Strategist default: full workspace (toggleable via UI)
     public static readonly string[] StrategistDefault =
     {
-        ToolCategories.Search, ToolCategories.Inspect, ToolCategories.Edit, ToolCategories.Build
+        ToolCategories.Search, ToolCategories.Inspect, ToolCategories.Edit, ToolCategories.Build, ToolCategories.Web
     };
 }
