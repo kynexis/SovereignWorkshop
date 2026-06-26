@@ -59,6 +59,7 @@
     </ItemGroup>
 
     <ItemGroup>
+      <ProjectReference Include="..\SovereignMCPServer\SovereignMCPServer.csproj" />
       <ProjectReference Include="..\SovereignWorkshop.Core\SovereignWorkshop.Core.csproj" />
       <ProjectReference Include="..\SovereignWorkshop.Illuminator\SovereignWorkshop.Illuminator.csproj" />
       <ProjectReference Include="..\SovereignWorkshop.Librarian\SovereignWorkshop.Librarian.csproj" />

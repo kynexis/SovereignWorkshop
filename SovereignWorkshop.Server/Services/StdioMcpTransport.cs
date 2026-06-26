@@ -266,13 +266,13 @@ public sealed class StdioMcpTransport : IAsyncDisposable
     async Task StartProcessAsync(CancellationToken ct)
     {
         var resolvedArgs = ResolveArgs(_args);
-        var fullCommand = string.Join(" ", resolvedArgs);
-        _logger.LogInformation("Spawning stdio MCP server '{Name}': {Command}", _name, fullCommand);
+        _logger.LogInformation("Spawning stdio MCP server '{Name}': {Executable} {Args}", 
+            _name, _executablePath, string.Join(" ", resolvedArgs));
 
         var startInfo = new ProcessStartInfo
         {
-            FileName = resolvedArgs[0],
-            Arguments = string.Join(" ", resolvedArgs.Skip(1)),
+            FileName = _executablePath,
+            Arguments = string.Join(" ", resolvedArgs),
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -432,9 +432,19 @@ public sealed class StdioMcpTransport : IAsyncDisposable
         {
             string expanded = Environment.ExpandEnvironmentVariables(arg);
             expanded = expanded.Replace("{WorkspaceRoot}", Environment.GetEnvironmentVariable("WORKSPACE_ROOT") ?? Environment.CurrentDirectory);
+        
             if (!Path.IsPathRooted(expanded) && resolved.Count == 0)
             {
-                expanded = Path.GetFullPath(expanded);
+                string localPath = Path.Combine(AppContext.BaseDirectory, expanded);
+                if (File.Exists(localPath))
+                {
+                    expanded = localPath;
+                }
+                else
+                {
+                    // Fallback to checking from Environment.CurrentDirectory
+                    expanded = Path.GetFullPath(expanded);
+                }
             }
             resolved.Add(expanded);
         }
