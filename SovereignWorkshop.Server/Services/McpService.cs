@@ -344,7 +344,8 @@ public class McpService : IMcpService
                     inputSchema = JsonSerializer.Deserialize<InputSchema>(schemaElem.GetRawText(), CaseInsensitiveOptions);
                 }
 
-                tools.Add(new ToolInfo(name, description, inputSchema, "general", server.Name));
+                var category = element.TryGetProperty("category", out var catElem) ? catElem.GetString() ?? "general" : "general";
+                tools.Add(new ToolInfo(name, description, inputSchema, category, server.Name));
             }
 
             return tools;

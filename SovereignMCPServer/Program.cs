@@ -158,7 +158,8 @@ async Task HandleMessageAsync(string jsonLine, StreamWriter writer, Cancellation
                 {
                     name = tool.Name,
                     description = tool.Description,
-                    inputSchema = toolManager.GetSchemaForTool(tool.Name)
+                    inputSchema = toolManager.GetSchemaForTool(tool.Name),
+                    category = tool.Category
                 }).ToList();
 
                 await WriteJsonResponseAsync(writer, requestId, new { tools }, ct);

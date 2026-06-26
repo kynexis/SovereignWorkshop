@@ -175,7 +175,8 @@ public sealed class StdioMcpTransport : IAsyncDisposable
                 inputSchema = ParseInputSchema(schemaElem);
             }
 
-            tools.Add(new ToolInfo(name, description, inputSchema, "general", _name));
+            var category = element.TryGetProperty("category", out var catElem) ? catElem.GetString() ?? "general" : "general";
+            tools.Add(new ToolInfo(name, description, inputSchema, category, _name));
         }
 
         return tools;
