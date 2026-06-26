@@ -181,7 +181,7 @@ When the Artificer (Slot 1) needs structural or reference information, it reques
 1. **Queue Serialization:** The Orchestrator uses a FIFO queue (`SlotQueueManager`) to serialize incoming exploratory requests and prevent access conflicts on Slot 0.
 2. **Snapshot and Hijack:** The primary state of the Slot 0 coordinator is saved to memory, and the slot is temporarily initialized with a lightweight codebase exploration context.
 3. **Structural Synthesis:** The explorer queries the live filesystem and generates a concise, structured JSON block (limited to **1024–2048 tokens**).
-4. **Wipe and Restore:** Slot 0's explorer context is cleared, its primary coordinator state is restored, and the compiled JSON metadata is injected inside the `<context>` tag of the Artificer's next execution turn.
+4. **Wipe and Restore:** Slot 0's explorer context is cleared, its primary coordinator state is restored, and the compiled JSON metadata is injected inside the `<context>` tag of the Observer's or Artificer's next execution turn.
 
 ```
 [Slot 1 Request] ──► [Queue Manager] ──► [Save Slot 0 State] ──► [Run Explorer] ──► [Restore Slot 0 State] ──► [Inject Context to Slot 1]
