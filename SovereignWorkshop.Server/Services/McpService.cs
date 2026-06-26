@@ -10,68 +10,76 @@ using SovereignWorkshop.Server.Policies;
 
 namespace SovereignWorkshop.Server.Services;
 
-//TODO: Check for legacy code related to individual tools after changing to a category system. (ToolRegistryService)
+public enum McpTransportType
+{
+    Http,
+    Stdio
+}
 
 public class McpService : IMcpService
 {
     private readonly ILogger<McpService> _logger;
     private readonly IHttpClientFactory _httpFactory;
     private readonly ToolExecutionPolicyProvider _policyProvider;
+    private readonly IServiceProvider _serviceProvider;
     private readonly List<McpServerConfig> _mcpServers;
     private Dictionary<string, string> _toolToServer = new(StringComparer.OrdinalIgnoreCase);
+    private Dictionary<string, McpTransportType> _toolToTransport = new(StringComparer.OrdinalIgnoreCase);
 
-    // Thread-safe stateful session and semaphore cache
+    // Standard MCP HTTP session state
     private readonly ConcurrentDictionary<string, string> _serverSessions = new(StringComparer.OrdinalIgnoreCase);
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _sessionSemaphores = new(StringComparer.OrdinalIgnoreCase);
+
+    // Stdio transports keyed by server name
+    private readonly ConcurrentDictionary<string, StdioMcpTransport> _stdioTransports = new(StringComparer.OrdinalIgnoreCase);
 
     private static readonly JsonSerializerOptions CaseInsensitiveOptions = new()
     {
         PropertyNameCaseInsensitive = true
     };
 
-    public McpService(ILogger<McpService> logger, IHttpClientFactory httpFactory, ToolExecutionPolicyProvider policyProvider, IConfiguration cfg)
+    public McpService(
+        ILogger<McpService> logger,
+        IHttpClientFactory httpFactory,
+        ToolExecutionPolicyProvider policyProvider,
+        IServiceProvider serviceProvider,
+        IConfiguration cfg)
     {
         _logger = logger;
         _httpFactory = httpFactory;
         _policyProvider = policyProvider;
+        _serviceProvider = serviceProvider;
 
-        // Read configured MCP servers (array), fallback to single McpServer:BaseAddress for compatibility
         _mcpServers = new List<McpServerConfig>();
         var servers = cfg.GetSection("McpServers").Get<List<McpServerConfig>>() ?? new List<McpServerConfig>();
         if (servers.Any())
         {
             foreach (var s in servers)
             {
-                if (!string.IsNullOrWhiteSpace(s.BaseAddress))
-                    _mcpServers.Add(s with { BaseAddress = s.BaseAddress.TrimEnd('/') + "/" });
+                if (!string.IsNullOrWhiteSpace(s.BaseAddress) || s.Transport == McpTransportType.Stdio)
+                    _mcpServers.Add(s with { BaseAddress = !string.IsNullOrWhiteSpace(s.BaseAddress) ? s.BaseAddress.TrimEnd('/') + "/" : s.BaseAddress });
             }
         }
         else
         {
             var single = cfg["McpServer:BaseAddress"];
             if (!string.IsNullOrWhiteSpace(single))
-                _mcpServers.Add(new McpServerConfig { Name = "Default", BaseAddress = single.TrimEnd('/') + "/" });
+                _mcpServers.Add(new McpServerConfig { Name = "Default", BaseAddress = single.TrimEnd('/') + "/", Transport = McpTransportType.Http });
         }
+
         if (!_mcpServers.Any())
         {
-            _mcpServers.Add(new McpServerConfig { Name = "Default", BaseAddress = "http://localhost:5150/" });
+            _mcpServers.Add(new McpServerConfig { Name = "Default", BaseAddress = "http://localhost:5150/", Transport = McpTransportType.Http });
         }
     }
 
-    private HttpClient CreateClientForAddress(string baseAddr, bool isStandardMcp = false)
+    private HttpClient CreateClientForAddress(string baseAddr)
     {
         var client = _httpFactory.CreateClient();
         client.BaseAddress = new Uri(baseAddr);
         client.Timeout = TimeSpan.FromSeconds(30);
-
-        if (isStandardMcp)
-        {
-            // Per the MCP Streamable HTTP specification, clients MUST provide the negotiation headers.
-            // Failing to include these causes compliant servers to reject with 406 or 400 errors.
-            client.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/json, text/event-stream");
-            client.DefaultRequestHeaders.TryAddWithoutValidation("MCP-Protocol-Version", "2025-11-25");
-        }
-
+        client.DefaultRequestHeaders.TryAddWithoutValidation("Accept", "application/json, text/event-stream");
+        client.DefaultRequestHeaders.TryAddWithoutValidation("MCP-Protocol-Version", "2025-11-25");
         return client;
     }
 
@@ -83,11 +91,6 @@ public class McpService : IMcpService
         }
     }
 
-    /// <summary>
-    /// Parses responses returned by compliant standard MCP Streamable HTTP servers.
-    /// If Content-Type is 'text/event-stream', parses out the specific SSE 'data' block
-    /// matching our request ID. Otherwise, returns raw JSON body directly.
-    /// </summary>
     private string ExtractJsonRpcResponse(string body, string contentType, string requestId)
     {
         if (string.IsNullOrEmpty(contentType) || !contentType.Contains("text/event-stream", StringComparison.OrdinalIgnoreCase))
@@ -123,7 +126,6 @@ public class McpService : IMcpService
                 }
                 catch
                 {
-                    // Ignore malformed intermediate or progress notification blocks safely
                 }
             }
         }
@@ -135,62 +137,54 @@ public class McpService : IMcpService
     {
         var merged = new Dictionary<string, ToolInfo>(StringComparer.OrdinalIgnoreCase);
         var localToolToServer = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var localToolToTransport = new Dictionary<string, McpTransportType>(StringComparer.OrdinalIgnoreCase);
 
         foreach (var server in _mcpServers)
         {
             try
             {
-                var client = CreateClientForAddress(server.BaseAddress, server.IsStandardMcp);
-
                 List<ToolInfo> tools;
-                if (server.IsStandardMcp)
+
+                if (server.Transport == McpTransportType.Stdio)
                 {
-                    tools = await FetchStandardMcpToolsAsync(client, server, cancellationToken).ConfigureAwait(false);
+                    tools = await FetchStdioToolsAsync(server, cancellationToken).ConfigureAwait(false);
                 }
                 else
                 {
-                    var json = await _policyProvider.ToolExecutionPolicy.ExecuteAsync(async ct =>
-                    {
-                        var resp = await client.GetAsync("mcp/list_tools", ct).ConfigureAwait(false);
-                        resp.EnsureSuccessStatusCode();
-                        return await resp.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-                    }, cancellationToken).ConfigureAwait(false);
-
-                    tools = JsonSerializer.Deserialize<List<ToolInfo>>(json, new JsonSerializerOptions { PropertyNameCaseInsensitive = true });
+                    var client = CreateClientForAddress(server.BaseAddress);
+                    tools = await FetchStandardMcpToolsAsync(client, server, cancellationToken).ConfigureAwait(false);
                 }
 
                 if (tools == null || tools.Count == 0) continue;
 
                 foreach (var t in tools)
                 {
-                    // Apply server-level default category if tool category is still default
                     var effectiveCategory = !string.IsNullOrWhiteSpace(t.Category) && t.Category != "general"
                         ? t.Category
                         : (server.DefaultCategories?.FirstOrDefault() ?? t.Category);
 
-                    // Enrich with source server name
                     var enriched = t with
                     {
                         Category = effectiveCategory,
                         SourceServer = server.Name
                     };
 
-                    // Merge by name, prefer earlier configured server
                     if (!merged.ContainsKey(enriched.Name))
                     {
                         merged[enriched.Name] = enriched;
-                        localToolToServer[enriched.Name] = server.BaseAddress;
+                        localToolToServer[enriched.Name] = server.Name;
+                        localToolToTransport[enriched.Name] = server.Transport;
                     }
                 }
             }
             catch (BrokenCircuitException<string>)
             {
-                _logger.LogWarning("Tool listing blocked by circuit breaker for MCP at {BaseAddr}; trying next.", server.BaseAddress);
+                _logger.LogWarning("Tool listing blocked by circuit breaker for MCP at {Name}; trying next.", server.Name);
                 continue;
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Failed to fetch tools from MCP at {BaseAddr}; trying next.", server.BaseAddress);
+                _logger.LogWarning(ex, "Failed to fetch tools from MCP '{Name}'; trying next.", server.Name);
                 continue;
             }
         }
@@ -200,8 +194,8 @@ public class McpService : IMcpService
             _logger.LogWarning("All configured MCP servers failed to list tools; returning empty list.");
         }
 
-        // Atomic swap — thread-safe, no locking needed
         _toolToServer = localToolToServer;
+        _toolToTransport = localToolToTransport;
 
         _logger.LogInformation("McpService: tool routing map updated. {ToolCount} tools registered.",
             localToolToServer.Count);
@@ -209,19 +203,52 @@ public class McpService : IMcpService
         return merged.Values.ToList();
     }
 
+    async Task<List<ToolInfo>> FetchStdioToolsAsync(McpServerConfig server, CancellationToken ct)
+    {
+        var transport = await GetOrCreateStdioTransportAsync(server).ConfigureAwait(false);
+        return await transport.GetToolsAsync(ct).ConfigureAwait(false);
+    }
+
+    async Task<StdioMcpTransport> GetOrCreateStdioTransportAsync(McpServerConfig server)
+    {
+        return _stdioTransports.GetOrAdd(server.Name, name =>
+        {
+            var transportLogger = _serviceProvider.GetRequiredService<ILogger<StdioMcpTransport>>();
+            var transport = new StdioMcpTransport(
+                transportLogger,
+                name,
+                server.ExecutablePath ?? "dotnet",
+                server.Args ?? Array.Empty<string>(),
+                server.RequestTimeoutMs ?? 30000);
+
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    await transport.InitializeAsync().ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Failed to initialize stdio MCP server '{Name}'.", name);
+                }
+            });
+
+            return transport;
+        });
+    }
+
     async Task<string> GetOrCreateSessionAsync(HttpClient client, McpServerConfig server, CancellationToken ct)
     {
-        if (_serverSessions.TryGetValue(server.BaseAddress, out var existingSessionId))
+        if (_serverSessions.TryGetValue(server.Name, out var existingSessionId))
         {
             return existingSessionId;
         }
 
-        var semaphore = _sessionSemaphores.GetOrAdd(server.BaseAddress, _ => new SemaphoreSlim(1, 1));
+        var semaphore = _sessionSemaphores.GetOrAdd(server.Name, _ => new SemaphoreSlim(1, 1));
         await semaphore.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            // Double-check lock pattern
-            if (_serverSessions.TryGetValue(server.BaseAddress, out var doubleCheckSessionId))
+            if (_serverSessions.TryGetValue(server.Name, out var doubleCheckSessionId))
             {
                 return doubleCheckSessionId;
             }
@@ -230,7 +257,6 @@ public class McpService : IMcpService
 
             _logger.LogInformation("Initializing stateful MCP handshake with {Name} at {BaseAddr}...", server.Name, server.BaseAddress);
 
-            // 1. Send 'initialize' request
             var initPayload = new
             {
                 jsonrpc = "2.0",
@@ -261,11 +287,8 @@ public class McpService : IMcpService
             }
 
             var sessionId = values.First();
-
-            // Append session header defensively
             EnsureSessionIdHeader(client, sessionId);
 
-            // 2. Send mandatory 'notifications/initialized' message to complete handshake
             var initializedPayload = new
             {
                 jsonrpc = "2.0",
@@ -275,7 +298,7 @@ public class McpService : IMcpService
             var initializedResp = await client.PostAsJsonAsync(path, initializedPayload, cancellationToken: ct).ConfigureAwait(false);
             initializedResp.EnsureSuccessStatusCode();
 
-            _serverSessions[server.BaseAddress] = sessionId;
+            _serverSessions[server.Name] = sessionId;
             _logger.LogInformation("Successfully established stateful MCP session {SessionId} with server {Name}.", sessionId, server.Name);
 
             return sessionId;
@@ -290,7 +313,6 @@ public class McpService : IMcpService
     {
         try
         {
-            // Negotiate session state
             var sessionId = await GetOrCreateSessionAsync(client, server, ct).ConfigureAwait(false);
             EnsureSessionIdHeader(client, sessionId);
 
@@ -301,18 +323,16 @@ public class McpService : IMcpService
             {
                 var payload = new { jsonrpc = "2.0", method = "tools/list", id = requestId };
                 var resp = await client.PostAsJsonAsync(path, payload, cancellationToken: ctoken).ConfigureAwait(false);
-                
-                // If session is expired or invalid on host side, safely invalidate local session state
+
                 if (resp.StatusCode == System.Net.HttpStatusCode.NotFound || resp.StatusCode == System.Net.HttpStatusCode.BadRequest)
                 {
-                    _serverSessions.TryRemove(server.BaseAddress, out _);
+                    _serverSessions.TryRemove(server.Name, out _);
                 }
 
                 resp.EnsureSuccessStatusCode();
                 var rawBody = await resp.Content.ReadAsStringAsync(ctoken).ConfigureAwait(false);
                 var contentType = resp.Content.Headers.ContentType?.ToString() ?? "";
 
-                // Parse standard JSON-RPC envelope out of potentially chunked text/event-stream format
                 return ExtractJsonRpcResponse(rawBody, contentType, requestId);
             }, ct).ConfigureAwait(false);
 
@@ -351,100 +371,82 @@ public class McpService : IMcpService
 
     public async Task<string> ExecuteToolAsync(string toolName, string payloadJson, CancellationToken cancellationToken = default)
     {
-        // Route to the owning server — no cross-server fallback
-        if (_toolToServer.TryGetValue(toolName, out var directAddress))
+        if (_toolToServer.TryGetValue(toolName, out var serverName))
         {
-            var owningServer = _mcpServers.FirstOrDefault(s => s.BaseAddress == directAddress);
-            if (owningServer == null)
+            if (_toolToTransport.TryGetValue(toolName, out var transportType))
             {
-                _logger.LogError("Tool {ToolName} maps to address {Address} but no matching server config found.", toolName, directAddress);
-                return JsonSerializer.Serialize(new { ok = false, error = $"Tool '{toolName}' server config not found." });
-            }
+                var owningServer = _mcpServers.FirstOrDefault(s => s.Name == serverName);
+                if (owningServer == null)
+                {
+                    _logger.LogError("Tool {ToolName} maps to server '{ServerName}' but no matching config found.", toolName, serverName);
+                    return JsonSerializer.Serialize(new { ok = false, error = $"Tool '{toolName}' server config not found." });
+                }
 
-            var result = await TryExecuteOnServer(toolName, payloadJson, owningServer, true, cancellationToken).ConfigureAwait(false);
-            return result ?? JsonSerializer.Serialize(new { ok = false, error = $"Tool '{toolName}' execution failed on server '{owningServer.Name}'." });
+                var result = await TryExecuteOnServer(toolName, payloadJson, owningServer, transportType, true, cancellationToken).ConfigureAwait(false);
+                return result ?? JsonSerializer.Serialize(new { ok = false, error = $"Tool '{toolName}' execution failed on server '{owningServer.Name}'." });
+            }
         }
 
-        // Tool not registered in any server — likely a built-in or unknown tool
         _logger.LogWarning("Tool {ToolName} is not registered in any MCP server (routing map size: {MapSize}).", toolName, _toolToServer.Count);
         return JsonSerializer.Serialize(new { ok = false, error = $"Tool '{toolName}' is not registered." });
     }
 
-    async Task<string?> TryExecuteOnServer(string toolName, string payloadJson, McpServerConfig server, bool isOwningServer, CancellationToken ct)
+    async Task<string?> TryExecuteOnServer(string toolName, string payloadJson, McpServerConfig server, McpTransportType transport, bool isOwningServer, CancellationToken ct)
     {
         try
         {
-            var client = CreateClientForAddress(server.BaseAddress, server.IsStandardMcp);
-
-            if (server.IsStandardMcp)
+            return transport switch
             {
-                return await ExecuteStandardMcpToolAsync(client, toolName, payloadJson, server, ct).ConfigureAwait(false);
-            }
-            else
-            {
-                return await ExecuteCustomToolAsync(client, toolName, payloadJson, server, ct).ConfigureAwait(false);
-            }
+                McpTransportType.Stdio => await ExecuteStdioToolAsync(toolName, payloadJson, server, ct).ConfigureAwait(false),
+                McpTransportType.Http => await ExecuteStandardMcpToolAsync(toolName, payloadJson, server, ct).ConfigureAwait(false),
+                _ => throw new InvalidOperationException($"Unknown transport type: {transport}")
+            };
         }
         catch (BrokenCircuitException<string>)
         {
             if (isOwningServer)
             {
-                _logger.LogWarning("Tool execution blocked by circuit breaker for MCP at {BaseAddr}.", server.BaseAddress);
+                _logger.LogWarning("Tool execution blocked by circuit breaker for MCP at {Name}.", server.Name);
                 return JsonSerializer.Serialize(new { ok = false, error = $"Circuit breaker open for server '{server.Name}'." });
             }
-            _logger.LogWarning("Tool execution blocked by circuit breaker for MCP at {BaseAddr}; trying next.", server.BaseAddress);
+            _logger.LogWarning("Tool execution blocked by circuit breaker for MCP at {Name}; trying next.", server.Name);
             return null;
         }
         catch (Exception ex)
         {
             if (isOwningServer)
             {
-                _logger.LogError(ex, "Failed to execute tool {ToolName} on owning MCP server {BaseAddr}.", toolName, server.BaseAddress);
+                _logger.LogError(ex, "Failed to execute tool {ToolName} on owning MCP server {Name}.", toolName, server.Name);
                 return JsonSerializer.Serialize(new { ok = false, error = $"Tool execution failed on server '{server.Name}': {ex.Message}" });
             }
-            _logger.LogWarning(ex, "Failed to execute tool {ToolName} on MCP at {BaseAddr}; trying next.", toolName, server.BaseAddress);
+            _logger.LogWarning(ex, "Failed to execute tool {ToolName} on MCP at {Name}; trying next.", toolName, server.Name);
             return null;
         }
     }
 
-    async Task<string?> ExecuteCustomToolAsync(HttpClient client, string toolName, string payloadJson, McpServerConfig server, CancellationToken ct)
+    async Task<string?> ExecuteStdioToolAsync(string toolName, string payloadJson, McpServerConfig server, CancellationToken ct)
     {
-        var commandPayload = new
+        var transport = _stdioTransports.GetValueOrDefault(server.Name);
+        if (transport == null || !transport.IsInitialized)
         {
-            tool_name = toolName,
-            payload = payloadJson
-        };
-        var jsonContent = JsonSerializer.Serialize(commandPayload);
-        using var content = new StringContent(jsonContent, Encoding.UTF8, "application/json");
+            _logger.LogWarning("Stdio transport for '{Name}' is not available.", server.Name);
+            return JsonSerializer.Serialize(new { ok = false, error = $"Stdio transport for '{server.Name}' is not available." });
+        }
 
-        var respText = await _policyProvider.ToolExecutionPolicy.ExecuteAsync(async ctoken =>
-        {
-            var resp = await client.PostAsync("mcp/execute_tool", content, ctoken).ConfigureAwait(false);
-            var body = await resp.Content.ReadAsStringAsync(ctoken).ConfigureAwait(false);
-            if (!resp.IsSuccessStatusCode)
-            {
-                _logger.LogWarning("Remote tool execution at {BaseAddr} returned {Status}: {Body}", server.BaseAddress, resp.StatusCode, body);
-                throw new InvalidOperationException($"Remote tool execution failed at {server.BaseAddress} with status {resp.StatusCode}");
-            }
-            return body;
-        }, ct).ConfigureAwait(false);
-
-        return respText;
+        return await transport.CallToolAsync(toolName, payloadJson, ct).ConfigureAwait(false);
     }
 
-    async Task<string?> ExecuteStandardMcpToolAsync(HttpClient client, string toolName, string payloadJson, McpServerConfig server, CancellationToken ct)
+    async Task<string?> ExecuteStandardMcpToolAsync(string toolName, string payloadJson, McpServerConfig server, CancellationToken ct)
     {
-        // Negotiate session state
+        var client = CreateClientForAddress(server.BaseAddress);
         var sessionId = await GetOrCreateSessionAsync(client, server, ct).ConfigureAwait(false);
         EnsureSessionIdHeader(client, sessionId);
 
-        // Parse the payload JSON into a JsonElement for the arguments object
         JsonElement argumentsObj;
         try
         {
             argumentsObj = JsonSerializer.Deserialize<JsonElement>(payloadJson);
 
-            // Standard MCP requires arguments to be a JSON object
             if (argumentsObj.ValueKind != JsonValueKind.Object)
             {
                 _logger.LogWarning("Expected JSON Object for standard MCP payload, received {ValueKind}. Defaulting to empty object.", argumentsObj.ValueKind);
@@ -474,11 +476,10 @@ public class McpService : IMcpService
         var respText = await _policyProvider.ToolExecutionPolicy.ExecuteAsync(async ctoken =>
         {
             var resp = await client.PostAsJsonAsync(path, commandPayload, cancellationToken: ctoken).ConfigureAwait(false);
-            
-            // If session is expired or invalid on host side, safely invalidate local session state
+
             if (resp.StatusCode == System.Net.HttpStatusCode.NotFound || resp.StatusCode == System.Net.HttpStatusCode.BadRequest)
             {
-                _serverSessions.TryRemove(server.BaseAddress, out _);
+                _serverSessions.TryRemove(server.Name, out _);
             }
 
             var rawBody = await resp.Content.ReadAsStringAsync(ctoken).ConfigureAwait(false);
@@ -489,14 +490,11 @@ public class McpService : IMcpService
             }
 
             var contentType = resp.Content.Headers.ContentType?.ToString() ?? "";
-
-            // Parse standard JSON-RPC envelope out of potentially chunked text/event-stream format
             return ExtractJsonRpcResponse(rawBody, contentType, requestId);
         }, ct).ConfigureAwait(false);
 
         using var doc = JsonDocument.Parse(respText);
 
-        // Check for JSON-RPC protocol-level errors
         if (doc.RootElement.TryGetProperty("error", out var errorElement))
         {
             var errorMessage = errorElement.TryGetProperty("message", out var msgProp)
@@ -532,6 +530,9 @@ public class McpService : IMcpService
         public string Name { get; init; } = string.Empty;
         public string BaseAddress { get; init; } = string.Empty;
         public string[]? DefaultCategories { get; init; } = null;
-        public bool IsStandardMcp { get; init; } = false;
+        public McpTransportType Transport { get; init; } = McpTransportType.Http;
+        public string? ExecutablePath { get; init; } = null;
+        public string[]? Args { get; init; } = null;
+        public int? RequestTimeoutMs { get; init; } = null;
     }
 }

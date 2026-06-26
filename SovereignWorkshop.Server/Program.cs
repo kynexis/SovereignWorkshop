@@ -146,9 +146,6 @@ builder.Services.AddHttpClient<IIlluminatorClient, IlluminatorClient>(client =>
     })
     .AddPolicyHandler((sp, _) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
 
-// Register MCP service client
-var mcpBaseUrl = builder.Configuration["McpServer:BaseAddress"] ?? "http://localhost:5150/";
-
 // Register Weaver client
 var weaverBase = builder.Configuration["WeaverApi:BaseUrl"] ?? "http://localhost:5031/";
 builder.Services.AddHttpClient<IWeaverApiClient, WeaverApiClient>(client =>
@@ -188,14 +185,6 @@ builder.Services.AddHttpClient("TEI.Embedding", client =>
     client.BaseAddress = new Uri(teiEmbeddingEndpoint);
     client.Timeout =
         TimeSpan.FromSeconds(builder.Configuration.GetValue<int?>("TEI:TimeoutSeconds") ?? 300);
-});
-
-builder.Services.AddHttpClient("McpServer", (sp, client) =>
-{
-    var cfg = sp.GetRequiredService<IConfiguration>();
-    var baseAddr = cfg["McpServer:BaseAddress"] ?? "http://localhost:5150/";
-    client.BaseAddress = new Uri(baseAddr);
-    client.Timeout = TimeSpan.FromSeconds(30);
 });
 
 // Adapter concrete registrations (Gemini, Vertex, SK) and mapping of IEmbeddingProvider
