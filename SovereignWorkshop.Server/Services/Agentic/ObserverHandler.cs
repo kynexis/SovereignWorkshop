@@ -676,48 +676,6 @@ Tool usage guidelines:
 
     // --- Private helpers ---
 
-    static ExplorerResult? ParseExplorerResult(string content)
-    {
-        var trimmed = StripCodeFences(content.Trim());
-
-        try
-        {
-            using var doc = JsonDocument.Parse(trimmed);
-            var root = doc.RootElement;
-
-            var deps = new List<ExplorerDependency>();
-            if (root.TryGetProperty("dependencies", out var depsProp) && depsProp.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var d in depsProp.EnumerateArray())
-                {
-                    var name = d.TryGetProperty("name", out var n) ? n.GetString() ?? string.Empty : string.Empty;
-                    var resolution = d.TryGetProperty("resolution", out var r) ? r.GetString() ?? string.Empty : string.Empty;
-                    deps.Add(new ExplorerDependency(name, resolution));
-                }
-            }
-
-            var sigs = new List<string>();
-            if (root.TryGetProperty("signatures", out var sigsProp) && sigsProp.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var s in sigsProp.EnumerateArray())
-                {
-                    sigs.Add(s.GetString() ?? string.Empty);
-                }
-            }
-
-            return new ExplorerResult(
-                TargetSymbol: root.TryGetProperty("target_symbol", out var ts) ? ts.GetString() ?? string.Empty : string.Empty,
-                ResolvedPath: root.TryGetProperty("resolved_path", out var rp) ? rp.GetString() ?? string.Empty : string.Empty,
-                Declaration: root.TryGetProperty("declaration", out var dec) ? dec.GetString() ?? string.Empty : string.Empty,
-                Dependencies: deps,
-                Signatures: sigs);
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
     static void ParseGroundingResult(string jsonContent, ActiveBlueprintState blueprint)
     {
         try
