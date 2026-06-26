@@ -485,7 +485,7 @@ builder.Services.AddToolExecutionPolicies(opts =>
     opts.CircuitDuration = TimeSpan.FromSeconds(30);
 });
 
-builder.Services.AddScoped<IMcpService, McpService>(); 
+builder.Services.AddSingleton<IMcpService, McpService>(); 
 builder.Services.AddScoped<AgenticExecutor>();
 builder.Services.AddScoped<FocusChainEngine>();
 builder.Services.AddScoped<ICommitPlanHandler, CommitPlanHandler>();
