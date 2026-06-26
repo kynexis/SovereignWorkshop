@@ -67,41 +67,22 @@ async Task RunStdioLoopAsync(CancellationToken ct)
         NewLine = "\n"
     };
 
-    var buffer = new StringBuilder();
-    byte[] byteBuf = new byte[1];
-
     while (!ct.IsCancellationRequested)
     {
-        int read = await inputStream.ReadAsync(byteBuf, 0, 1, ct);
-        if (read == 0) break;
+        var line = await reader.ReadLineAsync(ct);
+        if (line == null) break; // Stream closed (EOF)
 
-        char c = Encoding.UTF8.GetChars(byteBuf)[0];
+        line = line.Trim();
+        if (string.IsNullOrEmpty(line)) continue;
 
-        if (c == '\n')
+        try
         {
-            string line = buffer.ToString().Trim();
-            buffer.Clear();
-
-            if (string.IsNullOrEmpty(line)) continue;
-
-            try
-            {
-                await HandleMessageAsync(line, writer, ct);
-                await writer.FlushAsync(ct);
-            }
-            catch (Exception ex)
-            {
-                logger.LogError(ex, "Error handling message: {Line}", line);
-            }
+            await HandleMessageAsync(line, writer, ct);
+            await writer.FlushAsync(ct);
         }
-        else
+        catch (Exception ex)
         {
-            buffer.Append(c);
-            if (buffer.Length > 10 * 1024 * 1024)
-            {
-                logger.LogWarning("Input buffer exceeded 10MB, discarding.");
-                buffer.Clear();
-            }
+            logger.LogError(ex, "Error handling message: {Line}", line);
         }
     }
 }

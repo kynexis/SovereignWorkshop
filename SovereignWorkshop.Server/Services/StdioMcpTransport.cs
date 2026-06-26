@@ -19,6 +19,7 @@ public sealed class StdioMcpTransport : IAsyncDisposable
     private readonly int _requestTimeoutMs;
     private readonly ConcurrentDictionary<long, TaskCompletionSource<JsonDocument>> _pendingRequests;
     private readonly SemaphoreSlim _stdinLock;
+    private readonly SemaphoreSlim _initLock;
     private readonly CancellationTokenSource _shutdownCts;
 
     private Process? _process;
@@ -46,6 +47,7 @@ public sealed class StdioMcpTransport : IAsyncDisposable
         _requestTimeoutMs = requestTimeoutMs;
         _pendingRequests = new ConcurrentDictionary<long, TaskCompletionSource<JsonDocument>>();
         _stdinLock = new SemaphoreSlim(1, 1);
+        _initLock = new SemaphoreSlim(1, 1);
         _shutdownCts = new CancellationTokenSource();
         _nextRequestId = 1;
     }
@@ -54,7 +56,12 @@ public sealed class StdioMcpTransport : IAsyncDisposable
     {
         if (IsInitialized) return;
 
-        await StartProcessAsync(ct);
+        await _initLock.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (IsInitialized) return;
+
+            await StartProcessAsync(ct).ConfigureAwait(false);
 
         var initPayload = new
         {
@@ -114,6 +121,11 @@ public sealed class StdioMcpTransport : IAsyncDisposable
 
         IsInitialized = true;
         _logger.LogInformation("Stdio MCP server '{Name}' initialized successfully.", _name);
+        }
+        finally
+        {
+            _initLock.Release();
+        }
     }
 
     public async Task<List<ToolInfo>> GetToolsAsync(CancellationToken ct = default)
@@ -320,49 +332,26 @@ public sealed class StdioMcpTransport : IAsyncDisposable
     {
         try
         {
-            var buffer = new StringBuilder();
-            byte[] byteBuf = new byte[1];
-
             while (!ct.IsCancellationRequested && _stdoutReader != null)
             {
-                int read = await _stdoutReader.BaseStream.ReadAsync(byteBuf, 0, 1, ct).ConfigureAwait(false);
-                if (read == 0) break;
+                var line = await _stdoutReader.ReadLineAsync(ct).ConfigureAwait(false);
+                if (line == null) break; // Stream ended
 
-                char c = (char)byteBuf[0];
+                line = line.Trim();
+                if (string.IsNullOrEmpty(line)) continue;
 
-                if (c == '\n')
+                try
                 {
-                    string line = buffer.ToString().Trim();
-                    buffer.Clear();
-
-                    if (string.IsNullOrEmpty(line)) continue;
-
-                    try
-                    {
-                        await ProcessJsonRpcMessage(line).ConfigureAwait(false);
-                    }
-                    catch (Exception ex)
-                    {
-                        _logger.LogError(ex, "Error processing stdout message from '{Name}': {Line}", _name, line);
-                    }
+                    await ProcessJsonRpcMessage(line).ConfigureAwait(false);
                 }
-                else
+                catch (Exception ex)
                 {
-                    buffer.Append(c);
-                    if (buffer.Length > 10 * 1024 * 1024)
-                    {
-                        _logger.LogWarning("Stdout buffer exceeded 10MB for '{Name}', discarding.", _name);
-                        buffer.Clear();
-                    }
+                    _logger.LogError(ex, "Error processing stdout message from '{Name}': {Line}", _name, line);
                 }
             }
         }
-        catch (OperationCanceledException)
-        {
-        }
-        catch (ObjectDisposedException)
-        {
-        }
+        catch (OperationCanceledException) { }
+        catch (ObjectDisposedException) { }
         catch (Exception ex)
         {
             _logger.LogWarning(ex, "Stdout reader for '{Name}' encountered an error.", _name);
@@ -491,28 +480,7 @@ public sealed class StdioMcpTransport : IAsyncDisposable
 
         _shutdownCts.Cancel();
 
-        try
-        {
-            if (_stdinWriter != null)
-            {
-                try
-                {
-                    await _stdinWriter.FlushAsync(CancellationToken.None).ConfigureAwait(false);
-                    await _stdinWriter.DisposeAsync().ConfigureAwait(false);
-                }
-                catch
-                { }
-            }
-        }
-        catch
-        { }
-
-        var tasks = new List<Task?> { _stdoutTask, _stderrTask };
-        if (tasks.Count > 0)
-        {
-            await Task.WhenAll(tasks.Where(t => t != null)).ConfigureAwait(false);
-        }
-
+        // 1. Close/kill the process first to signal EOF to reader tasks
         if (_process != null && !_process.HasExited)
         {
             try
@@ -521,22 +489,37 @@ public sealed class StdioMcpTransport : IAsyncDisposable
             }
             catch { }
 
-            if (!_process.WaitForExit(5000))
+            if (!_process.WaitForExit(1000))
             {
                 try
                 {
                     _process.Kill(entireProcessTree: true);
                 }
-                catch
-                { }
+                catch { }
             }
         }
+
+        // 2. Dispose writers safely
+        try
+        {
+            if (_stdinWriter != null)
+            {
+                await _stdinWriter.FlushAsync(CancellationToken.None).ConfigureAwait(false);
+                await _stdinWriter.DisposeAsync().ConfigureAwait(false);
+            }
+        }
+        catch { }
+
+        // 3. Now wait for the reader tasks to safely exit
+        var tasks = new List<Task?> { _stdoutTask, _stderrTask };
+        await Task.WhenAll(tasks.Where(t => t != null).Cast<Task>()).ConfigureAwait(false);
 
         _process?.Dispose();
         _stdinWriter?.Dispose();
         _stdoutReader?.Dispose();
         _stderrReader?.Dispose();
         _stdinLock.Dispose();
+        _initLock.Dispose();
         _shutdownCts.Dispose();
 
         FailAllPending(new ObjectDisposedException(nameof(StdioMcpTransport)));

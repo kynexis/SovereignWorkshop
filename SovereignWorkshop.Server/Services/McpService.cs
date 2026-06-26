@@ -206,35 +206,22 @@ public class McpService : IMcpService
     async Task<List<ToolInfo>> FetchStdioToolsAsync(McpServerConfig server, CancellationToken ct)
     {
         var transport = await GetOrCreateStdioTransportAsync(server).ConfigureAwait(false);
+        await transport.InitializeAsync(ct).ConfigureAwait(false);
         return await transport.GetToolsAsync(ct).ConfigureAwait(false);
     }
 
-    async Task<StdioMcpTransport> GetOrCreateStdioTransportAsync(McpServerConfig server)
+    Task<StdioMcpTransport> GetOrCreateStdioTransportAsync(McpServerConfig server)
     {
-        return _stdioTransports.GetOrAdd(server.Name, name =>
+        return Task.FromResult(_stdioTransports.GetOrAdd(server.Name, name =>
         {
             var transportLogger = _serviceProvider.GetRequiredService<ILogger<StdioMcpTransport>>();
-            var transport = new StdioMcpTransport(
+            return new StdioMcpTransport(
                 transportLogger,
                 name,
                 server.ExecutablePath ?? "dotnet",
                 server.Args ?? Array.Empty<string>(),
                 server.RequestTimeoutMs ?? 30000);
-
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    await transport.InitializeAsync().ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "Failed to initialize stdio MCP server '{Name}'.", name);
-                }
-            });
-
-            return transport;
-        });
+        }));
     }
 
     async Task<string> GetOrCreateSessionAsync(HttpClient client, McpServerConfig server, CancellationToken ct)
@@ -427,12 +414,13 @@ public class McpService : IMcpService
     async Task<string?> ExecuteStdioToolAsync(string toolName, string payloadJson, McpServerConfig server, CancellationToken ct)
     {
         var transport = _stdioTransports.GetValueOrDefault(server.Name);
-        if (transport == null || !transport.IsInitialized)
+        if (transport == null)
         {
             _logger.LogWarning("Stdio transport for '{Name}' is not available.", server.Name);
             return JsonSerializer.Serialize(new { ok = false, error = $"Stdio transport for '{server.Name}' is not available." });
         }
 
+        await transport.InitializeAsync(ct).ConfigureAwait(false);
         return await transport.CallToolAsync(toolName, payloadJson, ct).ConfigureAwait(false);
     }
 
