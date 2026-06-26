@@ -19,7 +19,7 @@ string workspaceRoot = Environment.GetEnvironmentVariable("WORKSPACE_ROOT")
     ?? FindSolutionRoot(AppContext.BaseDirectory)
     ?? Environment.CurrentDirectory;
 
-for (int i = 1; i < cmdArgs.Length - 1; i++)
+for (int i = 1; i < cmdArgs.Length; i++) // Change from cmdArgs.Length - 1
 {
     if ((cmdArgs[i] == "--workspace-root" || cmdArgs[i] == "-w") && i + 1 < cmdArgs.Length)
     {
@@ -61,8 +61,10 @@ async Task RunStdioLoopAsync(CancellationToken ct)
     var inputStream = Console.OpenStandardInput();
     var outputStream = Console.OpenStandardOutput();
 
-    using var reader = new StreamReader(inputStream, Encoding.UTF8, leaveOpen: true);
-    using var writer = new StreamWriter(outputStream, Encoding.UTF8, leaveOpen: true)
+    var utf8NoBom = new UTF8Encoding(false);
+
+    using var reader = new StreamReader(inputStream, utf8NoBom, leaveOpen: true);
+    using var writer = new StreamWriter(outputStream, utf8NoBom, leaveOpen: true)
     {
         NewLine = "\n"
     };
@@ -70,9 +72,16 @@ async Task RunStdioLoopAsync(CancellationToken ct)
     while (!ct.IsCancellationRequested)
     {
         var line = await reader.ReadLineAsync(ct);
-        if (line == null) break; // Stream closed (EOF)
+        if (line == null) break;
 
         line = line.Trim();
+        
+        // Strip the UTF-8 BOM formatting character if it leaked into the string
+        if (line.StartsWith('\uFEFF'))
+        {
+            line = line.Substring(1);
+        }
+
         if (string.IsNullOrEmpty(line)) continue;
 
         try

@@ -285,6 +285,7 @@ public sealed class StdioMcpTransport : IAsyncDisposable
         };
 
         _process = new Process { StartInfo = startInfo };
+        _process.EnableRaisingEvents = true; // Allows .NET to raise Exited event
 
         _process.Exited += (s, e) =>
         {
@@ -364,6 +365,14 @@ public sealed class StdioMcpTransport : IAsyncDisposable
 
     async Task ProcessJsonRpcMessage(string jsonLine)
     {
+        jsonLine = jsonLine.Trim();
+    
+        // Strip the UTF-8 BOM if present
+        if (jsonLine.StartsWith('\uFEFF'))
+        {
+            jsonLine = jsonLine.Substring(1);
+        }
+        
         using var doc = JsonDocument.Parse(jsonLine);
         var root = doc.RootElement;
 
