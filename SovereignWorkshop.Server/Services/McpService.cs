@@ -10,6 +10,8 @@ using SovereignWorkshop.Server.Policies;
 
 namespace SovereignWorkshop.Server.Services;
 
+//TODO: Check for legacy code related to individual tools after changing to a category system. (ToolRegistryService)
+
 public class McpService : IMcpService
 {
     private readonly ILogger<McpService> _logger;
