@@ -1,19 +1,311 @@
-using System.Linq;
 using System.Text;
-using Microsoft.AspNetCore.Authentication.Negotiate;
-using Microsoft.AspNetCore.Mvc;
-using SovereignMCPServer.Models;
-using SovereignMCPServer.Services;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 using SovereignMCPServer.Clients;
+using SovereignMCPServer.Services;
+using SovereignMCPServer.Tools;
 
-var builder = WebApplication.CreateBuilder(args);
+Console.InputEncoding = Encoding.UTF8;
+Console.OutputEncoding = Encoding.UTF8;
 
-// Add services to the container.
-// Learn more about configuring Swagger/OpenAPI at https://aka.ms/aspnetcore/swashbuckle
-var workspaceRoot = builder.Configuration["WorkspaceRoot"]
-    ?? FindSolutionRoot(builder.Environment.ContentRootPath)
+var loggerFactory = LoggerFactory.Create(builder =>
+    builder.AddProvider(new StdErrLoggerProvider()).SetMinimumLevel(LogLevel.Information));
+var logger = loggerFactory.CreateLogger<Program>();
+
+logger.LogInformation("SovereignMCPServer starting (stdio transport)...");
+
+string[] cmdArgs = Environment.GetCommandLineArgs();
+string workspaceRoot = Environment.GetEnvironmentVariable("WORKSPACE_ROOT")
+    ?? FindSolutionRoot(AppContext.BaseDirectory)
     ?? Environment.CurrentDirectory;
+
+for (int i = 1; i < cmdArgs.Length - 1; i++)
+{
+    if ((cmdArgs[i] == "--workspace-root" || cmdArgs[i] == "-w") && i + 1 < cmdArgs.Length)
+    {
+        workspaceRoot = cmdArgs[i + 1];
+        i++;
+    }
+}
+
+var emissaryClient = new SovereignEmissaryClient(loggerFactory.CreateLogger<SovereignEmissaryClient>());
+var toolManager = new McpToolManager(emissaryClient, workspaceRoot, "SovereignLocal");
+
+var jsonOptions = new JsonSerializerOptions
+{
+    PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
+    WriteIndented = false
+};
+
+logger.LogInformation("SovereignMCPServer ready. {ToolCount} tools registered.", toolManager.GetAllTools().Count());
+
+try
+{
+    await RunStdioLoopAsync(CancellationToken.None);
+}
+catch (OperationCanceledException)
+{
+    logger.LogInformation("Stdio loop cancelled.");
+}
+catch (Exception ex)
+{
+    logger.LogError(ex, "Stdio loop terminated with error.");
+}
+finally
+{
+    loggerFactory.Dispose();
+}
+
+async Task RunStdioLoopAsync(CancellationToken ct)
+{
+    var inputStream = Console.OpenStandardInput();
+    var outputStream = Console.OpenStandardOutput();
+
+    using var reader = new StreamReader(inputStream, Encoding.UTF8, leaveOpen: true);
+    using var writer = new StreamWriter(outputStream, Encoding.UTF8, leaveOpen: true)
+    {
+        NewLine = "\n"
+    };
+
+    var buffer = new StringBuilder();
+    byte[] byteBuf = new byte[1];
+
+    while (!ct.IsCancellationRequested)
+    {
+        int read = await inputStream.ReadAsync(byteBuf, 0, 1, ct);
+        if (read == 0) break;
+
+        char c = Encoding.UTF8.GetChars(byteBuf)[0];
+
+        if (c == '\n')
+        {
+            string line = buffer.ToString().Trim();
+            buffer.Clear();
+
+            if (string.IsNullOrEmpty(line)) continue;
+
+            try
+            {
+                await HandleMessageAsync(line, writer, ct);
+                await writer.FlushAsync(ct);
+            }
+            catch (Exception ex)
+            {
+                logger.LogError(ex, "Error handling message: {Line}", line);
+            }
+        }
+        else
+        {
+            buffer.Append(c);
+            if (buffer.Length > 10 * 1024 * 1024)
+            {
+                logger.LogWarning("Input buffer exceeded 10MB, discarding.");
+                buffer.Clear();
+            }
+        }
+    }
+}
+
+async Task HandleMessageAsync(string jsonLine, StreamWriter writer, CancellationToken ct)
+{
+    using var doc = JsonDocument.Parse(jsonLine);
+    var root = doc.RootElement;
+
+    if (!root.TryGetProperty("jsonrpc", out var rpcVer) || rpcVer.GetString() != "2.0")
+    {
+        logger.LogWarning("Invalid or missing jsonrpc version in message.");
+        return;
+    }
+
+    long? requestId = null;
+    if (root.TryGetProperty("id", out var idElem))
+    {
+        requestId = idElem.ValueKind switch
+        {
+            JsonValueKind.Number => idElem.GetInt64(),
+            JsonValueKind.String => long.TryParse(idElem.GetString(), out var parsed) ? parsed : null,
+            _ => null
+        };
+    }
+
+    if (!root.TryGetProperty("method", out var methodElem))
+    {
+        if (requestId.HasValue)
+        {
+            await WriteErrorResponseAsync(writer, requestId.Value, "Missing method", -32600, ct);
+        }
+        return;
+    }
+
+    string method = methodElem.GetString()!;
+    JsonElement? paramsElem = root.TryGetProperty("params", out var p) ? p : null;
+
+    logger.LogDebug("Received request: method={Method}, id={Id}", method, requestId);
+
+    try
+    {
+        switch (method)
+        {
+            case "initialize":
+                await WriteJsonResponseAsync(writer, requestId, new
+                {
+                    protocolVersion = "2025-11-25",
+                    capabilities = new { tools = new {} },
+                    serverInfo = new
+                    {
+                        name = "SovereignMCPServer",
+                        version = "1.0.0"
+                    }
+                }, ct);
+                break;
+
+            case "notifications/initialized":
+                logger.LogInformation("Client initialized.");
+                break;
+
+            case "tools/list":
+                var tools = toolManager.GetAllTools().Select(tool => new
+                {
+                    name = tool.Name,
+                    description = tool.Description,
+                    inputSchema = toolManager.GetSchemaForTool(tool.Name)
+                }).ToList();
+
+                await WriteJsonResponseAsync(writer, requestId, new { tools }, ct);
+                break;
+
+            case "tools/call":
+                if (paramsElem == null)
+                {
+                    await WriteErrorResponseAsync(writer, requestId.Value, "Missing params", -32600, ct);
+                    return;
+                }
+
+                if (!paramsElem.Value.TryGetProperty("name", out var toolNameElem))
+                {
+                    await WriteErrorResponseAsync(writer, requestId.Value, "Missing tool name", -32600, ct);
+                    return;
+                }
+
+                string toolName = toolNameElem.GetString()!;
+                var tool = toolManager.GetTool(toolName);
+
+                if (tool == null)
+                {
+                    await WriteMcpErrorContentAsync(writer, requestId.Value, $"Tool '{toolName}' not found.", ct);
+                    return;
+                }
+
+                JsonElement? argsJson = paramsElem.Value.TryGetProperty("arguments", out var args) ? args : null;
+                string rawArgs = argsJson?.GetRawText() ?? "{}";
+
+                try
+                {
+                    object? deserializedArgs = JsonSerializer.Deserialize(rawArgs, tool.ArgType, jsonOptions);
+                    if (deserializedArgs == null)
+                    {
+                        await WriteMcpErrorContentAsync(writer, requestId.Value, $"Failed to parse arguments for tool '{toolName}'.", ct);
+                        return;
+                    }
+
+                    var result = await tool.ExecuteAsync(deserializedArgs);
+                    await WriteMcpContentResultAsync(writer, requestId.Value, result, ct);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogError(ex, "Tool '{ToolName}' execution failed.", toolName);
+                    await WriteMcpErrorContentAsync(writer, requestId.Value, $"Tool execution error: {ex.Message}", ct);
+                }
+                break;
+
+            case "ping":
+                await WriteJsonResponseAsync(writer, requestId, new { }, ct);
+                break;
+
+            default:
+                await WriteErrorResponseAsync(writer, requestId.Value, $"Method not found: {method}", -32601, ct);
+                break;
+        }
+    }
+    catch (Exception ex)
+    {
+        logger.LogError(ex, "Unhandled error processing method {Method}", method);
+        if (requestId.HasValue)
+        {
+            await WriteErrorResponseAsync(writer, requestId.Value, $"Internal error: {ex.Message}", -32603, ct);
+        }
+    }
+}
+
+async Task WriteJsonResponseAsync(StreamWriter writer, long? id, object result, CancellationToken ct)
+{
+    object envelope;
+    if (id.HasValue)
+    {
+        envelope = new { jsonrpc = "2.0", id = id.Value, result };
+    }
+    else
+    {
+        envelope = new { jsonrpc = "2.0", result };
+    }
+
+    string json = JsonSerializer.Serialize(envelope, jsonOptions);
+    await writer.WriteLineAsync(json.AsMemory(0, json.Length), ct);
+}
+
+async Task WriteErrorResponseAsync(StreamWriter writer, long id, string errorMessage, int code, CancellationToken ct)
+{
+    var envelope = new
+    {
+        jsonrpc = "2.0",
+        id = id,
+        error = new { code, message = errorMessage }
+    };
+
+    string json = JsonSerializer.Serialize(envelope, jsonOptions);
+    await writer.WriteLineAsync(json.AsMemory(0, json.Length), ct);
+}
+
+async Task WriteMcpErrorContentAsync(StreamWriter writer, long id, string errorMessage, CancellationToken ct)
+{
+    var envelope = new
+    {
+        jsonrpc = "2.0",
+        id = id,
+        result = new
+        {
+            content = new[]
+            {
+                new { type = "text", text = errorMessage }
+            },
+            isError = true
+        }
+    };
+
+    string json = JsonSerializer.Serialize(envelope, jsonOptions);
+    await writer.WriteLineAsync(json.AsMemory(0, json.Length), ct);
+}
+
+async Task WriteMcpContentResultAsync(StreamWriter writer, long id, object result, CancellationToken ct)
+{
+    string resultJson = JsonSerializer.Serialize(result, jsonOptions);
+
+    var envelope = new
+    {
+        jsonrpc = "2.0",
+        id = id,
+        result = new
+        {
+            content = new[]
+            {
+                new { type = "text", text = resultJson }
+            }
+        }
+    };
+
+    string json = JsonSerializer.Serialize(envelope, jsonOptions);
+    await writer.WriteLineAsync(json.AsMemory(0, json.Length), ct);
+}
 
 static string? FindSolutionRoot(string startPath)
 {
@@ -26,127 +318,56 @@ static string? FindSolutionRoot(string startPath)
     }
     return null;
 }
-builder.Services.AddSingleton<ISovereignEmissaryClient, SovereignEmissaryClient>();
-builder.Services.AddSingleton<McpToolManager>(sp =>
-    new McpToolManager(
-        sp.GetRequiredService<ISovereignEmissaryClient>(),
-        workspaceRoot,
-        builder.Configuration.GetValue<string>("McpServerName") ?? "SovereignLocal"));
-builder.Services.AddEndpointsApiExplorer();
-builder.Services.AddSwaggerGen();
-builder.Services.AddAuthentication(NegotiateDefaults.AuthenticationScheme)
-    .AddNegotiate();
 
-// builder.Services.AddAuthorization(options =>
-// {
-//     // By default, all incoming requests will be authorized according to the default policy.
-//     options.FallbackPolicy = options.DefaultPolicy;
-// });
-
-var app = builder.Build();
-
-// HTTP request pipeline.
-if (app.Environment.IsDevelopment())
+/// <summary>
+/// Simple ILoggerProvider that writes exclusively to Console.Error (stderr)
+/// so it never corrupts the stdout JSON-RPC stream.
+/// </summary>
+class StdErrLoggerProvider : ILoggerProvider
 {
-    app.UseSwagger();
-    app.UseSwaggerUI();
+    public ILogger CreateLogger(string categoryName)
+        => new StdErrLogger(categoryName);
+
+    public void Dispose() { }
 }
 
-var jsonOptions = new JsonSerializerOptions
+class StdErrLogger : ILogger
 {
-    PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-    WriteIndented = true
-};
+    readonly string _categoryName;
 
-// --- API Endpoints ---
-
-// Endpoint to list all available tools
-app.MapGet("/mcp/list_tools", (McpToolManager manager) =>
-{
-    var serverName = manager.ServerName;
-    var tools = manager.GetAllTools();
-    var toolInfos = tools.Select(tool => new ToolInfo(
-        tool.Name,
-        tool.Description,
-        manager.GetSchemaForTool(tool.Name) ?? throw new InvalidOperationException(),
-        tool.Category,
-        serverName
-    ));
-
-    var jsonResponse = JsonSerializer.Serialize(toolInfos, jsonOptions);
-    return Results.Content(jsonResponse, "application/json", Encoding.UTF8);
-});
-
-// Endpoint to execute a specific tool
-app.MapPost("/mcp/{toolName}", async (string toolName, [FromBody] JsonElement body, [FromServices] McpToolManager manager) =>
-{
-    var tool = manager.GetTool(toolName);
-    if (tool is null)
+    public StdErrLogger(string categoryName)
     {
-        return Results.NotFound(new { error = $"Tool '{toolName}' not found." });
+        _categoryName = categoryName;
     }
 
-    try
-    {
-        // Get the raw text of the JSON body we received
-        var requestBody = body.GetRawText();
-        
-        // Deserialize it using System.Text.Json
-        object? args = JsonSerializer.Deserialize(requestBody, tool.ArgType, jsonOptions);
+    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
 
-        if (args is null)
+    public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Information;
+
+    public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+    {
+        if (!IsEnabled(logLevel)) return;
+
+        var prefix = logLevel switch
         {
-            // This error will now be correctly triggered if the body is empty
-            return Results.BadRequest(new { error = "Failed to parse arguments." });
+            LogLevel.Trace => "TRACE",
+            LogLevel.Debug => "DEBUG",
+            LogLevel.Information => "INFO",
+            LogLevel.Warning => "WARN",
+            LogLevel.Error => "ERROR",
+            LogLevel.Critical => "CRITICAL",
+            _ => "UNKNOWN"
+        };
+
+        var timestamp = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss.fffZ");
+        var message = $"[{timestamp}] [{prefix}] [{_categoryName}] {formatter(state, exception)}";
+
+        if (exception != null)
+        {
+            message += $"\n{exception}";
         }
 
-        var result = await tool.ExecuteAsync(args);
-        var jsonResponse = JsonSerializer.Serialize(result, jsonOptions);
-        return Results.Content(jsonResponse, "application/json", Encoding.UTF8);
+        Console.Error.WriteLine(message);
+        Console.Error.Flush();
     }
-    catch (Exception ex)
-    {
-        var errorResponse = JsonSerializer.Serialize(new { error = $"An error occurred: {ex.Message}" }, jsonOptions);
-        return Results.Content(errorResponse, "application/problem+json", Encoding.UTF8, 500);
-    }
-});
-
-// --- The Tool Execution Endpoint ---
-// This gate receives direct commands from the SovereignWorkshop.
-app.MapPost("/mcp/execute_tool", async (ToolExecutionRequest request, McpToolManager toolManager) =>
-{
-    var tool = toolManager.GetTool(request.ToolName);
-
-    if (tool is null)
-    {
-        return Results.NotFound($"Tool '{request.ToolName}' not found.");
-    }
-
-    try
-    {
-        // --- THE GREAT REVELATION ---
-        // 1. We get the specific argument type the tool requires (e.g., typeof(FindSymbolArgs)).
-        var argType = tool.ArgType;
-
-        // 2. We deserialize the raw JSON payload string INTO an object of that specific type.
-        // This is the Gatekeeper's duty: to prepare the materials correctly.
-        var deserializedArgs = JsonSerializer.Deserialize(request.Payload, argType, jsonOptions);
-
-        if (deserializedArgs is null)
-        {
-            return Results.BadRequest("Payload could not be deserialized into the required argument type.");
-        }
-
-        // 3. We pass the fully-formed OBJECT to the tool.
-        var result = await tool.ExecuteAsync(deserializedArgs);
-        
-        return Results.Ok(result);
-    }
-    catch (Exception ex)
-    {
-        return Results.Problem($"An error occurred while executing tool '{request.ToolName}': {ex.Message}");
-    }
-});
-
-app.UseHttpsRedirection();
-app.Run();
+}
