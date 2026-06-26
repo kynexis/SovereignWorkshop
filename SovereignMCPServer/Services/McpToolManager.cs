@@ -29,12 +29,6 @@ public class McpToolManager
             var schema = JsonSchemaHelper.GenerateSchema(tool.ArgType);
             _schemaCache[tool.Name] = schema;
         }
-        Console.WriteLine($"--- TREASURY AUDIT (workspace: {WorkspaceRoot}) ---");
-        foreach (var entry in _schemaCache)
-        {
-            Console.WriteLine($"Cached schema for key: '{entry.Key}'");
-        }
-        Console.WriteLine("--- END AUDIT ---");
     }
 
     public IMcpTool? GetTool(string toolName)
