@@ -134,3 +134,15 @@ public record BuildResultDto(
     [property: JsonPropertyName("warnings")] CompilerErrorResult[] Warnings,
     [property: JsonPropertyName("duration_ms")] int DurationMs
 );
+
+// git_diff tool
+public record GitDiffArgs(
+    [property: JsonPropertyName("files")] string[]? Files = null
+);
+
+public record GitDiffResultDto(
+    [property: JsonPropertyName("diff")] string Diff,
+    [property: JsonPropertyName("files")] int Files,
+    [property: JsonPropertyName("untracked_files")] int UntrackedFiles,
+    [property: JsonPropertyName("duration_ms")] int DurationMs
+);

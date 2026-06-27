@@ -3,6 +3,7 @@ using SovereignMCPServer.Tools;
 using SovereignMCPServer.Tools.AST;
 using SovereignMCPServer.Tools.Build;
 using SovereignMCPServer.Tools.FileSystem;
+using SovereignMCPServer.Tools.Git;
 
 namespace SovereignMCPServer.Services;
 
@@ -78,7 +79,8 @@ public class McpToolManager
             new GetClassStructure(workspaceRoot),
             new GetMethodDefinition(workspaceRoot),
             new FindImplementations(workspaceRoot),
-            new RunBuild(workspaceRoot)
+            new RunBuild(workspaceRoot),
+            new Tools.Git.GitDiff(workspaceRoot)
         };
     }
 }
