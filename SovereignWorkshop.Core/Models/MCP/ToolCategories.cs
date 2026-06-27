@@ -8,8 +8,8 @@ public static class ToolCategories
     public const string Build = "build";
     public const string Builtin = "builtin";
     public const string Web = "web";
-    public const string GitHub = "github";
+    public const string Git = "git";
 
-    public static readonly string[] Workspace = { Search, Inspect, Edit, Build };
+    public static readonly string[] Workspace = { Search, Inspect, Edit, Build, Git };
     public static readonly string[] ReadWrite = { Search, Inspect };
 }
