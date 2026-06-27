@@ -1,20 +1,24 @@
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Server.Services.Agentic;
 
 namespace SovereignWorkshop.Server.Services.Commands;
 
 public class ResumeExecutionCommandHandler : ICommandHandler
 {
     private readonly ILogger<ResumeExecutionCommandHandler> _logger;
+    private readonly MarkdownPlanManager _planManager;
 
     public string Name => "/resume-execution";
     public string Description => "Clear human intervention flags and safety counters to resume execution.";
 
     public ResumeExecutionCommandHandler(
-        ILogger<ResumeExecutionCommandHandler> logger)
+        ILogger<ResumeExecutionCommandHandler> logger,
+        MarkdownPlanManager planManager)
     {
         _logger = logger;
+        _planManager = planManager;
     }
 
     public async Task<CommandResult?> ExecuteAsync(CommandContext context, CancellationToken ct = default)
@@ -39,10 +43,18 @@ public class ResumeExecutionCommandHandler : ICommandHandler
         // Clear blockers
         blueprint.IdentifiedBlockers.Clear();
 
-        var resumeStatePath = Path.Combine(Directory.GetCurrentDirectory(), "active_blueprint_state.json");
-        var resumeJson = System.Text.Json.JsonSerializer.Serialize(blueprint,
-            new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
-        await File.WriteAllTextAsync(resumeStatePath, resumeJson, ct).ConfigureAwait(false);
+        // Persist
+        await _planManager.WritePlanAsync(blueprint.Milestones, ct).ConfigureAwait(false);
+        var metadata = await _planManager.ReadMetadataAsync(ct).ConfigureAwait(false);
+        if (metadata != null)
+        {
+            metadata.RequiresHumanIntervention = false;
+            metadata.EditEntropyCounter = 0;
+            metadata.SameErrorRecursionCount = 0;
+            metadata.LastCompilerErrorMessage = null;
+            metadata.IdentifiedBlockers.Clear();
+            await _planManager.WriteMetadataAsync(metadata, ct).ConfigureAwait(false);
+        }
 
         return new CommandResult(
             true,

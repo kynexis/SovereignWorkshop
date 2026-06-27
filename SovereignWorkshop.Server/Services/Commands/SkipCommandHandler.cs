@@ -1,6 +1,7 @@
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Server.Services.Agentic;
 
 namespace SovereignWorkshop.Server.Services.Commands;
 
@@ -9,13 +10,16 @@ public class SkipCommandHandler : ICommandHandler
     public string Name => "/skip";
     public string Description => "Skip the current active milestone or blocked step to allow execution to proceed.";
 
+    private readonly ILogger<SkipCommandHandler> _logger;
+    private readonly MarkdownPlanManager _planManager;
+
     public SkipCommandHandler(
-        ILogger<SkipCommandHandler> logger)
+        ILogger<SkipCommandHandler> logger,
+        MarkdownPlanManager planManager)
     {
         _logger = logger;
+        _planManager = planManager;
     }
-
-    private readonly ILogger<SkipCommandHandler> _logger;
 
     public async Task<CommandResult?> ExecuteAsync(CommandContext context, CancellationToken ct = default)
     {
@@ -82,10 +86,17 @@ public class SkipCommandHandler : ICommandHandler
         blueprint.RequiresHumanIntervention = false;
 
         // Persist
-        var statePath = Path.Combine(Directory.GetCurrentDirectory(), "active_blueprint_state.json");
-        var json = System.Text.Json.JsonSerializer.Serialize(blueprint,
-            new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
-        await File.WriteAllTextAsync(statePath, json, ct).ConfigureAwait(false);
+        await _planManager.WritePlanAsync(blueprint.Milestones, ct).ConfigureAwait(false);
+        var metadata = await _planManager.ReadMetadataAsync(ct).ConfigureAwait(false);
+        if (metadata != null)
+        {
+            metadata.EditEntropyCounter = 0;
+            metadata.SameErrorRecursionCount = 0;
+            metadata.LastCompilerErrorMessage = null;
+            metadata.RequiresHumanIntervention = false;
+            metadata.IdentifiedBlockers.Clear();
+            await _planManager.WriteMetadataAsync(metadata, ct).ConfigureAwait(false);
+        }
 
         _logger.LogInformation("Skipped milestone (order {Order}) for blueprint {BlueprintId}",
             activeMilestone.Order, blueprint.BlueprintId);

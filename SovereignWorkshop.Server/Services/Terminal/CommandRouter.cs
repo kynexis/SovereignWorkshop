@@ -2,6 +2,7 @@ using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Server.Repositories;
+using SovereignWorkshop.Server.Services.Agentic;
 
 namespace SovereignWorkshop.Server.Services.Terminal;
 
@@ -9,15 +10,18 @@ public class CommandRouter : ICommandRouter
 {
     private readonly Dictionary<string, ICommandHandler> _handlers;
     private readonly ISessionRepository _sessionRepo;
+    private readonly MarkdownPlanManager _planManager;
     private readonly ILogger<CommandRouter> _logger;
 
     public CommandRouter(
         IEnumerable<ICommandHandler> handlers,
         ISessionRepository sessionRepo,
+        MarkdownPlanManager planManager,
         ILogger<CommandRouter> logger)
     {
         _handlers = handlers.ToDictionary(h => h.Name.ToLowerInvariant(), h => h);
         _sessionRepo = sessionRepo;
+        _planManager = planManager;
         _logger = logger;
     }
 
@@ -80,17 +84,38 @@ public class CommandRouter : ICommandRouter
     {
         ActiveBlueprintState? blueprint = null;
 
-        var statePath = Path.Combine(Directory.GetCurrentDirectory(), "active_blueprint_state.json");
-        if (File.Exists(statePath))
+        if (_planManager.HasActivePlan())
         {
             try
             {
-                var json = await File.ReadAllTextAsync(statePath, ct).ConfigureAwait(false);
-                blueprint = System.Text.Json.JsonSerializer.Deserialize<ActiveBlueprintState>(json);
+                var metadata = await _planManager.ReadMetadataAsync(ct).ConfigureAwait(false);
+                var milestones = await _planManager.ReadPlanAsync(ct).ConfigureAwait(false);
+
+                if (metadata != null)
+                {
+                    blueprint = new ActiveBlueprintState
+                    {
+                        BlueprintId = metadata.BlueprintId,
+                        MasterObjective = metadata.MasterObjective,
+                        TargetProject = metadata.TargetProject,
+                        FileScopes = milestones.SelectMany(m => m.Steps.SelectMany(s => s.TargetFilePaths)).Distinct().ToList(),
+                        Milestones = milestones,
+                        IsGrounded = metadata.IsGrounded,
+                        EditEntropyCounter = metadata.EditEntropyCounter,
+                        SameErrorRecursionCount = metadata.SameErrorRecursionCount,
+                        LastCompilerErrorMessage = metadata.LastCompilerErrorMessage,
+                        RequiresHumanIntervention = metadata.RequiresHumanIntervention,
+                        DirtyFiles = metadata.DirtyFiles,
+                        LastModifiedFilePath = metadata.LastModifiedFilePath,
+                        IdentifiedBlockers = metadata.IdentifiedBlockers,
+                        PreFlightFrictionNotes = new List<string>(),
+                        ObserverSuggestedAdjustments = new List<string>()
+                    };
+                }
             }
             catch (Exception ex)
             {
-                _logger.LogWarning(ex, "Failed to load active_blueprint_state.json for command routing");
+                _logger.LogWarning(ex, "Failed to load plan state for command routing");
             }
         }
 
