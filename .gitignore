@@ -12,8 +12,45 @@ Docs/ImageReference
 /Docs/Prompts/Strategist_Prompt_v4.md
 /Docs/Prompts/WeaverPrompt-v2.md
 /SovereignWorkshop.Server/SovereignWorkshop.db.bak
-/SovereignWorkshop.Server/active_blueprint_state.json
 /SovereignWorkshop.Server/active_plan_draft.md
+/SovereignWorkshop.Server/ggml-small.en.bin
+/SovereignWorkshop.Server/TODO.md
+/SovereignWorkshop.Server/execution_metadata.json
+/Docs/Plans/Phase7/Blueprint-Handoff-Improvements.md
+/Docs/Plans/Phase7/DB-Failsafe.md
+/Docs/Plans/Phase7/Milestone+Build.md
+/Docs/Plans/Phase7/Phase7-Edge-Cases.md
+/Docs/Plans/Phase7/Tooling-Approach.md
+/Docs/Plans/Phase7/Where-To-Start.md
+/Docs/Plans/Bounded-Concurrent-LRU-Cache.md
+/Docs/Plans/Embedded-Web-Terminal.md
+/Docs/Plans/Improvement-Ideas.md
+/Docs/Plans/Live2D-Side-Project.md
+/Docs/Plans/Message-Bus.md
+/Docs/Prompts/Strategist_Prompt_v5.md
+/Docs/Prompts/Strategist_Prompt_v6.md
+/Docs/ToolReferences/application-tools.ts
+/Docs/ToolReferences/apply-patch.ts
+/Docs/ToolReferences/edit.ts
+/Docs/ToolReferences/glob.ts
+/Docs/ToolReferences/grep.ts
+/Docs/ToolReferences/lsp.ts
+/Docs/ToolReferences/question.ts
+/Docs/ToolReferences/read.ts
+/Docs/ToolReferences/registry.ts
+/Docs/ToolReferences/schema.ts
+/Docs/ToolReferences/shell.ts
+/Docs/ToolReferences/todowrite.ts
+/Docs/ToolReferences/tool.ts
+/Docs/ToolReferences/tools.ts
+/Docs/ToolReferences/webfetch.ts
+/Docs/ToolReferences/websearch.ts
+/Docs/ToolReferences/write.ts
+/Click-to-Identify-ArtMesh-Tool.txt
+/cuda-llm-weight-share.txt
+/Expressions-Motions-Debug.txt
+/Hide-Live2D-Parts-Debug.txt
+/Refactor-Observer-Artificer.md
 
 # Build output
 bin/
@@ -36,6 +73,7 @@ obj/
 # NuGet
 *.nupkg
 packages/
+/NuGet.config
 
 # Local DB (SQLite)
 *.db
@@ -54,5 +92,3 @@ Thumbs.db
 
 # Logs
 *.log
-/SovereignWorkshop.Server/ggml-small.en.bin
-/NuGet.config
