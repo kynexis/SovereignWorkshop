@@ -17,7 +17,7 @@ public class GrepFile : IMcpTool
     public string Name => "grep";
 
     public string Description =>
-        @"Search file contents using a regex pattern. Use path to narrow the search, include to filter files by glob, and limit to bound results. Returns matching file paths, line numbers, and line previews.";
+        @"Search file contents using a regex pattern. Use relative path to narrow the search, include to filter files by glob, and limit to bound results. Returns matching file paths, line numbers, and line previews.";
 
     public string Category => "search";
 
