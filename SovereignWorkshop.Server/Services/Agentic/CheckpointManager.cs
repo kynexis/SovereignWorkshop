@@ -245,21 +245,16 @@ public class CheckpointManager : ISessionStateTracker
     {
         try
         {
-            var statePath = Path.Combine(Directory.GetCurrentDirectory(), "active_blueprint_state.json");
-            if (File.Exists(statePath))
+            var metadataPath = Path.Combine(Directory.GetCurrentDirectory(), "execution_metadata.json");
+            if (File.Exists(metadataPath))
             {
-                var json = File.ReadAllText(statePath);
+                var json = File.ReadAllText(metadataPath);
                 using var doc = System.Text.Json.JsonDocument.Parse(json);
                 if (doc.RootElement.TryGetProperty("BlueprintId", out var bpId))
                 {
                     if (bpId.ValueKind == System.Text.Json.JsonValueKind.String && Guid.TryParse(bpId.GetString(), out var guid))
                     {
                         return guid;
-                    }
-
-                    if (bpId.ValueKind == System.Text.Json.JsonValueKind.Number && bpId.TryGetInt32(out var intVal))
-                    {
-                        // Some serializers write Guid as integer bytes - unlikely but handle gracefully
                     }
                 }
             }

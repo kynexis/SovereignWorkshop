@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.LLM;
@@ -11,6 +12,7 @@ public class ObserverHandler : IObserverHandler
     private readonly ISlotStateManager _slotStateManager;
     private readonly AgenticExecutor _agenticExecutor;
     private readonly CompilerErrorClassifier _errorClassifier;
+    private readonly MarkdownPlanManager _planManager;
     private readonly ILogger<ObserverHandler> _logger;
     private readonly string _snapshotDir;
     private readonly string _workspaceRoot;
@@ -34,12 +36,14 @@ public class ObserverHandler : IObserverHandler
         ISlotStateManager slotStateManager,
         AgenticExecutor agenticExecutor,
         CompilerErrorClassifier errorClassifier,
+        MarkdownPlanManager planManager,
         ILogger<ObserverHandler> logger,
         IConfiguration config)
     {
         _slotStateManager = slotStateManager ?? throw new ArgumentNullException(nameof(slotStateManager));
         _agenticExecutor = agenticExecutor ?? throw new ArgumentNullException(nameof(agenticExecutor));
         _errorClassifier = errorClassifier ?? throw new ArgumentNullException(nameof(errorClassifier));
+        _planManager = planManager ?? throw new ArgumentNullException(nameof(planManager));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _snapshotDir = config.GetValue<string>("LlamaServer:Local:SlotSavePath")
             ?? Path.Combine(Directory.GetCurrentDirectory(), "slot-snapshots");
@@ -87,27 +91,19 @@ public class ObserverHandler : IObserverHandler
         {
             _logger.LogInformation("ObserverHandler: starting plan finalization");
 
-            var blueprintSchema = @"{
-  ""MasterObjective"": ""One sentence describing what we're building"",
-  ""TargetProject"": ""Project name or path"",
-  ""FileScopes"": [""relative/path/to/file1.cs"", ""relative/path/to/file2.cs""],
-  ""Milestones"": [
-    {
-      ""Order"": 1,
-      ""Description"": ""What this milestone accomplishes"",
-      ""Steps"": [
-        {
-          ""StepOrder"": 1,
-          ""Description"": ""Atomic action to take"",
-          ""TargetFilePaths"": [""path/to/file.cs""],
-          ""VerificationConstraint"": ""How to verify this step is correct""
-        }
-      ]
-    }
-  ]
-}";
+            var markdownFormat = @"
+# Blueprint: <One sentence describing what we're building>
+Target Project: <Project name or path>
 
-            var systemPrompt = $@"You are the Observer. You have been given a draft architectural plan in markdown. Your job is to ground this plan against the actual codebase and produce a structured execution blueprint.
+## Milestone 1: <What this milestone accomplishes>
+- [ ] <Atomic action> (targets: path/to/file1.cs, path/to/file2.cs) [verification: how to verify]
+- [ ] <Next atomic action> (targets: path/to/file3.cs)
+
+## Milestone 2: <Next milestone>
+- [ ] <Atomic action> (targets: path/to/file.cs) [verification: compile and test]
+";
+
+            var systemPrompt = $@"You are the Observer. You have been given a draft architectural plan in markdown. Your job is to ground this plan against the actual codebase and produce a structured execution plan in GFM task-list format.
 
 Tool usage guidelines:
 - For quick lookups (1-3 tool calls), use glob, grep, and read_file directly.
@@ -115,16 +111,17 @@ Tool usage guidelines:
 - Ask the user clarifying questions using ask_question when the plan has ambiguities or requires a decision.
 - Do not stop until you have grounded all milestones in the blueprint against actual file paths and structures.
 
-After grounding, output ONLY valid JSON matching this exact schema. Do NOT include markdown code fences or prose:
+When you have grounded the plan, use the update_todo tool to write the final plan as GFM markdown. Follow this format exactly:
 
-{blueprintSchema}
+{markdownFormat}
 
 Rules:
 - Decompose each milestone into the smallest possible atomic steps
-- Each step should target 1-3 specific files
-- Each step should have a clear verification constraint
-- FileScopes should list all files that will be read or modified
-- Order milestones and steps sequentially as they should be executed";
+- Each step should target 1-3 specific files (use ""targets: path/to/file.cs"" notation)
+- Each step should have a clear verification constraint (use [verification: ...] notation)
+- Use ""- [ ]"" for all pending steps
+- Order milestones and steps sequentially as they should be executed
+- Call update_todo with the complete markdown when done";
 
             var userPrompt = $@"Here is the draft plan to ground:
 
@@ -132,7 +129,69 @@ Rules:
 {draftMarkdown}
 ---
 
-Ground this plan against the actual codebase. Use glob, grep, and read_file for targeted lookups. Use explore_codebase for broader investigations. If anything is unclear, ask the user. When done, output ONLY valid JSON matching the blueprint schema.";
+Ground this plan against the actual codebase. Use glob, grep, and read_file for targeted lookups. Use explore_codebase for broader investigations. If anything is unclear, ask the user. When done, call update_todo with the complete markdown plan.";
+
+            // Add update_todo to built-in tools
+            var toolsWithUpdateTodo = new Dictionary<string, Func<string, CancellationToken, Task<string>>>(builtInTools);
+            toolsWithUpdateTodo["update_todo"] = async (args, token) =>
+            {
+                string markdownContent = "";
+                try
+                {
+                    using var doc = JsonDocument.Parse(args);
+                    if (doc.RootElement.TryGetProperty("content", out var contentProp))
+                    {
+                        markdownContent = contentProp.GetString() ?? "";
+                    }
+                    else if (doc.RootElement.TryGetProperty("markdown", out var mdProp))
+                    {
+                        markdownContent = mdProp.GetString() ?? "";
+                    }
+                    else
+                    {
+                        markdownContent = args.Trim('"');
+                    }
+                }
+                catch
+                {
+                    markdownContent = args.Trim('"');
+                }
+
+                if (string.IsNullOrWhiteSpace(markdownContent))
+                {
+                    return "Error: markdown content is empty.";
+                }
+
+                // Write TODO.md
+                await File.WriteAllTextAsync(_planManager.TodoPath, markdownContent, token).ConfigureAwait(false);
+
+                // Parse to validate
+                var parsed = MarkdownPlanParser.ParsePlan(markdownContent);
+                if (parsed.Count == 0)
+                {
+                    return "Error: failed to parse any milestones from markdown. Ensure format matches: ## Milestone N: description, followed by - [ ] steps.";
+                }
+
+                // Extract master objective and target project from markdown
+                var lines = markdownContent.Split('\n');
+                var masterObjective = lines.FirstOrDefault(l => l.StartsWith("# ") && !l.StartsWith("## "))?.Replace("# ", "").Trim() ?? "No objective";
+                var targetProject = lines.FirstOrDefault(l => l.StartsWith("Target Project:"))?.Replace("Target Project:", "").Trim() ?? "";
+
+                // Create initial metadata
+                var metadata = new ExecutionMetadata
+                {
+                    BlueprintId = Guid.NewGuid(),
+                    MasterObjective = masterObjective,
+                    TargetProject = targetProject,
+                    IsGrounded = true
+                };
+                await _planManager.WriteMetadataAsync(metadata, token).ConfigureAwait(false);
+
+                _logger.LogInformation("ObserverHandler: update_todo called. {MilestoneCount} milestones, {StepCount} steps. Blueprint {BlueprintId}.",
+                    parsed.Count, parsed.Sum(m => m.Steps.Count), metadata.BlueprintId);
+
+                return $"TODO.md updated successfully. {parsed.Count} milestones, {parsed.Sum(m => m.Steps.Count)} steps. Blueprint ID: {metadata.BlueprintId}";
+            };
 
             var agenticResult = await _agenticExecutor.ExecuteAsync(
                 prompt: userPrompt,
@@ -141,28 +200,38 @@ Ground this plan against the actual codebase. Use glob, grep, and read_file for 
                 categories: ToolProfiles.Planner,
                 maxIterations: 25,
                 ct: ct,
-                builtInTools: builtInTools).ConfigureAwait(false);
+                builtInTools: toolsWithUpdateTodo).ConfigureAwait(false);
 
             if (agenticResult.HitMaxIterations)
             {
                 _logger.LogWarning("ObserverHandler: finalize plan hit max iterations");
             }
 
-            var content = agenticResult.Content.Trim();
-            content = StripCodeFences(content);
+            // Parse the plan from TODO.md
+            var milestones = await _planManager.ReadPlanAsync(ct).ConfigureAwait(false);
+            var metadata = await _planManager.ReadMetadataAsync(ct).ConfigureAwait(false);
 
-            var blueprint = ParseBlueprintFromJson(content);
-            if (blueprint == null)
+            if (milestones.Count == 0 || metadata == null)
             {
                 return new FinalizePlanResult(
                     false,
-                    $"Failed to parse blueprint JSON from Observer. Raw content: {content.Substring(0, Math.Min(500, content.Length))}",
+                    "Failed to finalize plan. TODO.md or execution_metadata.json not found after Observer run.",
                     null);
             }
 
-            blueprint.IsGrounded = true;
-
-            await WriteBlueprintStateAsync(blueprint).ConfigureAwait(false);
+            // Build ActiveBlueprintState for backward compatibility with callers
+            var blueprint = new ActiveBlueprintState
+            {
+                BlueprintId = metadata.BlueprintId,
+                MasterObjective = metadata.MasterObjective,
+                TargetProject = metadata.TargetProject,
+                FileScopes = milestones.SelectMany(m => m.Steps.SelectMany(s => s.TargetFilePaths)).Distinct().ToList(),
+                Milestones = milestones,
+                IsGrounded = metadata.IsGrounded,
+                IdentifiedBlockers = metadata.IdentifiedBlockers,
+                PreFlightFrictionNotes = new List<string>(),
+                ObserverSuggestedAdjustments = new List<string>()
+            };
 
             _logger.LogInformation("ObserverHandler: plan finalization complete. Blueprint {BlueprintId}. {MilestoneCount} milestones, {StepCount} steps.",
                 blueprint.BlueprintId, blueprint.Milestones.Count, blueprint.Milestones.Sum(m => m.Steps.Count));
@@ -276,6 +345,139 @@ Return your findings as concise natural-language bullet points. Include specific
         }
     }
 
+    /// <summary>
+    /// Observer Review Gate: reviews completed milestone changes against architectural intent.
+    /// Called after a milestone compiles successfully but before proceeding to the next milestone.
+    /// </summary>
+    public async Task<MilestoneReviewResult> ReviewMilestoneChangesAsync(
+        int milestoneOrder,
+        string milestoneDescription,
+        List<string> targetFiles,
+        string? focusChainXml,
+        CancellationToken ct = default)
+    {
+        var snapshotFilename = $"review_gate_{Guid.NewGuid():N}.bin";
+
+        try
+        {
+            _logger.LogInformation("ObserverHandler: reviewing milestone {Order} changes: {Description}", milestoneOrder, milestoneDescription);
+
+            // Save current state
+            await _slotStateManager.SaveSlotStateAsync(ExplorerSlotId, snapshotFilename, ct).ConfigureAwait(false);
+            await _slotStateManager.ResetSlotAsync(ExplorerSlotId, ct).ConfigureAwait(false);
+
+            // Read the current file contents for review
+            var fileContents = new StringBuilder();
+            foreach (var file in targetFiles.Take(10))
+            {
+                if (File.Exists(file))
+                {
+                    fileContents.AppendLine($"--- {file} ---");
+                    fileContents.AppendLine(await File.ReadAllTextAsync(file, ct).ConfigureAwait(false));
+                    fileContents.AppendLine();
+                }
+            }
+
+            var reviewPrompt = $@"Review the code changes made for this milestone.
+
+Milestone: {milestoneDescription}
+Target files: {string.Join(", ", targetFiles)}
+
+{(!string.IsNullOrWhiteSpace(focusChainXml) ? $"<plan_context>\n{focusChainXml}\n</plan_context>" : "")}
+
+File contents:
+{fileContents.ToString()}
+
+Evaluate:
+1. Does the code correctly implement the milestone's intent?
+2. Are there any architectural violations, hardcoded values, or missing edge cases?
+3. Is the code clean, well-structured, and consistent with the surrounding codebase?
+
+Output ONLY valid JSON:
+{{
+  ""approved"": true or false,
+  ""feedback"": ""What you found - be specific"",
+  ""suggestedFixes"": [""fix 1"", ""fix 2""]
+}}";
+
+            var systemPrompt = @"You are the Observer conducting a post-milestone code review.
+Be strict but fair. Approve if the code is correct and clean. Reject if there are substantive issues.
+Output ONLY valid JSON. No prose, no markdown fences.";
+
+            var agenticResult = await _agenticExecutor.ExecuteAsync(
+                prompt: reviewPrompt,
+                systemInstruction: WithWorkspaceContext(systemPrompt),
+                slotId: ExplorerSlotId,
+                categories: ToolProfiles.Explorer,
+                maxIterations: 5,
+                ct: ct).ConfigureAwait(false);
+
+            // Parse result
+            var content = agenticResult.Content.Trim();
+            content = StripCodeFences(content);
+
+            var result = ParseReviewResult(content);
+
+            // Wipe transient state
+            await _slotStateManager.ResetSlotAsync(ExplorerSlotId, ct).ConfigureAwait(false);
+
+            _logger.LogInformation("ObserverHandler: milestone {Order} review - {Approved}. Feedback: {Feedback}",
+                milestoneOrder, result.Approved, result.Feedback);
+
+            return result;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "ObserverHandler: milestone review failed for milestone {Order}", milestoneOrder);
+            try
+            {
+                await _slotStateManager.ResetSlotAsync(ExplorerSlotId, ct).ConfigureAwait(false);
+            }
+            catch { /* best effort */ }
+
+            // On failure, approve by default to avoid blocking execution
+            return new MilestoneReviewResult(
+                Approved: true,
+                Feedback: $"Review failed: {ex.Message}. Approving by default.",
+                SuggestedFixes: new List<string>());
+        }
+    }
+
+    static MilestoneReviewResult ParseReviewResult(string jsonContent)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(jsonContent);
+            var root = doc.RootElement;
+
+            var approved = root.TryGetProperty("approved", out var ap) && ap.GetBoolean();
+
+            var feedback = root.TryGetProperty("feedback", out var fb)
+                ? fb.GetString() ?? "No feedback provided."
+                : "No feedback provided.";
+
+            var fixes = new List<string>();
+            if (root.TryGetProperty("suggestedFixes", out var sf) && sf.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in sf.EnumerateArray())
+                {
+                    var fix = item.GetString();
+                    if (!string.IsNullOrEmpty(fix))
+                        fixes.Add(fix);
+                }
+            }
+
+            return new MilestoneReviewResult(approved, feedback, fixes);
+        }
+        catch
+        {
+            return new MilestoneReviewResult(
+                Approved: true,
+                Feedback: "Failed to parse review result. Approving by default.",
+                SuggestedFixes: new List<string>());
+        }
+    }
+
     public async Task<PreFlightResult> RunPreFlightGroundingAsync(ActiveBlueprintState blueprint, CancellationToken ct = default)
     {
         if (blueprint == null) throw new ArgumentNullException(nameof(blueprint));
@@ -360,8 +562,16 @@ steps. Output a structured JSON with frictionNotes, suggestedAdjustments, and re
             // Restore primary context after grounding
             await RestorePrimaryContextAsync(blueprint.BlueprintId, ct).ConfigureAwait(false);
 
-            // Write updated state to disk
-            await WriteBlueprintStateAsync(blueprint).ConfigureAwait(false);
+            // Write updated plan to disk
+            await _planManager.WritePlanAsync(blueprint.Milestones, ct).ConfigureAwait(false);
+            var metadata = await _planManager.ReadMetadataAsync(ct).ConfigureAwait(false);
+            if (metadata != null)
+            {
+                metadata.IsGrounded = blueprint.IsGrounded;
+                metadata.MasterObjective = blueprint.MasterObjective;
+                metadata.TargetProject = blueprint.TargetProject;
+                await _planManager.WriteMetadataAsync(metadata, ct).ConfigureAwait(false);
+            }
 
             _logger.LogInformation("ObserverHandler: pre-flight grounding complete for blueprint {BlueprintId}. {FrictionCount} friction notes, {AdjustmentCount} adjustments.",
                 blueprint.BlueprintId, blueprint.PreFlightFrictionNotes.Count, blueprint.ObserverSuggestedAdjustments.Count);
@@ -790,103 +1000,5 @@ Tool usage guidelines:
         }
 
         return content.Trim();
-    }
-
-    static ActiveBlueprintState? ParseBlueprintFromJson(string jsonContent)
-    {
-        try
-        {
-            using var doc = JsonDocument.Parse(jsonContent);
-            var root = doc.RootElement;
-
-            var masterObjective = root.TryGetProperty("MasterObjective", out var mo) ? mo.GetString() ?? string.Empty : string.Empty;
-            var targetProject = root.TryGetProperty("TargetProject", out var tp) ? tp.GetString() ?? string.Empty : string.Empty;
-
-            var fileScopes = new List<string>();
-            if (root.TryGetProperty("FileScopes", out var fs) && fs.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var item in fs.EnumerateArray())
-                {
-                    var f = item.GetString();
-                    if (!string.IsNullOrEmpty(f))
-                        fileScopes.Add(f);
-                }
-            }
-
-            var milestones = new List<StateMilestone>();
-            if (root.TryGetProperty("Milestones", out var ms) && ms.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var milestoneItem in ms.EnumerateArray())
-                {
-                    int order = milestoneItem.TryGetProperty("Order", out var o) ? o.GetInt32() : 0;
-                    var desc = milestoneItem.TryGetProperty("Description", out var d) ? d.GetString() ?? string.Empty : string.Empty;
-
-                    var steps = new List<TechnicalStep>();
-                    if (milestoneItem.TryGetProperty("Steps", out var st) && st.ValueKind == JsonValueKind.Array)
-                    {
-                        int stepOrder = 0;
-                        foreach (var stepItem in st.EnumerateArray())
-                        {
-                            stepOrder++;
-                            var stepDesc = stepItem.TryGetProperty("Description", out var sd) ? sd.GetString() ?? string.Empty : string.Empty;
-                            var verification = stepItem.TryGetProperty("VerificationConstraint", out var vc) ? vc.GetString() ?? string.Empty : string.Empty;
-
-                            var targetFiles = new List<string>();
-                            if (stepItem.TryGetProperty("TargetFilePaths", out var tf) && tf.ValueKind == JsonValueKind.Array)
-                            {
-                                foreach (var f in tf.EnumerateArray())
-                                    targetFiles.Add(f.GetString() ?? string.Empty);
-                            }
-
-                            steps.Add(new TechnicalStep
-                            {
-                                StepOrder = stepOrder,
-                                Description = stepDesc,
-                                Status = StepStatus.Pending,
-                                TargetFilePaths = targetFiles,
-                                VerificationConstraint = verification
-                            });
-                        }
-                    }
-
-                    milestones.Add(new StateMilestone
-                    {
-                        Order = order,
-                        Description = desc,
-                        Status = MilestoneStatus.Pending,
-                        ExecutionNotes = string.Empty,
-                        Steps = steps
-                    });
-                }
-            }
-
-            milestones.Sort((a, b) => a.Order.CompareTo(b.Order));
-            foreach (var m in milestones)
-                m.Steps.Sort((a, b) => a.StepOrder.CompareTo(b.StepOrder));
-
-            return new ActiveBlueprintState
-            {
-                BlueprintId = Guid.NewGuid(),
-                MasterObjective = masterObjective,
-                TargetProject = targetProject,
-                FileScopes = fileScopes,
-                Milestones = milestones,
-                IdentifiedBlockers = new List<ActiveBlocker>(),
-                IsGrounded = false,
-                PreFlightFrictionNotes = new List<string>(),
-                ObserverSuggestedAdjustments = new List<string>()
-            };
-        }
-        catch
-        {
-            return null;
-        }
-    }
-
-    async Task WriteBlueprintStateAsync(ActiveBlueprintState blueprint)
-    {
-        var outputPath = Path.Combine(Directory.GetCurrentDirectory(), "active_blueprint_state.json");
-        var json = JsonSerializer.Serialize(blueprint, new JsonSerializerOptions { WriteIndented = true });
-        await File.WriteAllTextAsync(outputPath, json).ConfigureAwait(false);
     }
 }

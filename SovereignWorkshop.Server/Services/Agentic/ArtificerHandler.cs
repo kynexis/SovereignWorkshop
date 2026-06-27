@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Server.Hubs;
@@ -13,6 +14,7 @@ public class ArtificerHandler : IArtificerHandler
     readonly FocusChainEngine _focusChainEngine;
     readonly IObserverHandler _observerHandler;
     readonly IExecutionArchiver _executionArchiver;
+    readonly MarkdownPlanManager _planManager;
     readonly IHubContext<ChatHub> _hub;
     readonly ILogger<ArtificerHandler> _logger;
     readonly string _snapshotDir;
@@ -37,6 +39,7 @@ public class ArtificerHandler : IArtificerHandler
         FocusChainEngine focusChainEngine,
         IObserverHandler observerHandler,
         IExecutionArchiver executionArchiver,
+        MarkdownPlanManager planManager,
         IHubContext<ChatHub> hub,
         ILogger<ArtificerHandler> logger,
         IConfiguration config)
@@ -47,6 +50,7 @@ public class ArtificerHandler : IArtificerHandler
         _focusChainEngine = focusChainEngine ?? throw new ArgumentNullException(nameof(focusChainEngine));
         _observerHandler = observerHandler ?? throw new ArgumentNullException(nameof(observerHandler));
         _executionArchiver = executionArchiver ?? throw new ArgumentNullException(nameof(executionArchiver));
+        _planManager = planManager ?? throw new ArgumentNullException(nameof(planManager));
         _hub = hub ?? throw new ArgumentNullException(nameof(hub));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _snapshotDir = config.GetValue<string>("LlamaServer:Local:SlotSavePath")
@@ -152,6 +156,70 @@ public class ArtificerHandler : IArtificerHandler
 
         if (milestoneSuccess && milestone.Status != MilestoneStatus.Failed)
         {
+            // Observer Review Gate: review changes before committing
+            var focusChainXml = await _focusChainEngine.BuildFocusChainXmlAsync().ConfigureAwait(false);
+            var reviewResult = await _observerHandler.ReviewMilestoneChangesAsync(
+                milestone.Order, milestone.Description, allTargetFiles, focusChainXml, ct).ConfigureAwait(false);
+
+            if (!reviewResult.Approved)
+            {
+                _logger.LogWarning("Observer rejected milestone {Order} changes: {Reason}", milestone.Order, reviewResult.Feedback);
+                await BroadcastEvent(sessionId, "MilestoneReviewRejected", new
+                {
+                    blueprintId,
+                    milestoneOrder,
+                    milestoneDescription = milestone.Description,
+                    feedback = reviewResult.Feedback,
+                    suggestedFixes = reviewResult.SuggestedFixes.ToArray()
+                }).ConfigureAwait(false);
+
+                // Feed feedback back to Artificer for fixes
+                var fixPrompt = $@"The Observer reviewed the completed milestone and found issues:
+
+{reviewResult.Feedback}
+
+Suggested fixes:
+{string.Join("\n", reviewResult.SuggestedFixes.Select((f, i) => $"{i + 1}. {f}"))}
+
+Apply these fixes. Then run run_build to verify.";
+
+                var fixResult = await _agenticExecutor.ExecuteAsync(
+                    prompt: fixPrompt,
+                    systemInstruction: WithWorkspaceContext("You are the Artificer. Apply the Observer's review feedback precisely."),
+                    slotId: ArtificerSlotId,
+                    categories: ToolProfiles.Artificer,
+                    maxIterations: 10,
+                    ct: ct).ConfigureAwait(false);
+
+                // Check if fixes compiled
+                var fixBuildResult = fixResult.ToolResults
+                    .Where(t => t.ToolName == "run_build")
+                    .Select(t => ParseBuildResultFromToolOutput(t.Result))
+                    .LastOrDefault(r => r != null);
+
+                if (fixBuildResult == null || !fixBuildResult.Success)
+                {
+                    // Review rejection persists - block
+                    milestone.Status = MilestoneStatus.Blocked;
+                    blueprint.RequiresHumanIntervention = true;
+                    blueprint.IdentifiedBlockers.Add(new ActiveBlocker
+                    {
+                        Code = "REVIEW_REJECTED",
+                        Description = $"Observer rejected milestone: {reviewResult.Feedback}",
+                        Timestamp = DateTime.UtcNow
+                    });
+                    await WriteBlueprintAsync(blueprint).ConfigureAwait(false);
+                    return new ExecutionResult(
+                        false,
+                        "Observer review rejected milestone changes",
+                        blueprint,
+                        0,
+                        blueprint.Milestones.Count);
+                }
+
+                _logger.LogInformation("Observer review fixes applied successfully for milestone {Order}", milestone.Order);
+            }
+
             milestone.Status = MilestoneStatus.Completed;
             blueprint.DirtyFiles.Clear();
             blueprint.EditEntropyCounter = 0;
@@ -318,6 +386,11 @@ public class ArtificerHandler : IArtificerHandler
         await _checkpointManager.RevertToCachedStateAsync(blueprintId).ConfigureAwait(false);
 
         activeMilestone.Status = MilestoneStatus.Pending;
+        // Reset all step statuses to pending so the milestone status persists correctly
+        foreach (var step in activeMilestone.Steps)
+        {
+            step.Status = StepStatus.Pending;
+        }
         blueprint.EditEntropyCounter = 0;
         blueprint.SameErrorRecursionCount = 0;
         blueprint.LastCompilerErrorMessage = null;
@@ -349,6 +422,12 @@ public class ArtificerHandler : IArtificerHandler
         if (pendingMilestone != null)
         {
             pendingMilestone.Status = MilestoneStatus.Active;
+            // Also mark first pending step as active so the status persists to TODO.md
+            var firstPendingStep = pendingMilestone.Steps.FirstOrDefault(s => s.Status == StepStatus.Pending);
+            if (firstPendingStep != null)
+            {
+                firstPendingStep.Status = StepStatus.Active;
+            }
         }
 
         await WriteBlueprintAsync(blueprint).ConfigureAwait(false);
@@ -383,7 +462,7 @@ public class ArtificerHandler : IArtificerHandler
         }).ConfigureAwait(false);
 
         // Build execution prompt
-        var focusChainXml = _focusChainEngine.BuildFocusChainXml() ?? string.Empty;
+        var focusChainXml = (await _focusChainEngine.BuildFocusChainXmlAsync(ct).ConfigureAwait(false)) ?? string.Empty;
 
         var stepPrompt = $@"Execute this technical step:
 
@@ -815,20 +894,37 @@ Analyze the errors and fix them. Then run run_build again to verify.";
     {
         try
         {
-            var statePath = Path.Combine(Directory.GetCurrentDirectory(), "active_blueprint_state.json");
-            if (!File.Exists(statePath)) return null;
+            if (!_planManager.HasActivePlan())
+                return null;
 
-            var json = await File.ReadAllTextAsync(statePath).ConfigureAwait(false);
-            var blueprint = JsonSerializer.Deserialize<ActiveBlueprintState>(json);
-
-            if (blueprint?.BlueprintId != blueprintId)
+            var metadata = await _planManager.ReadMetadataAsync().ConfigureAwait(false);
+            if (metadata?.BlueprintId != blueprintId)
             {
                 _logger.LogWarning("ArtificerHandler: blueprint ID mismatch. Expected {Expected}, got {Actual}",
-                    blueprintId, blueprint?.BlueprintId);
+                    blueprintId, metadata?.BlueprintId);
                 return null;
             }
 
-            return blueprint;
+            var milestones = await _planManager.ReadPlanAsync().ConfigureAwait(false);
+
+            return new ActiveBlueprintState
+            {
+                BlueprintId = metadata.BlueprintId,
+                MasterObjective = metadata.MasterObjective,
+                TargetProject = metadata.TargetProject,
+                FileScopes = milestones.SelectMany(m => m.Steps.SelectMany(s => s.TargetFilePaths)).Distinct().ToList(),
+                Milestones = milestones,
+                IsGrounded = metadata.IsGrounded,
+                EditEntropyCounter = metadata.EditEntropyCounter,
+                SameErrorRecursionCount = metadata.SameErrorRecursionCount,
+                LastCompilerErrorMessage = metadata.LastCompilerErrorMessage,
+                RequiresHumanIntervention = metadata.RequiresHumanIntervention,
+                DirtyFiles = metadata.DirtyFiles,
+                LastModifiedFilePath = metadata.LastModifiedFilePath,
+                IdentifiedBlockers = metadata.IdentifiedBlockers,
+                PreFlightFrictionNotes = new List<string>(),
+                ObserverSuggestedAdjustments = new List<string>()
+            };
         }
         catch (Exception ex)
         {
@@ -841,9 +937,26 @@ Analyze the errors and fix them. Then run run_build again to verify.";
     {
         try
         {
-            var statePath = Path.Combine(Directory.GetCurrentDirectory(), "active_blueprint_state.json");
-            var json = JsonSerializer.Serialize(blueprint, new JsonSerializerOptions { WriteIndented = true });
-            await File.WriteAllTextAsync(statePath, json).ConfigureAwait(false);
+            // Write milestones to TODO.md
+            await _planManager.WritePlanAsync(blueprint.Milestones).ConfigureAwait(false);
+
+            // Update metadata
+            var metadata = await _planManager.ReadMetadataAsync().ConfigureAwait(false);
+            if (metadata != null)
+            {
+                metadata.BlueprintId = blueprint.BlueprintId;
+                metadata.MasterObjective = blueprint.MasterObjective;
+                metadata.TargetProject = blueprint.TargetProject;
+                metadata.IsGrounded = blueprint.IsGrounded;
+                metadata.EditEntropyCounter = blueprint.EditEntropyCounter;
+                metadata.SameErrorRecursionCount = blueprint.SameErrorRecursionCount;
+                metadata.LastCompilerErrorMessage = blueprint.LastCompilerErrorMessage;
+                metadata.RequiresHumanIntervention = blueprint.RequiresHumanIntervention;
+                metadata.DirtyFiles = blueprint.DirtyFiles;
+                metadata.LastModifiedFilePath = blueprint.LastModifiedFilePath;
+                metadata.IdentifiedBlockers = blueprint.IdentifiedBlockers;
+                await _planManager.WriteMetadataAsync(metadata).ConfigureAwait(false);
+            }
         }
         catch (Exception ex)
         {

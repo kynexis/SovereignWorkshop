@@ -1,48 +1,60 @@
-using System.Text.Json;
 using SovereignWorkshop.Core.Domain;
 
 namespace SovereignWorkshop.Server.Services.Agentic;
 
+/// <summary>
+/// Generates XML focus chain for LLM context injection.
+/// Uses Zoom-In/Zoom-Out pattern: collapsed roadmap + expanded active milestone.
+/// </summary>
 public class FocusChainEngine
 {
     readonly ILogger<FocusChainEngine> _logger;
+    readonly MarkdownPlanManager _planManager;
 
-    public FocusChainEngine(ILogger<FocusChainEngine> logger)
+    public FocusChainEngine(ILogger<FocusChainEngine> logger, MarkdownPlanManager planManager)
     {
         _logger = logger;
+        _planManager = planManager;
     }
 
-    public string? BuildFocusChainXml(string? blueprintPath = null)
+    /// <summary>
+    /// Builds the focus chain XML from TODO.md + execution_metadata.json.
+    /// Returns null if no active plan exists.
+    /// </summary>
+    public async Task<string?> BuildFocusChainXmlAsync(CancellationToken ct = default)
     {
-        var path = blueprintPath ?? Path.Combine(Directory.GetCurrentDirectory(), "active_blueprint_state.json");
-
-        if (!File.Exists(path))
+        if (!_planManager.HasActivePlan())
             return null;
 
-        ActiveBlueprintState? state;
-        try
-        {
-            var json = File.ReadAllText(path);
-            state = JsonSerializer.Deserialize<ActiveBlueprintState>(json);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogWarning(ex, "Failed to read blueprint state from {Path}", path);
-            return null;
-        }
+        var milestones = await _planManager.ReadPlanAsync(ct).ConfigureAwait(false);
+        var metadata = await _planManager.ReadMetadataAsync(ct).ConfigureAwait(false);
 
-        if (state == null)
+        if (milestones.Count == 0)
             return null;
 
-        var activeMilestone = state.Milestones.FirstOrDefault(m => m.Status == MilestoneStatus.Active);
+        var activeMilestone = milestones.FirstOrDefault(m => m.Status == MilestoneStatus.Active);
         if (activeMilestone == null)
             return null;
 
         var sb = new StringBuilder();
         sb.AppendLine("<focus_chain>");
-        sb.AppendLine($"  <objective>{EscapeXml(state.MasterObjective)}</objective>");
-        sb.AppendLine($"  <scope>{EscapeXml(state.TargetProject)}</scope>");
-        sb.AppendLine($"  <milestone id=\"{activeMilestone.Order}\" status=\"{activeMilestone.Status.ToString().ToLowerInvariant()}\">");
+        sb.AppendLine($"  <objective>{EscapeXml(metadata?.MasterObjective ?? string.Empty)}</objective>");
+        if (!string.IsNullOrWhiteSpace(metadata?.TargetProject))
+        {
+            sb.AppendLine($"  <scope>{EscapeXml(metadata.TargetProject)}</scope>");
+        }
+
+        // Roadmap (zoomed out - all milestones collapsed)
+        sb.AppendLine("  <roadmap>");
+        foreach (var m in milestones.OrderBy(ms => ms.Order))
+        {
+            var statusStr = m.Status.ToString().ToLowerInvariant();
+            sb.AppendLine($"    <milestone order=\"{m.Order}\" status=\"{statusStr}\">{EscapeXml(m.Description)}</milestone>");
+        }
+        sb.AppendLine("  </roadmap>");
+
+        // Active milestone (zoomed in - full detail)
+        sb.AppendLine($"  <active_milestone order=\"{activeMilestone.Order}\">");
         sb.AppendLine($"    <description>{EscapeXml(activeMilestone.Description)}</description>");
 
         if (!string.IsNullOrWhiteSpace(activeMilestone.ExecutionNotes))
@@ -51,20 +63,21 @@ public class FocusChainEngine
         }
 
         sb.AppendLine("    <steps>");
-        foreach (var step in activeMilestone.Steps)
+        foreach (var step in activeMilestone.Steps.OrderBy(s => s.StepOrder))
         {
             var stepId = $"{activeMilestone.Order}.{step.StepOrder}";
-            sb.AppendLine($"      <step id=\"{stepId}\" status=\"{step.Status.ToString().ToLowerInvariant()}\">");
+            var statusStr = step.Status.ToString().ToLowerInvariant();
+            sb.AppendLine($"      <step id=\"{stepId}\" status=\"{statusStr}\">");
             sb.AppendLine($"        <description>{EscapeXml(step.Description)}</description>");
 
             if (step.TargetFilePaths.Count > 0)
             {
-                sb.AppendLine("        <files>");
+                sb.AppendLine("        <targets>");
                 foreach (var fp in step.TargetFilePaths)
                 {
                     sb.AppendLine($"          <file>{EscapeXml(fp)}</file>");
                 }
-                sb.AppendLine("        </files>");
+                sb.AppendLine("        </targets>");
             }
 
             if (!string.IsNullOrWhiteSpace(step.VerificationConstraint))
@@ -75,37 +88,24 @@ public class FocusChainEngine
             sb.AppendLine("      </step>");
         }
         sb.AppendLine("    </steps>");
-        sb.AppendLine("  </milestone>");
+        sb.AppendLine("  </active_milestone>");
 
         // Blockers
-        sb.Append("  <blockers>");
-        if (state.IdentifiedBlockers.Count == 0)
+        if (metadata?.IdentifiedBlockers != null && metadata.IdentifiedBlockers.Count > 0)
         {
-            sb.Append("None");
-        }
-        else
-        {
-            sb.AppendLine();
-            foreach (var blocker in state.IdentifiedBlockers)
+            sb.AppendLine("  <blockers>");
+            foreach (var blocker in metadata.IdentifiedBlockers)
             {
                 sb.AppendLine($"    <blocker code=\"{EscapeXml(blocker.Code)}\">{EscapeXml(blocker.Description)}</blocker>");
             }
-        }
-        sb.AppendLine("</blockers>");
-
-        // Friction notes
-        if (state.PreFlightFrictionNotes.Count > 0)
-        {
-            sb.AppendLine("  <friction_notes>");
-            foreach (var note in state.PreFlightFrictionNotes)
-            {
-                sb.AppendLine($"    <note>{EscapeXml(note)}</note>");
-            }
-            sb.AppendLine("  </friction_notes>");
+            sb.AppendLine("  </blockers>");
         }
 
         // Safety counters
-        sb.AppendLine($"  <safety edit_entropy=\"{state.EditEntropyCounter}\" error_recursion=\"{state.SameErrorRecursionCount}\" requires_human=\"{state.RequiresHumanIntervention}\" />");
+        var entropy = metadata?.EditEntropyCounter ?? 0;
+        var recursion = metadata?.SameErrorRecursionCount ?? 0;
+        var needsHuman = metadata?.RequiresHumanIntervention ?? false;
+        sb.AppendLine($"  <safety edit_entropy=\"{entropy}\" error_recursion=\"{recursion}\" requires_human=\"{needsHuman}\" />");
 
         sb.AppendLine("</focus_chain>");
 
