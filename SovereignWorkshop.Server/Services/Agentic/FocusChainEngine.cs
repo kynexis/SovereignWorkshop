@@ -90,6 +90,22 @@ public class FocusChainEngine
         sb.AppendLine("    </steps>");
         sb.AppendLine("  </active_milestone>");
 
+        // Upcoming milestones (horizon awareness - next 2, description only)
+        var upcoming = milestones.OrderBy(ms => ms.Order)
+            .Where(ms => ms.Order > activeMilestone.Order && ms.Status != MilestoneStatus.Completed)
+            .Take(2)
+            .ToList();
+
+        if (upcoming.Any())
+        {
+            sb.AppendLine("  <upcoming>");
+            foreach (var m in upcoming)
+            {
+                sb.AppendLine($"    <milestone order=\"{m.Order}\">{EscapeXml(m.Description)}</milestone>");
+            }
+            sb.AppendLine("  </upcoming>");
+        }
+
         // Blockers
         if (metadata?.IdentifiedBlockers != null && metadata.IdentifiedBlockers.Count > 0)
         {

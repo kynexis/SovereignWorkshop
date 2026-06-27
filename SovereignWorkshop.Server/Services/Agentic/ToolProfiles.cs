@@ -7,7 +7,7 @@ public static class ToolProfiles
     // Artificer: full workspace access for code execution
     public static readonly string[] Artificer =
     {
-        ToolCategories.Search, ToolCategories.Inspect, ToolCategories.Edit, ToolCategories.Build
+        ToolCategories.Search, ToolCategories.Inspect, ToolCategories.Edit, ToolCategories.Build, ToolCategories.Git
     };
 
     // Explorer: read-only workspace exploration
@@ -19,7 +19,7 @@ public static class ToolProfiles
     // Planner: explorer + built-in tools (ask_question, explore_codebase)
     public static readonly string[] Planner =
     {
-        ToolCategories.Search, ToolCategories.Inspect, ToolCategories.Builtin, ToolCategories.Web
+        ToolCategories.Search, ToolCategories.Inspect, ToolCategories.Builtin, ToolCategories.Git
     };
 
     // Strategist default: full workspace (toggleable via UI)

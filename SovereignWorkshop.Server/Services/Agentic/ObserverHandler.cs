@@ -416,6 +416,171 @@ Output ONLY valid JSON. No prose, no markdown fences.";
         }
     }
 
+    /// <summary>
+    /// Post-execution holistic review: Observer reviews all completed milestones at once.
+    /// Receives original blueprint, unified diff of all changes, and build output.
+    /// Returns ExecutionReviewResult with two levels: Advisory (approved with notes) or StrictReject (blocking, 1 retry allowed).
+    /// </summary>
+    public async Task<ExecutionReviewResult> ReviewFullExecutionAsync(
+        ActiveBlueprintState blueprint,
+        string unifiedDiff,
+        string buildOutput,
+        CancellationToken ct = default)
+    {
+        var snapshotFilename = $"review_full_{Guid.NewGuid():N}.bin";
+
+        try
+        {
+            _logger.LogInformation("ObserverHandler: starting post-execution review for blueprint {BlueprintId}. {MilestoneCount} milestones.",
+                blueprint.BlueprintId, blueprint.Milestones.Count);
+
+            // Save current state
+            await _slotStateManager.SaveSlotStateAsync(ExplorerSlotId, snapshotFilename, ct).ConfigureAwait(false);
+            await _slotStateManager.ResetSlotAsync(ExplorerSlotId, ct).ConfigureAwait(false);
+
+            // Build blueprint summary (collapsed - milestone descriptions only, no step details)
+            var blueprintSummary = string.Join("\n\n", blueprint.Milestones.OrderBy(m => m.Order).Select(m =>
+                $"Milestone {m.Order}: {m.Description} (status: {m.Status})"));
+
+            var reviewPrompt = $@"Review the completed execution of this blueprint.
+
+Blueprint:
+{blueprint.MasterObjective}
+
+Milestones:
+{blueprintSummary}
+
+---
+
+Unified diff of all changes:
+{unifiedDiff}
+
+---
+
+Final build output:
+{buildOutput}
+
+---
+
+Evaluate:
+1. Completeness: Were all milestones and their intent fully implemented?
+2. Architectural coherence: Do the changes work together as a coherent whole? Any cross-milestone inconsistencies?
+3. Code quality: Is the code clean, well-structured, and consistent with the surrounding codebase?
+4. Build: Does the project compile cleanly?
+
+For each milestone, provide a brief note on whether it was completed correctly.
+
+Output ONLY valid JSON:
+{{
+  ""approved"": true or false,
+  ""feedback"": ""Overall assessment - be specific"",
+  ""suggestedFixes"": [""fix 1"", ""fix 2""],
+  ""milestoneNotes"": {{ ""1"": ""note for milestone 1"", ""2"": ""note for milestone 2"" }},
+  ""strictReject"": true or false (true only for blocking logical issues, major omissions, or clear blueprint deviations)
+}}";
+
+            var systemPrompt = @"You are the Observer conducting a post-execution holistic code review.
+Review the entire set of changes against the original blueprint. Be thorough but fair.
+- Use ""approved"": true with advisory notes for style deviations, missing comments, or minor suggestions.
+- Use ""strictReject"": true only for blocking issues: logical errors, major omissions, or clear deviations from the blueprint.
+- The milestoneNotes field should contain a brief observation for each milestone.
+Output ONLY valid JSON. No prose, no markdown fences.";
+
+            var agenticResult = await _agenticExecutor.ExecuteAsync(
+                prompt: reviewPrompt,
+                systemInstruction: WithWorkspaceContext(systemPrompt),
+                slotId: ExplorerSlotId,
+                categories: ToolProfiles.Explorer,
+                maxIterations: 8,
+                ct: ct).ConfigureAwait(false);
+
+            // Parse result
+            var content = agenticResult.Content.Trim();
+            content = StripCodeFences(content);
+
+            var result = ParseExecutionReviewResult(content);
+
+            // Wipe transient state
+            await _slotStateManager.ResetSlotAsync(ExplorerSlotId, ct).ConfigureAwait(false);
+
+            _logger.LogInformation("ObserverHandler: post-execution review - {Approved}, strictReject={StrictReject}. Feedback: {Feedback}",
+                result.Approved, result.StrictReject, result.Feedback);
+
+            return result;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "ObserverHandler: post-execution review failed for blueprint {BlueprintId}", blueprint.BlueprintId);
+            try
+            {
+                await _slotStateManager.ResetSlotAsync(ExplorerSlotId, ct).ConfigureAwait(false);
+            }
+            catch { /* best effort */ }
+
+            // On failure, approve by default to avoid blocking execution
+            return new ExecutionReviewResult(
+                Approved: true,
+                Feedback: $"Review failed: {ex.Message}. Approving by default.",
+                SuggestedFixes: new List<string>(),
+                MilestoneNotes: new Dictionary<int, string>(),
+                StrictReject: false
+            );
+        }
+    }
+
+    static ExecutionReviewResult ParseExecutionReviewResult(string jsonContent)
+    {
+        try
+        {
+            using var doc = JsonDocument.Parse(jsonContent);
+            var root = doc.RootElement;
+
+            var approved = root.TryGetProperty("approved", out var ap) && ap.GetBoolean();
+            var strictReject = root.TryGetProperty("strictReject", out var sr) && sr.GetBoolean();
+
+            var feedback = root.TryGetProperty("feedback", out var fb)
+                ? fb.GetString() ?? "No feedback provided."
+                : "No feedback provided.";
+
+            var fixes = new List<string>();
+            if (root.TryGetProperty("suggestedFixes", out var sf) && sf.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in sf.EnumerateArray())
+                {
+                    var fix = item.GetString();
+                    if (!string.IsNullOrEmpty(fix))
+                        fixes.Add(fix);
+                }
+            }
+
+            var milestoneNotes = new Dictionary<int, string>();
+            if (root.TryGetProperty("milestoneNotes", out var mn) && mn.ValueKind == JsonValueKind.Object)
+            {
+                foreach (var prop in mn.EnumerateObject())
+                {
+                    if (int.TryParse(prop.Name, out var order) && prop.Value.ValueKind == JsonValueKind.String)
+                    {
+                        var note = prop.Value.GetString();
+                        if (!string.IsNullOrEmpty(note))
+                            milestoneNotes[order] = note;
+                    }
+                }
+            }
+
+            return new ExecutionReviewResult(approved, feedback, fixes, milestoneNotes, strictReject);
+        }
+        catch
+        {
+            return new ExecutionReviewResult(
+                Approved: true,
+                Feedback: "Failed to parse review result. Approving by default.",
+                SuggestedFixes: new List<string>(),
+                MilestoneNotes: new Dictionary<int, string>(),
+                StrictReject: false
+            );
+        }
+    }
+
     public async Task<PreFlightResult> RunPreFlightGroundingAsync(ActiveBlueprintState blueprint, CancellationToken ct = default)
     {
         if (blueprint == null) throw new ArgumentNullException(nameof(blueprint));

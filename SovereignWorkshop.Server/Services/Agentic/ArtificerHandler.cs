@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using SovereignWorkshop.Core.Domain;
@@ -156,72 +157,7 @@ public class ArtificerHandler : IArtificerHandler
 
         if (milestoneSuccess && milestone.Status != MilestoneStatus.Failed)
         {
-            // Observer Review Gate: review changes before committing
-            var focusChainXml = await _focusChainEngine.BuildFocusChainXmlAsync().ConfigureAwait(false);
-            var reviewResult = await _observerHandler.ReviewMilestoneChangesAsync(
-                milestone.Order, milestone.Description, allTargetFiles, focusChainXml, ct).ConfigureAwait(false);
-
-            if (!reviewResult.Approved)
-            {
-                _logger.LogWarning("Observer rejected milestone {Order} changes: {Reason}", milestone.Order, reviewResult.Feedback);
-                await BroadcastEvent(sessionId, "MilestoneReviewRejected", new
-                {
-                    blueprintId,
-                    milestoneOrder,
-                    milestoneDescription = milestone.Description,
-                    feedback = reviewResult.Feedback,
-                    suggestedFixes = reviewResult.SuggestedFixes.ToArray()
-                }).ConfigureAwait(false);
-
-                // Feed feedback back to Artificer for fixes
-                var fixPrompt = $@"The Observer reviewed the completed milestone and found issues:
-
-{reviewResult.Feedback}
-
-Suggested fixes:
-{string.Join("\n", reviewResult.SuggestedFixes.Select((f, i) => $"{i + 1}. {f}"))}
-
-Apply these fixes. Then run run_build to verify.";
-
-                var fixResult = await _agenticExecutor.ExecuteAsync(
-                    prompt: fixPrompt,
-                    systemInstruction: WithWorkspaceContext("You are the Artificer. Apply the Observer's review feedback precisely."),
-                    slotId: ArtificerSlotId,
-                    categories: ToolProfiles.Artificer,
-                    maxIterations: 10,
-                    ct: ct).ConfigureAwait(false);
-
-                // Check if fixes compiled
-                var fixBuildResult = fixResult.ToolResults
-                    .Where(t => t.ToolName == "run_build")
-                    .Select(t => ParseBuildResultFromToolOutput(t.Result))
-                    .LastOrDefault(r => r != null);
-
-                if (fixBuildResult == null || !fixBuildResult.Success)
-                {
-                    // Review rejection persists - block
-                    milestone.Status = MilestoneStatus.Blocked;
-                    blueprint.RequiresHumanIntervention = true;
-                    blueprint.IdentifiedBlockers.Add(new ActiveBlocker
-                    {
-                        Code = "REVIEW_REJECTED",
-                        Description = $"Observer rejected milestone: {reviewResult.Feedback}",
-                        Timestamp = DateTime.UtcNow
-                    });
-                    await WriteBlueprintAsync(blueprint).ConfigureAwait(false);
-                    return new ExecutionResult(
-                        false,
-                        "Observer review rejected milestone changes",
-                        blueprint,
-                        0,
-                        blueprint.Milestones.Count);
-                }
-
-                _logger.LogInformation("Observer review fixes applied successfully for milestone {Order}", milestone.Order);
-            }
-
             milestone.Status = MilestoneStatus.Completed;
-            blueprint.DirtyFiles.Clear();
             blueprint.EditEntropyCounter = 0;
             blueprint.SameErrorRecursionCount = 0;
             blueprint.LastCompilerErrorMessage = null;
@@ -314,6 +250,81 @@ Apply these fixes. Then run run_build to verify.";
             completedCount++;
         }
 
+        // Post-execution holistic review by Observer
+        var reviewResult = await RunPostExecutionReviewAsync(blueprint, sessionId, ct).ConfigureAwait(false);
+
+        if (!reviewResult.Approved && reviewResult.StrictReject)
+        {
+            _logger.LogWarning("Observer strictly rejected execution: {Feedback}", reviewResult.Feedback);
+
+            // Single fix retry
+            var fixPrompt = $@"The Observer reviewed the completed execution and found blocking issues:
+
+{reviewResult.Feedback}
+
+Suggested fixes:
+{string.Join("\n", reviewResult.SuggestedFixes.Select((f, i) => $"{i + 1}. {f}"))}
+
+Milestone notes:
+{string.Join("\n", reviewResult.MilestoneNotes.OrderBy(k => k.Key).Select(k => $"  Milestone {k.Key}: {k.Value}"))}
+
+Apply these fixes. Then run run_build to verify.";
+
+            var fixResult = await _agenticExecutor.ExecuteAsync(
+                prompt: fixPrompt,
+                systemInstruction: WithWorkspaceContext("You are the Artificer. Apply the Observer's review feedback precisely. Make targeted edits only."),
+                slotId: ArtificerSlotId,
+                categories: ToolProfiles.Artificer,
+                maxIterations: 15,
+                ct: ct).ConfigureAwait(false);
+
+            var fixBuildResult = fixResult.ToolResults
+                .Where(t => t.ToolName == "run_build")
+                .Select(t => ParseBuildResultFromToolOutput(t.Result))
+                .LastOrDefault(r => r != null);
+
+            if (fixBuildResult == null || !fixBuildResult.Success)
+            {
+                // Second failure — escape hatch
+                blueprint.RequiresHumanIntervention = true;
+                blueprint.IdentifiedBlockers.Add(new ActiveBlocker
+                {
+                    Code = "REVIEW_REJECTED",
+                    Description = $"Observer strictly rejected execution (fix retry failed): {reviewResult.Feedback}",
+                    Timestamp = DateTime.UtcNow
+                });
+                await WriteBlueprintAsync(blueprint).ConfigureAwait(false);
+
+                await BroadcastEvent(sessionId, "EscapeHatchActivated", new
+                {
+                    reason = "Observer review rejected execution and fix retry failed",
+                    requiresHumanIntervention = true,
+                    feedback = reviewResult.Feedback
+                }).ConfigureAwait(false);
+
+                return new ExecutionResult(
+                    false,
+                    "Observer review rejected execution",
+                    blueprint,
+                    completedCount,
+                    blueprint.Milestones.Count);
+            }
+
+            _logger.LogInformation("Observer review fixes applied successfully");
+        }
+
+        // Save advisory notes if approved with notes
+        if (reviewResult.Approved && reviewResult.SuggestedFixes.Count > 0)
+        {
+            _logger.LogInformation("Observer approved with advisory notes: {Feedback}", reviewResult.Feedback);
+            await BroadcastEvent(sessionId, "AdvisoryNotes", new
+            {
+                feedback = reviewResult.Feedback,
+                suggestedFixes = reviewResult.SuggestedFixes.ToArray(),
+                milestoneNotes = reviewResult.MilestoneNotes
+            }).ConfigureAwait(false);
+        }
+
         await BroadcastEvent(sessionId, "ExecutionComplete", new
         {
             blueprintId,
@@ -364,6 +375,133 @@ Apply these fixes. Then run run_build to verify.";
             blueprint,
             completedCount,
             blueprint.Milestones.Count);
+    }
+
+    async Task<ExecutionReviewResult> RunPostExecutionReviewAsync(
+        ActiveBlueprintState blueprint,
+        string? sessionId,
+        CancellationToken ct)
+    {
+        await BroadcastEvent(sessionId, "ReviewStarted", new
+        {
+            blueprintId = blueprint.BlueprintId,
+            milestoneCount = blueprint.Milestones.Count
+        }).ConfigureAwait(false);
+
+        // Run final build
+        var buildResult = await RunBuildAsync(ct).ConfigureAwait(false);
+        var buildOutput = buildResult != null
+            ? (buildResult.Success ? $"Build succeeded in {buildResult.DurationMs}ms" : $"Build failed: {string.Join("\n", buildResult.Errors.Select(e => $"{e.ErrorCode}: {e.Message}"))}")
+            : "Build could not be executed";
+
+        // Collect unified diff via git
+        var unifiedDiff = await RunGitDiffAsync(blueprint.DirtyFiles, ct).ConfigureAwait(false);
+
+        await BroadcastEvent(sessionId, "ReviewIn progress", new
+        {
+            blueprintId = blueprint.BlueprintId,
+            dirtyFiles = blueprint.DirtyFiles.Count,
+            buildOutput
+        }).ConfigureAwait(false);
+
+        var reviewResult = await _observerHandler.ReviewFullExecutionAsync(
+            blueprint,
+            unifiedDiff,
+            buildOutput,
+            ct).ConfigureAwait(false);
+
+        return reviewResult;
+    }
+
+    async Task<BuildResult?> RunBuildAsync(CancellationToken ct)
+    {
+        var psi = new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = "dotnet",
+            Arguments = "build /p:UseSharedCompilation=false -clp:ErrorsOnly",
+            WorkingDirectory = _workspaceRoot,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+
+        var stopwatch = System.Diagnostics.Stopwatch.StartNew();
+        Process? process = null;
+
+        try
+        {
+            process = System.Diagnostics.Process.Start(psi)
+                ?? throw new InvalidOperationException("Failed to start dotnet build process");
+
+            var tasks = new[]
+            {
+                process.StandardOutput.ReadToEndAsync(),
+                process.StandardError.ReadToEndAsync()
+            };
+
+            await Task.WhenAll(tasks);
+
+            bool exited = await Task.Run(() => process.WaitForExit(60000));
+            if (!exited)
+            {
+                process.Kill(true);
+                return null;
+            }
+
+            stopwatch.Stop();
+            return CompilerOutputParser.Parse(tasks[0].Result, tasks[1].Result, (int)stopwatch.ElapsedMilliseconds);
+        }
+        catch
+        {
+            return null;
+        }
+        finally
+        {
+            process?.Dispose();
+        }
+    }
+
+    async Task<string> RunGitDiffAsync(IEnumerable<string> dirtyFiles, CancellationToken ct)
+    {
+        var files = dirtyFiles.Where(f => !string.IsNullOrWhiteSpace(f)).ToList();
+        var arguments = files.Count > 0
+            ? $"diff -- {string.Join(" ", files)}"
+            : "diff";
+
+        var psi = new System.Diagnostics.ProcessStartInfo
+        {
+            FileName = "git",
+            Arguments = arguments,
+            WorkingDirectory = _workspaceRoot,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true
+        };
+
+        try
+        {
+            using var process = System.Diagnostics.Process.Start(psi)
+                ?? throw new InvalidOperationException("Failed to start git process");
+
+            var tasks = new[]
+            {
+                process.StandardOutput.ReadToEndAsync(),
+                process.StandardError.ReadToEndAsync()
+            };
+
+            await Task.WhenAll(tasks);
+            await Task.Run(() => process.WaitForExit(15000));
+
+            var diff = tasks[0].Result.Trim();
+            return string.IsNullOrEmpty(diff) ? "(no changes)" : diff;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "ArtificerHandler: git diff failed");
+            return $"(git diff failed: {ex.Message})";
+        }
     }
 
     public async Task RollbackMilestoneAsync(
