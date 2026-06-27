@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.IO;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.SignalR;
@@ -31,6 +32,8 @@ public class ArtificerHandlerTests : IDisposable
     readonly Mock<IHubContext<ChatHub>> _mockHub;
     readonly ListLogger<ArtificerHandler> _logger;
     readonly IConfiguration _config;
+    readonly MarkdownPlanManager _planManager;
+    readonly Mock<IObserverHandler> _mockObserver;
 
     public ArtificerHandlerTests()
     {
@@ -42,8 +45,15 @@ public class ArtificerHandlerTests : IDisposable
             Mock.Of<ILogger<AgenticExecutor>>());
         _mockSlotState = new Mock<ISlotStateManager>();
         _mockCheckpoint = new Mock<ISessionStateTracker>();
-        _focusChain = new FocusChainEngine(Mock.Of<ILogger<FocusChainEngine>>());
+        var planDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(planDir);
+        _planManager = new MarkdownPlanManager(new ListLogger<MarkdownPlanManager>(), planDir);
+        _focusChain = new FocusChainEngine(Mock.Of<ILogger<FocusChainEngine>>(), _planManager);
         _mockHub = new Mock<IHubContext<ChatHub>>(MockBehavior.Loose);
+        _mockObserver = new Mock<IObserverHandler>();
+        _mockObserver.Setup(o => o.ReviewMilestoneChangesAsync(
+                It.IsAny<int>(), It.IsAny<string>(), It.IsAny<List<string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new MilestoneReviewResult(true, "", new List<string>()));
         _logger = new ListLogger<ArtificerHandler>();
         _config = SharedMocks.CreateConfiguration(new Dictionary<string, string?>
         {
@@ -63,27 +73,39 @@ public class ArtificerHandlerTests : IDisposable
         _mockSlotState.Object,
         _mockCheckpoint.Object,
         _focusChain,
-        Mock.Of<IObserverHandler>(),
+        _mockObserver.Object,
         Mock.Of<IExecutionArchiver>(),
+        _planManager,
         _mockHub.Object,
         _logger,
         _config);
 
     async Task WriteBlueprintAsync(ActiveBlueprintState blueprint)
     {
-        var statePath = Path.Combine(Directory.GetCurrentDirectory(), "active_blueprint_state.json");
-        var json = System.Text.Json.JsonSerializer.Serialize(blueprint, new System.Text.Json.JsonSerializerOptions { WriteIndented = true });
-        await File.WriteAllTextAsync(statePath, json);
+        // Write milestones to TODO.md
+        await _planManager.WritePlanAsync(blueprint.Milestones);
+
+        // Write metadata to execution_metadata.json
+        var metadata = new ExecutionMetadata
+        {
+            BlueprintId = blueprint.BlueprintId,
+            MasterObjective = blueprint.MasterObjective,
+            TargetProject = blueprint.TargetProject ?? "",
+            IsGrounded = blueprint.IsGrounded,
+            EditEntropyCounter = blueprint.EditEntropyCounter,
+            SameErrorRecursionCount = blueprint.SameErrorRecursionCount,
+            LastCompilerErrorMessage = blueprint.LastCompilerErrorMessage,
+            RequiresHumanIntervention = blueprint.RequiresHumanIntervention,
+            DirtyFiles = blueprint.DirtyFiles,
+            LastModifiedFilePath = blueprint.LastModifiedFilePath,
+            IdentifiedBlockers = blueprint.IdentifiedBlockers ?? new List<ActiveBlocker>()
+        };
+        await _planManager.WriteMetadataAsync(metadata);
     }
 
     Task CleanupBlueprintAsync()
     {
-        var statePath = Path.Combine(Directory.GetCurrentDirectory(), "active_blueprint_state.json");
-        if (File.Exists(statePath))
-        {
-            File.Delete(statePath);
-        }
-        return Task.CompletedTask;
+        return _planManager.CleanupAsync();
     }
 
     ActiveBlueprintState CreateTestBlueprint(
@@ -165,6 +187,7 @@ public class ArtificerHandlerTests : IDisposable
     {
         var blueprint = CreateTestBlueprint();
         blueprint.Milestones[0].Status = MilestoneStatus.Completed;
+        blueprint.Milestones[0].Steps[0].Status = StepStatus.Completed;
         await WriteBlueprintAsync(blueprint);
 
         var handler = CreateHandler();
@@ -243,6 +266,7 @@ public class ArtificerHandlerTests : IDisposable
     {
         var blueprint = CreateTestBlueprint();
         blueprint.Milestones[0].Status = MilestoneStatus.Active;
+        blueprint.Milestones[0].Steps[0].Status = StepStatus.Active;
         blueprint.EditEntropyCounter = 5;
         blueprint.SameErrorRecursionCount = 2;
         blueprint.LastCompilerErrorMessage = "CS0103: error";
@@ -373,6 +397,7 @@ public class ArtificerHandlerTests : IDisposable
     {
         var blueprint = CreateTestBlueprint();
         blueprint.Milestones[0].Status = MilestoneStatus.Completed;
+        blueprint.Milestones[0].Steps[0].Status = StepStatus.Completed;
         await WriteBlueprintAsync(blueprint);
 
         var handler = CreateHandler();
@@ -514,7 +539,10 @@ public class ArtificerHandlerTests : IDisposable
             Mock.Of<IMcpService>(),
             Mock.Of<IToolRegistryService>(),
             Mock.Of<ILogger<AgenticExecutor>>());
-        var focusChain = new FocusChainEngine(Mock.Of<ILogger<FocusChainEngine>>());
+        var planDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(planDir);
+        var planManager = new MarkdownPlanManager(Mock.Of<ILogger<MarkdownPlanManager>>(), planDir);
+        var focusChain = new FocusChainEngine(Mock.Of<ILogger<FocusChainEngine>>(), planManager);
         var handler = Activator.CreateInstance(typeof(ArtificerHandler),
             System.Reflection.BindingFlags.Public | System.Reflection.BindingFlags.Instance,
             null,
@@ -525,6 +553,7 @@ public class ArtificerHandlerTests : IDisposable
                 focusChain,
                 Mock.Of<IObserverHandler>(),
                 Mock.Of<IExecutionArchiver>(),
+                planManager,
                 Mock.Of<IHubContext<ChatHub>>(),
                 Mock.Of<ILogger<ArtificerHandler>>(),
                 SharedMocks.CreateConfiguration()
@@ -538,13 +567,32 @@ public class ArtificerHandlerTests : IDisposable
 
     async Task<ActiveBlueprintState?> LoadBlueprintAsync()
     {
-        var statePath = Path.Combine(Directory.GetCurrentDirectory(), "active_blueprint_state.json");
-        if (!File.Exists(statePath)) return null;
-        var json = await File.ReadAllTextAsync(statePath);
-        return System.Text.Json.JsonSerializer.Deserialize<ActiveBlueprintState>(json);
+        if (!_planManager.HasActivePlan()) return null;
+        var metadata = await _planManager.ReadMetadataAsync();
+        if (metadata == null) return null;
+        var milestones = await _planManager.ReadPlanAsync();
+
+        return new ActiveBlueprintState
+        {
+            BlueprintId = metadata.BlueprintId,
+            MasterObjective = metadata.MasterObjective,
+            TargetProject = metadata.TargetProject,
+            FileScopes = milestones.SelectMany(m => m.Steps.SelectMany(s => s.TargetFilePaths)).Distinct().ToList(),
+            Milestones = milestones,
+            IsGrounded = metadata.IsGrounded,
+            EditEntropyCounter = metadata.EditEntropyCounter,
+            SameErrorRecursionCount = metadata.SameErrorRecursionCount,
+            LastCompilerErrorMessage = metadata.LastCompilerErrorMessage,
+            RequiresHumanIntervention = metadata.RequiresHumanIntervention,
+            DirtyFiles = metadata.DirtyFiles,
+            LastModifiedFilePath = metadata.LastModifiedFilePath,
+            IdentifiedBlockers = metadata.IdentifiedBlockers,
+            PreFlightFrictionNotes = new List<string>(),
+            ObserverSuggestedAdjustments = new List<string>()
+        };
     }
 }
 
-// Serialize tests that share active_blueprint_state.json
+// Serialize tests that share plan files (TODO.md + execution_metadata.json)
 [CollectionDefinition("ArtificerHandlerCollection")]
 public class ArtificerHandlerCollectionDefinition { }

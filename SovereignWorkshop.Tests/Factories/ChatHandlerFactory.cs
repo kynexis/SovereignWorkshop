@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.AspNetCore.SignalR;
@@ -17,6 +18,7 @@ using SovereignWorkshop.Server.Repositories;
 using SovereignWorkshop.Server.Services;
 using SovereignWorkshop.Core.Configuration;
 using SovereignWorkshop.Server.Services.Agentic;
+using Microsoft.Extensions.Logging;
 
 namespace SovereignWorkshop.Tests.Factories;
 
@@ -72,7 +74,10 @@ public class ChatHandlerFactory
         var weaverClientFinal = weaverApiClient ?? SharedMocks.CreateWeaverApiClientMock().Object;
 
         // Default no-op instances
-        var focusChainFinal = focusChainEngine ?? new FocusChainEngine(new NullLogger<FocusChainEngine>());
+        var planDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(planDir);
+        var planManager = new MarkdownPlanManager(new NullLogger<MarkdownPlanManager>(), planDir);
+        var focusChainFinal = focusChainEngine ?? new FocusChainEngine(new NullLogger<FocusChainEngine>(), planManager);
 
         // Default mock command router that returns null (falls through to normal chat)
         var commandRouterFinal = commandRouter ?? Mock.Of<ICommandRouter>(r =>

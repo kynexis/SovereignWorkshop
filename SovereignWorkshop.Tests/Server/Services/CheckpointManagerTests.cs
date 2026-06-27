@@ -86,8 +86,8 @@ public class CheckpointManagerTests
         // 4. Revert -> should delete
 
         // But TrackFileLifecycle uses GetActiveBlueprintId which reads from disk.
-        // Let's set up the active_blueprint_state.json file.
-        var statePath = Path.Combine(Directory.GetCurrentDirectory(), "active_blueprint_state.json");
+        // Let's set up the execution_metadata.json file.
+        var statePath = Path.Combine(Directory.GetCurrentDirectory(), "execution_metadata.json");
         var stateJson = $"{{\"BlueprintId\":\"{testBlueprintId}\"}}";
         await File.WriteAllTextAsync(statePath, stateJson);
 
@@ -117,7 +117,7 @@ public class CheckpointManagerTests
         var originalContent = "original content to restore";
         await File.WriteAllTextAsync(filePath, originalContent);
 
-        var statePath = Path.Combine(Directory.GetCurrentDirectory(), "active_blueprint_state.json");
+        var statePath = Path.Combine(Directory.GetCurrentDirectory(), "execution_metadata.json");
         var stateJson = $"{{\"BlueprintId\":\"{testBlueprintId}\"}}";
         await File.WriteAllTextAsync(statePath, stateJson);
 
@@ -228,7 +228,7 @@ public class CheckpointManagerTests
         var filePath = Path.Combine(tmpDir.DirPath, "New.cs");
         await File.WriteAllTextAsync(filePath, "content");
 
-        var statePath = Path.Combine(Directory.GetCurrentDirectory(), "active_blueprint_state.json");
+        var statePath = Path.Combine(Directory.GetCurrentDirectory(), "execution_metadata.json");
         var stateJson = $"{{\"BlueprintId\":\"{testBlueprintId}\"}}";
         await File.WriteAllTextAsync(statePath, stateJson);
 
@@ -264,7 +264,7 @@ public class CheckpointManagerTests
         var originalContent = "original content";
         await File.WriteAllTextAsync(filePath, originalContent);
 
-        var statePath = Path.Combine(Directory.GetCurrentDirectory(), "active_blueprint_state.json");
+        var statePath = Path.Combine(Directory.GetCurrentDirectory(), "execution_metadata.json");
         var stateJson = $"{{\"BlueprintId\":\"{testBlueprintId}\"}}";
         await File.WriteAllTextAsync(statePath, stateJson);
 
@@ -294,7 +294,7 @@ public class CheckpointManagerTests
         using var tmpDir = new TempDirectory();
         var filePath = Path.Combine(tmpDir.DirPath, "New.cs");
 
-        var statePath = Path.Combine(Directory.GetCurrentDirectory(), "active_blueprint_state.json");
+        var statePath = Path.Combine(Directory.GetCurrentDirectory(), "execution_metadata.json");
         var stateJson = $"{{\"BlueprintId\":\"{testBlueprintId}\"}}";
         await File.WriteAllTextAsync(statePath, stateJson);
 

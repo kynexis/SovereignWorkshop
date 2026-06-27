@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
@@ -21,6 +22,7 @@ public class ObserverErrorAnalysisTests
     readonly Mock<AgenticExecutor> _mockExecutor;
     readonly CompilerErrorClassifier _classifier;
     readonly IConfiguration _config;
+    readonly MarkdownPlanManager _planManager;
 
     public ObserverErrorAnalysisTests()
     {
@@ -40,12 +42,16 @@ public class ObserverErrorAnalysisTests
 
         _classifier = new CompilerErrorClassifier();
         _config = new ConfigurationBuilder().Build();
+        var planDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(planDir);
+        _planManager = new MarkdownPlanManager(NullLogger<MarkdownPlanManager>.Instance, planDir);
     }
 
     ObserverHandler CreateHandler() => new ObserverHandler(
         _mockSlotState.Object,
         _mockExecutor.Object,
         _classifier,
+        _planManager,
         NullLogger<ObserverHandler>.Instance,
         _config);
 
