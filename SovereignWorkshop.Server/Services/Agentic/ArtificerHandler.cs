@@ -667,11 +667,11 @@ or
         {
             await BroadcastEvent(sessionId, "SafetyHalt", new
             {
-                reason = $"Edit entropy exceeded: {blueprint.EditEntropyCounter} edits without build success",
+                reason = $"Edit entropy threshold reached: {blueprint.EditEntropyCounter} edits",
                 requiresHumanIntervention = false
             }).ConfigureAwait(false);
 
-            _logger.LogWarning("ArtificerHandler: edit entropy hard halt ({Count} edits). Routing to Observer.", blueprint.EditEntropyCounter);
+            _logger.LogWarning("ArtificerHandler: edit entropy hard halt ({Count} edits). Evaluating build state.", blueprint.EditEntropyCounter);
 
             // Route to Observer for analysis
             var lastBuildForEntropy = agenticResult.ToolResults
@@ -740,12 +740,42 @@ Apply this strategy carefully. Make minimal, targeted edits. Then run run_build 
 
                     return true;
                 }
-            }
 
-            // Observer retry failed — mark step as failed
-            step.Status = StepStatus.Failed;
-            await WriteBlueprintAsync(blueprint).ConfigureAwait(false);
-            return false;
+                // Observer retry failed — mark step as failed
+                step.Status = StepStatus.Failed;
+                await WriteBlueprintAsync(blueprint).ConfigureAwait(false);
+                return false;
+            }
+            else if (lastBuildForEntropy != null && lastBuildForEntropy.Success)
+            {
+                // Build succeeded — entropy halt was a false positive
+                _logger.LogInformation("ArtificerHandler: edit entropy halt but build succeeded ({DurationMs}ms). Resetting counters and completing step.",
+                    lastBuildForEntropy.DurationMs);
+
+                blueprint.EditEntropyCounter = 0;
+                blueprint.SameErrorRecursionCount = 0;
+                blueprint.LastCompilerErrorMessage = null;
+                blueprint.DirtyFiles.Clear();
+                step.Status = StepStatus.Completed;
+                await WriteBlueprintAsync(blueprint).ConfigureAwait(false);
+
+                await BroadcastEvent(sessionId, "StepCompleted", new
+                {
+                    blueprintId = blueprint.BlueprintId,
+                    milestoneOrder = milestone.Order,
+                    stepOrder = step.StepOrder
+                }).ConfigureAwait(false);
+
+                return true;
+            }
+            else
+            {
+                // No build result at all — mark step as failed
+                _logger.LogWarning("ArtificerHandler: edit entropy halt with no build result. Marking step as failed.");
+                step.Status = StepStatus.Failed;
+                await WriteBlueprintAsync(blueprint).ConfigureAwait(false);
+                return false;
+            }
         }
 
         // Parse build results from tool results to check for success

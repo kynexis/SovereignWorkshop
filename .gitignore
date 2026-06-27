@@ -92,3 +92,4 @@ Thumbs.db
 
 # Logs
 *.log
+/.task_result.json
