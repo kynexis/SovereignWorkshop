@@ -22,6 +22,7 @@ public interface IObserverHandler
     Task<PreFlightResult> RunPreFlightGroundingAsync(ActiveBlueprintState blueprint, CancellationToken ct = default);
     Task<FinalizePlanResult> FinalizePlanAsync(string draftMarkdown, Dictionary<string, Func<string, CancellationToken, Task<string>>> builtInTools, CancellationToken ct = default);
     Task<ExploreCodebaseResult> ExploreCodebaseAsync(string query, CancellationToken ct = default);
+    Task<MilestoneReviewResult> ReviewMilestoneChangesAsync(int milestoneOrder, string milestoneDescription, List<string> targetFiles, string? focusChainXml, CancellationToken ct = default);
     Task SavePrimaryContextAsync(Guid blueprintId, CancellationToken ct = default);
     Task RestorePrimaryContextAsync(Guid blueprintId, CancellationToken ct = default);
     Task<ErrorAnalysisResult> AnalyzeErrorsAsync(ActiveBlueprintState blueprint, List<CompilerError> errors, CancellationToken ct = default);
