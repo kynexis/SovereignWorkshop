@@ -8,6 +8,7 @@ using SovereignWorkshop.Server.Models;
 using SovereignWorkshop.Server.Policies;
 using SovereignWorkshop.Server.Repositories;
 using SovereignWorkshop.Server.Services;
+using SovereignWorkshop.Server.Services.Agentic;
 
 namespace SovereignWorkshop.Server.Hubs;
 
@@ -20,10 +21,11 @@ public class ChatHub : Hub
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ChatRequestHandler _chatRequestHandler;
     private readonly IArtificerHandler _artificerHandler;
+    private readonly MarkdownPlanManager _planManager;
 
     public ChatHub(ILogger<ChatHub> logger, IMcpService mcpService, ISessionRepository sessionRepository,
         ToolExecutionPolicyProvider policyProvider, ChatRequestHandler chatRequestHandler, IServiceScopeFactory scopeFactory,
-        IArtificerHandler artificerHandler)
+        IArtificerHandler artificerHandler, MarkdownPlanManager planManager)
     {
         _logger = logger;
         _mcpService = mcpService;
@@ -32,6 +34,7 @@ public class ChatHub : Hub
         _chatRequestHandler = chatRequestHandler;
         _scopeFactory = scopeFactory;
         _artificerHandler = artificerHandler;
+        _planManager = planManager;
     }
     
     public async Task JoinSessionGroup(string sessionId)
@@ -207,38 +210,27 @@ public class ChatHub : Hub
         }
 
         // Validate blueprint exists and is grounded
-        var statePath = Path.Combine(Directory.GetCurrentDirectory(), "active_blueprint_state.json");
-        if (!File.Exists(statePath))
+        if (!_planManager.HasActivePlan())
         {
             await Clients.Caller.SendAsync("ExecutionError", new { error = "No active blueprint found. Use /commit-plan first." }).ConfigureAwait(false);
             return;
         }
 
-        ActiveBlueprintState? blueprint;
-        try
-        {
-            var json = await File.ReadAllTextAsync(statePath).ConfigureAwait(false);
-            blueprint = JsonSerializer.Deserialize<ActiveBlueprintState>(json);
-        }
-        catch (Exception ex)
-        {
-            await Clients.Caller.SendAsync("ExecutionError", new { error = $"Failed to load blueprint: {ex.Message}" }).ConfigureAwait(false);
-            return;
-        }
+        var metadata = await _planManager.ReadMetadataAsync().ConfigureAwait(false);
 
-        if (blueprint == null || blueprint.BlueprintId != blueprintId)
+        if (metadata == null || metadata.BlueprintId != blueprintId)
         {
             await Clients.Caller.SendAsync("ExecutionError", new { error = "Blueprint not found or ID mismatch." }).ConfigureAwait(false);
             return;
         }
 
-        if (!blueprint.IsGrounded)
+        if (!metadata.IsGrounded)
         {
             await Clients.Caller.SendAsync("ExecutionError", new { error = "Blueprint is not grounded. Wait for pre-flight grounding to complete." }).ConfigureAwait(false);
             return;
         }
 
-        if (blueprint.RequiresHumanIntervention)
+        if (metadata.RequiresHumanIntervention)
         {
             await Clients.Caller.SendAsync("ExecutionError", new { error = "Blueprint requires human intervention. Resolve blockers before executing." }).ConfigureAwait(false);
             return;
