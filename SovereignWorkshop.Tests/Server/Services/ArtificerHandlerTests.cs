@@ -54,6 +54,9 @@ public class ArtificerHandlerTests : IDisposable
         _mockObserver.Setup(o => o.ReviewMilestoneChangesAsync(
                 It.IsAny<int>(), It.IsAny<string>(), It.IsAny<List<string>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new MilestoneReviewResult(true, "", new List<string>()));
+        _mockObserver.Setup(o => o.ReviewFullExecutionAsync(
+                It.IsAny<ActiveBlueprintState>(), It.IsAny<string>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new ExecutionReviewResult(true, "", new List<string>(), new Dictionary<int, string>(), false));
         _logger = new ListLogger<ArtificerHandler>();
         _config = SharedMocks.CreateConfiguration(new Dictionary<string, string?>
         {
