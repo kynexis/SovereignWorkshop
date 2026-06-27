@@ -90,6 +90,7 @@ public class StatusCommandHandler : ICommandHandler
         MilestoneStatus.Completed => "\x1b[32m✔\x1b[0m",
         MilestoneStatus.Active => "\x1b[33m▶\x1b[0m",
         MilestoneStatus.Failed => "\x1b[31m✘\x1b[0m",
+        MilestoneStatus.Blocked => "\x1b[35m⚠\x1b[0m",
         _ => "\x1b[90m◌\x1b[0m"
     };
 
