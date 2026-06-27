@@ -16,6 +16,7 @@ public sealed class StdioMcpTransport : IAsyncDisposable
     private readonly string _executablePath;
     private readonly string[] _args;
     private readonly string _name;
+    private readonly string? _workspaceRoot;
     private readonly int _requestTimeoutMs;
     private readonly ConcurrentDictionary<long, TaskCompletionSource<JsonDocument>> _pendingRequests;
     private readonly SemaphoreSlim _stdinLock;
@@ -38,12 +39,14 @@ public sealed class StdioMcpTransport : IAsyncDisposable
         string name,
         string executablePath,
         string[] args,
+        string? workspaceRoot = null,
         int requestTimeoutMs = 30000)
     {
         _logger = logger;
         _name = name;
         _executablePath = executablePath;
         _args = args;
+        _workspaceRoot = workspaceRoot;
         _requestTimeoutMs = requestTimeoutMs;
         _pendingRequests = new ConcurrentDictionary<long, TaskCompletionSource<JsonDocument>>();
         _stdinLock = new SemaphoreSlim(1, 1);
@@ -266,7 +269,7 @@ public sealed class StdioMcpTransport : IAsyncDisposable
 
     async Task StartProcessAsync(CancellationToken ct)
     {
-        var resolvedArgs = ResolveArgs(_args);
+        var resolvedArgs = ResolveArgs(_args, _workspaceRoot);
         _logger.LogInformation("Spawning stdio MCP server '{Name}': {Executable} {Args}", 
             _name, _executablePath, string.Join(" ", resolvedArgs));
 
@@ -435,13 +438,14 @@ public sealed class StdioMcpTransport : IAsyncDisposable
         return Interlocked.Increment(ref _nextRequestId);
     }
 
-    string[] ResolveArgs(string[] rawArgs)
+    string[] ResolveArgs(string[] rawArgs, string? workspaceRoot = null)
     {
         var resolved = new List<string>();
         foreach (var arg in rawArgs)
         {
             string expanded = Environment.ExpandEnvironmentVariables(arg);
-            expanded = expanded.Replace("{WorkspaceRoot}", Environment.GetEnvironmentVariable("WORKSPACE_ROOT") ?? Environment.CurrentDirectory);
+            string wsRoot = workspaceRoot ?? Environment.GetEnvironmentVariable("WORKSPACE_ROOT") ?? Environment.CurrentDirectory;
+            expanded = expanded.Replace("{WorkspaceRoot}", wsRoot);
         
             if (!Path.IsPathRooted(expanded) && resolved.Count == 0)
             {

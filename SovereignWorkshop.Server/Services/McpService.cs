@@ -22,6 +22,7 @@ public class McpService : IMcpService
     private readonly IHttpClientFactory _httpFactory;
     private readonly ToolExecutionPolicyProvider _policyProvider;
     private readonly IServiceProvider _serviceProvider;
+    private readonly string _workspaceRoot;
     private readonly List<McpServerConfig> _mcpServers;
     private Dictionary<string, string> _toolToServer = new(StringComparer.OrdinalIgnoreCase);
     private Dictionary<string, McpTransportType> _toolToTransport = new(StringComparer.OrdinalIgnoreCase);
@@ -49,6 +50,7 @@ public class McpService : IMcpService
         _httpFactory = httpFactory;
         _policyProvider = policyProvider;
         _serviceProvider = serviceProvider;
+        _workspaceRoot = cfg["WorkspaceRoot"] ?? Environment.CurrentDirectory;
 
         _mcpServers = new List<McpServerConfig>();
         var servers = cfg.GetSection("McpServers").Get<List<McpServerConfig>>() ?? new List<McpServerConfig>();
@@ -220,6 +222,7 @@ public class McpService : IMcpService
                 name,
                 server.ExecutablePath ?? "dotnet",
                 server.Args ?? Array.Empty<string>(),
+                _workspaceRoot,
                 server.RequestTimeoutMs ?? 30000);
         }));
     }
