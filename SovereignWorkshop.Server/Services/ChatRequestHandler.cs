@@ -378,7 +378,7 @@ namespace SovereignWorkshop.Server.Services
             // Inject focus chain from active blueprint state
             try
             {
-                var focusChainXml = _focusChainEngine.BuildFocusChainXml();
+                var focusChainXml = await _focusChainEngine.BuildFocusChainXmlAsync(ct).ConfigureAwait(false);
                 if (!string.IsNullOrWhiteSpace(focusChainXml))
                 {
                     turnContextChunks.Add(focusChainXml.Trim());

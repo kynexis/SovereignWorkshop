@@ -476,6 +476,7 @@ builder.Services.AddToolExecutionPolicies(opts =>
 
 builder.Services.AddSingleton<IMcpService, McpService>(); 
 builder.Services.AddScoped<AgenticExecutor>();
+builder.Services.AddScoped<MarkdownPlanManager>();
 builder.Services.AddScoped<FocusChainEngine>();
 builder.Services.AddScoped<ICommitPlanHandler, CommitPlanHandler>();
 builder.Services.AddSingleton<IQuestionService, QuestionService>();
