@@ -16,7 +16,6 @@ public record ToolCallResult(
     string Arguments,
     string Result);
 
-// Phase 7 Ready
 public class AgenticExecutor
 {
     readonly ILLMClient _llmClient;
