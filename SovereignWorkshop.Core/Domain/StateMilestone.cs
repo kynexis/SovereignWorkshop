@@ -32,7 +32,8 @@ public enum MilestoneStatus
     Pending,
     Active,
     Completed,
-    Failed
+    Failed,
+    Blocked
 }
 
 public enum StepStatus
@@ -40,5 +41,6 @@ public enum StepStatus
     Pending,
     Active,
     Completed,
-    Failed
+    Failed,
+    Blocked
 }
