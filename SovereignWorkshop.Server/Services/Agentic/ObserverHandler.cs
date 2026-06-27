@@ -131,68 +131,6 @@ Rules:
 
 Ground this plan against the actual codebase. Use glob, grep, and read_file for targeted lookups. Use explore_codebase for broader investigations. If anything is unclear, ask the user. When done, call update_todo with the complete markdown plan.";
 
-            // Add update_todo to built-in tools
-            var toolsWithUpdateTodo = new Dictionary<string, Func<string, CancellationToken, Task<string>>>(builtInTools);
-            toolsWithUpdateTodo["update_todo"] = async (args, token) =>
-            {
-                string markdownContent = "";
-                try
-                {
-                    using var doc = JsonDocument.Parse(args);
-                    if (doc.RootElement.TryGetProperty("content", out var contentProp))
-                    {
-                        markdownContent = contentProp.GetString() ?? "";
-                    }
-                    else if (doc.RootElement.TryGetProperty("markdown", out var mdProp))
-                    {
-                        markdownContent = mdProp.GetString() ?? "";
-                    }
-                    else
-                    {
-                        markdownContent = args.Trim('"');
-                    }
-                }
-                catch
-                {
-                    markdownContent = args.Trim('"');
-                }
-
-                if (string.IsNullOrWhiteSpace(markdownContent))
-                {
-                    return "Error: markdown content is empty.";
-                }
-
-                // Write TODO.md
-                await File.WriteAllTextAsync(_planManager.TodoPath, markdownContent, token).ConfigureAwait(false);
-
-                // Parse to validate
-                var parsed = MarkdownPlanParser.ParsePlan(markdownContent);
-                if (parsed.Count == 0)
-                {
-                    return "Error: failed to parse any milestones from markdown. Ensure format matches: ## Milestone N: description, followed by - [ ] steps.";
-                }
-
-                // Extract master objective and target project from markdown
-                var lines = markdownContent.Split('\n');
-                var masterObjective = lines.FirstOrDefault(l => l.StartsWith("# ") && !l.StartsWith("## "))?.Replace("# ", "").Trim() ?? "No objective";
-                var targetProject = lines.FirstOrDefault(l => l.StartsWith("Target Project:"))?.Replace("Target Project:", "").Trim() ?? "";
-
-                // Create initial metadata
-                var metadata = new ExecutionMetadata
-                {
-                    BlueprintId = Guid.NewGuid(),
-                    MasterObjective = masterObjective,
-                    TargetProject = targetProject,
-                    IsGrounded = true
-                };
-                await _planManager.WriteMetadataAsync(metadata, token).ConfigureAwait(false);
-
-                _logger.LogInformation("ObserverHandler: update_todo called. {MilestoneCount} milestones, {StepCount} steps. Blueprint {BlueprintId}.",
-                    parsed.Count, parsed.Sum(m => m.Steps.Count), metadata.BlueprintId);
-
-                return $"TODO.md updated successfully. {parsed.Count} milestones, {parsed.Sum(m => m.Steps.Count)} steps. Blueprint ID: {metadata.BlueprintId}";
-            };
-
             var agenticResult = await _agenticExecutor.ExecuteAsync(
                 prompt: userPrompt,
                 systemInstruction: WithWorkspaceContext(systemPrompt),
@@ -200,7 +138,7 @@ Ground this plan against the actual codebase. Use glob, grep, and read_file for 
                 categories: ToolProfiles.Planner,
                 maxIterations: 25,
                 ct: ct,
-                builtInTools: toolsWithUpdateTodo).ConfigureAwait(false);
+                builtInTools: builtInTools).ConfigureAwait(false);
 
             if (agenticResult.HitMaxIterations)
             {

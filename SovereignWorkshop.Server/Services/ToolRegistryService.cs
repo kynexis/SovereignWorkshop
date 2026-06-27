@@ -233,6 +233,16 @@ public class ToolRegistryService : IToolRegistryService
                 }, new List<string> { "query" }),
                 ToolCategories.Builtin,
                 "BuiltIn"
+            ),
+            new ToolInfo(
+                "update_todo",
+                "Write the final grounded plan as GFM markdown to TODO.md. Use this tool when the plan is finalized and grounded. The markdown must use GFM task-list format with ## Milestone headers and - [ ] step checkboxes.",
+                new InputSchema("object", new Dictionary<string, PropertyDetails>
+                {
+                    ["content"] = new PropertyDetails("string", "The complete GFM markdown content for the plan, including milestones and steps.")
+                }, new List<string> { "content" }),
+                ToolCategories.Builtin,
+                "BuiltIn"
             )
         };
     }

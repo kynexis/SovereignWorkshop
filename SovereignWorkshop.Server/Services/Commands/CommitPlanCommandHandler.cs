@@ -15,6 +15,7 @@ public class CommitPlanCommandHandler : ICommandHandler
     private readonly IHubContext<ChatHub> _chatHub;
     private readonly IHubContext<TerminalHub> _terminalHub;
     private readonly ILogger<CommitPlanCommandHandler> _logger;
+    private readonly MarkdownPlanManager _planManager;
 
     public string Name => "/commit-plan";
     public string Description => "Ground the draft plan with the Observer and produce an executable blueprint.";
@@ -25,7 +26,8 @@ public class CommitPlanCommandHandler : ICommandHandler
         IQuestionService questionService,
         IHubContext<ChatHub> chatHub,
         IHubContext<TerminalHub> terminalHub,
-        ILogger<CommitPlanCommandHandler> logger)
+        ILogger<CommitPlanCommandHandler> logger,
+        MarkdownPlanManager planManager)
     {
         _slotStateManager = slotStateManager;
         _observerHandler = observerHandler;
@@ -33,6 +35,7 @@ public class CommitPlanCommandHandler : ICommandHandler
         _chatHub = chatHub;
         _terminalHub = terminalHub;
         _logger = logger;
+        _planManager = planManager;
     }
 
     public async Task<CommandResult?> ExecuteAsync(CommandContext context, CancellationToken ct = default)
@@ -93,6 +96,65 @@ public class CommitPlanCommandHandler : ICommandHandler
                 var exploreResult = await _observerHandler.ExploreCodebaseAsync(query, toolCt).ConfigureAwait(false);
                 _logger.LogInformation("explore_codebase returned findings (length {Len})", exploreResult.Findings?.Length ?? 0);
                 return exploreResult.Findings;
+            },
+            ["update_todo"] = async (args, token) =>
+            {
+                string markdownContent = "";
+                try
+                {
+                    using var doc = System.Text.Json.JsonDocument.Parse(args);
+                    if (doc.RootElement.TryGetProperty("content", out var contentProp))
+                    {
+                        markdownContent = contentProp.GetString() ?? "";
+                    }
+                    else if (doc.RootElement.TryGetProperty("markdown", out var mdProp))
+                    {
+                        markdownContent = mdProp.GetString() ?? "";
+                    }
+                    else
+                    {
+                        markdownContent = args.Trim('"');
+                    }
+                }
+                catch
+                {
+                    markdownContent = args.Trim('"');
+                }
+
+                if (string.IsNullOrWhiteSpace(markdownContent))
+                {
+                    return "Error: markdown content is empty.";
+                }
+
+                // Write TODO.md
+                await File.WriteAllTextAsync(_planManager.TodoPath, markdownContent, token).ConfigureAwait(false);
+
+                // Parse to validate
+                var parsed = MarkdownPlanParser.ParsePlan(markdownContent);
+                if (parsed.Count == 0)
+                {
+                    return "Error: failed to parse any milestones from markdown. Ensure format matches: ## Milestone N: description, followed by - [ ] steps.";
+                }
+
+                // Extract master objective and target project from markdown
+                var lines = markdownContent.Split('\n');
+                var masterObjective = lines.FirstOrDefault(l => l.StartsWith("# ") && !l.StartsWith("## "))?.Replace("# ", "").Trim() ?? "No objective";
+                var targetProject = lines.FirstOrDefault(l => l.StartsWith("Target Project:"))?.Replace("Target Project:", "").Trim() ?? "";
+
+                // Create initial metadata
+                var metadata = new ExecutionMetadata
+                {
+                    BlueprintId = Guid.NewGuid(),
+                    MasterObjective = masterObjective,
+                    TargetProject = targetProject,
+                    IsGrounded = true
+                };
+                await _planManager.WriteMetadataAsync(metadata, token).ConfigureAwait(false);
+
+                _logger.LogInformation("update_todo called. {MilestoneCount} milestones, {StepCount} steps. Blueprint {BlueprintId}.",
+                    parsed.Count, parsed.Sum(m => m.Steps.Count), metadata.BlueprintId);
+
+                return $"TODO.md updated successfully. {parsed.Count} milestones, {parsed.Sum(m => m.Steps.Count)} steps. Blueprint ID: {metadata.BlueprintId}";
             }
         };
 
