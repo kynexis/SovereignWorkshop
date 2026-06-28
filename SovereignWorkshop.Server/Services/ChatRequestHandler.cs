@@ -376,6 +376,13 @@ namespace SovereignWorkshop.Server.Services
             var toolDefsJson = _toolRegistryService.GetToolDefinitionsForLlamaServer(strategistCategories);
             var hasTools = !string.IsNullOrWhiteSpace(toolDefsJson) && toolDefsJson != "[]";
 
+            _logger.LogInformation(
+                "ChatRequestHandler: tool categories={Categories}, hasTools={HasTools}, toolDefsJson length={JsonLen}, preview={Preview}",
+                string.Join(",", strategistCategories),
+                hasTools,
+                toolDefsJson?.Length ?? 0,
+                toolDefsJson?.Length > 200 ? toolDefsJson.Substring(0, 200) + "..." : toolDefsJson);
+
             // Inject focus chain from active blueprint state
             try
             {
@@ -415,6 +422,8 @@ namespace SovereignWorkshop.Server.Services
 
             if (hasTools)
             {
+                _logger.LogInformation("ChatRequestHandler: entering agentic tool execution loop for session {SessionId}.", sessionDataDto.Id);
+
                 // --- Agentic tool execution loop ---
                 yield return new ChatStreamItem("Status", Token: "Using tools...");
 
@@ -504,6 +513,8 @@ namespace SovereignWorkshop.Server.Services
             }
             else if (clientDto.modelSettings?.prompt?.stream == true)
             {
+                _logger.LogInformation("ChatRequestHandler: entering streaming path (no tools) for session {SessionId}.", sessionDataDto.Id);
+
                 var tokenBuilder = new StringBuilder();
 
                 // Optional broadcast to group for passive listeners
@@ -598,6 +609,8 @@ namespace SovereignWorkshop.Server.Services
             }
             else
             {
+                _logger.LogInformation("ChatRequestHandler: entering non-streaming path (no tools) for session {SessionId}.", sessionDataDto.Id);
+
                 // Tight, isolated try-catch block containing NO yields
                 try
                 {
