@@ -212,7 +212,7 @@ public class AgenticExecutorTests
     [Fact]
     public async Task ExecuteAsync_FiltersToolsByCategories()
     {
-        _mockRegistry.Setup(r => r.GetToolDefinitionsForLlamaServer(It.IsAny<IEnumerable<string>>()))
+        _mockRegistry.Setup(r => r.GetToolDefinitionsForLlamaServerByCategories(It.IsAny<IEnumerable<string>>()))
             .Returns("[]");
 
         _mockLlm.Setup(l => l.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
@@ -221,7 +221,7 @@ public class AgenticExecutorTests
         var executor = CreateExecutor();
         await executor.ExecuteAsync("test", null, 1, new[] { "search", "inspect" });
 
-        _mockRegistry.Verify(r => r.GetToolDefinitionsForLlamaServer(It.Is<IEnumerable<string>>(cats =>
+        _mockRegistry.Verify(r => r.GetToolDefinitionsForLlamaServerByCategories(It.Is<IEnumerable<string>>(cats =>
             cats != null && cats.Count() == 2 && cats.Contains("search"))), Times.Once);
     }
 }
