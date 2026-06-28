@@ -39,7 +39,8 @@ public class ChatHandlerFactory
         ILibrarianClient? librarianClient = null,
         IWeaverApiClient? weaverApiClient = null,
         FocusChainEngine? focusChainEngine = null,
-        ICommandRouter? commandRouter = null
+        ICommandRouter? commandRouter = null,
+        AgenticExecutor? agenticExecutor = null
     )
     {
         var llm = llmMock?.Object ?? SharedMocks.CreateLlmClientMock().Object;
@@ -84,6 +85,13 @@ public class ChatHandlerFactory
             r.TryExecuteAsync(It.IsAny<string>(), It.IsAny<CommandContext>(), It.IsAny<CancellationToken>()) == Task.FromResult<CommandResult?>(null) &&
             r.GetCommandNames() == Array.Empty<string>().AsReadOnly());
 
+        // Default mock agentic executor
+        var agenticExecutorFinal = agenticExecutor ?? new AgenticExecutor(
+            llm,
+            mcpService,
+            toolRegistry,
+            new NullLogger<AgenticExecutor>());
+
         return new ChatRequestHandler(
             llm,
             finalLogger,
@@ -103,7 +111,8 @@ public class ChatHandlerFactory
             librarianClientFinal,
             weaverClientFinal,
             focusChainFinal,
-            commandRouterFinal
+            commandRouterFinal,
+            agenticExecutorFinal
         );
     }
 }
