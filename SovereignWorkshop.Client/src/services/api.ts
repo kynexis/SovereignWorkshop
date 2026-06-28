@@ -82,7 +82,7 @@ export async function buildCreateMessageRequest(
             useUrlContext: g.useUrlContext,
             useComputerUse: g.useComputerUse,
             useFileSearch: g.useFileSearch,
-            enabledCategories: s.enabledCategories ?? undefined
+            enabledCategories: s.enabledCategories
         },
         contextSynthesis: {
             minRelevanceScore: s.minRelevanceScore,

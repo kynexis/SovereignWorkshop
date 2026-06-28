@@ -57,11 +57,11 @@ export const ControlPanel: React.FC = () => {
     const { enabledCategories, set: setSettings } = useSettingsStore();
 
     const toggleCategory = (cat: string) => {
-        const current = enabledCategories ?? [];
+        const current = enabledCategories;
         const next = current.includes(cat)
             ? current.filter(c => c !== cat)
             : [...current, cat];
-        setSettings('enabledCategories', next.length > 0 ? next : null);
+        setSettings('enabledCategories', next);
     };
 
     // Local state for context synthesis UI (persist briefly into settings store)
@@ -96,10 +96,6 @@ export const ControlPanel: React.FC = () => {
                 const catList = Array.isArray(categories) ? categories : [];
                 setToolCategories(catList);
 
-                // If no user preference yet, default to all categories
-                if (catList.length > 0 && useSettingsStore.getState().enabledCategories === null) {
-                    setSettings('enabledCategories', catList.map(c => c.category));
-                }
 
             } catch (e) {
                 console.warn('Failed to load initial data', e)
@@ -165,8 +161,7 @@ export const ControlPanel: React.FC = () => {
                     <span style={{ fontSize: 12, color: 'gray' }}>Loading...</span>
                 ) : (
                     toolCategories.map(cat => {
-                        const current = enabledCategories ?? [];
-                        const checked = current.length === 0 || current.includes(cat.category);
+                        const checked = enabledCategories.includes(cat.category);
                         return (
                             <div key={cat.category} style={{ marginBottom: 4 }}>
                                 <label style={{ display: 'flex', alignItems: 'flex-start', gap: 6 }}>
@@ -186,7 +181,7 @@ export const ControlPanel: React.FC = () => {
                     })
                 )}
                 <div style={{ fontSize: 11, color: 'gray', marginTop: 6 }}>
-                    Uncheck a category to hide its tools from the LLM. All unchecked = server default.
+                    Check categories to enable their tools. All unchecked = no tools.
                 </div>
             </div>
 
