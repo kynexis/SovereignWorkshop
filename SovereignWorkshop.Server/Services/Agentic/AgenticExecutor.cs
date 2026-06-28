@@ -54,7 +54,7 @@ public class AgenticExecutor
         string toolDefsJson;
         if (categories != null && categories.Any())
         {
-            toolDefsJson = _toolRegistry.GetToolDefinitionsForLlamaServer(categories);
+            toolDefsJson = _toolRegistry.GetToolDefinitionsForLlamaServerByCategories(categories);
         }
         else
         {

@@ -14,7 +14,7 @@ public interface IToolRegistryService
     string GetToolsForSystemPrompt();
     string GetToolDefinitionsForLlamaServer(string[]? toolNames = null);
     IEnumerable<ToolInfo> GetToolDefinitionsForCategories(IEnumerable<string> categories);
-    string GetToolDefinitionsForLlamaServer(IEnumerable<string> categories);
+    string GetToolDefinitionsForLlamaServerByCategories(IEnumerable<string> categories);
     HashSet<string> GetCategories();
     IEnumerable<ToolInfo> GetToolsForServer(string serverName);
 }
@@ -168,6 +168,7 @@ public class ToolRegistryService : IToolRegistryService
         return sb.ToString();
     }
 
+    // TODO: LEGACY PATH, REMOVE AND TRANSITION ALL CALLS TO GetToolDefinitionsForLlamaServerByCategories
     /// <summary>
     /// Produces modern OpenAI/llama-server-compatible tool definitions JSON filtered by tool names.
     /// </summary>
@@ -187,7 +188,7 @@ public class ToolRegistryService : IToolRegistryService
     /// <summary>
     /// Produces modern OpenAI/llama-server-compatible tool definitions JSON filtered by categories.
     /// </summary>
-    public string GetToolDefinitionsForLlamaServer(IEnumerable<string> categories)
+    public string GetToolDefinitionsForLlamaServerByCategories(IEnumerable<string> categories)
     {
         var tools = GetToolDefinitionsForCategories(categories).ToList();
         return SerializeToolDefinitions(tools);

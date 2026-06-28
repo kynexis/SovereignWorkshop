@@ -373,7 +373,7 @@ namespace SovereignWorkshop.Server.Services
             // Determine tool categories: client-requested > default workspace
             var strategistCategories = clientDto.modelSettings?.tools?.enabledCategories
                 ?? ToolProfiles.StrategistDefault;
-            var toolDefsJson = _toolRegistryService.GetToolDefinitionsForLlamaServer(strategistCategories);
+            var toolDefsJson = _toolRegistryService.GetToolDefinitionsForLlamaServerByCategories(strategistCategories);
             var hasTools = !string.IsNullOrWhiteSpace(toolDefsJson) && toolDefsJson != "[]";
 
             _logger.LogInformation(
