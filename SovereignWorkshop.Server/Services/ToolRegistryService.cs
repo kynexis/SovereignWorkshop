@@ -24,7 +24,9 @@ public class ToolRegistryService : IToolRegistryService
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ILogger<ToolRegistryService> _logger;
     private readonly ConcurrentDictionary<string, ToolInfo> _toolsByName = new(StringComparer.OrdinalIgnoreCase);
-    private readonly ConcurrentDictionary<string, List<string>> _toolsByCategory = new(StringComparer.OrdinalIgnoreCase);
+
+    private readonly ConcurrentDictionary<string, List<string>>
+        _toolsByCategory = new(StringComparer.OrdinalIgnoreCase);
 
     public ToolRegistryService(IServiceScopeFactory scopeFactory, ILogger<ToolRegistryService> logger)
     {
@@ -34,32 +36,15 @@ public class ToolRegistryService : IToolRegistryService
 
     public async Task InitializeAsync(CancellationToken cancellationToken = default)
     {
-        _logger.LogInformation("Initializing ToolRegistryService by fetching tools from MCP Server...");
+        _logger.LogInformation("Initializing ToolRegistryService...");
+
+        // Clear previous state safely
+        _toolsByName.Clear();
+        _toolsByCategory.Clear();
+
+        // 1. Safe registration of built-in tools (always available)
         try
         {
-            using var scope = _scopeFactory.CreateScope();
-            var mcpService = scope.ServiceProvider.GetRequiredService<IMcpService>();
-
-            var mcpTools = await mcpService.GetAvailableToolsAsync(cancellationToken);
-            _toolsByName.Clear();
-            _toolsByCategory.Clear();
-
-            foreach (var mcpTool in mcpTools)
-            {
-                _toolsByName[mcpTool.Name] = mcpTool;
-                _toolsByCategory.AddOrUpdate(
-                    mcpTool.Category,
-                    _ => new List<string> { mcpTool.Name },
-                    (_, list) =>
-                    {
-                        list.Add(mcpTool.Name);
-                        return list;
-                    });
-                _logger.LogInformation("Registered tool: {ToolName} (category: {Category}, server: {Server})",
-                    mcpTool.Name, mcpTool.Category, mcpTool.SourceServer);
-            }
-
-            // Register built-in tools
             foreach (var builtIn in GetBuiltInTools())
             {
                 _toolsByName[builtIn.Name] = builtIn;
@@ -71,17 +56,45 @@ public class ToolRegistryService : IToolRegistryService
                         list.Add(builtIn.Name);
                         return list;
                     });
-                _logger.LogInformation("Registered built-in tool: {ToolName} (category: {Category})",
-                    builtIn.Name, builtIn.Category);
+                _logger.LogInformation("Registered built-in tool: {ToolName}", builtIn.Name);
             }
-
-            _logger.LogInformation("ToolRegistryService initialized. {Count} tools registered across {CategoryCount} categories.",
-                _toolsByName.Count, _toolsByCategory.Count);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Failed to initialize ToolRegistryService. Agent functionality may be limited.");
+            _logger.LogError(ex, "Failed to register built-in tools.");
         }
+
+        // 2. Isolated safe registration of external MCP tools
+        try
+        {
+            using var scope = _scopeFactory.CreateScope();
+            var mcpService = scope.ServiceProvider.GetRequiredService<IMcpService>();
+
+            var mcpTools = await mcpService.GetAvailableToolsAsync(cancellationToken);
+            foreach (var mcpTool in mcpTools)
+            {
+                _toolsByName[mcpTool.Name] = mcpTool;
+                _toolsByCategory.AddOrUpdate(
+                    mcpTool.Category,
+                    _ => new List<string> { mcpTool.Name },
+                    (_, list) =>
+                    {
+                        list.Add(mcpTool.Name);
+                        return list;
+                    });
+                _logger.LogInformation("Registered MCP tool: {ToolName} (category: {Category}, server: {Server})",
+                    mcpTool.Name, mcpTool.Category, mcpTool.SourceServer);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex,
+                "Failed to fetch tools from MCP Server. External tools will be unavailable, but built-in tools remain active.");
+        }
+
+        _logger.LogInformation(
+            "ToolRegistryService initialized. {Count} tools registered across {CategoryCount} categories.",
+            _toolsByName.Count, _toolsByCategory.Count);
     }
 
     public IEnumerable<ToolInfo> GetToolDefinitions()
@@ -91,6 +104,10 @@ public class ToolRegistryService : IToolRegistryService
 
     public IEnumerable<ToolInfo> GetToolDefinitionsForCategories(IEnumerable<string> categories)
     {
+        _logger.LogDebug(
+            "Registry lookup requested for categories: {Categories}. Registered categories in cache: {KnownCategories}",
+            string.Join(", ", categories), string.Join(", ", _toolsByCategory.Keys));
+
         var categorySet = new HashSet<string>(categories, StringComparer.OrdinalIgnoreCase);
         var toolNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
 
@@ -138,11 +155,13 @@ public class ToolRegistryService : IToolRegistryService
         var toolList = new List<string>();
         foreach (var tool in tools)
         {
-            var parametersJson = tool.InputSchema != null 
-                ? System.Text.Json.JsonSerializer.Serialize(tool.InputSchema) 
+            var parametersJson = tool.InputSchema != null
+                ? System.Text.Json.JsonSerializer.Serialize(tool.InputSchema)
                 : "{}";
-            toolList.Add($@"{{""name"": ""{tool.Name}"", ""description"": ""{tool.Description}"", ""parameters"": {parametersJson}}}");
+            toolList.Add(
+                $@"{{""name"": ""{tool.Name}"", ""description"": ""{tool.Description}"", ""parameters"": {parametersJson}}}");
         }
+
         sb.AppendLine(string.Join(",\n", toolList));
         sb.AppendLine("]");
         sb.AppendLine("</tool_code>");
@@ -189,7 +208,8 @@ public class ToolRegistryService : IToolRegistryService
             }
             else
             {
-                using var doc = System.Text.Json.JsonDocument.Parse("{\"type\":\"object\",\"properties\":{},\"required\":[]}");
+                using var doc =
+                    System.Text.Json.JsonDocument.Parse("{\"type\":\"object\",\"properties\":{},\"required\":[]}");
                 parameters = doc.RootElement.Clone();
             }
 
@@ -218,7 +238,8 @@ public class ToolRegistryService : IToolRegistryService
                 new InputSchema("object", new Dictionary<string, PropertyDetails>
                 {
                     ["question"] = new PropertyDetails("string", "The question to ask the user"),
-                    ["context"] = new PropertyDetails("string", "Brief context explaining why this question is being asked")
+                    ["context"] = new PropertyDetails("string",
+                        "Brief context explaining why this question is being asked")
                 }, new List<string> { "question" }),
                 ToolCategories.Builtin,
                 "BuiltIn"
@@ -228,8 +249,10 @@ public class ToolRegistryService : IToolRegistryService
                 "Delegate a codebase exploration task to a transient explorer agent. Use for complex investigations requiring extensive search across many files or understanding complex flows. For quick lookups (1-3 files), use glob/grep/read_file directly instead. The explorer returns synthesized natural-language findings.",
                 new InputSchema("object", new Dictionary<string, PropertyDetails>
                 {
-                    ["query"] = new PropertyDetails("string", "Descriptive query for what to explore in the codebase. Be specific about what information is needed."),
-                    ["scope"] = new PropertyDetails("string", "Optional scope hint: e.g. 'all projects', 'SovereignMCPServer', 'SovereignWorkshop.Server'")
+                    ["query"] = new PropertyDetails("string",
+                        "Descriptive query for what to explore in the codebase. Be specific about what information is needed."),
+                    ["scope"] = new PropertyDetails("string",
+                        "Optional scope hint: e.g. 'all projects', 'SovereignMCPServer', 'SovereignWorkshop.Server'")
                 }, new List<string> { "query" }),
                 ToolCategories.Builtin,
                 "BuiltIn"
@@ -239,7 +262,8 @@ public class ToolRegistryService : IToolRegistryService
                 "Write the final grounded plan as GFM markdown to TODO.md. Use this tool when the plan is finalized and grounded. The markdown must use GFM task-list format with ## Milestone headers and - [ ] step checkboxes.",
                 new InputSchema("object", new Dictionary<string, PropertyDetails>
                 {
-                    ["content"] = new PropertyDetails("string", "The complete GFM markdown content for the plan, including milestones and steps.")
+                    ["content"] = new PropertyDetails("string",
+                        "The complete GFM markdown content for the plan, including milestones and steps.")
                 }, new List<string> { "content" }),
                 ToolCategories.Builtin,
                 "BuiltIn"
