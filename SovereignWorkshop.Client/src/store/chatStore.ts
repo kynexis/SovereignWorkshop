@@ -132,6 +132,11 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     }),
     // addDtoMessage should map dto -> UiMessage then insert in-order
     addDtoMessage: (dto) => set((state) => {
+        // Skip if message already exists (prevents SignalR + stream double-delivery)
+        if (state.messages.some(m => m.id === dto.id)) {
+            return state;
+        }
+
         try {
             const mapped = mapDtoToUi(dto);
             const mappedNum = parseTime(mapped.createdAt);
