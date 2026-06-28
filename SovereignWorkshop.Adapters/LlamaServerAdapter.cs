@@ -159,7 +159,7 @@ namespace SovereignWorkshop.Adapters
             body["presence_penalty"] = p?.PresencePenalty;
             body["thinking"] = p?.Thinking;
             body["max_tokens"] = p?.NumPredict ?? p?.MaxTokens;
-            body["stream"] = p?.Stream;
+            body["stream"] = false;
             body["seed"] = p?.Seed;
             body["stop"] = p?.Stop;
             body["cache_prompt"] = p?.CachePrompt ?? true;
