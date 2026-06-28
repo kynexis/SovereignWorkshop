@@ -291,8 +291,16 @@ export default function Chat() {
                                 lastUpdateTime = now;
                             }
                         }
-                        // 3. Handle Final Message (if applicable)
-                        else if (itemType === 'message' && item.message) {
+                        // 2a. Handle Status updates (e.g. "Using tools...")
+                        else if (itemType === 'status' && item.token) {
+                            store.updateStreamStatus(item.token);
+                        }
+                        // 2b. Handle Tool messages from agentic loop
+                        else if (itemType === 'toolmessage' && item.message) {
+                            store.addDtoMessage(item.message);
+                        }
+                        // 3. Handle Final Message (AssistantMessageAdded)
+                        else if ((itemType === 'assistantmessageadded' || itemType === 'message') && item.message) {
                             // Cleanup placeholder BEFORE adding final DTO to avoid flicker
                             useChatStore.setState((state) => ({
                                 messages: state.messages.filter((m) => !m.id.startsWith('stream-active-'))
