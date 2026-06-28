@@ -67,9 +67,7 @@ namespace SovereignWorkshop.Server.Services
        private readonly ICommandRouter _commandRouter;
         private readonly ChatterboxTtsClient? _ttsClient;
         private readonly TtsOptions _ttsOptions;
-
-        private static readonly Regex ToolCallRegex =
-            new(@"<tool_code>(.*?)</tool_code>", RegexOptions.Singleline | RegexOptions.Compiled);
+        private readonly AgenticExecutor _agenticExecutor;
 
         public ChatRequestHandler(
             ILLMClient chatClient,
@@ -86,6 +84,7 @@ namespace SovereignWorkshop.Server.Services
             IWeaverApiClient? weaverApiClient,
             FocusChainEngine focusChainEngine,
             ICommandRouter commandRouter,
+            AgenticExecutor agenticExecutor,
             ChatterboxTtsClient? ttsClient = null,
             TtsOptions? ttsOptions = null)
         {
@@ -107,6 +106,7 @@ namespace SovereignWorkshop.Server.Services
             _llmSettings = llmSettings;
             _focusChainEngine = focusChainEngine;
             _commandRouter = commandRouter;
+            _agenticExecutor = agenticExecutor;
             _ttsClient = ttsClient;
             _ttsOptions = ttsOptions ?? new TtsOptions();
         }
@@ -373,7 +373,8 @@ namespace SovereignWorkshop.Server.Services
             // Determine tool categories: client-requested > default workspace
             var strategistCategories = clientDto.modelSettings?.tools?.enabledCategories
                 ?? ToolProfiles.StrategistDefault;
-            var toolsXml = BuildToolsXml(strategistCategories);
+            var toolDefsJson = _toolRegistryService.GetToolDefinitionsForLlamaServer(strategistCategories);
+            var hasTools = !string.IsNullOrWhiteSpace(toolDefsJson) && toolDefsJson != "[]";
 
             // Inject focus chain from active blueprint state
             try
@@ -393,7 +394,8 @@ namespace SovereignWorkshop.Server.Services
                 clientDto with { systemInstructions = effectiveSystemInstruction },
                 sessionDataDto.Messages,
                 injectedContextChunks: turnContextChunks,
-                toolsXml: toolsXml,
+                toolsXml: null,
+                functionDefinitionsJson: hasTools ? toolDefsJson : null,
                 useDeveloperRole: _llmSettings?.UseDeveloperRole ?? false,
                 imageBase64Map: imageBase64Map
             ); 
@@ -411,7 +413,96 @@ namespace SovereignWorkshop.Server.Services
             ServerMessage? errMsg = null;
             bool hasError = false;
 
-            if (clientDto.modelSettings?.prompt?.stream == true)
+            if (hasTools)
+            {
+                // --- Agentic tool execution loop ---
+                yield return new ChatStreamItem("Status", Token: "Using tools...");
+
+                var allToolResults = new List<ToolCallResult>();
+                var toolMessages = new List<ServerMessage>();
+
+                try
+                {
+                    var agenticResult = await _agenticExecutor.ExecuteWithHistoryAsync(
+                        llmRequest,
+                        onIteration: (iteration, iterationResults) =>
+                        {
+                            allToolResults.AddRange(iterationResults);
+
+                            foreach (var tr in iterationResults)
+                            {
+                                var toolMsg = new ServerMessage
+                                {
+                                    Id = Guid.NewGuid(),
+                                    SessionId = sessionDataDto.Id,
+                                    SemanticRole = "Tool",
+                                    Contents = new List<ServerMessageContentPart>
+                                    {
+                                        new($"Tool: {tr.ToolName}\nArguments: {tr.Arguments}\nResult: {tr.Result}")
+                                    },
+                                    GhostIdentity = sessionDataDto.CurrentGhostIdentity,
+                                    CreatedUtc = DateTime.UtcNow,
+                                    IsForModel = false,
+                                    DoNotSummarize = true,
+                                    ClientMessageId = clientMessageId
+                                };
+
+                                toolMessages.Add(toolMsg);
+                                sessionDataDto.Messages.Add(toolMsg);
+                                _ = _hub.Clients.Group(sessionIdStr)
+                                    .SendAsync("MessageAdded", toolMsg, sessionIdStr, null, ct);
+                            }
+                        },
+                        maxIterations: 5,
+                        ct: ct
+                    ).ConfigureAwait(false);
+
+                    fullContent = agenticResult.Content;
+
+                    if (agenticResult.HitMaxIterations)
+                    {
+                        _logger.LogWarning("AgenticExecutor hit max iterations for session {SessionId}.", sessionDataDto.Id);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "AgenticExecutor failed for session {SessionId}.", sessionDataDto.Id);
+                    errMsg = new ServerMessage
+                    {
+                        Id = Guid.NewGuid(),
+                        SessionId = sessionDataDto.Id,
+                        SemanticRole = "error",
+                        Contents = new List<ServerMessageContentPart> { new($"Agent execution failed: {ex.Message}") },
+                        GhostIdentity = sessionDataDto.CurrentGhostIdentity,
+                        CreatedUtc = DateTime.UtcNow,
+                        ClientMessageId = clientMessageId
+                    };
+                    hasError = true;
+                }
+
+                // Persist tool messages
+                foreach (var toolMsg in toolMessages)
+                {
+                    await EnqueuePersistMessageAsync(sessionDataDto.Id, toolMsg).ConfigureAwait(false);
+                }
+
+                // Yield tool messages to caller stream
+                foreach (var toolMsg in toolMessages)
+                {
+                    yield return new ChatStreamItem("ToolMessage", Message: toolMsg);
+                }
+
+                // Stream final content as word chunks
+                if (!string.IsNullOrWhiteSpace(fullContent))
+                {
+                    var words = fullContent.Split(new[] { ' ', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries);
+                    foreach (var word in words)
+                    {
+                        yield return new ChatStreamItem("Token", Token: word + " ");
+                    }
+                }
+            }
+            else if (clientDto.modelSettings?.prompt?.stream == true)
             {
                 var tokenBuilder = new StringBuilder();
 
@@ -879,24 +970,5 @@ namespace SovereignWorkshop.Server.Services
             }
         }
 
-        string BuildToolsXml(IEnumerable<string> categories)
-        {
-            var tools = _toolRegistryService.GetToolDefinitionsForCategories(categories);
-            if (!tools.Any()) return string.Empty;
-
-            var sb = new StringBuilder();
-            sb.AppendLine("<tool_code>");
-            sb.AppendLine("[");
-            var toolList = new List<string>();
-            foreach (var tool in tools)
-            {
-                var parametersJson = tool.InputSchema?.ToString() ?? "{}";
-                toolList.Add($@"{{""name"": ""{tool.Name}"", ""description"": ""{tool.Description}"", ""parameters"": {parametersJson}}}");
-            }
-            sb.AppendLine(string.Join(",\n", toolList));
-            sb.AppendLine("]");
-            sb.AppendLine("</tool_code>");
-            return sb.ToString();
-        }
     }
 }

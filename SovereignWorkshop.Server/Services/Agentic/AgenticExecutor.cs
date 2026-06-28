@@ -1,6 +1,7 @@
 using System.Text.Json;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.LLM;
+using SovereignWorkshop.Utils;
 
 namespace SovereignWorkshop.Server.Services.Agentic;
 
@@ -186,6 +187,164 @@ public class AgenticExecutor
         }
 
         _logger.LogWarning("AgenticExecutor: hit max iterations ({Max}) for slot {SlotId}", maxIterations, slotId);
+        return new AgenticResult(finalContent, maxIterations, allToolResults, true);
+    }
+
+    public virtual async Task<AgenticResult> ExecuteWithHistoryAsync(
+        LLMRequest request,
+        Action<int, List<ToolCallResult>> onIteration,
+        int maxIterations = 10,
+        CancellationToken ct = default)
+    {
+        if (request.History == null || request.History.Count == 0)
+            throw new ArgumentException("Request history cannot be empty.", nameof(request));
+
+        string? systemInstruction = null;
+        List<LLMMessage> previousMessages = new();
+        string? userPrompt = null;
+
+        for (int i = 0; i < request.History.Count; i++)
+        {
+            var msg = request.History[i];
+            var role = MessageMapper.ToLlmRole(msg.Role);
+
+            if (string.Equals(role, "system", StringComparison.OrdinalIgnoreCase) && string.IsNullOrEmpty(systemInstruction))
+            {
+                systemInstruction = msg.Content?.ToString();
+            }
+            else if (string.Equals(role, "user", StringComparison.OrdinalIgnoreCase))
+            {
+                userPrompt = msg.Content?.ToString();
+            }
+            else
+            {
+                previousMessages.Add(msg);
+            }
+        }
+
+        if (string.IsNullOrWhiteSpace(userPrompt))
+            throw new ArgumentException("No user message found in request history.", nameof(request));
+
+        var slotId = request.ModelSettings?.Prompt?.SlotId ?? 0;
+
+        string? toolDefsJson = request.FunctionDefinitionsJson;
+        var hasTools = !string.IsNullOrWhiteSpace(toolDefsJson) && toolDefsJson != "[]";
+
+        var history = new List<LLMMessage>();
+
+        if (!string.IsNullOrWhiteSpace(systemInstruction))
+        {
+            history.Add(new LLMMessage
+            {
+                Role = "system",
+                Content = systemInstruction.Trim()
+            });
+        }
+
+        if (previousMessages.Count > 0)
+        {
+            history.AddRange(previousMessages);
+        }
+
+        history.Add(new LLMMessage
+        {
+            Role = "user",
+            Content = userPrompt
+        });
+
+        var allToolResults = new List<ToolCallResult>();
+        string finalContent = string.Empty;
+
+        for (int i = 0; i < maxIterations; i++)
+        {
+            _logger.LogInformation("AgenticExecutor.ExecuteWithHistoryAsync iteration {Iteration}/{MaxIterations} for slot {SlotId}", i + 1, maxIterations, slotId);
+
+            var iterationRequest = new LLMRequest
+            {
+                History = history,
+                FunctionDefinitionsJson = hasTools ? toolDefsJson : null,
+                ModelSettings = request.ModelSettings ?? new ModelSettings
+                {
+                    Prompt = new PromptSettings
+                    {
+                        SlotId = slotId,
+                        Temperature = 0.6f,
+                        TopP = 0.95f,
+                        TopK = 20,
+                        Thinking = true,
+                        ReasoningBudgetTokens = 4096,
+                        MaxTokens = 4096
+                    }
+                }
+            };
+
+            LLMResponse response;
+            try
+            {
+                response = await _llmClient.GetResponseAsync(iterationRequest, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "AgenticExecutor.ExecuteWithHistoryAsync: LLM request failed on iteration {Iteration}", i + 1);
+                return new AgenticResult(
+                    $"Error during agent execution: {ex.Message}",
+                    i + 1,
+                    allToolResults,
+                    false);
+            }
+
+            finalContent = response.Content ?? string.Empty;
+
+            if (response.ToolCalls == null || response.ToolCalls.Count == 0)
+            {
+                _logger.LogInformation("AgenticExecutor.ExecuteWithHistoryAsync: no tool calls on iteration {Iteration}, returning final answer", i + 1);
+                return new AgenticResult(finalContent, i + 1, allToolResults, false);
+            }
+
+            history.Add(new LLMMessage
+            {
+                Role = "assistant",
+                Content = string.IsNullOrWhiteSpace(finalContent) ? string.Empty : (object)finalContent,
+                ToolCalls = response.ToolCalls
+            });
+
+            _logger.LogInformation("AgenticExecutor.ExecuteWithHistoryAsync: received {ToolCallCount} tool call(s) on iteration {Iteration}: {ToolNames}",
+                response.ToolCalls.Count, i + 1, string.Join(", ", response.ToolCalls.Select(tc => tc.FunctionName)));
+
+            var iterationResults = new List<ToolCallResult>();
+
+            foreach (var tc in response.ToolCalls)
+            {
+                string result;
+                try
+                {
+                    result = await _mcpService.ExecuteToolAsync(tc.FunctionName, tc.ArgumentsJson, ct)
+                        .ConfigureAwait(false);
+                    _logger.LogInformation("AgenticExecutor.ExecuteWithHistoryAsync: executed tool {ToolName}, result length {Len}",
+                        tc.FunctionName, result?.Length ?? 0);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "AgenticExecutor.ExecuteWithHistoryAsync: tool {ToolName} failed", tc.FunctionName);
+                    result = $"Error executing tool '{tc.FunctionName}': {ex.Message}";
+                }
+
+                var toolResult = new ToolCallResult(tc.Id, tc.FunctionName, tc.ArgumentsJson, result ?? string.Empty);
+                iterationResults.Add(toolResult);
+                allToolResults.Add(toolResult);
+
+                history.Add(new LLMMessage
+                {
+                    Role = "tool",
+                    ToolCallId = tc.Id,
+                    Content = result ?? string.Empty
+                });
+            }
+
+            onIteration?.Invoke(i + 1, iterationResults);
+        }
+
+        _logger.LogWarning("AgenticExecutor.ExecuteWithHistoryAsync: hit max iterations ({Max}) for slot {SlotId}", maxIterations, slotId);
         return new AgenticResult(finalContent, maxIterations, allToolResults, true);
     }
 

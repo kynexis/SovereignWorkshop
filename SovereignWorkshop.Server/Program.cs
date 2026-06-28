@@ -449,6 +449,7 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
     var weaverApiClient = sp.GetService<IWeaverApiClient>();
       var focusChainEngine = sp.GetRequiredService<FocusChainEngine>();
     var commandRouter = sp.GetRequiredService<ICommandRouter>();
+    var agenticExecutor = sp.GetRequiredService<AgenticExecutor>();
     var ttsClient = sp.GetService<ChatterboxTtsClient>();
     var ttsOptions = sp.GetRequiredService<IOptions<TtsOptions>>().Value;
 
@@ -457,7 +458,7 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
         bgQueue, scopeFactory, db, serviceProvider,
         diagnosticsService, attachmentProcessor, mcpService, toolRegistryService,
         settings, librarianClient, weaverApiClient,
-        focusChainEngine, commandRouter, ttsClient, ttsOptions);
+        focusChainEngine, commandRouter, agenticExecutor, ttsClient, ttsOptions);
 });
 
 builder.Services.AddScoped<IAttachmentProcessor, AttachmentProcessor>();
