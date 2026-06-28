@@ -6,6 +6,31 @@ import rehypeHighlight from 'rehype-highlight'
 import styles from './MessageBubble.module.css'
 import { ThinkBubble } from './ThinkBubble'
 
+interface ParsedToolMessage {
+    toolName: string
+    arguments?: string
+    result?: string
+}
+
+function parseToolMessage(text: string): ParsedToolMessage | null {
+    const lines = text.split('\n').map(l => l.trim()).filter(Boolean)
+    let toolName = ''
+    let arguments_: string | undefined
+    let result: string | undefined
+
+    for (const line of lines) {
+        if (!toolName && line.startsWith('Tool:')) {
+            toolName = line.slice(5).trim()
+        } else if (line.startsWith('Arguments:')) {
+            arguments_ = line.slice(10).trim()
+        } else if (line.startsWith('Result:')) {
+            result = line.slice(7).trim()
+        }
+    }
+
+    return toolName ? { toolName, arguments: arguments_, result } : null
+}
+
 interface MessageBubbleProps {
     msg: UiMessage
     onEdit?: (msgId: string, newText: string) => void
@@ -15,6 +40,7 @@ interface MessageBubbleProps {
 export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({ msg, onEdit, onDelete }) => {
     const [isEditing, setIsEditing] = useState(false)
     const [editText, setEditText] = useState(msg.text ?? '')
+    const [toolExpanded, setToolExpanded] = useState(false)
 
     const isUser = msg.role === 'user'
     const isAssistant = msg.role === 'assistant'
@@ -23,6 +49,9 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({ msg, on
     const isDiagnostics = msg.role === 'diagnostics'
     const isNotification = msg.role === 'notification'
     const isTool = msg.role === 'tool'
+
+    const parsedTool = isTool ? parseToolMessage(msg.text ?? '') : null
+    const hasToolDetails = parsedTool !== null && (parsedTool.arguments || parsedTool.result)
 
     const isThinking = msg.role === 'assistant' && (
         msg.id.startsWith('thinking-') ||
@@ -123,6 +152,37 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({ msg, on
                             <button className={styles.saveBtn} onClick={handleSaveEdit}>Save</button>
                             <button className={styles.cancelBtn} onClick={handleCancelEdit}>Cancel</button>
                         </div>
+                    </div>
+                ) : isTool && parsedTool ? (
+                    <div>
+                        <div className={styles.toolHeader}>
+                            <span className={styles.toolName}>{parsedTool.toolName}</span>
+                            {hasToolDetails && (
+                                <button
+                                    className={styles.toolToggle}
+                                    onClick={() => setToolExpanded(!toolExpanded)}
+                                    title={toolExpanded ? "Collapse details" : "Expand details"}
+                                >
+                                    {toolExpanded ? '\u25B2' : '\u25BC'}
+                                </button>
+                            )}
+                        </div>
+                        {hasToolDetails && toolExpanded && (
+                            <div className={styles.toolDetails}>
+                                {parsedTool.arguments && (
+                                    <div className={styles.toolDetailBlock}>
+                                        <span className={styles.toolDetailLabel}>Arguments:</span>
+                                        <pre className={styles.toolDetailContent}>{parsedTool.arguments}</pre>
+                                    </div>
+                                )}
+                                {parsedTool.result && (
+                                    <div className={styles.toolDetailBlock}>
+                                        <span className={styles.toolDetailLabel}>Result:</span>
+                                        <pre className={styles.toolDetailContent}>{parsedTool.result}</pre>
+                                    </div>
+                                )}
+                            </div>
+                        )}
                     </div>
                 ) : (
                     renderMarkdownOrPre(msg.text ?? '')
