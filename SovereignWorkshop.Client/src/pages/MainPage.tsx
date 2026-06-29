@@ -6,14 +6,17 @@ import { TerminalPanel } from '../components/TerminalPanel'
 import Chat from '../components/Chat'
 import { useTerminalStore } from '../store/terminalStore'
 import { useUIStore } from '../store/uiStore'
+import { useTaskStore } from '../store/taskStore'
 import { DashboardPage } from './DashboardPage'
 import { TasksPage } from './TasksPage'
 import { DiagnosticsPage } from './DiagnosticsPage'
 
+const KANBAN_STATUSES = ['backlog', 'todo', 'in_progress', 'review', 'done'];
+
 const sidebarContent: Record<string, React.ReactNode> = {
     chat: <ControlPanel />,
     dashboard: <div className="control-panel p-3"><h4>Dashboard Settings</h4><p style={{ fontSize: 13, color: 'gray' }}>Coming soon.</p></div>,
-    tasks: <div className="control-panel p-3"><h4>Task Filters</h4><p style={{ fontSize: 13, color: 'gray' }}>Coming soon.</p></div>,
+    tasks: <TaskFilters />,
     diagnostics: <div className="control-panel p-3"><h4>Service Health</h4><p style={{ fontSize: 13, color: 'gray' }}>Coming soon.</p></div>,
 };
 
@@ -23,6 +26,67 @@ const mainContent: Record<string, React.ReactNode> = {
     tasks: <TasksPage />,
     diagnostics: <DiagnosticsPage />,
 };
+
+function TaskFilters() {
+    const filters = useTaskStore(state => state.filters);
+    const setFilters = useTaskStore(state => state.setFilters);
+    const projects = useTaskStore(state => state.projects);
+
+    return (
+        <div className="control-panel p-3">
+            <h4>Task Filters</h4>
+
+            <div className="section">
+                <div className="field">
+                    <label>Project</label>
+                    <select
+                        value={filters.project ?? ''}
+                        onChange={e => setFilters({ project: e.target.value || null })}
+                    >
+                        <option value="">All Projects</option>
+                        {projects.map(p => (
+                            <option key={p} value={p}>{p}</option>
+                        ))}
+                    </select>
+                </div>
+            </div>
+
+            <div className="section">
+                <div className="field">
+                    <label>Visible Columns</label>
+                    {KANBAN_STATUSES.map(status => (
+                        <label key={status} className="task-filter-checkbox">
+                            <input
+                                type="checkbox"
+                                checked={filters.status.includes(status)}
+                                onChange={e => {
+                                    const next = e.target.checked
+                                        ? [...filters.status, status]
+                                        : filters.status.filter(s => s !== status);
+                                    setFilters({ status: next });
+                                }}
+                            />
+                            {status.replace('_', ' ').replace(/\b\w/g, c => c.toUpperCase())}
+                        </label>
+                    ))}
+                </div>
+            </div>
+
+            <div className="section">
+                <div className="field">
+                    <label className="task-filter-checkbox">
+                        <input
+                            type="checkbox"
+                            checked={filters.showAbandoned}
+                            onChange={e => setFilters({ showAbandoned: e.target.checked })}
+                        />
+                        Show Abandoned
+                    </label>
+                </div>
+            </div>
+        </div>
+    );
+}
 
 export default function MainPage() {
     const toggle = useTerminalStore(state => state.toggle)

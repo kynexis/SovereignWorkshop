@@ -1,6 +1,7 @@
 import React, { useEffect, useRef } from 'react'
 import { useChatStore } from '../store/chatStore'
-  import { ChatHeader } from './ChatHeader'
+import { useTaskStore } from '../store/taskStore'
+import { ChatHeader } from './ChatHeader'
 import { ChatWindow } from './ChatWindow'
 import { MessageInput } from './MessageInput'
 import { CommitPlanNotification } from './CommitPlanNotification'
@@ -127,6 +128,12 @@ export default function Chat() {
                         if (currentTtsEnabled) {
                             speakAvatarBase64(wavBase64, assistantId, index);
                         }
+                    },
+                    (task) => {
+                        useTaskStore.getState().applySignalRUpdate(task);
+                    },
+                    (id) => {
+                        useTaskStore.getState().applySignalRDelete(id);
                     }
                 );
 

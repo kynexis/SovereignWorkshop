@@ -1,8 +1,17 @@
-import React from 'react';
+import React, { useEffect } from 'react';
+import { KanbanBoard } from '../components/KanbanBoard';
+import { useTaskStore } from '../store/taskStore';
 
-export const TasksPage: React.FC = () => (
-    <div className="stub-page">
-        <h2>Tasks</h2>
-        <p>Coming soon.</p>
-    </div>
-);
+export const TasksPage: React.FC = () => {
+    const fetchTasks = useTaskStore(state => state.fetchTasks);
+
+    useEffect(() => {
+        fetchTasks();
+    }, []);
+
+    return (
+        <div className="tasks-page">
+            <KanbanBoard />
+        </div>
+    );
+};
