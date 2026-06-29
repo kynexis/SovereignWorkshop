@@ -1,40 +1,6 @@
-using System.Collections.Generic;
 using System.Text.Json.Serialization;
 
 namespace SovereignWorkshop.Core.Models.MCP;
-
-// Tool description as returned by MCP server
-public record ToolInfo
-(
-    [property: JsonPropertyName("name")]
-    string Name,
-
-    [property: JsonPropertyName("description")]
-    string Description,
-
-    [property: JsonPropertyName("input_schema")]
-    InputSchema? InputSchema,
-
-    [property: JsonPropertyName("category")]
-    string Category = "general",
-
-    [property: JsonPropertyName("source_server")]
-    string SourceServer = ""
-);
-
-// Flexible JSON Schema-ish shape used to describe tool parameters.
-// Make fields nullable/optional to tolerate varying MCP servers.
-public record InputSchema
-(
-    [property: JsonPropertyName("type")]
-    string? Type,
-
-    [property: JsonPropertyName("properties")]
-    Dictionary<string, PropertyDetails>? Properties,
-
-    [property: JsonPropertyName("required")]
-    List<string>? Required
-);
 
 // Property details are intentionally flexible to match common JSON Schema shapes.
 // - "type" is a string (e.g. "string") or may be omitted.
