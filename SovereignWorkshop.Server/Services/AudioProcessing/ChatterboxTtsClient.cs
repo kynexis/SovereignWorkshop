@@ -4,7 +4,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using SovereignWorkshop.Core.Configuration;
-using SovereignWorkshop.Server.Services.AudioProcessing.Dtos;
+using SovereignWorkshop.Core.Models.Audio;
 
 namespace SovereignWorkshop.Server.Services.AudioProcessing;
 

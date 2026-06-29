@@ -4,8 +4,8 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading.Tasks;
 using NAudio.Wave;
-using NLayer.NAudioSupport; // Required for managed MP3 decoding
-using SovereignWorkshop.Server.Services.AudioProcessing.Dtos;
+using NLayer.NAudioSupport;
+using SovereignWorkshop.Core.Models.Audio; // Required for managed MP3 decoding
 
 namespace SovereignWorkshop.Server.Services.AudioProcessing
 {

@@ -1,4 +1,4 @@
-namespace SovereignWorkshop.Server.Services.AudioProcessing.Dtos;
+namespace SovereignWorkshop.Core.Models.Audio;
 
 public sealed class TtsAudioResult
 {

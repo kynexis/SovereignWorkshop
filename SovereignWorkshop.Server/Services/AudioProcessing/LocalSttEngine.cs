@@ -2,7 +2,7 @@ using System;
 using System.IO;
 using System.Collections.Generic;
 using System.Threading.Tasks;
-using SovereignWorkshop.Server.Services.AudioProcessing.Dtos;
+using SovereignWorkshop.Core.Models.Audio;
 using Whisper.net;
 using Whisper.net.Ggml;
 using Whisper.net.LibraryLoader;
