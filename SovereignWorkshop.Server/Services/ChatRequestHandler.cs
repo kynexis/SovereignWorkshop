@@ -349,7 +349,7 @@ namespace SovereignWorkshop.Server.Services
             await CheckAndTriggerArchiveAsync(sessionDataDto, ct).ConfigureAwait(false);
         }
 
-        #region Extracted Helper Pipelines
+        #region Helper Pipelines
 
         private async Task<(SessionEntityDto Session, string? ClientMessageId)> RetrieveOrCreateSessionAsync(
             ClientRequestDto clientDto, CancellationToken ct)
@@ -792,7 +792,7 @@ namespace SovereignWorkshop.Server.Services
 
         #endregion
 
-        #region Existing Private Helpers
+        #region Private Helpers
 
         private async Task<SessionInternalDto> CreateNewSessionInternalDtoAsync(string? currentGhostIdentity,
             Guid? id = null)
