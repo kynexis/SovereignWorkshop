@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 using SovereignWorkshop.Core.Interfaces;
+using SovereignWorkshop.Core.Models.RAG;
 
 namespace SovereignWorkshop.Tests.Fakes;
 
@@ -18,7 +19,7 @@ public class FakeVectorStore : IVectorStore
         return Task.CompletedTask;
     }
 
-    public Task UpsertVectorsAsync(string collectionName, IEnumerable<SovereignWorkshop.Core.Models.VectorRecord> vectors, CancellationToken ct = default)
+    public Task UpsertVectorsAsync(string collectionName, IEnumerable<VectorRecord> vectors, CancellationToken ct = default)
     {
         // This is a no-op for testing purposes.
         return Task.CompletedTask;

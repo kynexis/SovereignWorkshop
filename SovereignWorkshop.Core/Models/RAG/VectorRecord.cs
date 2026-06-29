@@ -1,6 +1,4 @@
-using System.Collections.Generic;
-
-namespace SovereignWorkshop.Core.Models;
+namespace SovereignWorkshop.Core.Models.RAG;
 
 public class VectorRecord
 {

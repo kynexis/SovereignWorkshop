@@ -1,4 +1,5 @@
 using SovereignWorkshop.Core.Models;
+using SovereignWorkshop.Core.Models.RAG;
 
 namespace SovereignWorkshop.Core.Interfaces
 {

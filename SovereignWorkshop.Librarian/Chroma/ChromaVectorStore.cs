@@ -6,6 +6,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models;
+using SovereignWorkshop.Core.Models.RAG;
 using SovereignWorkshop.Librarian.Repositories;
 
 namespace SovereignWorkshop.Librarian.Chroma

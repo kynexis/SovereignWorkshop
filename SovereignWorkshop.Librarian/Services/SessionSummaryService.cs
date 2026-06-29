@@ -7,6 +7,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models;
+using SovereignWorkshop.Core.Models.RAG;
 using SovereignWorkshop.Librarian.Data.Entities;
 using SovereignWorkshop.Librarian.Utils;
 
