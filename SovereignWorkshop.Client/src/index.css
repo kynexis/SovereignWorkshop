@@ -39,22 +39,6 @@ body {
 .text-gray-900 { color: #0b0f13; }
 .border-gray-700 { border-color: rgba(255,255,255,0.1); }
 
-/* Grid Columns (2-col, legacy) */
-.left-col {
-    overflow: auto;
-    padding: 12px;
-    background: linear-gradient(180deg,#06070a 0%,#0b0f13 100%);
-    color: #e6eef8;
-}
-
-.right-col {
-    overflow: auto;
-    background: linear-gradient(180deg,#0f1113 0%,#121417 100%);
-    color: #e6eef8;
-    padding: 12px;
-    border-left: 1px solid rgba(255,255,255,0.03);
-}
-
 /* === Shell Layout (3-column with Activity Bar) === */
 
 .shell-root {
@@ -130,12 +114,12 @@ body {
 
 /* Sidebar column */
 .sidebar-col {
-    overflow: auto;
+    position: relative;
+    overflow-y: auto;
     background: linear-gradient(180deg,#06070a 0%,#0b0f13 100%);
     color: #e6eef8;
     border-right: 1px solid rgba(255,255,255,0.04);
     transition: width 200ms cubic-bezier(.2,.9,.2,1);
-    overflow: hidden;
 }
 
 /* Splitter */
@@ -406,7 +390,7 @@ small { color: rgba(255,255,255,0.55); }
 .absolute.inset-0.bg-white {
     position: absolute;
     inset: 0;
-    z-index: 60;
+    z-index: 200;
     display: flex;
     flex-direction: column;
     background: linear-gradient(180deg,#0e1114 0%,#0b0d10 100%);
