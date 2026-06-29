@@ -196,7 +196,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({ msg, on
 
         const looksLikeJson = contentStr.trim().startsWith('{') || contentStr.trim().startsWith('[')
         if (looksLikeJson) {
-            return <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'monospace', fontSize: 13 }}>{contentStr}</pre>
+            return <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'monospace', fontSize: 12 }}>{contentStr}</pre>
         }
 
         return (
