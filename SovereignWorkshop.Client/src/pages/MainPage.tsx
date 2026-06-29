@@ -1,12 +1,32 @@
 import React, { useEffect } from 'react'
-import Chat from '../components/Chat'
 import { ControlPanel } from '../components/ControlPanel'
-import { TwoColumnLayout } from '../components/TwoColumnLayout'
+import { ActivityBar } from '../components/ActivityBar'
+import { ThreeColumnLayout } from '../components/ThreeColumnLayout'
 import { TerminalPanel } from '../components/TerminalPanel'
+import Chat from '../components/Chat'
 import { useTerminalStore } from '../store/terminalStore'
+import { useUIStore } from '../store/uiStore'
+import { DashboardPage } from './DashboardPage'
+import { TasksPage } from './TasksPage'
+import { DiagnosticsPage } from './DiagnosticsPage'
+
+const sidebarContent: Record<string, React.ReactNode> = {
+    chat: <ControlPanel />,
+    dashboard: <div className="control-panel p-3"><h4>Dashboard Settings</h4><p style={{ fontSize: 13, color: 'gray' }}>Coming soon.</p></div>,
+    tasks: <div className="control-panel p-3"><h4>Task Filters</h4><p style={{ fontSize: 13, color: 'gray' }}>Coming soon.</p></div>,
+    diagnostics: <div className="control-panel p-3"><h4>Service Health</h4><p style={{ fontSize: 13, color: 'gray' }}>Coming soon.</p></div>,
+};
+
+const mainContent: Record<string, React.ReactNode> = {
+    chat: <Chat />,
+    dashboard: <DashboardPage />,
+    tasks: <TasksPage />,
+    diagnostics: <DiagnosticsPage />,
+};
 
 export default function MainPage() {
     const toggle = useTerminalStore(state => state.toggle)
+    const activeView = useUIStore(state => state.activeView)
 
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
@@ -20,10 +40,13 @@ export default function MainPage() {
     }, [toggle])
 
     return (
-        <TwoColumnLayout
-            left={<ControlPanel />}
-            right={<Chat />}
-            overlay={<TerminalPanel />}
-        />
+        <div style={{ display: 'flex', height: '100vh', width: '100vw' }}>
+            <ActivityBar />
+            <ThreeColumnLayout
+                sidebar={sidebarContent[activeView] ?? sidebarContent.chat}
+                main={mainContent[activeView] ?? mainContent.chat}
+                overlay={<TerminalPanel />}
+            />
+        </div>
     )
 }
