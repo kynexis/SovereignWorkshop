@@ -13,45 +13,65 @@ export const ThreeColumnLayout: React.FC<Props> = ({ sidebar, main, overlay }) =
     const setSidebarWidth = useUIStore((s) => s.setSidebarWidth);
 
     const [width, setWidth] = useState(sidebarWidth);
+    const sidebarRef = useRef<HTMLDivElement | null>(null);
     const isDraggingRef = useRef(false);
     const startXRef = useRef(0);
     const startWidthRef = useRef(0);
 
     // Sync width from store when toggling collapse
     useEffect(() => {
-        setWidth(collapsed ? 0 : sidebarWidth);
+        const w = collapsed ? 0 : sidebarWidth;
+        setWidth(w);
+        if (sidebarRef.current) {
+            sidebarRef.current.style.width = `${w}px`;
+        }
     }, [collapsed, sidebarWidth]);
 
+    // Drag handlers — run once, mutate DOM directly during drag
     useEffect(() => {
         const onMouseMove = (e: MouseEvent) => {
             if (!isDraggingRef.current) return;
-            const deltaX = e.clientX - 48 - startXRef.current;
+            const deltaX = e.clientX - startXRef.current;
             const newWidth = Math.max(200, startWidthRef.current + deltaX);
-            setWidth(newWidth);
+            if (sidebarRef.current) {
+                sidebarRef.current.style.width = `${newWidth}px`;
+            }
         };
 
         const onMouseUp = () => {
             if (!isDraggingRef.current) return;
             isDraggingRef.current = false;
+            if (sidebarRef.current) {
+                sidebarRef.current.style.transition = '';
+            }
             document.body.style.cursor = '';
             document.body.style.userSelect = '';
-            setSidebarWidth(width);
+            const finalWidth = sidebarRef.current ? parseInt(sidebarRef.current.style.width, 10) : startWidthRef.current;
+            setWidth(finalWidth);
+            setSidebarWidth(finalWidth);
         };
 
         const onTouchMove = (e: TouchEvent) => {
             if (!isDraggingRef.current) return;
             const touch = e.touches[0];
-            const deltaX = touch.clientX - 48 - startXRef.current;
+            const deltaX = touch.clientX - startXRef.current;
             const newWidth = Math.max(200, startWidthRef.current + deltaX);
-            setWidth(newWidth);
+            if (sidebarRef.current) {
+                sidebarRef.current.style.width = `${newWidth}px`;
+            }
         };
 
         const onTouchEnd = () => {
             if (!isDraggingRef.current) return;
             isDraggingRef.current = false;
+            if (sidebarRef.current) {
+                sidebarRef.current.style.transition = '';
+            }
             document.body.style.cursor = '';
             document.body.style.userSelect = '';
-            setSidebarWidth(width);
+            const finalWidth = sidebarRef.current ? parseInt(sidebarRef.current.style.width, 10) : startWidthRef.current;
+            setWidth(finalWidth);
+            setSidebarWidth(finalWidth);
         };
 
         window.addEventListener('mousemove', onMouseMove);
@@ -65,13 +85,14 @@ export const ThreeColumnLayout: React.FC<Props> = ({ sidebar, main, overlay }) =
             window.removeEventListener('touchmove', onTouchMove);
             window.removeEventListener('touchend', onTouchEnd);
         };
-    }, [width, setSidebarWidth]);
+    }, [setSidebarWidth]);
 
     const onSplitterMouseDown = (e: React.MouseEvent) => {
         if (collapsed) return;
         isDraggingRef.current = true;
         startXRef.current = e.clientX;
         startWidthRef.current = width;
+        if (sidebarRef.current) sidebarRef.current.style.transition = 'none';
         document.body.style.cursor = 'col-resize';
         document.body.style.userSelect = 'none';
     };
@@ -82,13 +103,14 @@ export const ThreeColumnLayout: React.FC<Props> = ({ sidebar, main, overlay }) =
         isDraggingRef.current = true;
         startXRef.current = touch.clientX;
         startWidthRef.current = width;
+        if (sidebarRef.current) sidebarRef.current.style.transition = 'none';
         document.body.style.cursor = 'col-resize';
         document.body.style.userSelect = 'none';
     };
 
     return (
         <div className="shell-root">
-            <div className="sidebar-col" style={{ width: collapsed ? 0 : width }}>
+            <div ref={sidebarRef} className="sidebar-col" style={{ width: collapsed ? 0 : width }}>
                 {sidebar}
             </div>
             {!collapsed && (
