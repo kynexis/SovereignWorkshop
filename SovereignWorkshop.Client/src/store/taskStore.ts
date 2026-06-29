@@ -21,6 +21,8 @@ interface TaskState {
     setFilters: (filters: Partial<TaskFilters>) => void;
     applySignalRUpdate: (task: Task) => void;
     applySignalRDelete: (id: string) => void;
+    applyDragMove: (taskId: string, targetStatus: string, targetIndex?: number) => void;
+    revertDragMove: (taskId: string, originalStatus: string, originalOrder: number) => void;
 }
 
 const API_BASE = `${import.meta.env.VITE_API_BASE_URL || ''}/api/tasks`;
@@ -108,5 +110,34 @@ export const useTaskStore = create<TaskState>((set, get) => ({
 
     applySignalRDelete: (id) => {
         set(state => ({ tasks: state.tasks.filter(t => t.id !== id) }));
+    },
+
+    applyDragMove: (taskId, targetStatus, targetIndex) => {
+        set(state => {
+            const taskIdx = state.tasks.findIndex(t => t.id === taskId);
+            if (taskIdx === -1) return state;
+            const tasks = [...state.tasks];
+            const task = { ...tasks[taskIdx] };
+            const targetTasks = tasks.filter(t => t.status === targetStatus && t.id !== taskId);
+            task.status = targetStatus as Task['status'];
+            if (targetIndex !== undefined && targetIndex !== null) {
+                targetTasks.splice(targetIndex, 0, task);
+            } else {
+                targetTasks.push(task);
+            }
+            task.order = targetTasks.indexOf(task);
+            tasks[taskIdx] = task;
+            return { tasks };
+        });
+    },
+
+    revertDragMove: (taskId, originalStatus, originalOrder) => {
+        set(state => {
+            const taskIdx = state.tasks.findIndex(t => t.id === taskId);
+            if (taskIdx === -1) return state;
+            const tasks = [...state.tasks];
+            tasks[taskIdx] = { ...tasks[taskIdx], status: originalStatus as Task['status'], order: originalOrder };
+            return { tasks };
+        });
     },
 }));

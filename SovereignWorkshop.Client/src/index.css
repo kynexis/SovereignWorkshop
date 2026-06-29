@@ -663,10 +663,7 @@ small { color: rgba(255,255,255,0.55); }
     cursor: grabbing;
 }
 
-.kanban-card-dragging {
-    box-shadow: 0 8px 24px rgba(0,0,0,0.4);
-    border-color: rgba(76,192,255,0.4);
-}
+/* dnd-kit overlay card gets elevated shadow via inline styles on the overlay */
 
 .kanban-card-header {
     display: flex;

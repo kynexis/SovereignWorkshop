@@ -6,18 +6,29 @@ interface TaskModalProps {
     projects: string[];
     onSave: (data: TaskCreate | TaskUpdate) => void;
     onClose: () => void;
+    defaultStatus?: string; // Added optional default status prop
 }
 
 const STATUSES = ['backlog', 'todo', 'in_progress', 'review', 'done', 'abandoned'];
 const PRIORITIES = ['low', 'medium', 'high', 'critical'];
 
-export const TaskModal: React.FC<TaskModalProps> = ({ task, projects, onSave, onClose }) => {
+export const TaskModal: React.FC<TaskModalProps> = ({
+                                                        task,
+                                                        projects,
+                                                        onSave,
+                                                        onClose,
+                                                        defaultStatus // Destructured here
+                                                    }) => {
     const isEdit = !!task;
     const titleRef = useRef<HTMLInputElement>(null);
 
     const [title, setTitle] = React.useState(task?.title ?? '');
     const [description, setDescription] = React.useState(task?.description ?? '');
-    const [status, setStatus] = React.useState<Task['status']>(task?.status ?? 'backlog');
+
+    // Updated state initialization to fall back to the clicked column's status
+    const [status, setStatus] = React.useState<Task['status']>(
+        task?.status ?? (defaultStatus as Task['status']) ?? 'backlog'
+    );
     const [priority, setPriority] = React.useState<Task['priority']>(task?.priority ?? 'medium');
     const [labelsStr, setLabelsStr] = React.useState(task?.labels?.join(', ') ?? '');
     const [assignee, setAssignee] = React.useState(task?.assignee ?? '');
@@ -38,27 +49,15 @@ export const TaskModal: React.FC<TaskModalProps> = ({ task, projects, onSave, on
     const handleSave = () => {
         if (!title.trim()) return;
         const labels = labelsStr.split(',').map(l => l.trim()).filter(Boolean);
-        if (isEdit) {
-            onSave({
-                title: title.trim(),
-                description: description.trim() || undefined,
-                status,
-                priority,
-                labels,
-                assignee: assignee.trim() || undefined,
-                projectName: projectName.trim() || undefined,
-            });
-        } else {
-            onSave({
-                title: title.trim(),
-                description: description.trim() || undefined,
-                status,
-                priority,
-                labels,
-                assignee: assignee.trim() || undefined,
-                projectName: projectName.trim() || undefined,
-            });
-        }
+        onSave({
+            title: title.trim(),
+            description: description.trim() || undefined,
+            status,
+            priority,
+            labels,
+            assignee: assignee.trim() || undefined,
+            projectName: projectName.trim() || undefined,
+        });
     };
 
     const handleBackdropClick = (e: React.MouseEvent) => {

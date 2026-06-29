@@ -6,15 +6,14 @@ interface TaskCardProps {
     task: Task;
     onClick: () => void;
     listeners?: React.HTMLAttributes<HTMLElement>;
-    isDragging?: boolean;
 }
 
-export const TaskCard: React.FC<TaskCardProps> = ({ task, onClick, listeners, isDragging }) => {
+export const TaskCard: React.FC<TaskCardProps> = ({ task, onClick, listeners }) => {
     const priorityColor = PRIORITY_COLORS[task.priority] || PRIORITY_COLORS.medium;
 
     return (
         <div
-            className={`kanban-card${isDragging ? ' kanban-card-dragging' : ''}`}
+            className="kanban-card"
             onClick={onClick}
             {...listeners}
         >
