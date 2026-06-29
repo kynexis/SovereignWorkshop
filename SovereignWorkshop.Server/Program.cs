@@ -111,6 +111,7 @@ builder.Services.AddSignalR(options =>
 
 builder.Services.AddScoped<IAttachmentStore, EfAttachmentStore>();
 builder.Services.AddScoped<ISessionRepository, EfSessionRepository>();
+builder.Services.AddScoped<ITaskRepository, EfTaskRepository>();
 
 builder.Services.AddSingleton<IBackgroundTaskQueue>(sp => new BackgroundTaskQueue(sp));
 

@@ -17,6 +17,7 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
     public DbSet<AttachmentEntity> Attachments { get; set; } = null!;
     public DbSet<SessionEntity> Sessions { get; set; } = null!;
     public DbSet<SessionCollectionLink> SessionCollectionLinks { get; set; } = null!;
+    public DbSet<TaskEntity> Tasks { get; set; } = null!;
     
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
@@ -97,6 +98,21 @@ public class ApplicationDbContext(DbContextOptions<ApplicationDbContext> options
             // RemoteUrl is optional: it will be populated when the attachment is uploaded to the Illuminator (System B).
             // Store as TEXT and allow nulls.
             b.Property(a => a.RemoteUrl).HasColumnType("TEXT").IsRequired(false);
+        });
+
+        // --- Task configuration ---
+        modelBuilder.Entity<TaskEntity>(b =>
+        {
+            b.HasKey(t => t.Id);
+            b.Property(t => t.Title).IsRequired().HasMaxLength(500);
+            b.Property(t => t.Status).IsRequired().HasMaxLength(20);
+            b.Property(t => t.Priority).IsRequired().HasMaxLength(10);
+            b.Property(t => t.CreatedUtc).IsRequired();
+            b.Property(t => t.ProjectName).HasMaxLength(200).IsRequired(false);
+            b.Property(t => t.Assignee).HasMaxLength(100).IsRequired(false);
+            b.Property(t => t.Description).HasColumnType("TEXT").IsRequired(false);
+            b.Property(t => t.Labels).HasColumnType("TEXT").IsRequired(false);
+            b.HasIndex(t => new { t.Status, t.Order }).HasDatabaseName("IX_Tasks_Status_Order");
         });
 
         // Ignore DTOs that should not be mapped to tables
