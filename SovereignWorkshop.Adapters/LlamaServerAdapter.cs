@@ -47,387 +47,21 @@ namespace SovereignWorkshop.Adapters
         {
             if (request == null) throw new ArgumentNullException(nameof(request));
 
-            var p = request.ModelSettings?.Prompt;
-
-            // Build request body with snake_case fields expected by llama-server
-            var body = new Dictionary<string, object?>();
-
-            // 1. Map messages to a separate outgoing list (avoiding mutating request.History)
-            var messages = new List<Dictionary<string, object?>>();
-            foreach (var m in request.History)
-            {
-                var role = NormalizeRole(m.Role);
-                var dict = new Dictionary<string, object?>
-                {
-                    { "role", role },
-                    {
-                        "content", string.Equals(role, "user", StringComparison.OrdinalIgnoreCase)
-                            ? ProcessMessageContentWithImages(m.Content)
-                            : m.Content
-                    }
-                };
-
-                // Tool result messages need tool_call_id
-                if (string.Equals(role, "tool", StringComparison.OrdinalIgnoreCase)
-                    && !string.IsNullOrEmpty(m.ToolCallId))
-                {
-                    dict["tool_call_id"] = m.ToolCallId;
-                }
-
-                // Assistant messages with tool calls
-                if (m.ToolCalls != null && m.ToolCalls.Count > 0)
-                {
-                    dict["tool_calls"] = m.ToolCalls.Select(tc => new
-                    {
-                        id = tc.Id,
-                        type = "function",
-                        function = new
-                        {
-                            name = tc.FunctionName,
-                            arguments = tc.ArgumentsJson
-                        }
-                    }).ToList();
-                }
-
-                messages.Add(dict);
-            }
-
-            // 2. Inject think token safely only on the outgoing mapped DTO payload
-            if (p?.Metadata != null && p.Metadata.TryGetValue("requires_think_token", out var reqFlag) &&
-                reqFlag == "true" && p.Thinking.HasValue)
-            {
-                var token = p.Thinking.Value ? "/think" : "/no_think";
-                if (messages.Count > 0 && string.Equals(messages[0]["role"]?.ToString(), "system",
-                        StringComparison.OrdinalIgnoreCase))
-                {
-                    var currentContent = messages[0]["content"]?.ToString() ?? string.Empty;
-                    messages[0]["content"] = token + "\n" + currentContent;
-                }
-                else
-                {
-                    messages.Insert(0, new Dictionary<string, object?>
-                    {
-                        { "role", "system" },
-                        { "content", token }
-                    });
-                }
-            }
-
-            body["messages"] = messages;
-
-            // Model selection
-            body["model"] = p?.Metadata != null && p.Metadata.TryGetValue("model", out var md)
-                ? md
-                : _config["LlamaServer:Local:ChatModel"];
-
-            // Map template parameters
-            var templateKwargs = BuildChatTemplateKwargs(p);
-            if (templateKwargs.Count > 0)
-            {
-                body["chat_template_kwargs"] = templateKwargs;
-            }
-
-            // Map and enforce sampler budget
-            ApplyReasoningBudget(body, p);
-
-            // Map reasoning_format
-            if (p?.Metadata != null && p.Metadata.TryGetValue("reasoning_format", out var format))
-            {
-                body["reasoning_format"] = format;
-            }
-            else
-            {
-                // "deepseek" template matches Qwen's thinking tag format and causes llama-server
-                // to split reasoning into a separate `reasoning_content` field in the response.
-                body["reasoning_format"] = "deepseek";
-            }
-
-            if (!string.IsNullOrWhiteSpace(p?.ReasoningEffort))
-            {
-                body["reasoning_effort"] = p!.ReasoningEffort;
-            }
-            else if (p?.Thinking != null)
-            {
-                body["reasoning_effort"] = p!.Thinking.Value ? "high" : "low";
-            }
-
-            // Standard generation parameters
-            body["temperature"] = p?.Temperature;
-            body["top_p"] = p?.TopP;
-            body["top_k"] = p?.TopK;
-            body["frequency_penalty"] = p?.FrequencyPenalty;
-            body["presence_penalty"] = p?.PresencePenalty;
-            body["thinking"] = p?.Thinking;
-            body["max_tokens"] = p?.NumPredict ?? p?.MaxTokens;
-            body["stream"] = false;
-            body["seed"] = p?.Seed;
-            body["stop"] = p?.Stop;
-            body["cache_prompt"] = p?.CachePrompt ?? true;
-            body["slot_id"] = p?.SlotId;
-
-            // Inject native tool definitions for llama-server function calling
-            if (!string.IsNullOrWhiteSpace(request.FunctionDefinitionsJson))
-            {
-                body["tools"] = JsonSerializer.Deserialize<object>(request.FunctionDefinitionsJson);
-            }
-
-            // Include grammar if provided
-            if (!string.IsNullOrWhiteSpace(p?.Grammar))
-            {
-                body["grammar"] = p!.Grammar;
-            }
-            else if (p?.Metadata != null && p.Metadata.TryGetValue("grammarPath", out var gp) &&
-                     !string.IsNullOrWhiteSpace(gp))
-            {
-                try
-                {
-                    var text = await File.ReadAllTextAsync(gp, cancellationToken).ConfigureAwait(false);
-                    if (!string.IsNullOrWhiteSpace(text)) body["grammar"] = text;
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogDebug(ex, "Failed to read grammar from path {Path}", gp);
-                }
-            }
+            var body = await BuildRequestBodyAsync(request, cancellationToken).ConfigureAwait(false);
 
             // Remove nulls to keep payload clean
             var pruned = body.Where(kv => kv.Value != null)
-                .ToDictionary(kv => kv.Key, kv => kv.Value);
+                .ToDictionary(kv => kv.Key, kv => kv.Value!);
 
             try
             {
-                string endpoint = "/v1/chat/completions";
-                var client = Client;
-                _logger.LogDebug("LlamaServerAdapter: about to POST to endpoint={Endpoint} base={Base} keys={Keys}",
-                    endpoint, client.BaseAddress, string.Join(",", pruned.Keys));
-                var start = DateTime.UtcNow;
-
-                using var req = new HttpRequestMessage(HttpMethod.Post, endpoint)
+                var raw = await ExecuteHttpCallAsync(pruned, cancellationToken).ConfigureAwait(false);
+                if (raw == null)
                 {
-                    Content = JsonContent.Create(pruned,
-                        options: new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase })
-                };
-                var resp = await client.SendAsync(req, cancellationToken).ConfigureAwait(false);
-                var duration = DateTime.UtcNow - start;
-                _logger.LogDebug("LlamaServerAdapter: request took {Ms} ms (status={Status})",
-                    (int)duration.TotalMilliseconds, resp.StatusCode);
-
-                if (!resp.IsSuccessStatusCode)
-                {
-                    _logger.LogWarning("LlamaServerAdapter: non-success {Status} from server", resp.StatusCode);
-                    var rawErr = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-                    _logger.LogDebug("LlamaServerAdapter: non-success body preview: {Preview}",
-                        rawErr?.Length > 500 ? rawErr.Substring(0, 500) + "..." : rawErr);
                     return new LLMResponse { Content = string.Empty };
                 }
 
-                var raw = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-
-                try
-                {
-                    var preview = raw?.Length > 200 ? raw.Substring(0, 200) + "..." : raw;
-                    _logger.LogDebug(
-                        "LlamaServerAdapter: raw response status={Status}, length={Len}, preview={Preview}",
-                        resp.StatusCode, raw?.Length ?? 0, preview);
-                }
-                catch (Exception logEx)
-                {
-                    _logger.LogDebug(logEx, "LlamaServerAdapter: failed to log raw response preview");
-                }
-
-                var cleaned = StripMarkdownFences(raw);
-                var trimmed = cleaned?.Trim() ?? string.Empty;
-                if (trimmed.Length >= 2 && trimmed[0] == '"' && trimmed[^1] == '"')
-                {
-                    try
-                    {
-                        trimmed = JsonSerializer.Deserialize<string>(trimmed) ?? string.Empty;
-                    }
-                    catch
-                    {
-                        // ignore - leave trimmed as-is
-                    }
-                }
-
-                trimmed = Regex.Replace(trimmed, @"(\r?\n){3,}", "\n\n");
-                cleaned = trimmed;
-
-                if (string.IsNullOrWhiteSpace(cleaned))
-                {
-                    try
-                    {
-                        var rawPreview = raw?.Length > 500 ? raw.Substring(0, 500) + "..." : raw;
-                        _logger.LogWarning(
-                            "LlamaServerAdapter: cleaned response is empty after stripping/trim. Returning raw body as fallback. rawLen={LenRaw}, cleanedLen={LenClean}, rawPreview={Preview}",
-                            raw?.Length ?? 0, cleaned?.Length ?? 0, rawPreview);
-                    }
-                    catch (Exception logEx)
-                    {
-                        _logger.LogDebug(logEx, "LlamaServerAdapter: failed to log raw/cleaned fallback preview");
-                    }
-
-                    return new LLMResponse { Content = raw?.Trim() ?? string.Empty };
-                }
-
-                try
-                {
-                    using var doc = JsonDocument.Parse(cleaned);
-
-                    var meta = new Dictionary<string, string?>();
-                    JsonElement choicesElem = default;
-                    try
-                    {
-                        if (doc.RootElement.TryGetProperty("choices", out var choices) &&
-                            choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() > 0)
-                        {
-                            choicesElem = choices;
-                            var firstForMeta = choices[0];
-                            if (firstForMeta.ValueKind == JsonValueKind.Object &&
-                                firstForMeta.TryGetProperty("finish_reason", out var finishReasonElem) &&
-                                finishReasonElem.ValueKind == JsonValueKind.String)
-                            {
-                                meta["finish_reason"] = finishReasonElem.GetString();
-                            }
-                        }
-
-                        if (doc.RootElement.TryGetProperty("usage", out var usage) &&
-                            usage.ValueKind == JsonValueKind.Object)
-                        {
-                            if (usage.TryGetProperty("completion_tokens", out var ct) &&
-                                ct.ValueKind == JsonValueKind.Number)
-                                meta["usage_completion_tokens"] = ct.GetRawText();
-                            if (usage.TryGetProperty("prompt_tokens", out var pt) &&
-                                pt.ValueKind == JsonValueKind.Number)
-                                meta["usage_prompt_tokens"] = pt.GetRawText();
-                            if (usage.TryGetProperty("total_tokens", out var tt) &&
-                                tt.ValueKind == JsonValueKind.Number)
-                                meta["usage_total_tokens"] = tt.GetRawText();
-                        }
-                    }
-                    catch
-                    {
-                        // non-fatal
-                    }
-
-                    if (choicesElem.ValueKind == JsonValueKind.Array && choicesElem.GetArrayLength() > 0)
-                    {
-                        var firstChoice = choicesElem[0];
-                        if (firstChoice.TryGetProperty("message", out var message) &&
-                            message.ValueKind == JsonValueKind.Object)
-                        {
-                            string? contentExtracted = null;
-                            string? reasoningExtracted = null;
-
-                            if (message.TryGetProperty("content", out var contentElem))
-                            {
-                                contentExtracted = ExtractContentFromJsonElement(contentElem);
-                            }
-
-                            if (message.TryGetProperty("reasoning_content", out var reasoningElem))
-                            {
-                                reasoningExtracted = ExtractContentFromJsonElement(reasoningElem);
-                            }
-
-                            // Defense-in-depth: strip any inline thinking tags that may have
-                            // leaked into content when llama-server didn't properly separate fields.
-                            if (!string.IsNullOrWhiteSpace(contentExtracted))
-                            {
-                                var split = SplitThinkingTags(StripMarkdownFences(contentExtracted));
-                                contentExtracted = split.Content;
-                                if (!string.IsNullOrWhiteSpace(split.Reasoning) &&
-                                    string.IsNullOrWhiteSpace(reasoningExtracted))
-                                {
-                                    reasoningExtracted = split.Reasoning;
-                                }
-                            }
-
-                            // Fallback: if content is empty, try reasoning_content as last resort.
-                            if (string.IsNullOrWhiteSpace(contentExtracted) &&
-                                !string.IsNullOrWhiteSpace(reasoningExtracted))
-                            {
-                                contentExtracted = StripMarkdownFences(reasoningExtracted);
-                            }
-
-                            // Parse tool_calls if present
-                            List<ToolCall>? toolCalls = null;
-                            if (message.TryGetProperty("tool_calls", out var toolCallsElem) &&
-                                toolCallsElem.ValueKind == JsonValueKind.Array)
-                            {
-                                var calls = new List<ToolCall>();
-                                foreach (var tc in toolCallsElem.EnumerateArray())
-                                {
-                                    if (tc.ValueKind != JsonValueKind.Object) continue;
-
-                                    string? id = null;
-                                    string? functionName = null;
-                                    string? argumentsJson = null;
-
-                                    if (tc.TryGetProperty("id", out var idElem))
-                                        id = idElem.GetString();
-
-                                    if (tc.TryGetProperty("function", out var funcElem) &&
-                                        funcElem.ValueKind == JsonValueKind.Object)
-                                    {
-                                        if (funcElem.TryGetProperty("name", out var nameElem))
-                                            functionName = nameElem.GetString();
-                                        if (funcElem.TryGetProperty("arguments", out var argsElem))
-                                            argumentsJson = argsElem.GetString() ?? "{}";
-                                    }
-
-                                    if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(functionName))
-                                    {
-                                        calls.Add(new ToolCall(id, functionName, argumentsJson ?? "{}"));
-                                    }
-                                }
-                                toolCalls = calls;
-                            }
-
-                            if (!string.IsNullOrWhiteSpace(contentExtracted) ||
-                                !string.IsNullOrWhiteSpace(reasoningExtracted) ||
-                                (toolCalls != null && toolCalls.Count > 0))
-                            {
-                                return new LLMResponse
-                                {
-                                    Content = contentExtracted ?? string.Empty,
-                                    ReasoningContent = reasoningExtracted ?? string.Empty,
-                                    Metadata = meta.Where(kv => kv.Value != null)
-                                        .ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty),
-                                    ToolCalls = toolCalls != null && toolCalls.Count > 0 ? toolCalls : null
-                                };
-                            }
-                        }
-
-                        if (firstChoice.TryGetProperty("delta", out var delta) &&
-                            delta.ValueKind == JsonValueKind.Object &&
-                            delta.TryGetProperty("content", out var deltaContent))
-                        {
-                            if (deltaContent.ValueKind == JsonValueKind.String)
-                                return new LLMResponse
-                                {
-                                    Content = deltaContent.GetString() ?? cleaned,
-                                    Metadata = meta.Where(kv => kv.Value != null)
-                                        .ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty)
-                                };
-                        }
-
-                        if (firstChoice.TryGetProperty("text", out var textFallback) &&
-                            textFallback.ValueKind == JsonValueKind.String)
-                        {
-                            return new LLMResponse
-                            {
-                                Content = textFallback.GetString() ?? cleaned,
-                                Metadata = meta.Where(kv => kv.Value != null)
-                                    .ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty)
-                            };
-                        }
-                    }
-
-                    return new LLMResponse { Content = cleaned };
-                }
-                catch (JsonException)
-                {
-                    return new LLMResponse { Content = cleaned };
-                }
+                return ParseAndNormalizeResponse(raw);
             }
             catch (Exception ex)
             {
@@ -458,19 +92,7 @@ namespace SovereignWorkshop.Adapters
 
             var requestBody = new Dictionary<string, object?>();
 
-            requestBody["messages"] = request.History.Select(m =>
-            {
-                var role = NormalizeRole(m.Role);
-                return new Dictionary<string, object?>
-                {
-                    { "role", role },
-                    {
-                        "content", string.Equals(role, "user", StringComparison.OrdinalIgnoreCase)
-                            ? ProcessMessageContentWithImages(m.Content)
-                            : m.Content
-                    }
-                };
-            }).ToList();
+            requestBody["messages"] = MapMessages(request.History, p);
 
             requestBody["temperature"] = p?.Temperature ?? 0.6;
             requestBody["top_p"] = p?.TopP ?? 0.95;
@@ -555,9 +177,403 @@ namespace SovereignWorkshop.Adapters
             }
         }
 
-        // HELPER METHODS
+        #region Private Helpers
 
-        //TODO: error, diagnostics, notification roles are only meant to be for UI display purposes, not for model consumption.
+        private async Task<Dictionary<string, object?>> BuildRequestBodyAsync(LLMRequest request,
+            CancellationToken cancellationToken)
+        {
+            var p = request.ModelSettings?.Prompt;
+            var body = new Dictionary<string, object?>();
+
+            body["messages"] = MapMessages(request.History, p);
+
+            // Model selection
+            body["model"] = p?.Metadata != null && p.Metadata.TryGetValue("model", out var md)
+                ? md
+                : _config["LlamaServer:Local:ChatModel"];
+
+            // Map template parameters
+            var templateKwargs = BuildChatTemplateKwargs(p);
+            if (templateKwargs.Count > 0)
+            {
+                body["chat_template_kwargs"] = templateKwargs;
+            }
+
+            // Map and enforce sampler budget
+            ApplyReasoningBudget(body, p);
+
+            // Map reasoning_format
+            if (p?.Metadata != null && p.Metadata.TryGetValue("reasoning_format", out var format))
+            {
+                body["reasoning_format"] = format;
+            }
+            else
+            {
+                // "deepseek" template matches Qwen's thinking tag format and causes llama-server
+                // to split reasoning into a separate `reasoning_content` field in the response.
+                body["reasoning_format"] = "deepseek";
+            }
+
+            if (!string.IsNullOrWhiteSpace(p?.ReasoningEffort))
+            {
+                body["reasoning_effort"] = p!.ReasoningEffort;
+            }
+            else if (p?.Thinking != null)
+            {
+                body["reasoning_effort"] = p!.Thinking.Value ? "high" : "low";
+            }
+
+            // Standard generation parameters
+            body["temperature"] = p?.Temperature;
+            body["top_p"] = p?.TopP;
+            body["top_k"] = p?.TopK;
+            body["frequency_penalty"] = p?.FrequencyPenalty;
+            body["presence_penalty"] = p?.PresencePenalty;
+            body["thinking"] = p?.Thinking;
+            body["max_tokens"] = p?.NumPredict ?? p?.MaxTokens;
+            body["stream"] = false;
+            body["seed"] = p?.Seed;
+            body["stop"] = p?.Stop;
+            body["cache_prompt"] = p?.CachePrompt ?? true;
+            body["slot_id"] = p?.SlotId;
+
+            // Inject native tool definitions for llama-server function calling
+            if (!string.IsNullOrWhiteSpace(request.FunctionDefinitionsJson))
+            {
+                body["tools"] = JsonSerializer.Deserialize<object>(request.FunctionDefinitionsJson);
+            }
+
+            // Include grammar if provided
+            if (!string.IsNullOrWhiteSpace(p?.Grammar))
+            {
+                body["grammar"] = p!.Grammar;
+            }
+            else if (p?.Metadata != null && p.Metadata.TryGetValue("grammarPath", out var gp) &&
+                     !string.IsNullOrWhiteSpace(gp))
+            {
+                try
+                {
+                    var text = await File.ReadAllTextAsync(gp, cancellationToken).ConfigureAwait(false);
+                    if (!string.IsNullOrWhiteSpace(text)) body["grammar"] = text;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogDebug(ex, "Failed to read grammar from path {Path}", gp);
+                }
+            }
+
+            return body;
+        }
+
+        private async Task<string?> ExecuteHttpCallAsync(Dictionary<string, object> payload,
+            CancellationToken cancellationToken)
+        {
+            string endpoint = "/v1/chat/completions";
+            var client = Client;
+            _logger.LogDebug("LlamaServerAdapter: about to POST to endpoint={Endpoint} base={Base} keys={Keys}",
+                endpoint, client.BaseAddress, string.Join(",", payload.Keys));
+            var start = DateTime.UtcNow;
+
+            using var req = new HttpRequestMessage(HttpMethod.Post, endpoint)
+            {
+                Content = JsonContent.Create(payload,
+                    options: new JsonSerializerOptions { PropertyNamingPolicy = JsonNamingPolicy.CamelCase })
+            };
+            var resp = await client.SendAsync(req, cancellationToken).ConfigureAwait(false);
+            var duration = DateTime.UtcNow - start;
+            _logger.LogDebug("LlamaServerAdapter: request took {Ms} ms (status={Status})",
+                (int)duration.TotalMilliseconds, resp.StatusCode);
+
+            if (!resp.IsSuccessStatusCode)
+            {
+                _logger.LogWarning("LlamaServerAdapter: non-success {Status} from server", resp.StatusCode);
+                var rawErr = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+                _logger.LogDebug("LlamaServerAdapter: non-success body preview: {Preview}",
+                    rawErr?.Length > 500 ? rawErr.Substring(0, 500) + "..." : rawErr);
+                return null;
+            }
+
+            var raw = await resp.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+
+            try
+            {
+                var preview = raw?.Length > 200 ? raw.Substring(0, 200) + "..." : raw;
+                _logger.LogDebug(
+                    "LlamaServerAdapter: raw response status={Status}, length={Len}, preview={Preview}",
+                    resp.StatusCode, raw?.Length ?? 0, preview);
+            }
+            catch (Exception logEx)
+            {
+                _logger.LogDebug(logEx, "LlamaServerAdapter: failed to log raw response preview");
+            }
+
+            return raw;
+        }
+
+        private LLMResponse ParseAndNormalizeResponse(string raw)
+        {
+            var cleaned = StripMarkdownFences(raw);
+            var trimmed = cleaned?.Trim() ?? string.Empty;
+            if (trimmed.Length >= 2 && trimmed[0] == '"' && trimmed[^1] == '"')
+            {
+                try
+                {
+                    trimmed = JsonSerializer.Deserialize<string>(trimmed) ?? string.Empty;
+                }
+                catch
+                {
+                    // ignore - leave trimmed as-is
+                }
+            }
+
+            trimmed = Regex.Replace(trimmed, @"(\r?\n){3,}", "\n\n");
+            cleaned = trimmed;
+
+            if (string.IsNullOrWhiteSpace(cleaned))
+            {
+                try
+                {
+                    var rawPreview = raw?.Length > 500 ? raw.Substring(0, 500) + "..." : raw;
+                    _logger.LogWarning(
+                        "LlamaServerAdapter: cleaned response is empty after stripping/trim. Returning raw body as fallback. rawLen={LenRaw}, cleanedLen={LenClean}, rawPreview={Preview}",
+                        raw?.Length ?? 0, cleaned?.Length ?? 0, rawPreview);
+                }
+                catch (Exception logEx)
+                {
+                    _logger.LogDebug(logEx, "LlamaServerAdapter: failed to log raw/cleaned fallback preview");
+                }
+
+                return new LLMResponse { Content = raw?.Trim() ?? string.Empty };
+            }
+
+            try
+            {
+                using var doc = JsonDocument.Parse(cleaned);
+
+                var meta = new Dictionary<string, string?>();
+                JsonElement choicesElem = default;
+                try
+                {
+                    if (doc.RootElement.TryGetProperty("choices", out var choices) &&
+                        choices.ValueKind == JsonValueKind.Array && choices.GetArrayLength() > 0)
+                    {
+                        choicesElem = choices;
+                        var firstForMeta = choices[0];
+                        if (firstForMeta.ValueKind == JsonValueKind.Object &&
+                            firstForMeta.TryGetProperty("finish_reason", out var finishReasonElem) &&
+                            finishReasonElem.ValueKind == JsonValueKind.String)
+                        {
+                            meta["finish_reason"] = finishReasonElem.GetString();
+                        }
+                    }
+
+                    if (doc.RootElement.TryGetProperty("usage", out var usage) &&
+                        usage.ValueKind == JsonValueKind.Object)
+                    {
+                        if (usage.TryGetProperty("completion_tokens", out var ct) &&
+                            ct.ValueKind == JsonValueKind.Number)
+                            meta["usage_completion_tokens"] = ct.GetRawText();
+                        if (usage.TryGetProperty("prompt_tokens", out var pt) &&
+                            pt.ValueKind == JsonValueKind.Number)
+                            meta["usage_prompt_tokens"] = pt.GetRawText();
+                        if (usage.TryGetProperty("total_tokens", out var tt) &&
+                            tt.ValueKind == JsonValueKind.Number)
+                            meta["usage_total_tokens"] = tt.GetRawText();
+                    }
+                }
+                catch
+                {
+                    // non-fatal
+                }
+
+                if (choicesElem.ValueKind == JsonValueKind.Array && choicesElem.GetArrayLength() > 0)
+                {
+                    var firstChoice = choicesElem[0];
+                    if (firstChoice.TryGetProperty("message", out var message) &&
+                        message.ValueKind == JsonValueKind.Object)
+                    {
+                        string? contentExtracted = null;
+                        string? reasoningExtracted = null;
+
+                        if (message.TryGetProperty("content", out var contentElem))
+                        {
+                            contentExtracted = ExtractContentFromJsonElement(contentElem);
+                        }
+
+                        if (message.TryGetProperty("reasoning_content", out var reasoningElem))
+                        {
+                            reasoningExtracted = ExtractContentFromJsonElement(reasoningElem);
+                        }
+
+                        // Defense-in-depth: strip any inline thinking tags that may have
+                        // leaked into content when llama-server didn't properly separate fields.
+                        if (!string.IsNullOrWhiteSpace(contentExtracted))
+                        {
+                            var split = SplitThinkingTags(StripMarkdownFences(contentExtracted));
+                            contentExtracted = split.Content;
+                            if (!string.IsNullOrWhiteSpace(split.Reasoning) &&
+                                string.IsNullOrWhiteSpace(reasoningExtracted))
+                            {
+                                reasoningExtracted = split.Reasoning;
+                            }
+                        }
+
+                        // Fallback: if content is empty, try reasoning_content as last resort.
+                        if (string.IsNullOrWhiteSpace(contentExtracted) &&
+                            !string.IsNullOrWhiteSpace(reasoningExtracted))
+                        {
+                            contentExtracted = StripMarkdownFences(reasoningExtracted);
+                        }
+
+                        // Parse tool_calls if present
+                        List<ToolCall>? toolCalls = null;
+                        if (message.TryGetProperty("tool_calls", out var toolCallsElem) &&
+                            toolCallsElem.ValueKind == JsonValueKind.Array)
+                        {
+                            var calls = new List<ToolCall>();
+                            foreach (var tc in toolCallsElem.EnumerateArray())
+                            {
+                                if (tc.ValueKind != JsonValueKind.Object) continue;
+
+                                string? id = null;
+                                string? functionName = null;
+                                string? argumentsJson = null;
+
+                                if (tc.TryGetProperty("id", out var idElem))
+                                    id = idElem.GetString();
+
+                                if (tc.TryGetProperty("function", out var funcElem) &&
+                                    funcElem.ValueKind == JsonValueKind.Object)
+                                {
+                                    if (funcElem.TryGetProperty("name", out var nameElem))
+                                        functionName = nameElem.GetString();
+                                    if (funcElem.TryGetProperty("arguments", out var argsElem))
+                                        argumentsJson = argsElem.GetString() ?? "{}";
+                                }
+
+                                if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(functionName))
+                                {
+                                    calls.Add(new ToolCall(id, functionName, argumentsJson ?? "{}"));
+                                }
+                            }
+
+                            toolCalls = calls;
+                        }
+
+                        if (!string.IsNullOrWhiteSpace(contentExtracted) ||
+                            !string.IsNullOrWhiteSpace(reasoningExtracted) ||
+                            (toolCalls != null && toolCalls.Count > 0))
+                        {
+                            return new LLMResponse
+                            {
+                                Content = contentExtracted ?? string.Empty,
+                                ReasoningContent = reasoningExtracted ?? string.Empty,
+                                Metadata = meta.Where(kv => kv.Value != null)
+                                    .ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty),
+                                ToolCalls = toolCalls != null && toolCalls.Count > 0 ? toolCalls : null
+                            };
+                        }
+                    }
+
+                    if (firstChoice.TryGetProperty("delta", out var delta) &&
+                        delta.ValueKind == JsonValueKind.Object &&
+                        delta.TryGetProperty("content", out var deltaContent))
+                    {
+                        if (deltaContent.ValueKind == JsonValueKind.String)
+                            return new LLMResponse
+                            {
+                                Content = deltaContent.GetString() ?? cleaned,
+                                Metadata = meta.Where(kv => kv.Value != null)
+                                    .ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty)
+                            };
+                    }
+
+                    if (firstChoice.TryGetProperty("text", out var textFallback) &&
+                        textFallback.ValueKind == JsonValueKind.String)
+                    {
+                        return new LLMResponse
+                        {
+                            Content = textFallback.GetString() ?? cleaned,
+                            Metadata = meta.Where(kv => kv.Value != null)
+                                .ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty)
+                        };
+                    }
+                }
+
+                return new LLMResponse { Content = cleaned };
+            }
+            catch (JsonException)
+            {
+                return new LLMResponse { Content = cleaned };
+            }
+        }
+
+        private List<Dictionary<string, object?>> MapMessages(IEnumerable<LLMMessage> history, PromptSettings? p)
+        {
+            var messages = new List<Dictionary<string, object?>>();
+            foreach (var m in history)
+            {
+                var role = NormalizeRole(m.Role);
+                var dict = new Dictionary<string, object?>
+                {
+                    { "role", role },
+                    {
+                        "content", string.Equals(role, "user", StringComparison.OrdinalIgnoreCase)
+                            ? ProcessMessageContentWithImages(m.Content)
+                            : m.Content
+                    }
+                };
+
+                // Tool result messages need tool_call_id
+                if (string.Equals(role, "tool", StringComparison.OrdinalIgnoreCase)
+                    && !string.IsNullOrEmpty(m.ToolCallId))
+                {
+                    dict["tool_call_id"] = m.ToolCallId;
+                }
+
+                // Assistant messages with tool calls
+                if (m.ToolCalls != null && m.ToolCalls.Count > 0)
+                {
+                    dict["tool_calls"] = m.ToolCalls.Select(tc => new
+                    {
+                        id = tc.Id,
+                        type = "function",
+                        function = new
+                        {
+                            name = tc.FunctionName,
+                            arguments = tc.ArgumentsJson
+                        }
+                    }).ToList();
+                }
+
+                messages.Add(dict);
+            }
+
+            // Inject think token safely only on the outgoing mapped DTO payload
+            if (p?.Metadata != null && p.Metadata.TryGetValue("requires_think_token", out var reqFlag) &&
+                reqFlag == "true" && p.Thinking.HasValue)
+            {
+                var token = p.Thinking.Value ? "/think" : "/no_think";
+                if (messages.Count > 0 && string.Equals(messages[0]["role"]?.ToString(), "system",
+                        StringComparison.OrdinalIgnoreCase))
+                {
+                    var currentContent = messages[0]["content"]?.ToString() ?? string.Empty;
+                    messages[0]["content"] = token + "\n" + currentContent;
+                }
+                else
+                {
+                    messages.Insert(0, new Dictionary<string, object?>
+                    {
+                        { "role", "system" },
+                        { "content", token }
+                    });
+                }
+            }
+
+            return messages;
+        }
+
+        // error, diagnostics, notification roles are only meant to be for UI display purposes, not for model consumption.
         private static string NormalizeRole(string? rawRole)
         {
             var role = (rawRole ?? "user").ToLowerInvariant();
@@ -813,10 +829,12 @@ namespace SovereignWorkshop.Adapters
 
             return contentElem.GetRawText();
         }
+        #endregion
 
-        // --- ISlotStateManager ---
+        #region ISlotStateManager Methods
 
-        public async Task SaveSlotStateAsync(int slotId, string snapshotFilename, CancellationToken cancellationToken = default)
+        public async Task SaveSlotStateAsync(int slotId, string snapshotFilename,
+            CancellationToken cancellationToken = default)
         {
             var endpoint = $"/slots/{slotId}?action=save";
             var body = new { filename = snapshotFilename };
@@ -834,15 +852,18 @@ namespace SovereignWorkshop.Adapters
                 throw new InvalidOperationException($"Slot state save failed: {response.StatusCode} {errBody}");
             }
 
-            _logger.LogInformation("SlotStateManager: slot {SlotId} state saved to {Filename}", slotId, snapshotFilename);
+            _logger.LogInformation("SlotStateManager: slot {SlotId} state saved to {Filename}", slotId,
+                snapshotFilename);
         }
 
-        public async Task LoadSlotStateAsync(int slotId, string snapshotFilename, CancellationToken cancellationToken = default)
+        public async Task LoadSlotStateAsync(int slotId, string snapshotFilename,
+            CancellationToken cancellationToken = default)
         {
             var endpoint = $"/slots/{slotId}?action=restore";
             var body = new { filename = snapshotFilename };
 
-            _logger.LogDebug("SlotStateManager: restoring slot {SlotId} state from {Filename}", slotId, snapshotFilename);
+            _logger.LogDebug("SlotStateManager: restoring slot {SlotId} state from {Filename}", slotId,
+                snapshotFilename);
 
             using var response = await Client.PostAsJsonAsync(endpoint, body, cancellationToken)
                 .ConfigureAwait(false);
@@ -855,7 +876,8 @@ namespace SovereignWorkshop.Adapters
                 throw new InvalidOperationException($"Slot state restore failed: {response.StatusCode} {errBody}");
             }
 
-            _logger.LogInformation("SlotStateManager: slot {SlotId} state restored from {Filename}", slotId, snapshotFilename);
+            _logger.LogInformation("SlotStateManager: slot {SlotId} state restored from {Filename}", slotId,
+                snapshotFilename);
         }
 
         public async Task ResetSlotAsync(int slotId, CancellationToken cancellationToken = default)
@@ -877,5 +899,7 @@ namespace SovereignWorkshop.Adapters
 
             _logger.LogInformation("SlotStateManager: slot {SlotId} context erased", slotId);
         }
+
+        #endregion
     }
 }
