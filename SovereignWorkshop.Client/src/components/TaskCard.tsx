@@ -5,19 +5,18 @@ import { PRIORITY_COLORS } from '../types/task';
 interface TaskCardProps {
     task: Task;
     onClick: () => void;
-    onDragStart: (e: React.DragEvent) => void;
-    draggable?: boolean;
+    listeners?: React.HTMLAttributes<HTMLElement>;
+    isDragging?: boolean;
 }
 
-export const TaskCard: React.FC<TaskCardProps> = ({ task, onClick, onDragStart, draggable = true }) => {
+export const TaskCard: React.FC<TaskCardProps> = ({ task, onClick, listeners, isDragging }) => {
     const priorityColor = PRIORITY_COLORS[task.priority] || PRIORITY_COLORS.medium;
 
     return (
         <div
-            draggable={draggable}
-            onDragStart={onDragStart}
+            className={`kanban-card${isDragging ? ' kanban-card-dragging' : ''}`}
             onClick={onClick}
-            className="kanban-card"
+            {...listeners}
         >
             <div className="kanban-card-header">
                 <span className="kanban-card-priority" style={{ backgroundColor: priorityColor }} />
