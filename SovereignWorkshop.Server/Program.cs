@@ -31,6 +31,7 @@ using TtsOptions = SovereignWorkshop.Core.Configuration.TtsOptions;
 using SovereignWorkshop.Server.Services.BackgroundWorkers;
 using SovereignWorkshop.Server.Services.MCP;
 using SovereignWorkshop.Server.Services.Terminal;
+using SovereignWorkshop.Server.Services.Terminal.Commands;
 using SovereignWorkshop.Server.Storage;
 using SovereignWorkshop.Utils;
 using SovereignWorkshop.Utils.Http;
@@ -479,20 +480,20 @@ builder.Services.AddScoped<ICommitPlanHandler, CommitPlanHandler>();
 builder.Services.AddSingleton<IQuestionService, QuestionService>();
 
 // Command handlers
-builder.Services.AddScoped<ICommandHandler, SovereignWorkshop.Server.Services.Commands.DraftPlanCommandHandler>();
-builder.Services.AddScoped<ICommandHandler, SovereignWorkshop.Server.Services.Commands.CommitPlanCommandHandler>();
-builder.Services.AddScoped<ICommandHandler, SovereignWorkshop.Server.Services.Commands.ExecutePlanCommandHandler>();
-builder.Services.AddScoped<ICommandHandler, SovereignWorkshop.Server.Services.Commands.UndoCommandHandler>();
-builder.Services.AddScoped<ICommandHandler, SovereignWorkshop.Server.Services.Commands.ArchiveExecutionCommandHandler>();
-builder.Services.AddScoped<ICommandHandler, SovereignWorkshop.Server.Services.Commands.ResumeExecutionCommandHandler>();
-builder.Services.AddScoped<ICommandHandler, SovereignWorkshop.Server.Services.Commands.RestoreStrategistCommandHandler>();
-builder.Services.AddScoped<ICommandHandler, SovereignWorkshop.Server.Services.Commands.CacheCommandHandler>();
-builder.Services.AddScoped<ICommandHandler, SovereignWorkshop.Server.Services.Commands.HelpCommandHandler>();
-builder.Services.AddScoped<ICommandHandler, SovereignWorkshop.Server.Services.Commands.StatusCommandHandler>();
-builder.Services.AddScoped<ICommandHandler, SovereignWorkshop.Server.Services.Commands.RedoCommandHandler>();
-builder.Services.AddScoped<ICommandHandler, SovereignWorkshop.Server.Services.Commands.ClearCommandHandler>();
-builder.Services.AddScoped<ICommandHandler, SovereignWorkshop.Server.Services.Commands.SkipCommandHandler>();
-builder.Services.AddScoped<ICommandHandler, SovereignWorkshop.Server.Services.Commands.ObserverCommandHandler>();
+builder.Services.AddScoped<ICommandHandler, DraftPlanCommandHandler>();
+builder.Services.AddScoped<ICommandHandler, CommitPlanCommandHandler>();
+builder.Services.AddScoped<ICommandHandler, ExecutePlanCommandHandler>();
+builder.Services.AddScoped<ICommandHandler, UndoCommandHandler>();
+builder.Services.AddScoped<ICommandHandler, ArchiveExecutionCommandHandler>();
+builder.Services.AddScoped<ICommandHandler, ResumeExecutionCommandHandler>();
+builder.Services.AddScoped<ICommandHandler, RestoreStrategistCommandHandler>();
+builder.Services.AddScoped<ICommandHandler, CacheCommandHandler>();
+builder.Services.AddScoped<ICommandHandler, HelpCommandHandler>();
+builder.Services.AddScoped<ICommandHandler, StatusCommandHandler>();
+builder.Services.AddScoped<ICommandHandler, RedoCommandHandler>();
+builder.Services.AddScoped<ICommandHandler, ClearCommandHandler>();
+builder.Services.AddScoped<ICommandHandler, SkipCommandHandler>();
+builder.Services.AddScoped<ICommandHandler, ObserverCommandHandler>();
 builder.Services.AddScoped<ICommandRouter, CommandRouter>();
 
 // Terminal services

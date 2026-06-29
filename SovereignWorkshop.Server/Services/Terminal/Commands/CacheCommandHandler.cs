@@ -1,11 +1,6 @@
-using System.Net.Http;
-using System.Text;
-using System.Text.RegularExpressions;
-using Microsoft.Extensions.Configuration;
-using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Interfaces;
 
-namespace SovereignWorkshop.Server.Services.Commands;
+namespace SovereignWorkshop.Server.Services.Terminal.Commands;
 
 public class CacheCommandHandler : ICommandHandler
 {

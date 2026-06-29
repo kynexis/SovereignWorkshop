@@ -1,9 +1,7 @@
-using System.Text;
-using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Interfaces;
 
-namespace SovereignWorkshop.Server.Services.Commands;
+namespace SovereignWorkshop.Server.Services.Terminal.Commands;
 
 public class StatusCommandHandler : ICommandHandler
 {
