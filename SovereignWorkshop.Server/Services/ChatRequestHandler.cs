@@ -27,6 +27,7 @@ using SovereignWorkshop.Server.Models;
 using SovereignWorkshop.Server.Repositories;
 using SovereignWorkshop.Core.Models.LLM;
 using SovereignWorkshop.Server.Services.Agentic;
+using SovereignWorkshop.Server.Services.MCP;
 using SovereignWorkshop.Utils;
 
 namespace SovereignWorkshop.Server.Services

@@ -1,9 +1,9 @@
 using System.Text;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
+using SovereignMCPServer;
 using SovereignMCPServer.Clients;
 using SovereignMCPServer.Services;
-using SovereignMCPServer.Tools;
 
 Console.InputEncoding = Encoding.UTF8;
 Console.OutputEncoding = Encoding.UTF8;
@@ -16,8 +16,8 @@ logger.LogInformation("SovereignMCPServer starting (stdio transport)...");
 
 string[] cmdArgs = Environment.GetCommandLineArgs();
 string workspaceRoot = Environment.GetEnvironmentVariable("WORKSPACE_ROOT")
-    ?? FindSolutionRoot(AppContext.BaseDirectory)
-    ?? Environment.CurrentDirectory;
+                       ?? FindSolutionRoot(AppContext.BaseDirectory)
+                       ?? Environment.CurrentDirectory;
 
 for (int i = 1; i < cmdArgs.Length; i++) // Change from cmdArgs.Length - 1
 {
@@ -310,55 +310,58 @@ static string? FindSolutionRoot(string startPath)
     return null;
 }
 
-/// <summary>
-/// Simple ILoggerProvider that writes exclusively to Console.Error (stderr)
-/// so it never corrupts the stdout JSON-RPC stream.
-/// </summary>
-class StdErrLoggerProvider : ILoggerProvider
+namespace SovereignMCPServer
 {
-    public ILogger CreateLogger(string categoryName)
-        => new StdErrLogger(categoryName);
-
-    public void Dispose() { }
-}
-
-class StdErrLogger : ILogger
-{
-    readonly string _categoryName;
-
-    public StdErrLogger(string categoryName)
+    /// <summary>
+    /// Simple ILoggerProvider that writes exclusively to Console.Error (stderr)
+    /// so it never corrupts the stdout JSON-RPC stream.
+    /// </summary>
+    class StdErrLoggerProvider : ILoggerProvider
     {
-        _categoryName = categoryName;
+        public ILogger CreateLogger(string categoryName)
+            => new StdErrLogger(categoryName);
+
+        public void Dispose() { }
     }
 
-    public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
-
-    public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Information;
-
-    public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+    class StdErrLogger : ILogger
     {
-        if (!IsEnabled(logLevel)) return;
+        readonly string _categoryName;
 
-        var prefix = logLevel switch
+        public StdErrLogger(string categoryName)
         {
-            LogLevel.Trace => "TRACE",
-            LogLevel.Debug => "DEBUG",
-            LogLevel.Information => "INFO",
-            LogLevel.Warning => "WARN",
-            LogLevel.Error => "ERROR",
-            LogLevel.Critical => "CRITICAL",
-            _ => "UNKNOWN"
-        };
-
-        var timestamp = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss.fffZ");
-        var message = $"[{timestamp}] [{prefix}] [{_categoryName}] {formatter(state, exception)}";
-
-        if (exception != null)
-        {
-            message += $"\n{exception}";
+            _categoryName = categoryName;
         }
 
-        Console.Error.WriteLine(message);
-        Console.Error.Flush();
+        public IDisposable? BeginScope<TState>(TState state) where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => logLevel >= LogLevel.Information;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+        {
+            if (!IsEnabled(logLevel)) return;
+
+            var prefix = logLevel switch
+            {
+                LogLevel.Trace => "TRACE",
+                LogLevel.Debug => "DEBUG",
+                LogLevel.Information => "INFO",
+                LogLevel.Warning => "WARN",
+                LogLevel.Error => "ERROR",
+                LogLevel.Critical => "CRITICAL",
+                _ => "UNKNOWN"
+            };
+
+            var timestamp = DateTime.UtcNow.ToString("yyyy-MM-dd HH:mm:ss.fffZ");
+            var message = $"[{timestamp}] [{prefix}] [{_categoryName}] {formatter(state, exception)}";
+
+            if (exception != null)
+            {
+                message += $"\n{exception}";
+            }
+
+            Console.Error.WriteLine(message);
+            Console.Error.Flush();
+        }
     }
 }

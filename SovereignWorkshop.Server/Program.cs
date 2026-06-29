@@ -29,6 +29,7 @@ using SovereignWorkshop.Server.Services.Agentic;
 using SovereignWorkshop.Server.Services.AudioProcessing;
 using TtsOptions = SovereignWorkshop.Core.Configuration.TtsOptions;
 using SovereignWorkshop.Server.Services.BackgroundWorkers;
+using SovereignWorkshop.Server.Services.MCP;
 using SovereignWorkshop.Server.Services.Terminal;
 using SovereignWorkshop.Server.Storage;
 using SovereignWorkshop.Utils;

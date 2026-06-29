@@ -1,6 +1,7 @@
 using Microsoft.AspNetCore.Mvc;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Server.Services;
+using SovereignWorkshop.Server.Services.MCP;
 
 namespace SovereignWorkshop.Server.Controllers;
 

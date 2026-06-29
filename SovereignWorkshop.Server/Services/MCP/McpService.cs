@@ -1,14 +1,11 @@
 using System.Collections.Concurrent;
-using System.Net.Http.Json;
-using System.Text;
 using System.Text.Json;
 using Polly.CircuitBreaker;
 using SovereignWorkshop.Core.Interfaces;
-using SovereignWorkshop.Core.Models;
 using SovereignWorkshop.Core.Models.MCP;
 using SovereignWorkshop.Server.Policies;
 
-namespace SovereignWorkshop.Server.Services;
+namespace SovereignWorkshop.Server.Services.MCP;
 
 public enum McpTransportType
 {

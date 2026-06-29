@@ -19,6 +19,7 @@ using SovereignWorkshop.Server.Services;
 using SovereignWorkshop.Core.Configuration;
 using SovereignWorkshop.Server.Services.Agentic;
 using Microsoft.Extensions.Logging;
+using SovereignWorkshop.Server.Services.MCP;
 
 namespace SovereignWorkshop.Tests.Factories;
 

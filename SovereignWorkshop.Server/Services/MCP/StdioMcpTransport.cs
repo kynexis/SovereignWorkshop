@@ -1,10 +1,8 @@
 using System.Collections.Concurrent;
-using System.Diagnostics;
-using System.Text;
 using System.Text.Json;
 using SovereignWorkshop.Core.Models.MCP;
 
-namespace SovereignWorkshop.Server.Services;
+namespace SovereignWorkshop.Server.Services.MCP;
 
 /// <summary>
 /// Manages a child MCP process communicating over stdin/stdout using JSON-RPC 2.0.

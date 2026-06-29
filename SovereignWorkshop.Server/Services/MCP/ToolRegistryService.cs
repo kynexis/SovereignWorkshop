@@ -1,11 +1,8 @@
-using Microsoft.Extensions.DependencyInjection;
-using Microsoft.Extensions.Logging;
+using System.Collections.Concurrent;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.MCP;
-using System.Collections.Concurrent;
-using System.Text;
 
-namespace SovereignWorkshop.Server.Services;
+namespace SovereignWorkshop.Server.Services.MCP;
 
 public interface IToolRegistryService
 {

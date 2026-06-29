@@ -1,6 +1,7 @@
 using System.Text.Json;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.LLM;
+using SovereignWorkshop.Server.Services.MCP;
 using SovereignWorkshop.Utils;
 
 namespace SovereignWorkshop.Server.Services.Agentic;

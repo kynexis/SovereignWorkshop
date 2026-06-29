@@ -9,6 +9,7 @@ using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.LLM;
 using SovereignWorkshop.Server.Services;
 using SovereignWorkshop.Server.Services.Agentic;
+using SovereignWorkshop.Server.Services.MCP;
 using Xunit;
 
 namespace SovereignWorkshop.Tests.Server.Services;
