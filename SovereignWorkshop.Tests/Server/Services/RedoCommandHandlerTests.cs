@@ -6,7 +6,7 @@ using Microsoft.Extensions.Logging;
 using Moq;
 using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Interfaces;
-using SovereignWorkshop.Server.Services.Commands;
+using SovereignWorkshop.Server.Services.Terminal.Commands;
 using SovereignWorkshop.Tests.Fakes;
 using Xunit;
 
