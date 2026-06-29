@@ -435,31 +435,26 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
     var logger = sp.GetRequiredService<ILogger<ChatRequestHandler>>();
     var sessionRepo = sp.GetRequiredService<ISessionRepository>();
     var hub = sp.GetRequiredService<IHubContext<ChatHub>>();
-    var attachmentStore = sp.GetRequiredService<IAttachmentStore>();
     var attachOpts = sp.GetRequiredService<AttachmentsOptions>();
     var bgQueue = sp.GetRequiredService<IBackgroundTaskQueue>();
-    var scopeFactory = sp.GetRequiredService<IServiceScopeFactory>();
     var db = sp.GetRequiredService<ApplicationDbContext>();
     var serviceProvider = sp.GetRequiredService<IServiceProvider>();
     var diagnosticsService = sp.GetRequiredService<IDiagnosticsService>();
     var attachmentProcessor = sp.GetRequiredService<IAttachmentProcessor>();
-    var mcpService = sp.GetRequiredService<IMcpService>();
-       var toolRegistryService = sp.GetRequiredService<IToolRegistryService>();
+    var toolRegistryService = sp.GetRequiredService<IToolRegistryService>();
     var settings = sp.GetRequiredService<LlmSettings>();
-    var librarianClient = sp.GetService<ILibrarianClient>();
-    var weaverApiClient = sp.GetService<IWeaverApiClient>();
-      var focusChainEngine = sp.GetRequiredService<FocusChainEngine>();
+    var focusChainEngine = sp.GetRequiredService<FocusChainEngine>();
     var commandRouter = sp.GetRequiredService<ICommandRouter>();
     var agenticExecutor = sp.GetRequiredService<AgenticExecutor>();
     var ttsClient = sp.GetService<ChatterboxTtsClient>();
     var ttsOptions = sp.GetRequiredService<IOptions<TtsOptions>>().Value;
 
     return new ChatRequestHandler(
-        chatClient, logger, sessionRepo, hub, attachmentStore, attachOpts,
-        bgQueue, scopeFactory, db, serviceProvider,
-        diagnosticsService, attachmentProcessor, mcpService, toolRegistryService,
-        settings, librarianClient, weaverApiClient,
-        focusChainEngine, commandRouter, agenticExecutor, ttsClient, ttsOptions);
+        chatClient, logger, sessionRepo, hub, attachOpts,
+        bgQueue, db, serviceProvider, diagnosticsService,
+        attachmentProcessor, toolRegistryService, settings,
+        focusChainEngine, commandRouter, agenticExecutor,
+        ttsClient, ttsOptions);
 });
 
 builder.Services.AddScoped<IAttachmentProcessor, AttachmentProcessor>();
