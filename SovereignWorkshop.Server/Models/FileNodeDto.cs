@@ -1,0 +1,17 @@
+namespace SovereignWorkshop.Server.Models;
+
+public class FileNodeDto
+{
+    public string Name { get; set; } = string.Empty;
+    public string Path { get; set; } = string.Empty;
+    public string Kind { get; set; } = string.Empty; // "file" or "folder"
+    public DateTimeOffset? LastModified { get; set; }
+    public long? Size { get; set; }
+}
+
+public class FileContentResponse
+{
+    public string Content { get; set; } = string.Empty;
+    public string Encoding { get; set; } = "utf-8";
+    public DateTimeOffset? LastModified { get; set; }
+}

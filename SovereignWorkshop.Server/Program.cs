@@ -525,6 +525,9 @@ builder.Services.AddSingleton<IToolRegistryService>(sp =>
     return new ToolRegistryService(scopeFactory, logger);
 });
 
+// File watcher for editor sync
+builder.Services.AddHostedService<WorkspaceFileWatcherService>();
+
 builder.Services.Configure<ScalarOptions>(options =>
 {
     options.Title = builder.Configuration["Scalar:Title"] ?? "Sovereign Workshop API";
@@ -574,7 +577,11 @@ app.Map("/lsp/csharp", async context =>
 
     using var webSocket = await context.WebSockets.AcceptWebSocketAsync();
     var logger = context.RequestServices.GetRequiredService<ILogger<LspWebSocketBridge>>();
-    var workspaceRoot = context.RequestServices.GetRequiredService<IConfiguration>()["WorkspaceRoot"]
+    var cfg = context.RequestServices.GetRequiredService<IConfiguration>();
+
+    // Allow workspace override via query param, fall back to config
+    var workspaceRoot = context.Request.Query["workspace"].FirstOrDefault()
+        ?? cfg["WorkspaceRoot"]
         ?? Environment.CurrentDirectory;
 
     var bridge = new LspWebSocketBridge(logger, webSocket, "csharp-ls", Array.Empty<string>(), workspaceRoot);
@@ -643,5 +650,6 @@ if (attachOpts != null && attachOpts.ServeFilesFromStatic && Directory.Exists(at
 app.MapControllers().RequireCors("LocalDev");
 app.MapHub<ChatHub>("/hubs/chat").RequireCors("LocalDev");
 app.MapHub<TerminalHub>("/hubs/terminal").RequireCors("LocalDev");
+app.MapHub<EditorHub>("/hubs/editor").RequireCors("LocalDev");
 
 app.Run();

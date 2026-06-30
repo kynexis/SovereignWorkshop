@@ -1,0 +1,204 @@
+using System.IO;
+using Microsoft.AspNetCore.Mvc;
+using SovereignWorkshop.Server.Models;
+
+namespace SovereignWorkshop.Server.Controllers;
+
+[ApiController]
+[Route("api/v1/files")]
+public class FilesController : ControllerBase
+{
+    private readonly string _workspaceRoot;
+    private readonly ILogger<FilesController> _logger;
+
+    private static readonly HashSet<string> HiddenNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".git", "node_modules", "bin", "obj", ".vs", ".vscode",
+        "package-lock.json", "yarn.lock", "pnpm-lock.yaml",
+        ".DS_Store", "Thumbs.db"
+    };
+
+    private static readonly HashSet<string> HiddenPrefixes = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".lock", ".suo", ".user"
+    };
+
+    private static readonly HashSet<string> BinaryExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".png", ".jpg", ".jpeg", ".gif", ".bmp", ".ico", ".svg",
+        ".dll", ".exe", ".so", ".dylib", ".pdb",
+        ".zip", ".tar", ".gz", ".7z", ".rar", ".bz2", ".xz",
+        ".pdf", ".doc", ".docx", ".xls", ".xlsx", ".ppt", ".pptx",
+        ".mp3", ".mp4", ".wav", ".avi", ".mov", ".wmv", ".flac", ".ogg",
+        ".ttf", ".woff", ".woff2", ".eot",
+        ".pfx", ".p12", ".cer", ".key", ".pem", ".crt",
+        ".db", ".sqlite", ".sqlite3",
+        ".ico", ".cur", ".ani",
+        ".cache", ".tmp", ".temp", ".swp", ".swo"
+    };
+
+    private const long MaxFileSize = 2 * 1024 * 1024; // 2 MB
+
+    public FilesController(IConfiguration configuration, ILogger<FilesController> logger)
+    {
+        _workspaceRoot = configuration["WorkspaceRoot"] ?? Environment.CurrentDirectory;
+        _logger = logger;
+    }
+
+    [HttpGet("tree")]
+    public IActionResult GetTree([FromQuery] string? path = null, [FromQuery] bool excludeHidden = true)
+    {
+        try
+        {
+            var targetPath = ResolveAndValidatePath(path);
+            if (!Directory.Exists(targetPath))
+            {
+                return NotFound(new { error = $"Directory not found: {targetPath}" });
+            }
+
+            var nodes = new List<FileNodeDto>();
+
+            try
+            {
+                foreach (var dirInfo in Directory.EnumerateDirectories(targetPath))
+                {
+                    var dirName = Path.GetFileName(dirInfo);
+                    if (excludeHidden && IsHidden(dirName, false)) continue;
+
+                    var relativePath = GetRelativePath(dirInfo);
+                    var lastWrite = System.IO.File.GetLastWriteTimeUtc(dirInfo);
+
+                    nodes.Add(new FileNodeDto
+                    {
+                        Name = dirName,
+                        Path = relativePath,
+                        Kind = "folder",
+                        LastModified = lastWrite
+                    });
+                }
+
+                foreach (var fileInfo in Directory.EnumerateFiles(targetPath))
+                {
+                    var fileName = Path.GetFileName(fileInfo);
+                    if (excludeHidden && IsHidden(fileName, true)) continue;
+
+                    var relativePath = GetRelativePath(fileInfo);
+                    var fi = new FileInfo(fileInfo);
+
+                    nodes.Add(new FileNodeDto
+                    {
+                        Name = fileName,
+                        Path = relativePath,
+                        Kind = "file",
+                        LastModified = fi.LastWriteTimeUtc,
+                        Size = fi.Length
+                    });
+                }
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                _logger.LogWarning(ex, "Access denied to directory: {Path}", targetPath);
+            }
+
+            nodes.Sort((a, b) =>
+            {
+                // Folders first, then files, alphabetical within each group
+                if (a.Kind != b.Kind) return a.Kind == "folder" ? -1 : 1;
+                return string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+            });
+
+            return Ok(nodes);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error listing directory: {Path}", path);
+            return StatusCode(500, new { error = "Failed to list directory" });
+        }
+    }
+
+    [HttpGet("content")]
+    public IActionResult GetContent([FromQuery] string path)
+    {
+        try
+        {
+            var fullPath = ResolveAndValidatePath(path);
+            if (!System.IO.File.Exists(fullPath))
+            {
+                return NotFound(new { error = $"File not found: {fullPath}" });
+            }
+
+            var ext = Path.GetExtension(fullPath).ToLowerInvariant();
+
+            if (BinaryExtensions.Contains(ext))
+            {
+                return StatusCode(415, new { error = $"Binary files are not supported: {ext}" });
+            }
+
+            var fileInfo = new FileInfo(fullPath);
+            if (fileInfo.Length > MaxFileSize)
+            {
+                return BadRequest(new { error = $"File too large ({fileInfo.Length} bytes). Maximum is {MaxFileSize} bytes." });
+            }
+
+            var content = System.IO.File.ReadAllText(fullPath);
+
+            return Ok(new FileContentResponse
+            {
+                Content = content,
+                Encoding = "utf-8",
+                LastModified = fileInfo.LastWriteTimeUtc
+            });
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            _logger.LogWarning(ex, "Access denied to file: {Path}", path);
+            return StatusCode(403, new { error = "Access denied" });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error reading file: {Path}", path);
+            return StatusCode(500, new { error = "Failed to read file" });
+        }
+    }
+
+    [HttpGet("workspace")]
+    public IActionResult GetWorkspaceRoot()
+    {
+        return Ok(new { workspaceRoot = _workspaceRoot });
+    }
+
+    private string ResolveAndValidatePath(string? requestedPath)
+    {
+        var targetPath = string.IsNullOrWhiteSpace(requestedPath)
+            ? _workspaceRoot
+            : Path.Combine(_workspaceRoot, requestedPath.TrimStart('/', '\\'));
+
+        targetPath = Path.GetFullPath(targetPath);
+
+        if (!targetPath.StartsWith(_workspaceRoot, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new UnauthorizedAccessException("Path traversal detected");
+        }
+
+        return targetPath;
+    }
+
+    private string GetRelativePath(string fullPath)
+    {
+        var relative = Path.GetRelativePath(_workspaceRoot, fullPath);
+        return relative.Replace('\\', '/');
+    }
+
+    private bool IsHidden(string name, bool isFile)
+    {
+        if (HiddenNames.Contains(name)) return true;
+
+        var ext = Path.GetExtension(name);
+        foreach (var prefix in HiddenPrefixes)
+        {
+            if (ext.Equals(prefix, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+
+        return false;
+    }
+}
