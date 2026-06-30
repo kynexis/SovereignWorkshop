@@ -71,26 +71,10 @@ public class WorkspaceFileWatcherService : IHostedService, IAsyncDisposable
             NotifyFilter = NotifyFilters.LastWrite | NotifyFilters.FileName | NotifyFilters.DirectoryName
         };
 
-        _fileSystemWatcher.Changed += (sender, e) =>
-        {
-            _logger.LogInformation("[Watcher RAW] Changed: {Path}", e.FullPath);
-            OnFileChanged(sender, e);
-        };
-        _fileSystemWatcher.Created += (sender, e) =>
-        {
-            _logger.LogInformation("[Watcher RAW] Created: {Path}", e.FullPath);
-            OnFileChanged(sender, e);
-        };
-        _fileSystemWatcher.Deleted += (sender, e) =>
-        {
-            _logger.LogInformation("[Watcher RAW] Deleted: {Path}", e.FullPath);
-            OnFileDeleted(sender, e);
-        };
-        _fileSystemWatcher.Renamed += (sender, e) =>
-        {
-            _logger.LogInformation("[Watcher RAW] Renamed: {OldPath} -> {NewPath}", e.OldFullPath, e.FullPath);
-            OnFileRenamed(sender, e);
-        };
+        _fileSystemWatcher.Changed += OnFileChanged;
+        _fileSystemWatcher.Created += OnFileChanged;
+        _fileSystemWatcher.Deleted += OnFileDeleted;
+        _fileSystemWatcher.Renamed += OnFileRenamed;
         _fileSystemWatcher.Error += OnWatcherError;
 
         _fileSystemWatcher.EnableRaisingEvents = true;
@@ -124,17 +108,11 @@ public class WorkspaceFileWatcherService : IHostedService, IAsyncDisposable
 
     private void OnFileChanged(object sender, FileSystemEventArgs e)
     {
-        if (!ShouldProcess(e.FullPath, e.ChangeType))
-        {
-            _logger.LogDebug("[Watcher FILTERED] {Path} (type: {ChangeType})", e.FullPath, e.ChangeType);
-            return;
-        }
+        if (!ShouldProcess(e.FullPath, e.ChangeType)) return;
 
         var relativePath = GetRelativePath(e.FullPath);
-        _logger.LogInformation("[Watcher] File changed (debouncing): {Path}", relativePath);
         DebounceAction(relativePath, () =>
         {
-            _logger.LogInformation("[Watcher] Broadcasting FileChanged: {Path}", relativePath);
             _ = _editorHub.Clients.All.SendAsync("FileChanged", relativePath);
         });
     }
@@ -152,14 +130,31 @@ public class WorkspaceFileWatcherService : IHostedService, IAsyncDisposable
 
     private void OnFileRenamed(object sender, RenamedEventArgs e)
     {
-        if (!ShouldProcess(e.OldFullPath, WatcherChangeTypes.Renamed)) return;
+        var newExt = Path.GetExtension(e.FullPath);
+
+        // GTK atomic writes: temp file (e.g. .goutputstream-XXX) renamed to target file
+        // Check the NEW file's extension, not the old temp file's
+        if (!AllowedExtensions.Contains(newExt)) return;
 
         var oldRelative = GetRelativePath(e.OldFullPath);
         var newRelative = GetRelativePath(e.FullPath);
-        DebounceAction(newRelative, () =>
+
+        // If old file was a temp file, treat as a file change, not a rename
+        var oldExt = Path.GetExtension(e.OldFullPath);
+        if (!AllowedExtensions.Contains(oldExt) || IsTemporaryFile(e.OldFullPath))
         {
-            _ = _editorHub.Clients.All.SendAsync("FileRenamed", oldRelative, newRelative);
-        });
+            DebounceAction(newRelative, () =>
+            {
+                _ = _editorHub.Clients.All.SendAsync("FileChanged", newRelative);
+            });
+        }
+        else
+        {
+            DebounceAction(newRelative, () =>
+            {
+                _ = _editorHub.Clients.All.SendAsync("FileRenamed", oldRelative, newRelative);
+            });
+        }
     }
 
     private void OnWatcherError(object sender, ErrorEventArgs e)
@@ -171,7 +166,6 @@ public class WorkspaceFileWatcherService : IHostedService, IAsyncDisposable
     {
         if (changeType == WatcherChangeTypes.Created && IsTemporaryFile(fullPath))
         {
-            _logger.LogDebug("  filtered: temp file Created");
             return false;
         }
 
@@ -180,18 +174,12 @@ public class WorkspaceFileWatcherService : IHostedService, IAsyncDisposable
             if (fullPath.Contains($"/{excludedDir}/", StringComparison.OrdinalIgnoreCase) ||
                 fullPath.Contains($"\\{excludedDir}\\", StringComparison.OrdinalIgnoreCase))
             {
-                _logger.LogDebug("  filtered: excluded directory {Dir}", excludedDir);
                 return false;
             }
         }
 
         var ext = Path.GetExtension(fullPath);
-        var allowed = AllowedExtensions.Contains(ext);
-        if (!allowed)
-        {
-            _logger.LogDebug("  filtered: extension {Ext} not allowed", ext);
-        }
-        return allowed;
+        return AllowedExtensions.Contains(ext);
     }
 
     private bool IsTemporaryFile(string path)
