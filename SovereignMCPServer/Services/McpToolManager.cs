@@ -1,4 +1,4 @@
-﻿using SovereignMCPServer.Clients;
+using SovereignMCPServer.Clients;
 using SovereignMCPServer.Tools;
 using SovereignMCPServer.Tools.AST;
 using SovereignMCPServer.Tools.Build;

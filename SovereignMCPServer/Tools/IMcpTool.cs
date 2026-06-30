@@ -1,4 +1,4 @@
-﻿namespace SovereignMCPServer.Tools;
+namespace SovereignMCPServer.Tools;
 
 public interface IMcpTool
 {
