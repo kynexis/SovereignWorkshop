@@ -1,5 +1,6 @@
 import { defineConfig, loadEnv } from 'vite'
 import react from '@vitejs/plugin-react'
+import importMetaUrlPlugin from '@codingame/esbuild-import-meta-url-plugin'
 
 // https://vitejs.dev/config/
 export default defineConfig(({ mode }) => {
@@ -8,6 +9,21 @@ export default defineConfig(({ mode }) => {
 
   return {
     plugins: [react()],
+    resolve: {
+      // Prevents multiple conflicting instances of 'vscode' being bundled
+      dedupe: ['vscode'],
+    },
+    optimizeDeps: {
+      esbuildOptions: {
+        plugins: [
+          importMetaUrlPlugin
+        ]
+      }
+    },
+    worker: {
+      // Required for Monaco workers to compile correctly as ES Modules
+      format: 'es'
+    },
     server: {
       port: 5173,
       proxy: {
