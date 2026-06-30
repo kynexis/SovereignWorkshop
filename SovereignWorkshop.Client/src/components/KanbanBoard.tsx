@@ -168,7 +168,11 @@ export const KanbanBoard: React.FC = () => {
         } else {
             // Cross-column move operation
             try {
-                await updateTask(activeEl.id as string, { status: targetStatus as Task['status'] });
+                // Pass both the target status AND the target order index
+                await updateTask(activeEl.id as string, {
+                    status: targetStatus as Task['status'],
+                    order: targetIndex ?? 0
+                });
             } catch (err) {
                 console.error('Move failed:', err);
             }

@@ -66,12 +66,28 @@ export const useTaskStore = create<TaskState>((set, get) => ({
     },
 
     updateTask: async (id, data) => {
+        // Optimistic UI update before network call
+        set(state => {
+            const tasks = state.tasks.map(t => {
+                if (t.id === id) {
+                    return { ...t, ...data };
+                }
+                return t;
+            });
+            return { tasks };
+        });
+
         const res = await fetch(`${API_BASE}/${id}`, {
             method: 'PATCH',
             headers: { 'Content-Type': 'application/json' },
             body: JSON.stringify(data),
         });
-        if (!res.ok) throw new Error('Failed to update task');
+        if (!res.ok) {
+            // Revert on failure
+            await get().fetchTasks();
+            throw new Error('Failed to update task');
+        }
+        // Quietly sync with server state
         await get().fetchTasks();
     },
 
@@ -82,13 +98,42 @@ export const useTaskStore = create<TaskState>((set, get) => ({
     },
 
     reorderTask: async (id, status, oldOrder, newOrder) => {
-        const res = await fetch(`${API_BASE}/${id}/reorder`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ status, oldOrder, newOrder }),
+        // Optimistic UI update for same-column reorder
+        set(state => {
+            const tasks = state.tasks.map(t => ({ ...t }));
+            const columnTasks = tasks.filter(t => t.status === status).sort((a, b) => a.order - b.order);
+            const taskIdx = columnTasks.findIndex(t => t.id === id);
+
+            if (taskIdx !== -1) {
+                const [movedTask] = columnTasks.splice(taskIdx, 1);
+                columnTasks.splice(newOrder, 0, movedTask);
+
+                columnTasks.forEach((t, index) => {
+                    t.order = index;
+                });
+
+                const updatedTasks = tasks.map(t => {
+                    const updatedColTask = columnTasks.find(ct => ct.id === t.id);
+                    return updatedColTask ? updatedColTask : t;
+                });
+
+                return { tasks: updatedTasks };
+            }
+            return state;
         });
-        if (!res.ok) throw new Error('Failed to reorder task');
-        await get().fetchTasks();
+
+        try {
+            const res = await fetch(`${API_BASE}/${id}/reorder`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ status, oldOrder, newOrder }),
+            });
+            if (!res.ok) throw new Error('Failed to reorder task');
+            await get().fetchTasks();
+        } catch (err) {
+            await get().fetchTasks(); // Revert state on error
+            throw err;
+        }
     },
 
     setFilters: (partial) => {
@@ -114,20 +159,44 @@ export const useTaskStore = create<TaskState>((set, get) => ({
 
     applyDragMove: (taskId, targetStatus, targetIndex) => {
         set(state => {
-            const taskIdx = state.tasks.findIndex(t => t.id === taskId);
-            if (taskIdx === -1) return state;
-            const tasks = [...state.tasks];
-            const task = { ...tasks[taskIdx] };
-            const targetTasks = tasks.filter(t => t.status === targetStatus && t.id !== taskId);
+            const tasks = state.tasks.map(t => ({ ...t })); // Prevent shallow mutations
+            const task = tasks.find(t => t.id === taskId);
+            if (!task) return state;
+
+            const sourceStatus = task.status;
             task.status = targetStatus as Task['status'];
+
+            // 1. Recalculate orders sequentially in the old source column
+            const sourceTasks = tasks.filter(t => t.status === sourceStatus && t.id !== taskId)
+                .sort((a, b) => a.order - b.order);
+            sourceTasks.forEach((t, i) => {
+                t.order = i;
+            });
+
+            // 2. Insert and recalculate orders sequentially in the target column
+            const targetTasks = tasks.filter(t => t.status === targetStatus && t.id !== taskId)
+                .sort((a, b) => a.order - b.order);
+
             if (targetIndex !== undefined && targetIndex !== null) {
                 targetTasks.splice(targetIndex, 0, task);
             } else {
                 targetTasks.push(task);
             }
-            task.order = targetTasks.indexOf(task);
-            tasks[taskIdx] = task;
-            return { tasks };
+
+            targetTasks.forEach((t, i) => {
+                t.order = i;
+            });
+
+            // 3. Merge both updated columns back into the main state
+            const updatedTasks = tasks.map(t => {
+                const updatedSourceTask = sourceTasks.find(st => st.id === t.id);
+                if (updatedSourceTask) return updatedSourceTask;
+                const updatedTargetTask = targetTasks.find(tt => tt.id === t.id);
+                if (updatedTargetTask) return updatedTargetTask;
+                return t;
+            });
+
+            return { tasks: updatedTasks };
         });
     },
 
