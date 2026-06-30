@@ -7,10 +7,13 @@ import Chat from '../components/Chat'
 import { useTerminalStore } from '../store/terminalStore'
 import { useUIStore } from '../store/uiStore'
 import { useTaskStore } from '../store/taskStore'
+import { useEditorStore } from '../store/editorStore'
 import { DashboardPage } from './DashboardPage'
 import { TasksPage } from './TasksPage'
 import { DiagnosticsPage } from './DiagnosticsPage'
 import { MonacoEditor } from '../components/MonacoEditor'
+import { FileExplorer } from '../components/FileExplorer'
+import { startEditorHub } from '../services/editorHub'
 
 const KANBAN_STATUSES = ['backlog', 'todo', 'in_progress', 'review', 'done'];
 
@@ -19,7 +22,7 @@ const sidebarContent: Record<string, React.ReactNode> = {
     dashboard: <div className="control-panel p-3"><h4>Dashboard Settings</h4><p style={{ fontSize: 13, color: 'gray' }}>Coming soon.</p></div>,
     tasks: <TaskFilters />,
     diagnostics: <div className="control-panel p-3"><h4>Service Health</h4><p style={{ fontSize: 13, color: 'gray' }}>Coming soon.</p></div>,
-    editor: <div className="control-panel p-3"><h4>Editor</h4><p style={{ fontSize: 13, color: 'gray' }}>File explorer coming soon.</p></div>,
+    editor: <FileExplorer />,
 };
 
 const mainContent: Record<string, React.ReactNode> = {
@@ -94,6 +97,7 @@ function TaskFilters() {
 export default function MainPage() {
     const toggle = useTerminalStore(state => state.toggle)
     const activeView = useUIStore(state => state.activeView)
+    const loadFileTree = useEditorStore(state => state.loadFileTree)
 
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
@@ -105,6 +109,11 @@ export default function MainPage() {
         window.addEventListener('keydown', handleKeyDown)
         return () => window.removeEventListener('keydown', handleKeyDown)
     }, [toggle])
+
+    useEffect(() => {
+        startEditorHub();
+        loadFileTree();
+    }, [loadFileTree])
 
     return (
         <div style={{ display: 'flex', height: '100vh', width: '100vw' }}>
