@@ -26,6 +26,7 @@ using SovereignWorkshop.Server.Policies;
 using SovereignWorkshop.Server.Repositories;
 using SovereignWorkshop.Server.Services;
 using SovereignWorkshop.Server.Services.Agentic;
+using SovereignWorkshop.Server.Services.LSP;
 using SovereignWorkshop.Server.Services.AudioProcessing;
 using TtsOptions = SovereignWorkshop.Core.Configuration.TtsOptions;
 using SovereignWorkshop.Server.Services.BackgroundWorkers;
@@ -560,6 +561,36 @@ if (app.Environment.IsDevelopment())
 
 app.UseHttpsRedirection();
 app.UseCors("LocalDev");
+app.UseWebSockets();
+
+// LSP WebSocket bridge — forwards browser WebSocket frames to csharp-ls stdio process
+app.Map("/lsp/csharp", async context =>
+{
+    if (!context.WebSockets.IsWebSocketRequest)
+    {
+        context.Response.StatusCode = StatusCodes.Status400BadRequest;
+        return;
+    }
+
+    using var webSocket = await context.WebSockets.AcceptWebSocketAsync();
+    var logger = context.RequestServices.GetRequiredService<ILogger<LspWebSocketBridge>>();
+    var workspaceRoot = context.RequestServices.GetRequiredService<IConfiguration>()["WorkspaceRoot"]
+        ?? Environment.CurrentDirectory;
+
+    var bridge = new LspWebSocketBridge(logger, webSocket, "csharp-ls", Array.Empty<string>(), workspaceRoot);
+
+    try
+    {
+        await bridge.StartAsync(context.RequestAborted);
+        var tcs = new TaskCompletionSource();
+        context.RequestAborted.Register(() => tcs.TrySetResult());
+        await tcs.Task;
+    }
+    finally
+    {
+        await bridge.DisposeAsync();
+    }
+});
 
 // Startup probe: non-blocking attempt to contact external Librarian health endpoint and log result.
 _ = Task.Run(async () =>
