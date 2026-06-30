@@ -16,7 +16,8 @@ public class EfTaskRepository : ITaskRepository
         _logger = logger;
     }
 
-    public async Task<IEnumerable<TaskEntity>> ListAsync(string? project = null, string? status = null, bool includeAbandoned = false)
+    public async Task<IEnumerable<TaskEntity>> ListAsync(string? project = null, string? status = null,
+        bool includeAbandoned = false)
     {
         var q = _db.Tasks.AsQueryable();
 
@@ -64,32 +65,58 @@ public class EfTaskRepository : ITaskRepository
         if (task == null) return false;
 
         var oldStatus = task.Status;
+        var oldOrder = task.Order;
 
+        // Capture the target parameters (defaulting to current values if null in the DTO)
+        var targetStatus = dto.Status ?? oldStatus;
+        var targetOrder = dto.Order ?? oldOrder;
+
+        bool statusChanged = dto.Status != null && dto.Status != oldStatus;
+        bool orderChanged = dto.Order != null && dto.Order != oldOrder;
+
+        // Map standard fields (excluding status/order mapping until we handle database shifting)
         if (dto.Title != null) task.Title = dto.Title;
         if (dto.Description != null) task.Description = dto.Description;
-        if (dto.Status != null) task.Status = dto.Status;
         if (dto.Priority != null) task.Priority = dto.Priority;
         if (dto.Labels != null) task.Labels = System.Text.Json.JsonSerializer.Serialize(dto.Labels);
         if (dto.Assignee != null) task.Assignee = dto.Assignee;
         if (dto.ProjectName != null) task.ProjectName = dto.ProjectName;
 
-        // If status changed, need to reorder: remove gap from old column, place at end of new column
-        if (dto.Status != null && dto.Status != oldStatus)
+        if (statusChanged)
         {
-            // Fill the gap left in old column
+            // 1. Close the gap in the old column (shift higher ordered items down by 1)
             await _db.Tasks
-                .Where(t => t.Status == oldStatus && t.Order > task.Order)
+                .Where(t => t.Status == oldStatus && t.Order > oldOrder)
                 .ExecuteUpdateAsync(t => t.SetProperty(x => x.Order, x => x.Order - 1));
 
-            // Place at end of new column
-            var maxNewOrder = await _db.Tasks
-                .Where(t => t.Status == dto.Status && t.Id != id)
-                .MaxAsync(t => (int?)t.Order) ?? -1;
-            task.Order = maxNewOrder + 1;
+            // 2. Open up space in the target column (shift items at or after target index up by 1)
+            await _db.Tasks
+                .Where(t => t.Status == targetStatus && t.Order >= targetOrder)
+                .ExecuteUpdateAsync(t => t.SetProperty(x => x.Order, x => x.Order + 1));
+
+            // 3. Apply the final status and order values
+            task.Status = targetStatus;
+            task.Order = targetOrder;
         }
-        else if (dto.Order != null)
+        else if (orderChanged)
         {
-            task.Order = dto.Order.Value;
+            // Handles standard same-column reorder shifting if performed via standard PATCH
+            var sameColTasks = await _db.Tasks
+                .Where(t => t.Status == oldStatus && t.Id != id)
+                .ToListAsync();
+
+            if (targetOrder > oldOrder)
+            {
+                foreach (var t in sameColTasks.Where(t => t.Order > oldOrder && t.Order <= targetOrder))
+                    t.Order--;
+            }
+            else
+            {
+                foreach (var t in sameColTasks.Where(t => t.Order >= targetOrder && t.Order < oldOrder))
+                    t.Order++;
+            }
+
+            task.Order = targetOrder;
         }
 
         task.UpdatedUtc = DateTime.UtcNow;
