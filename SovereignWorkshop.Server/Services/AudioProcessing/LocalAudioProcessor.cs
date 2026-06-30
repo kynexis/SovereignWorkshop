@@ -1,11 +1,10 @@
 using System;
 using System.IO;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Linq;
 using System.Threading.Tasks;
-using NAudio.Wave;
-using NLayer.NAudioSupport;
-using SovereignWorkshop.Core.Models.Audio; // Required for managed MP3 decoding
+using SovereignWorkshop.Core.Models.Audio;
 
 namespace SovereignWorkshop.Server.Services.AudioProcessing
 {
@@ -16,7 +15,7 @@ namespace SovereignWorkshop.Server.Services.AudioProcessing
         public const int FrameSizeMs = 100; // 100ms analysis window
 
         /// <summary>
-        /// Analyzes wave properties. Handles WAV, MP3, and OGG cross-platform.
+        /// Analyzes wave properties. Handles WAV, MP3, OGG, FLAC, M4A, and more cross-platform via FFmpeg.
         /// </summary>
         public async Task<AudioChannelTracks> ProcessAudioTracksAsync(string inputWavPath, string outputDirectory)
         {
@@ -25,122 +24,124 @@ namespace SovereignWorkshop.Server.Services.AudioProcessing
 
             Directory.CreateDirectory(outputDirectory);
 
-            WaveStream reader;
-            try
-            {
-                // 1. Try reading as WAV first.
-                // WaveFileReader is pure managed C# and runs on Linux without calling native Windows APIs.
-                reader = new WaveFileReader(inputWavPath);
-            }
-            catch (FormatException)
-            {
-                // 2. If it is not a valid WAV (e.g., an MP3 file mislabeled with a .wav extension),
-                // fall back to reading as MP3 using the fully managed NLayer decoder.
-                try
-                {
-                    var builder = new Mp3FileReaderBase.FrameDecompressorBuilder(wf => new Mp3FrameDecompressor(wf));
-                    reader = new Mp3FileReaderBase(inputWavPath, builder);
-                }
-                catch (Exception)
-                {
-                    // 3. Fall back to OGG format if NAudio.Vorbis is installed
-                    try
-                    {
-                        reader = new NAudio.Vorbis.VorbisWaveReader(inputWavPath);
-                    }
-                    catch (Exception finalEx)
-                    {
-                        throw new NotSupportedException(
-                            $"Unsupported format or corrupted file: '{Path.GetFileName(inputWavPath)}'. " +
-                            "On Linux, only WAV, MP3, and OGG formats are supported natively with managed decoders.", finalEx);
-                    }
-                }
-            }
+            // 1. Detect channel count using ffprobe
+            int channels = await GetChannelCountAsync(inputWavPath);
 
-            using (reader)
+            if (channels == 1)
             {
-                var format = reader.WaveFormat;
-                var sampleProvider = reader.ToSampleProvider();
-
-           if (format.Channels == 1)
-            {
-                // Single channel: Resample to 16kHz for Whisper compatibility
+                // Single channel: Resample to 16kHz mono 16-bit PCM WAV for Whisper compatibility
                 string outputPath = Path.Combine(outputDirectory,
                     $"{Path.GetFileNameWithoutExtension(inputWavPath)}_Resampled.wav");
 
-                // Calculate total samples based on duration
-                int totalSamples = (int)(reader.TotalTime.TotalSeconds * format.SampleRate);
-                float[] buffer = new float[totalSamples];
-                int read = sampleProvider.Read(buffer, 0, buffer.Length);
-                var samples = buffer.Take(read).ToList();
+                await RunFfmpegAsync($"-y -i \"{inputWavPath}\" -ar 16000 -ac 1 -c:a pcm_s16le \"{outputPath}\"");
 
-                SaveResampledTrack(samples, format.SampleRate, outputPath);
+                // Read resampled audio into float samples in pure C# (skipping the 44-byte header)
+                var samples = await LoadWavSamplesAsync(outputPath);
 
-                var singleChannelEvents = AnalyzeMonoChannel(samples, format.SampleRate, "Combined");
+                var singleChannelEvents = AnalyzeMonoChannel(samples, 16000, "Combined");
                 return new AudioChannelTracks(outputPath, null, false, singleChannelEvents);
             }
-
-            if (format.Channels == 2)
+            else if (channels >= 2)
             {
                 string channel1Path = Path.Combine(outputDirectory,
                     $"{Path.GetFileNameWithoutExtension(inputWavPath)}_Channel1.wav");
                 string channel2Path = Path.Combine(outputDirectory,
                     $"{Path.GetFileNameWithoutExtension(inputWavPath)}_Channel2.wav");
 
-                var splitEvents = await SplitStereoAndAnalyzeAsync(reader, channel1Path, channel2Path);
+                // Split stereo channels and resample both to Mono 16kHz 16-bit PCM WAV in a single pass
+                await RunFfmpegAsync($"-y -i \"{inputWavPath}\" -filter_complex \"[0:a]channelsplit=channel_layout=stereo[left][right]\" -map \"[left]\" -ar 16000 -c:a pcm_s16le \"{channel1Path}\" -map \"[right]\" -ar 16000 -c:a pcm_s16le \"{channel2Path}\"");
+
+                // Read both channels into float samples
+                var channel1Samples = await LoadWavSamplesAsync(channel1Path);
+                var channel2Samples = await LoadWavSamplesAsync(channel2Path);
+
+                var splitEvents = new List<AudioMetadata>();
+                splitEvents.AddRange(AnalyzeMonoChannel(channel1Samples, 16000, "Channel1"));
+                splitEvents.AddRange(AnalyzeMonoChannel(channel2Samples, 16000, "Channel2"));
+
                 return new AudioChannelTracks(channel1Path, channel2Path, true, splitEvents);
             }
 
-                throw new NotSupportedException($"Unsupported channel count: {format.Channels}");
+            throw new NotSupportedException($"Unsupported channel count: {channels}");
+        }
+
+        private async Task<int> GetChannelCountAsync(string inputPath)
+        {
+            try
+            {
+                var startInfo = new ProcessStartInfo
+                {
+                    FileName = "ffprobe",
+                    Arguments = $"-v error -select_streams a:0 -show_entries stream=channels -of csv=p=0 \"{inputPath}\"",
+                    RedirectStandardOutput = true,
+                    UseShellExecute = false,
+                    CreateNoWindow = true
+                };
+                using var process = Process.Start(startInfo);
+                if (process == null) throw new InvalidOperationException("ffprobe could not be started.");
+                string output = await process.StandardOutput.ReadToEndAsync();
+                await process.WaitForExitAsync();
+
+                if (int.TryParse(output.Trim(), out int channels))
+                {
+                    return channels;
+                }
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException("Failed to run ffprobe. Please ensure ffmpeg/ffprobe is installed on your system.", ex);
+            }
+
+            return 1; // Default fallback
+        }
+
+        private async Task RunFfmpegAsync(string arguments)
+        {
+            try
+            {
+                var startInfo = new ProcessStartInfo
+                {
+                    FileName = "ffmpeg",
+                    Arguments = arguments,
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    RedirectStandardError = true // FFmpeg logs output & warnings to stderr
+                };
+                using var process = Process.Start(startInfo);
+                if (process == null) throw new InvalidOperationException("ffmpeg could not be started.");
+                
+                string errorOutput = await process.StandardError.ReadToEndAsync();
+                await process.WaitForExitAsync();
+
+                if (process.ExitCode != 0)
+                {
+                    throw new InvalidOperationException($"FFmpeg exited with code {process.ExitCode}. Error details:\n{errorOutput}");
+                }
+            }
+            catch (Exception ex)
+            {
+                throw new InvalidOperationException("Failed to run ffmpeg. Please ensure ffmpeg is installed on your system.", ex);
             }
         }
 
-        private async Task<List<AudioMetadata>> SplitStereoAndAnalyzeAsync(
-            WaveStream reader, string channel1Path, string channel2Path)
+        private async Task<List<float>> LoadWavSamplesAsync(string wavPath)
         {
-            var format = reader.WaveFormat;
-            var sampleProvider = reader.ToSampleProvider();
+            using var stream = File.OpenRead(wavPath);
+            
+            // Standard uncompressed PCM WAV header is 44 bytes
+            byte[] header = new byte[44];
+            await stream.ReadExactlyAsync(header, 0, 44);
 
-            float[] buffer = new float[(int)(format.SampleRate * format.Channels * (FrameSizeMs / 1000.0))];
+            byte[] dataBuffer = new byte[stream.Length - 44];
+            await stream.ReadExactlyAsync(dataBuffer, 0, dataBuffer.Length);
 
-            var acousticEvents = new List<AudioMetadata>();
-            var allChannel1Samples = new List<float>();
-            var allChannel2Samples = new List<float>();
-
-            double currentTime = 0.0;
-            int samplesRead;
-
-            while ((samplesRead = sampleProvider.Read(buffer, 0, buffer.Length)) > 0)
+            var samples = new List<float>(dataBuffer.Length / 2);
+            for (int i = 0; i < dataBuffer.Length; i += 2)
             {
-                var channel1Samples = new List<float>();
-                var channel2Samples = new List<float>();
-
-                for (int i = 0; i < samplesRead; i += format.Channels)
-                {
-                    channel1Samples.Add(buffer[i]);
-                    if (format.Channels > 1 && i + 1 < samplesRead)
-                    {
-                        channel2Samples.Add(buffer[i + 1]);
-                    }
-                }
-
-                allChannel1Samples.AddRange(channel1Samples);
-                allChannel2Samples.AddRange(channel2Samples);
-
-                double duration = (double)channel1Samples.Count / format.SampleRate;
-                double endTime = currentTime + duration;
-
-                ProcessChannelFrameMetrics(channel1Samples, "Channel1", currentTime, endTime, acousticEvents);
-                ProcessChannelFrameMetrics(channel2Samples, "Channel2", currentTime, endTime, acousticEvents);
-
-                currentTime = endTime;
+                short sample = BitConverter.ToInt16(dataBuffer, i);
+                samples.Add(sample / 32768.0f); // Normalize signed short bounds to float boundaries [-1.0, 1.0]
             }
-
-            // Use the helper to resample and save
-            SaveResampledTrack(allChannel1Samples, format.SampleRate, channel1Path);
-            SaveResampledTrack(allChannel2Samples, format.SampleRate, channel2Path);
-
-            return acousticEvents;
+            return samples;
         }
 
         private List<AudioMetadata> AnalyzeMonoChannel(List<float> allSamples, int sampleRate, string channel)
@@ -160,29 +161,6 @@ namespace SovereignWorkshop.Server.Services.AudioProcessing
             }
 
             return events;
-        }
-
-        // Simple, highly robust NAudio 16kHz resampling helper
-        private void SaveResampledTrack(List<float> samples, int sourceSampleRate, string outputPath)
-        {
-            var targetFormat = new WaveFormat(16000, 16, 1);
-
-            // 1. Create a provider for our split floating point PCM samples (using the custom nested class)
-            var rawProvider = new ListSampleProvider(samples, sourceSampleRate);
-
-            // 2. Resample the audio stream from the call source rate to exactly 16kHz
-            var resampler = new NAudio.Wave.SampleProviders.WdlResamplingSampleProvider(rawProvider, 16000);
-
-            // 3. Write it out cleanly as a 16-bit PCM mono file
-            using var writer = new WaveFileWriter(outputPath, targetFormat);
-            var buffer = new float[16000];
-            int read;
-            while ((read = resampler.Read(buffer, 0, buffer.Length)) > 0)
-            {
-                // Convert floating samples back to 16-bit PCM array
-                var bytes = ToByteArray(buffer.Take(read).ToList(), 16);
-                writer.Write(bytes, 0, bytes.Length);
-            }
         }
 
         private void ProcessChannelFrameMetrics(
@@ -210,65 +188,6 @@ namespace SovereignWorkshop.Server.Services.AudioProcessing
                 IsLoud: db > LoudThresholdDb,
                 IsSilent: db < SilenceThresholdDb
             ));
-        }
-
-        private byte[] ToByteArray(List<float> samples, int bitsPerSample)
-        {
-            if (bitsPerSample == 16)
-            {
-                byte[] byteArray = new byte[samples.Count * 2];
-                for (int i = 0; i < samples.Count; i++)
-                {
-                    // Clamp and scale to signed 16-bit short boundaries
-                    short val = (short)Math.Clamp(samples[i] * short.MaxValue, short.MinValue, short.MaxValue);
-                    BitConverter.TryWriteBytes(byteArray.AsSpan(i * 2), val);
-                }
-
-                return byteArray;
-            }
-            else if (bitsPerSample == 32)
-            {
-                byte[] byteArray = new byte[samples.Count * 4];
-                for (int i = 0; i < samples.Count; i++)
-                {
-                    float val = samples[i];
-                    BitConverter.TryWriteBytes(byteArray.AsSpan(i * 4), val);
-                }
-
-                return byteArray;
-            }
-
-            throw new NotSupportedException(
-                $"Only 16-bit and 32-bit PCM exports supported. Target bit depth was: {bitsPerSample}");
-        }
-
-        /// <summary>
-        /// Nested private class that bridges our raw floating-point samples to 
-        /// NAudio's stream-based ISampleProvider architecture.
-        /// </summary>
-        private class ListSampleProvider : ISampleProvider
-        {
-            private readonly List<float> _samples;
-            private int _position = 0;
-
-            public ListSampleProvider(List<float> samples, int sampleRate)
-            {
-                _samples = samples ?? throw new ArgumentNullException(nameof(samples));
-                WaveFormat = WaveFormat.CreateIeeeFloatWaveFormat(sampleRate, 1);
-            }
-
-            public WaveFormat WaveFormat { get; }
-
-            public int Read(float[] buffer, int offset, int count)
-            {
-                int available = _samples.Count - _position;
-                if (available <= 0) return 0;
-
-                int samplesToCopy = Math.Min(count, available);
-                _samples.CopyTo(_position, buffer, offset, samplesToCopy);
-                _position += samplesToCopy;
-                return samplesToCopy;
-            }
         }
     }
 }
