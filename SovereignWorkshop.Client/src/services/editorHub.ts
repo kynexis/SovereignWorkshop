@@ -17,7 +17,6 @@ export function getEditorHub() {
             .build();
 
         connection.on('FileChanged', (path: string) => {
-            console.log('[EditorHub] FileChanged received:', path);
             useEditorStore.getState().onDiskChange(path);
         });
 

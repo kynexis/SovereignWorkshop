@@ -219,17 +219,11 @@ export const useEditorStore = create<EditorState>()(
 
         onDiskChange: (path: string) => {
             const { activeFile, dirtyFiles } = get();
-            console.log('[EditorStore] onDiskChange:', path, 'activeFile:', activeFile?.path, 'dirty:', !!dirtyFiles.get(path));
-            if (!activeFile || activeFile.path !== path) {
-                console.log('[EditorStore] Skipping: no active file or path mismatch');
-                return;
-            }
+            if (!activeFile || activeFile.path !== path) return;
 
             if (!dirtyFiles.get(path)) {
-                console.log('[EditorStore] Auto-reloading pristine file');
                 get().refreshFile(path);
             } else {
-                console.log('[EditorStore] File is dirty, showing banner');
                 set(state => {
                     const next = new Set(state.diskChangedFiles);
                     next.add(path);
@@ -240,11 +234,9 @@ export const useEditorStore = create<EditorState>()(
 
         refreshFile: async (path: string): Promise<string | null> => {
             try {
-                console.log('[EditorStore] refreshFile:', path);
                 const res = await fetch(`${apiBase}/v1/files/content?path=${encodeURIComponent(path)}`);
                 if (!res.ok) throw new Error('Failed to refresh file');
                 const data = await res.json();
-                console.log('[EditorStore] refreshFile response, lastModified:', data.lastModified);
                 set(state => {
                     if (state.activeFile && state.activeFile.path === path) {
                         return {

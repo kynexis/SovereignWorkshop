@@ -75,15 +75,15 @@ export const MonacoEditor: React.FC = () => {
             return;
         }
 
-        if (activeFile) {
-            setDirty(activeFile.path, true);
+        if (activeFile && textContents.modified !== undefined) {
+            if (textContents.modified !== activeFile.content) {
+                setDirty(activeFile.path, true);
+            }
         }
     }, [activeFile, setDirty]);
 
     useEffect(() => {
         if (!activeFile || !editorAppRef.current) return;
-
-        console.log('[MonacoEditor] Updating file:', activeFile.path, 'diskVersion:', activeFile.diskVersion);
 
         isProgrammaticUpdate.current = true;
 
@@ -93,16 +93,34 @@ export const MonacoEditor: React.FC = () => {
                 uri: getFullUri(activeFile.path),
                 enforceLanguageId: activeFile.language,
             },
+        }).finally(() => {
+            queueMicrotask(() => {
+                isProgrammaticUpdate.current = false;
+            });
         });
 
         editorAppRef.current.updateCode({
             modified: activeFile.content,
         });
-
-        setTimeout(() => {
-            isProgrammaticUpdate.current = false;
-        }, 100);
     }, [activeFile?.path, activeFile?.lastModified, activeFile?.diskVersion]);
+
+    // Periodic check: compare editor content with store content to detect changes
+    useEffect(() => {
+        if (!activeFile) return;
+
+        const interval = setInterval(() => {
+            if (!editorAppRef.current) return;
+            const editor = editorAppRef.current.getEditor();
+            if (!editor) return;
+
+            const currentContent = editor.getValue();
+            if (currentContent !== activeFile.content && !isProgrammaticUpdate.current) {
+                setDirty(activeFile.path, true);
+            }
+        }, 1000);
+
+        return () => clearInterval(interval);
+    }, [activeFile?.content, activeFile?.path, setDirty]);
 
     const hasDiskChanges = activeFile ? diskChangedFiles.has(activeFile.path) : false;
 
