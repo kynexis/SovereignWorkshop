@@ -38,32 +38,17 @@ export const MonacoEditor: React.FC = () => {
         monacoWorkerFactory: configureDefaultWorkerFactory,
     }), []);
 
-    const initialEditorAppConfig: EditorAppConfig = useMemo(() => {
-        if (!activeFile) {
-            return {
-                codeResources: {
-                    modified: {
-                        text: '// Select a file from the explorer to begin editing.\n',
-                        uri: 'file:///untitled/welcome',
-                        enforceLanguageId: 'plaintext',
-                    },
-                },
-                useDiffEditor: false,
-                readOnly: true,
-            };
-        }
-        return {
-            codeResources: {
-                modified: {
-                    text: activeFile.content,
-                    uri: `file://${activeFile.path}`,
-                    enforceLanguageId: activeFile.language,
-                },
+    const initialEditorAppConfig: EditorAppConfig = useMemo(() => ({
+        codeResources: {
+            modified: {
+                text: '// Select a file from the explorer to begin editing.\n',
+                uri: 'file:///untitled/welcome',
+                enforceLanguageId: 'plaintext',
             },
-            useDiffEditor: false,
-            readOnly: true,
-        };
-    }, []);
+        },
+        useDiffEditor: false,
+        readOnly: true,
+    }), []);
 
     const languageClientConfig: LanguageClientConfig = useMemo(() => ({
         languageId: 'csharp',
@@ -98,17 +83,26 @@ export const MonacoEditor: React.FC = () => {
     useEffect(() => {
         if (!activeFile || !editorAppRef.current) return;
 
+        console.log('[MonacoEditor] Updating file:', activeFile.path, 'diskVersion:', activeFile.diskVersion);
+
         isProgrammaticUpdate.current = true;
+
         editorAppRef.current.updateCodeResources({
             modified: {
                 text: activeFile.content,
                 uri: getFullUri(activeFile.path),
                 enforceLanguageId: activeFile.language,
             },
-        }).finally(() => {
-            isProgrammaticUpdate.current = false;
         });
-    }, [activeFile?.path, activeFile?.lastModified]);
+
+        editorAppRef.current.updateCode({
+            modified: activeFile.content,
+        });
+
+        setTimeout(() => {
+            isProgrammaticUpdate.current = false;
+        }, 100);
+    }, [activeFile?.path, activeFile?.lastModified, activeFile?.diskVersion]);
 
     const hasDiskChanges = activeFile ? diskChangedFiles.has(activeFile.path) : false;
 
