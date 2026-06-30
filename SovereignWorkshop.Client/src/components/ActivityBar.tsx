@@ -4,8 +4,8 @@ import { useUIStore, ViewName } from '../store/uiStore';
 
 const items: { view: ViewName; icon: React.ElementType; label: string }[] = [
     { view: 'chat', icon: MessageSquare, label: 'Chat' },
-    { view: 'dashboard', icon: LayoutDashboard, label: 'Dashboard' },
     { view: 'tasks', icon: CheckSquare, label: 'Tasks' },
+    { view: 'dashboard', icon: LayoutDashboard, label: 'Dashboard' },
     { view: 'diagnostics', icon: Activity, label: 'Diagnostics' },
 ];
 
