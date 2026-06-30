@@ -27,6 +27,12 @@ export default defineConfig(({ mode }) => {
           changeOrigin: true,
           secure: false,
         },
+        '/lsp': {
+          target: target,
+          ws: true,
+          changeOrigin: true,
+          secure: false,
+        },
       },
     },
   }

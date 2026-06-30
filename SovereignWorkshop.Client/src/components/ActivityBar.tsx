@@ -1,5 +1,5 @@
 import React from 'react';
-import { MessageSquare, LayoutDashboard, CheckSquare, Activity, ChevronLeft, ChevronRight } from 'lucide-react';
+import { MessageSquare, LayoutDashboard, CheckSquare, Activity, FileCode, ChevronLeft, ChevronRight } from 'lucide-react';
 import { useUIStore, ViewName } from '../store/uiStore';
 
 const items: { view: ViewName; icon: React.ElementType; label: string }[] = [
@@ -7,6 +7,7 @@ const items: { view: ViewName; icon: React.ElementType; label: string }[] = [
     { view: 'tasks', icon: CheckSquare, label: 'Tasks' },
     { view: 'dashboard', icon: LayoutDashboard, label: 'Dashboard' },
     { view: 'diagnostics', icon: Activity, label: 'Diagnostics' },
+    { view: 'editor', icon: FileCode, label: 'Editor' },
 ];
 
 export const ActivityBar: React.FC = () => {

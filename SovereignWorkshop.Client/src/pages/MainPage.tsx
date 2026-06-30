@@ -10,6 +10,7 @@ import { useTaskStore } from '../store/taskStore'
 import { DashboardPage } from './DashboardPage'
 import { TasksPage } from './TasksPage'
 import { DiagnosticsPage } from './DiagnosticsPage'
+import { MonacoEditor } from '../components/MonacoEditor'
 
 const KANBAN_STATUSES = ['backlog', 'todo', 'in_progress', 'review', 'done'];
 
@@ -18,6 +19,7 @@ const sidebarContent: Record<string, React.ReactNode> = {
     dashboard: <div className="control-panel p-3"><h4>Dashboard Settings</h4><p style={{ fontSize: 13, color: 'gray' }}>Coming soon.</p></div>,
     tasks: <TaskFilters />,
     diagnostics: <div className="control-panel p-3"><h4>Service Health</h4><p style={{ fontSize: 13, color: 'gray' }}>Coming soon.</p></div>,
+    editor: <div className="control-panel p-3"><h4>Editor</h4><p style={{ fontSize: 13, color: 'gray' }}>File explorer coming soon.</p></div>,
 };
 
 const mainContent: Record<string, React.ReactNode> = {
@@ -25,6 +27,7 @@ const mainContent: Record<string, React.ReactNode> = {
     dashboard: <DashboardPage />,
     tasks: <TasksPage />,
     diagnostics: <DiagnosticsPage />,
+    editor: <MonacoEditor />,
 };
 
 function TaskFilters() {

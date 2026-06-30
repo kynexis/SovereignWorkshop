@@ -1,6 +1,6 @@
 import { create } from 'zustand';
 
-export type ViewName = 'chat' | 'dashboard' | 'tasks' | 'diagnostics';
+export type ViewName = 'chat' | 'dashboard' | 'tasks' | 'diagnostics' | 'editor';
 
 interface UIState {
     activeView: ViewName;
