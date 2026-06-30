@@ -98,6 +98,11 @@ export default function MainPage() {
     const toggle = useTerminalStore(state => state.toggle)
     const activeView = useUIStore(state => state.activeView)
     const loadFileTree = useEditorStore(state => state.loadFileTree)
+    const initWorkspace = useEditorStore(state => state.initWorkspace)
+
+    useEffect(() => {
+        initWorkspace().then(() => loadFileTree());
+    }, [])
 
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {
@@ -112,8 +117,7 @@ export default function MainPage() {
 
     useEffect(() => {
         startEditorHub();
-        loadFileTree();
-    }, [loadFileTree])
+    }, [])
 
     return (
         <div style={{ display: 'flex', height: '100vh', width: '100vw' }}>

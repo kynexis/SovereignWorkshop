@@ -16,6 +16,7 @@ export const MonacoEditor: React.FC = () => {
     const setDirty = useEditorStore(state => state.setDirty);
     const overwriteLocal = useEditorStore(state => state.overwriteLocal);
     const refreshFile = useEditorStore(state => state.refreshFile);
+    const getFullUri = useEditorStore(state => state.getFullUri);
 
     const editorAppRef = useRef<EditorApp | null>(null);
     const isProgrammaticUpdate = useRef(false);
@@ -101,7 +102,7 @@ export const MonacoEditor: React.FC = () => {
         editorAppRef.current.updateCodeResources({
             modified: {
                 text: activeFile.content,
-                uri: `file://${activeFile.path}`,
+                uri: getFullUri(activeFile.path),
                 enforceLanguageId: activeFile.language,
             },
         }).finally(() => {

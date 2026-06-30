@@ -30,7 +30,9 @@ interface EditorState {
 
     // Actions
     setWorkspaceRoot: (root: string) => void;
+    initWorkspace: () => Promise<void>;
     loadFileTree: () => Promise<void>;
+    getFullUri: (relativePath: string) => string;
     loadFolderChildren: (folderPath: string) => Promise<void>;
     toggleFolder: (path: string) => void;
     openFile: (path: string) => Promise<void>;
@@ -103,7 +105,26 @@ export const useEditorStore = create<EditorState>()(
         showHidden: false,
         loading: false,
 
-        setWorkspaceRoot: (root: string) => set({ workspaceRoot: root }),
+    setWorkspaceRoot: (root: string) => set({ workspaceRoot: root }),
+
+        initWorkspace: async () => {
+            try {
+                const res = await fetch(`${apiBase}/v1/files/workspace`);
+                if (!res.ok) return;
+                const data = await res.json();
+                set({ workspaceRoot: data.workspaceRoot });
+            } catch (err) {
+                console.error('[EditorStore] Failed to load workspace root:', err);
+            }
+        },
+
+        getFullUri: (relativePath: string) => {
+            const { workspaceRoot } = get();
+            const fullPath = workspaceRoot
+                ? `${workspaceRoot}/${relativePath}`.replace(/\/+/g, '/')
+                : relativePath;
+            return `file://${fullPath}`;
+        },
 
         loadFileTree: async () => {
             set({ loading: true });
