@@ -1,0 +1,263 @@
+using System.Diagnostics;
+using System.Net.WebSockets;
+using System.Text;
+
+namespace SovereignWorkshop.Server.Services.LSP;
+
+public sealed class LspWebSocketBridge : IAsyncDisposable
+{
+    private readonly ILogger<LspWebSocketBridge> _logger;
+    private readonly string _executablePath;
+    private readonly string[] _args;
+    private readonly string _workspaceRoot;
+    private readonly WebSocket _webSocket;
+    private readonly CancellationTokenSource _shutdownCts;
+    private readonly SemaphoreSlim _stdinLock;
+
+    private Process? _process;
+    private Stream? _stdinStream;
+    private Stream? _stdoutStream;
+    private StreamReader? _stderrReader;
+    private Task? _wsToProcessTask;
+    private Task? _processToWsTask;
+    private Task? _stderrTask;
+    private bool _isDisposed;
+
+    public LspWebSocketBridge(
+        ILogger<LspWebSocketBridge> logger,
+        WebSocket webSocket,
+        string executablePath,
+        string[] args,
+        string workspaceRoot)
+    {
+        _logger = logger;
+        _webSocket = webSocket;
+        _executablePath = executablePath;
+        _args = args;
+        _workspaceRoot = workspaceRoot;
+        _stdinLock = new SemaphoreSlim(1, 1);
+        _shutdownCts = new CancellationTokenSource();
+    }
+
+    public async Task StartAsync(CancellationToken ct = default)
+    {
+        _logger.LogInformation("Spawning LSP server process: {Executable} {Args}", 
+            _executablePath, string.Join(" ", _args));
+
+        var startInfo = new ProcessStartInfo
+        {
+            FileName = _executablePath,
+            Arguments = string.Join(" ", _args),
+            RedirectStandardInput = true,
+            RedirectStandardOutput = true,
+            RedirectStandardError = true,
+            UseShellExecute = false,
+            CreateNoWindow = true,
+            WorkingDirectory = _workspaceRoot
+        };
+
+        _process = new Process { StartInfo = startInfo };
+        _process.EnableRaisingEvents = true;
+
+        _process.Exited += (s, e) =>
+        {
+            _logger.LogWarning("LSP process '{Executable}' exited unexpectedly with code {ExitCode}.", _executablePath, _process?.ExitCode);
+            _shutdownCts.Cancel();
+        };
+
+        _process.Start();
+
+        // Work directly with raw streams rather than TextReaders/Writers to handle exact byte counts
+        _stdinStream = _process.StandardInput.BaseStream;
+        _stdoutStream = _process.StandardOutput.BaseStream;
+        _stderrReader = new StreamReader(_process.StandardError.BaseStream, Encoding.UTF8, leaveOpen: true);
+
+        // Start standard IO loops matching your StdioMcpTransport pattern
+        _stderrTask = Task.Run(() => ReadStderrLoopAsync(_shutdownCts.Token));
+        _wsToProcessTask = Task.Run(() => ReadWebSocketLoopAsync(_shutdownCts.Token));
+        _processToWsTask = Task.Run(() => ReadStdoutLoopAsync(_shutdownCts.Token));
+    }
+
+    /// <summary>
+    /// Reads raw JSON frames from the WebSocket, wraps them with LSP headers, and writes them to csharp-ls.
+    /// </summary>
+    private async Task ReadWebSocketLoopAsync(CancellationToken ct)
+    {
+        var buffer = new byte[16384];
+        try
+        {
+            while (!ct.IsCancellationRequested && _webSocket.State == WebSocketState.Open)
+            {
+                var result = await _webSocket.ReceiveAsync(new ArraySegment<byte>(buffer), ct).ConfigureAwait(false);
+                if (result.MessageType == WebSocketMessageType.Close) break;
+
+                if (result.Count == 0) continue;
+
+                // Grab the JSON string from the web socket
+                var jsonPayload = Encoding.UTF8.GetString(buffer, 0, result.Count);
+
+                // Build the header-delimited message expected by the LSP process
+                var headerAndPayload = $"Content-Length: {result.Count}\r\n\r\n{jsonPayload}";
+                var payloadBytes = Encoding.UTF8.GetBytes(headerAndPayload);
+
+                await _stdinLock.WaitAsync(ct).ConfigureAwait(false);
+                try
+                {
+                    if (_stdinStream != null)
+                    {
+                        await _stdinStream.WriteAsync(payloadBytes, 0, payloadBytes.Length, ct).ConfigureAwait(false);
+                        await _stdinStream.FlushAsync(ct).ConfigureAwait(false);
+                    }
+                }
+                finally
+                {
+                    _stdinLock.Release();
+                }
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error in LSP WebSocket-to-Process loop.");
+        }
+    }
+
+    /// <summary>
+    /// Reads header-delimited chunks from csharp-ls, extracts the raw JSON, and sends it back to the browser.
+    /// </summary>
+    private async Task ReadStdoutLoopAsync(CancellationToken ct)
+    {
+        try
+        {
+            // Using a BufferedStream for stream-level line reading (handling \r\n parsing)
+            using var bufferedStream = new BufferedStream(_stdoutStream!);
+
+            while (!ct.IsCancellationRequested && _webSocket.State == WebSocketState.Open)
+            {
+                int contentLength = 0;
+                string? line;
+
+                // Read headers until we hit an empty line (\r\n)
+                while (!string.IsNullOrEmpty(line = await ReadLineAsync(bufferedStream, ct).ConfigureAwait(false)))
+                {
+                    if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
+                    {
+                        var parts = line.Split(':');
+                        if (parts.Length > 1 && int.TryParse(parts[1].Trim(), out var len))
+                        {
+                            contentLength = len;
+                        }
+                    }
+                }
+
+                if (contentLength <= 0) continue;
+
+                // Read exactly 'contentLength' bytes containing the raw JSON payload
+                var payloadBuffer = new byte[contentLength];
+                int totalBytesRead = 0;
+
+                while (totalBytesRead < contentLength)
+                {
+                    int bytesRead = await bufferedStream.ReadAsync(
+                        payloadBuffer, 
+                        totalBytesRead, 
+                        contentLength - totalBytesRead, 
+                        ct
+                    ).ConfigureAwait(false);
+
+                    if (bytesRead == 0)
+                    {
+                        throw new EndOfStreamException("LSP stdout stream ended abruptly while reading payload.");
+                    }
+
+                    totalBytesRead += bytesRead;
+                }
+
+                // Send the raw JSON payload straight to the WebSocket
+                await _webSocket.SendAsync(
+                    new ArraySegment<byte>(payloadBuffer),
+                    WebSocketMessageType.Text,
+                    true,
+                    ct
+                ).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error in LSP Process-to-WebSocket loop.");
+        }
+    }
+
+    /// <summary>
+    /// Helper to read a line terminated by \n or \r\n from a raw Stream.
+    /// </summary>
+    private static async Task<string?> ReadLineAsync(Stream stream, CancellationToken ct)
+    {
+        var sb = new StringBuilder();
+        int nextByte;
+
+        while ((nextByte = stream.ReadByte()) != -1)
+        {
+            char c = (char)nextByte;
+            if (c == '\n')
+            {
+                break;
+            }
+            if (c != '\r') // Strip outcarriage returns
+            {
+                sb.Append(c);
+            }
+        }
+
+        if (nextByte == -1 && sb.Length == 0)
+        {
+            return null; // EOF
+        }
+
+        return sb.ToString();
+    }
+
+    private async Task ReadStderrLoopAsync(CancellationToken ct)
+    {
+        try
+        {
+            while (!ct.IsCancellationRequested && _stderrReader != null)
+            {
+                var line = await _stderrReader.ReadLineAsync(ct).ConfigureAwait(false);
+                if (line == null) break;
+                _logger.LogDebug("[LSP-Stderr] {Line}", line);
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "LSP Stderr loop experienced an error.");
+        }
+    }
+
+    public async ValueTask DisposeAsync()
+    {
+        if (_isDisposed) return;
+        _isDisposed = true;
+
+        _logger.LogInformation("Disposing LSP process bridge.");
+        _shutdownCts.Cancel();
+
+        if (_process != null && !_process.HasExited)
+        {
+            try { _process.StandardInput.Close(); } catch { }
+            if (!_process.WaitForExit(1000))
+            {
+                try { _process.Kill(entireProcessTree: true); } catch { }
+            }
+        }
+
+        var tasks = new List<Task?> { _wsToProcessTask, _processToWsTask, _stderrTask };
+        await Task.WhenAll(tasks.Where(t => t != null).Cast<Task>()).ConfigureAwait(false);
+
+        _process?.Dispose();
+        _stderrReader?.Dispose();
+        _stdinLock.Dispose();
+        _shutdownCts.Dispose();
+    }
+}
