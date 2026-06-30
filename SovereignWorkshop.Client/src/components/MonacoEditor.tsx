@@ -32,7 +32,6 @@ export const MonacoEditor: React.FC = () => {
         },
         userConfiguration: {
             json: JSON.stringify({
-                // Using the built-in, fully supported VS Code dark theme
                 'workbench.colorTheme': 'Default Dark Modern',
                 'editor.wordBasedSuggestions': 'off',
             }),
@@ -44,7 +43,7 @@ export const MonacoEditor: React.FC = () => {
         codeResources: {
             modified: {
                 text: defaultCsharp,
-                uri: 'file:///home/founder/SovereignKingdom/SovereignWorkshop/SovereignWorkshop.Server/Program.cs',
+                uri: 'file:///untitled/untitled.cs',
                 enforceLanguageId: 'csharp',
             },
         },
