@@ -20,6 +20,7 @@ export const MonacoEditor: React.FC = () => {
 
     const editorAppRef = useRef<EditorApp | null>(null);
     const isProgrammaticUpdate = useRef(false);
+    const lastLoadedPathRef = useRef<string | null>(null);
 
     const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const wsUrl = `${wsProtocol}//${window.location.host}/lsp/csharp`;
@@ -85,23 +86,36 @@ export const MonacoEditor: React.FC = () => {
     useEffect(() => {
         if (!activeFile || !editorAppRef.current) return;
 
+        const currentPath = activeFile.path;
+        const uri = getFullUri(currentPath);
+
         isProgrammaticUpdate.current = true;
 
-        editorAppRef.current.updateCodeResources({
-            modified: {
-                text: activeFile.content,
-                uri: getFullUri(activeFile.path),
-                enforceLanguageId: activeFile.language,
-            },
-        }).finally(() => {
-            queueMicrotask(() => {
-                isProgrammaticUpdate.current = false;
-            });
-        });
+        if (lastLoadedPathRef.current !== currentPath) {
+            // SCENARIO 1: File Switch (The URI has changed)
+            // We must asynchronously swap the code resources. 
+            // We do NOT call updateCode() synchronously here to prevent the race condition.
+            lastLoadedPathRef.current = currentPath;
 
-        editorAppRef.current.updateCode({
-            modified: activeFile.content,
-        });
+            editorAppRef.current.updateCodeResources({
+                modified: {
+                    text: activeFile.content,
+                    uri: uri,
+                    enforceLanguageId: activeFile.language,
+                },
+            }).finally(() => {
+                queueMicrotask(() => {
+                    isProgrammaticUpdate.current = false;
+                });
+            });
+        } else {
+            // SCENARIO 2: Disk Reload / Refresh (The file is the same, but the text changed on disk)
+            // We do not want to destroy/recreate the model. We simply update the existing model's text.
+            editorAppRef.current.updateCode({
+                modified: activeFile.content,
+            });
+            isProgrammaticUpdate.current = false;
+        }
     }, [activeFile?.path, activeFile?.lastModified, activeFile?.diskVersion]);
 
     // Periodic check: compare editor content with store content to detect changes
