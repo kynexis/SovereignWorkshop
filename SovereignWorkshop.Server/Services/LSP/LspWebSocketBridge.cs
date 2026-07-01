@@ -79,7 +79,8 @@ public sealed class LspWebSocketBridge : IAsyncDisposable
     }
 
     /// <summary>
-    /// Reads raw JSON frames from the WebSocket, wraps them with LSP headers, and writes them to csharp-ls.
+    /// Reads raw JSON frames from the WebSocket, assembling fragmented messages, 
+    /// wraps them with LSP headers, and writes them to csharp-ls.
     /// </summary>
     private async Task ReadWebSocketLoopAsync(CancellationToken ct)
     {
@@ -88,24 +89,42 @@ public sealed class LspWebSocketBridge : IAsyncDisposable
         {
             while (!ct.IsCancellationRequested && _webSocket.State == WebSocketState.Open)
             {
-                var result = await _webSocket.ReceiveAsync(new ArraySegment<byte>(buffer), ct).ConfigureAwait(false);
-                if (result.MessageType == WebSocketMessageType.Close) break;
+                // Accumulate fragmented WebSocket frames into a memory stream
+                using var ms = new System.IO.MemoryStream();
+                WebSocketReceiveResult result;
 
-                if (result.Count == 0) continue;
+                do
+                {
+                    result = await _webSocket.ReceiveAsync(new ArraySegment<byte>(buffer), ct).ConfigureAwait(false);
+                    if (result.MessageType == WebSocketMessageType.Close) break;
 
-                // Grab the JSON string from the web socket
-                var jsonPayload = Encoding.UTF8.GetString(buffer, 0, result.Count);
+                    if (result.Count > 0)
+                    {
+                        ms.Write(buffer, 0, result.Count);
+                    }
+                } 
+                while (!result.EndOfMessage); // Loop until the entire message is assembled
 
-                // Build the header-delimited message expected by the LSP process
-                var headerAndPayload = $"Content-Length: {result.Count}\r\n\r\n{jsonPayload}";
-                var payloadBytes = Encoding.UTF8.GetBytes(headerAndPayload);
+                if (result.MessageType == WebSocketMessageType.Close || ms.Length == 0) 
+                {
+                    break;
+                }
+
+                // Grab the complete JSON payload bytes
+                var payloadBytes = ms.ToArray();
+                var jsonPayload = Encoding.UTF8.GetString(payloadBytes);
+
+                // Build the header-delimited message expected by the LSP process.
+                // Content-Length must be the exact byte length of the UTF-8 payload.
+                var headerAndPayload = $"Content-Length: {payloadBytes.Length}\r\n\r\n{jsonPayload}";
+                var processInputBytes = Encoding.UTF8.GetBytes(headerAndPayload);
 
                 await _stdinLock.WaitAsync(ct).ConfigureAwait(false);
                 try
                 {
                     if (_stdinStream != null)
                     {
-                        await _stdinStream.WriteAsync(payloadBytes, 0, payloadBytes.Length, ct).ConfigureAwait(false);
+                        await _stdinStream.WriteAsync(processInputBytes, 0, processInputBytes.Length, ct).ConfigureAwait(false);
                         await _stdinStream.FlushAsync(ct).ConfigureAwait(false);
                     }
                 }
