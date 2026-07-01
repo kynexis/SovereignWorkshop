@@ -566,37 +566,80 @@ app.UseHttpsRedirection();
 app.UseCors("LocalDev");
 app.UseWebSockets();
 
-// LSP WebSocket bridge — forwards browser WebSocket frames to csharp-ls stdio process
-app.Map("/lsp/csharp", async context =>
+// LSP WebSocket bridge — multi-language dispatch, forwards browser WebSocket frames to LSP stdio processes
+app.Use(async (context, next) =>
 {
-    if (!context.WebSockets.IsWebSocketRequest)
+    var path = context.Request.Path.Value;
+    if (path != null && path.StartsWith("/lsp/", StringComparison.OrdinalIgnoreCase))
     {
-        context.Response.StatusCode = StatusCodes.Status400BadRequest;
-        return;
+        if (context.WebSockets.IsWebSocketRequest)
+        {
+            var segments = path.Split('/', StringSplitOptions.RemoveEmptyEntries);
+            if (segments.Length >= 2)
+            {
+                var language = segments[1].ToLower();
+
+                string executable;
+                string[] args;
+
+                switch (language)
+                {
+                    case "csharp":
+                        executable = "csharp-ls";
+                        args = Array.Empty<string>();
+                        break;
+                    case "typescript":
+                    case "javascript":
+                        executable = "typescript-language-server";
+                        args = new[] { "--stdio" };
+                        break;
+                    case "json":
+                        executable = "vscode-json-language-server";
+                        args = new[] { "--stdio" };
+                        break;
+                    case "html":
+                        executable = "vscode-html-language-server";
+                        args = new[] { "--stdio" };
+                        break;
+                    case "css":
+                        executable = "vscode-css-language-server";
+                        args = new[] { "--stdio" };
+                        break;
+                    default:
+                        context.Response.StatusCode = StatusCodes.Status404NotFound;
+                        return;
+                }
+
+                var cfg = context.RequestServices.GetRequiredService<IConfiguration>();
+                var workspaceRoot = context.Request.Query["workspace"].ToString()
+                    ?? cfg["WorkspaceRoot"]
+                    ?? Directory.GetCurrentDirectory();
+
+                using var webSocket = await context.WebSockets.AcceptWebSocketAsync().ConfigureAwait(false);
+
+                var loggerFactory = context.RequestServices.GetRequiredService<ILoggerFactory>();
+                var logger = loggerFactory.CreateLogger<LspWebSocketBridge>();
+
+                await using var bridge = new LspWebSocketBridge(
+                    logger,
+                    webSocket,
+                    executable,
+                    args,
+                    workspaceRoot
+                );
+
+                await bridge.StartAsync(context.RequestAborted).ConfigureAwait(false);
+
+                await Task.WhenAny(
+                    bridge.CompletionTask,
+                    Task.Delay(Timeout.Infinite, context.RequestAborted)
+                ).ConfigureAwait(false);
+
+                return;
+            }
+        }
     }
-
-    using var webSocket = await context.WebSockets.AcceptWebSocketAsync();
-    var logger = context.RequestServices.GetRequiredService<ILogger<LspWebSocketBridge>>();
-    var cfg = context.RequestServices.GetRequiredService<IConfiguration>();
-
-    // Allow workspace override via query param, fall back to config
-    var workspaceRoot = context.Request.Query["workspace"].FirstOrDefault()
-        ?? cfg["WorkspaceRoot"]
-        ?? Environment.CurrentDirectory;
-
-    var bridge = new LspWebSocketBridge(logger, webSocket, "csharp-ls", Array.Empty<string>(), workspaceRoot);
-
-    try
-    {
-        await bridge.StartAsync(context.RequestAborted);
-        var tcs = new TaskCompletionSource();
-        context.RequestAborted.Register(() => tcs.TrySetResult());
-        await tcs.Task;
-    }
-    finally
-    {
-        await bridge.DisposeAsync();
-    }
+    await next().ConfigureAwait(false);
 });
 
 // Startup probe: non-blocking attempt to contact external Librarian health endpoint and log result.

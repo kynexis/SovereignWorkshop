@@ -38,6 +38,8 @@ public sealed class LspWebSocketBridge : IAsyncDisposable
         _stdinLock = new SemaphoreSlim(1, 1);
         _shutdownCts = new CancellationTokenSource();
     }
+    
+    public Task CompletionTask => Task.WhenAll(_wsToProcessTask ?? Task.CompletedTask, _processToWsTask ?? Task.CompletedTask);
 
     public async Task StartAsync(CancellationToken ct = default)
     {
