@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Net.WebSockets;
 using System.Text;
+using System.Runtime.InteropServices;
 
 namespace SovereignWorkshop.Server.Services.LSP;
 
@@ -38,18 +39,18 @@ public sealed class LspWebSocketBridge : IAsyncDisposable
         _stdinLock = new SemaphoreSlim(1, 1);
         _shutdownCts = new CancellationTokenSource();
     }
-    
-    public Task CompletionTask => Task.WhenAll(_wsToProcessTask ?? Task.CompletedTask, _processToWsTask ?? Task.CompletedTask);
+
+    public Task CompletionTask =>
+        Task.WhenAll(_wsToProcessTask ?? Task.CompletedTask, _processToWsTask ?? Task.CompletedTask);
 
     public async Task StartAsync(CancellationToken ct = default)
     {
-        _logger.LogInformation("Spawning LSP server process: {Executable} {Args}", 
+        _logger.LogInformation("Spawning LSP server process: {Executable} {Args}",
             _executablePath, string.Join(" ", _args));
 
+        var isWindows = RuntimeInformation.IsOSPlatform(OSPlatform.Windows);
         var startInfo = new ProcessStartInfo
         {
-            FileName = _executablePath,
-            Arguments = string.Join(" ", _args),
             RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true,
@@ -58,12 +59,25 @@ public sealed class LspWebSocketBridge : IAsyncDisposable
             WorkingDirectory = _workspaceRoot
         };
 
+        // If we are on Windows and executing a Node CLI command (no extension), wrap it in cmd.exe
+        if (isWindows && !Path.HasExtension(_executablePath))
+        {
+            startInfo.FileName = "cmd.exe";
+            startInfo.Arguments = $"/c {_executablePath} {string.Join(" ", _args)}";
+        }
+        else
+        {
+            startInfo.FileName = _executablePath;
+            startInfo.Arguments = string.Join(" ", _args);
+        }
+
         _process = new Process { StartInfo = startInfo };
         _process.EnableRaisingEvents = true;
 
         _process.Exited += (s, e) =>
         {
-            _logger.LogWarning("LSP process '{Executable}' exited unexpectedly with code {ExitCode}.", _executablePath, _process?.ExitCode);
+            _logger.LogWarning("LSP process '{Executable}' exited unexpectedly with code {ExitCode}.", _executablePath,
+                _process?.ExitCode);
             _shutdownCts.Cancel();
         };
 
@@ -91,7 +105,6 @@ public sealed class LspWebSocketBridge : IAsyncDisposable
         {
             while (!ct.IsCancellationRequested && _webSocket.State == WebSocketState.Open)
             {
-                // Accumulate fragmented WebSocket frames into a memory stream
                 using var ms = new System.IO.MemoryStream();
                 WebSocketReceiveResult result;
 
@@ -104,30 +117,29 @@ public sealed class LspWebSocketBridge : IAsyncDisposable
                     {
                         ms.Write(buffer, 0, result.Count);
                     }
-                } 
-                while (!result.EndOfMessage); // Loop until the entire message is assembled
+                } while (!result.EndOfMessage);
 
-                if (result.MessageType == WebSocketMessageType.Close || ms.Length == 0) 
+                if (result.MessageType == WebSocketMessageType.Close || ms.Length == 0)
                 {
                     break;
                 }
 
-                // Grab the complete JSON payload bytes
                 var payloadBytes = ms.ToArray();
-                var jsonPayload = Encoding.UTF8.GetString(payloadBytes);
+                _logger.LogDebug("[LSP-Bridge] Received {Length} bytes from WebSocket for {Executable}",
+                    payloadBytes.Length, _executablePath);
 
-                // Build the header-delimited message expected by the LSP process.
-                // Content-Length must be the exact byte length of the UTF-8 payload.
-                var headerAndPayload = $"Content-Length: {payloadBytes.Length}\r\n\r\n{jsonPayload}";
-                var processInputBytes = Encoding.UTF8.GetBytes(headerAndPayload);
+                var headerBytes = Encoding.UTF8.GetBytes($"Content-Length: {payloadBytes.Length}\r\n\r\n");
 
                 await _stdinLock.WaitAsync(ct).ConfigureAwait(false);
                 try
                 {
                     if (_stdinStream != null)
                     {
-                        await _stdinStream.WriteAsync(processInputBytes, 0, processInputBytes.Length, ct).ConfigureAwait(false);
+                        await _stdinStream.WriteAsync(headerBytes, 0, headerBytes.Length, ct).ConfigureAwait(false);
+                        await _stdinStream.WriteAsync(payloadBytes, 0, payloadBytes.Length, ct).ConfigureAwait(false);
                         await _stdinStream.FlushAsync(ct).ConfigureAwait(false);
+                        _logger.LogDebug("[LSP-Bridge] Wrote headers + {Length} bytes to stdin for {Executable}",
+                            payloadBytes.Length, _executablePath);
                     }
                 }
                 finally
@@ -136,10 +148,12 @@ public sealed class LspWebSocketBridge : IAsyncDisposable
                 }
             }
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException)
+        {
+        }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "Error in LSP WebSocket-to-Process loop.");
+            _logger.LogError(ex, "Error in LSP WebSocket-to-Process loop for {Executable}.", _executablePath);
         }
     }
 
@@ -152,9 +166,9 @@ public sealed class LspWebSocketBridge : IAsyncDisposable
         try
         {
             using var bufferedStream = new BufferedStream(_stdoutStream!);
-            
+
             // Allocate a single 1-byte buffer ONCE to prevent GC thrashing during line reads
-            var singleByteBuffer = new byte[1]; 
+            var singleByteBuffer = new byte[1];
 
             while (!ct.IsCancellationRequested && _webSocket.State == WebSocketState.Open)
             {
@@ -162,7 +176,8 @@ public sealed class LspWebSocketBridge : IAsyncDisposable
                 string? line;
 
                 // Read headers asynchronously until we hit an empty line (\r\n)
-                while (!string.IsNullOrEmpty(line = await ReadLineAsync(bufferedStream, singleByteBuffer, ct).ConfigureAwait(false)))
+                while (!string.IsNullOrEmpty(line =
+                           await ReadLineAsync(bufferedStream, singleByteBuffer, ct).ConfigureAwait(false)))
                 {
                     if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
                     {
@@ -183,9 +198,9 @@ public sealed class LspWebSocketBridge : IAsyncDisposable
                 while (totalBytesRead < contentLength)
                 {
                     int bytesRead = await bufferedStream.ReadAsync(
-                        payloadBuffer, 
-                        totalBytesRead, 
-                        contentLength - totalBytesRead, 
+                        payloadBuffer,
+                        totalBytesRead,
+                        contentLength - totalBytesRead,
                         ct
                     ).ConfigureAwait(false);
 
@@ -206,13 +221,15 @@ public sealed class LspWebSocketBridge : IAsyncDisposable
                 ).ConfigureAwait(false);
             }
         }
-        catch (OperationCanceledException) { }
+        catch (OperationCanceledException)
+        {
+        }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error in LSP Process-to-WebSocket loop.");
         }
     }
-    
+
     /// <summary>
     /// Helper to read a line terminated by \n or \r\n from a Stream completely asynchronously,
     /// utilizing a reusable single-byte buffer to avoid memory allocations.
@@ -231,14 +248,15 @@ public sealed class LspWebSocketBridge : IAsyncDisposable
                 nextByte = -1; // EOF
                 break;
             }
-            
+
             nextByte = singleByteBuffer[0];
             char c = (char)nextByte;
-            
+
             if (c == '\n')
             {
                 break;
             }
+
             if (c != '\r') // Strip carriage returns
             {
                 sb.Append(c);
@@ -280,10 +298,23 @@ public sealed class LspWebSocketBridge : IAsyncDisposable
 
         if (_process != null && !_process.HasExited)
         {
-            try { _process.StandardInput.Close(); } catch { }
+            try
+            {
+                _process.StandardInput.Close();
+            }
+            catch
+            {
+            }
+
             if (!_process.WaitForExit(1000))
             {
-                try { _process.Kill(entireProcessTree: true); } catch { }
+                try
+                {
+                    _process.Kill(entireProcessTree: true);
+                }
+                catch
+                {
+                }
             }
         }
 
