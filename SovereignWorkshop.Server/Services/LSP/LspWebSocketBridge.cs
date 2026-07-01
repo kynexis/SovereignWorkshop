@@ -142,22 +142,25 @@ public sealed class LspWebSocketBridge : IAsyncDisposable
     }
 
     /// <summary>
-    /// Reads header-delimited chunks from csharp-ls, extracts the raw JSON, and sends it back to the browser.
+    /// Reads header-delimited chunks from the LSP stdout stream, extracts raw JSON, 
+    /// and sends it back to the browser.
     /// </summary>
     private async Task ReadStdoutLoopAsync(CancellationToken ct)
     {
         try
         {
-            // Using a BufferedStream for stream-level line reading (handling \r\n parsing)
             using var bufferedStream = new BufferedStream(_stdoutStream!);
+            
+            // Allocate a single 1-byte buffer ONCE to prevent GC thrashing during line reads
+            var singleByteBuffer = new byte[1]; 
 
             while (!ct.IsCancellationRequested && _webSocket.State == WebSocketState.Open)
             {
                 int contentLength = 0;
                 string? line;
 
-                // Read headers until we hit an empty line (\r\n)
-                while (!string.IsNullOrEmpty(line = await ReadLineAsync(bufferedStream, ct).ConfigureAwait(false)))
+                // Read headers asynchronously until we hit an empty line (\r\n)
+                while (!string.IsNullOrEmpty(line = await ReadLineAsync(bufferedStream, singleByteBuffer, ct).ConfigureAwait(false)))
                 {
                     if (line.StartsWith("Content-Length:", StringComparison.OrdinalIgnoreCase))
                     {
@@ -207,23 +210,34 @@ public sealed class LspWebSocketBridge : IAsyncDisposable
             _logger.LogError(ex, "Error in LSP Process-to-WebSocket loop.");
         }
     }
-
+    
     /// <summary>
-    /// Helper to read a line terminated by \n or \r\n from a raw Stream.
+    /// Helper to read a line terminated by \n or \r\n from a Stream completely asynchronously,
+    /// utilizing a reusable single-byte buffer to avoid memory allocations.
     /// </summary>
-    private static async Task<string?> ReadLineAsync(Stream stream, CancellationToken ct)
+    private static async Task<string?> ReadLineAsync(Stream stream, byte[] singleByteBuffer, CancellationToken ct)
     {
         var sb = new StringBuilder();
         int nextByte;
 
-        while ((nextByte = stream.ReadByte()) != -1)
+        while (true)
         {
+            // Fully asynchronous read. BufferedStream ensures this is fast and non-blocking.
+            int bytesRead = await stream.ReadAsync(singleByteBuffer, 0, 1, ct).ConfigureAwait(false);
+            if (bytesRead == 0)
+            {
+                nextByte = -1; // EOF
+                break;
+            }
+            
+            nextByte = singleByteBuffer[0];
             char c = (char)nextByte;
+            
             if (c == '\n')
             {
                 break;
             }
-            if (c != '\r') // Strip outcarriage returns
+            if (c != '\r') // Strip carriage returns
             {
                 sb.Append(c);
             }
