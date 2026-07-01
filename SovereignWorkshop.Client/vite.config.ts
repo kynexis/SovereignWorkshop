@@ -33,7 +33,9 @@ export default defineConfig(({ mode }) => {
     },
     */
     optimizeDeps: {
-      include: ['vscode-textmate', 'vscode-oniguruma'],
+      // Bypasses the esbuild pre-bundler for this specific package,
+      // letting Vite's native runtime handle the '?esm' worker query.
+      exclude: ['@vscode/diff'],
       esbuildOptions: {
         plugins: [importMetaUrlPlugin]
       }
