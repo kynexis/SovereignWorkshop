@@ -10,14 +10,32 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [react()],
     resolve: {
-      // Prevents multiple conflicting instances of 'vscode' being bundled
-      dedupe: ['vscode'],
+      dedupe: ['vscode', 'monaco-editor'],
     },
+    /*
+    build: {
+      chunkSizeWarningLimit: 2000, 
+      rollupOptions: {
+        output: {
+          manualChunks(id) {
+            if (id.includes('@codingame') || id.includes('monaco-editor') || id.includes('vscode')) {
+              return 'monaco-vscode';
+            }
+            if (id.includes('pixi') || id.includes('cubism') || id.includes('live2d')) {
+              return 'graphics-live2d';
+            }
+            if (id.includes('node_modules')) {
+              return 'vendor';
+            }
+          }
+        }
+      }
+    },
+    */
     optimizeDeps: {
+      include: ['vscode-textmate', 'vscode-oniguruma'],
       esbuildOptions: {
-        plugins: [
-          importMetaUrlPlugin
-        ]
+        plugins: [importMetaUrlPlugin]
       }
     },
     worker: {

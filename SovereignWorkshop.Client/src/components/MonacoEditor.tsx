@@ -1,12 +1,9 @@
-import React, { useEffect, useMemo, useRef, useCallback } from 'react';
+import React, { useEffect, useMemo, useRef, useCallback, useState } from 'react';
 import { MonacoEditorReactComp } from '@typefox/monaco-editor-react';
-import { configureDefaultWorkerFactory } from 'monaco-languageclient/workerFactory';
-import type { MonacoVscodeApiConfig } from 'monaco-languageclient/vscodeApiWrapper';
 import type { EditorAppConfig } from 'monaco-languageclient/editorApp';
 import type { EditorApp } from 'monaco-languageclient/editorApp';
-import '@codingame/monaco-vscode-csharp-default-extension';
-import '@codingame/monaco-vscode-theme-defaults-default-extension';
 import { useEditorStore } from '../store/editorStore';
+import { lspManager } from '../services/lspManager'; // Check lspManager directly
 
 export const MonacoEditor: React.FC = () => {
     const activeFile = useEditorStore(state => state.activeFile);
@@ -19,19 +16,32 @@ export const MonacoEditor: React.FC = () => {
     const isProgrammaticUpdate = useRef(false);
     const lastLoadedPathRef = useRef<string | null>(null);
 
-    const vscodeApiConfig: MonacoVscodeApiConfig = useMemo(() => ({
-        $type: 'extended',
-        viewsConfig: {
-            $type: 'EditorService',
-        },
-        userConfiguration: {
-            json: JSON.stringify({
-                'workbench.colorTheme': 'Default Dark Modern',
-                'editor.wordBasedSuggestions': 'off',
-            }),
-        },
-        monacoWorkerFactory: configureDefaultWorkerFactory,
-    }), []);
+    // Guard rendering based on the ready state of lspManager
+    const [isApiReady, setIsApiReady] = useState(lspManager.isStarted());
+
+    useEffect(() => {
+        if (isApiReady) return;
+
+        const checkReady = () => {
+            if (lspManager.isStarted()) {
+                setIsApiReady(true);
+                return true;
+            }
+            return false;
+        };
+
+        // Check once on mount
+        if (checkReady()) return;
+
+        // Poll every 100ms until the global services are booted
+        const timer = setInterval(() => {
+            if (checkReady()) {
+                clearInterval(timer);
+            }
+        }, 100);
+
+        return () => clearInterval(timer);
+    }, [isApiReady]);
 
     const initialEditorAppConfig: EditorAppConfig = useMemo(() => ({
         codeResources: {
@@ -66,7 +76,7 @@ export const MonacoEditor: React.FC = () => {
 
     // File loading and reloading hook
     useEffect(() => {
-        if (!activeFile || !editorAppRef.current) return;
+        if (!isApiReady || !activeFile || !editorAppRef.current) return;
 
         const currentPath = activeFile.path;
         const uri = getFullUri(currentPath);
@@ -95,11 +105,11 @@ export const MonacoEditor: React.FC = () => {
             });
             isProgrammaticUpdate.current = false;
         }
-    }, [activeFile?.path, activeFile?.lastModified, activeFile?.diskVersion]);
+    }, [isApiReady, activeFile?.path, activeFile?.lastModified, activeFile?.diskVersion]);
 
     // Periodic check: compare editor content with store content
     useEffect(() => {
-        if (!activeFile) return;
+        if (!isApiReady || !activeFile) return;
 
         const interval = setInterval(() => {
             if (!editorAppRef.current) return;
@@ -113,9 +123,21 @@ export const MonacoEditor: React.FC = () => {
         }, 1000);
 
         return () => clearInterval(interval);
-    }, [activeFile?.content, activeFile?.path, setDirty]);
+    }, [isApiReady, activeFile?.content, activeFile?.path, setDirty]);
 
     const hasDiskChanges = activeFile ? diskChangedFiles.has(activeFile.path) : false;
+
+    if (!isApiReady) {
+        return (
+            <div style={{
+                height: '100%', width: '100%',
+                display: 'flex', alignItems: 'center', justifyContent: 'center',
+                backgroundColor: '#1e1e1e', color: '#888', fontSize: 13
+            }}>
+                Initializing editor environment...
+            </div>
+        );
+    }
 
     return (
         <div style={{ height: '100%', width: '100%', display: 'flex', flexDirection: 'column', position: 'relative' }}>
@@ -155,9 +177,7 @@ export const MonacoEditor: React.FC = () => {
             )}
             <div style={{ flex: 1, minHeight: 0 }}>
                 <MonacoEditorReactComp
-                    vscodeApiConfig={vscodeApiConfig}
                     editorAppConfig={initialEditorAppConfig}
-                    // languageClientConfig={languageClientConfig} <-- Removed completely
                     onEditorStartDone={handleEditorStart}
                     onTextChanged={handleTextChanged}
                     style={{ height: '100%', width: '100%' }}
