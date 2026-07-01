@@ -2,7 +2,6 @@ import React, { useEffect, useMemo, useRef, useCallback } from 'react';
 import { MonacoEditorReactComp } from '@typefox/monaco-editor-react';
 import { configureDefaultWorkerFactory } from 'monaco-languageclient/workerFactory';
 import type { MonacoVscodeApiConfig } from 'monaco-languageclient/vscodeApiWrapper';
-import type { LanguageClientConfig } from 'monaco-languageclient/lcwrapper';
 import type { EditorAppConfig } from 'monaco-languageclient/editorApp';
 import type { EditorApp } from 'monaco-languageclient/editorApp';
 import '@codingame/monaco-vscode-csharp-default-extension';
@@ -11,19 +10,14 @@ import { useEditorStore } from '../store/editorStore';
 
 export const MonacoEditor: React.FC = () => {
     const activeFile = useEditorStore(state => state.activeFile);
-    const dirtyFiles = useEditorStore(state => state.dirtyFiles);
     const diskChangedFiles = useEditorStore(state => state.diskChangedFiles);
     const setDirty = useEditorStore(state => state.setDirty);
     const overwriteLocal = useEditorStore(state => state.overwriteLocal);
-    const refreshFile = useEditorStore(state => state.refreshFile);
     const getFullUri = useEditorStore(state => state.getFullUri);
 
     const editorAppRef = useRef<EditorApp | null>(null);
     const isProgrammaticUpdate = useRef(false);
     const lastLoadedPathRef = useRef<string | null>(null);
-
-    const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    const wsUrl = `${wsProtocol}//${window.location.host}/lsp/csharp`;
 
     const vscodeApiConfig: MonacoVscodeApiConfig = useMemo(() => ({
         $type: 'extended',
@@ -51,19 +45,6 @@ export const MonacoEditor: React.FC = () => {
         readOnly: true,
     }), []);
 
-    const languageClientConfig: LanguageClientConfig = useMemo(() => ({
-        languageId: 'csharp',
-        connection: {
-            options: {
-                $type: 'WebSocketUrl',
-                url: wsUrl,
-            },
-        },
-        clientOptions: {
-            documentSelector: [{ language: 'csharp' }],
-        },
-    }), [wsUrl]);
-
     const handleEditorStart = useCallback((editorApp?: EditorApp) => {
         if (editorApp) {
             editorAppRef.current = editorApp;
@@ -83,6 +64,7 @@ export const MonacoEditor: React.FC = () => {
         }
     }, [activeFile, setDirty]);
 
+    // File loading and reloading hook
     useEffect(() => {
         if (!activeFile || !editorAppRef.current) return;
 
@@ -92,9 +74,7 @@ export const MonacoEditor: React.FC = () => {
         isProgrammaticUpdate.current = true;
 
         if (lastLoadedPathRef.current !== currentPath) {
-            // SCENARIO 1: File Switch (The URI has changed)
-            // We must asynchronously swap the code resources. 
-            // We do NOT call updateCode() synchronously here to prevent the race condition.
+            // SCENARIO 1: File Switch (URI changes)
             lastLoadedPathRef.current = currentPath;
 
             editorAppRef.current.updateCodeResources({
@@ -109,8 +89,7 @@ export const MonacoEditor: React.FC = () => {
                 });
             });
         } else {
-            // SCENARIO 2: Disk Reload / Refresh (The file is the same, but the text changed on disk)
-            // We do not want to destroy/recreate the model. We simply update the existing model's text.
+            // SCENARIO 2: Disk Reload / Refresh (Same URI)
             editorAppRef.current.updateCode({
                 modified: activeFile.content,
             });
@@ -118,7 +97,7 @@ export const MonacoEditor: React.FC = () => {
         }
     }, [activeFile?.path, activeFile?.lastModified, activeFile?.diskVersion]);
 
-    // Periodic check: compare editor content with store content to detect changes
+    // Periodic check: compare editor content with store content
     useEffect(() => {
         if (!activeFile) return;
 
@@ -178,7 +157,7 @@ export const MonacoEditor: React.FC = () => {
                 <MonacoEditorReactComp
                     vscodeApiConfig={vscodeApiConfig}
                     editorAppConfig={initialEditorAppConfig}
-                    languageClientConfig={languageClientConfig}
+                    // languageClientConfig={languageClientConfig} <-- Removed completely
                     onEditorStartDone={handleEditorStart}
                     onTextChanged={handleTextChanged}
                     style={{ height: '100%', width: '100%' }}

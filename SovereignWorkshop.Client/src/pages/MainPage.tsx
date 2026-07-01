@@ -14,6 +14,7 @@ import { DiagnosticsPage } from './DiagnosticsPage'
 import { MonacoEditor } from '../components/MonacoEditor'
 import { FileExplorer } from '../components/FileExplorer'
 import { startEditorHub } from '../services/editorHub'
+import { startLspServices } from '../services/lspManager';
 
 const KANBAN_STATUSES = ['backlog', 'todo', 'in_progress', 'review', 'done'];
 
@@ -117,6 +118,7 @@ export default function MainPage() {
 
     useEffect(() => {
         startEditorHub();
+        startLspServices();
     }, [])
 
     return (
