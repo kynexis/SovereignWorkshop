@@ -80,7 +80,7 @@ export const MonacoEditor: React.FC = () => {
 
         const currentPath = activeFile.path;
         const uri = getFullUri(currentPath);
-
+        
         isProgrammaticUpdate.current = true;
 
         if (lastLoadedPathRef.current !== currentPath) {
