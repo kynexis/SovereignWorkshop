@@ -3,7 +3,16 @@ import type { LanguageClientConfigs } from 'monaco-languageclient/lcwrapper';
 
 export const lspManager = new LanguageClientManager();
 
+// Guard flag to prevent duplicate initialization during React StrictMode remounts
+let isInitializing = false;
+
 export const startLspServices = async () => {
+    if (isInitializing || lspManager.isStarted()) {
+        console.log('[LSPManager] LSP services are already started or initializing.');
+        return;
+    }
+    isInitializing = true;
+
     const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
     const host = window.location.host;
 
@@ -78,14 +87,12 @@ export const startLspServices = async () => {
     };
 
     try {
-        // 1. Synchronously load the configurations
         lspManager.setConfigs(configs);
-
-        // 2. Asynchronously start all wrappers
         await lspManager.start();
-
         console.log('[LSPManager] All language services initialized globally.');
     } catch (err) {
         console.error('[LSPManager] Failed to start LSP services:', err);
+    } finally {
+        isInitializing = false;
     }
 };
