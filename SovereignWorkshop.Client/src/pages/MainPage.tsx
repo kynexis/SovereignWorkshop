@@ -11,7 +11,7 @@ import { useEditorStore } from '../store/editorStore'
 import { DashboardPage } from './DashboardPage'
 import { TasksPage } from './TasksPage'
 import { DiagnosticsPage } from './DiagnosticsPage'
-import { MonacoEditor } from '../components/MonacoEditor'
+import { EditorLayout } from '../components/EditorLayout'
 import { FileExplorer } from '../components/FileExplorer'
 import { startEditorHub } from '../services/editorHub'
 import { startLspServices } from '../services/lspManager';
@@ -31,7 +31,7 @@ const mainContent: Record<string, React.ReactNode> = {
     dashboard: <DashboardPage />,
     tasks: <TasksPage />,
     diagnostics: <DiagnosticsPage />,
-    editor: <MonacoEditor />,
+    editor: <EditorLayout />,
 };
 
 function TaskFilters() {

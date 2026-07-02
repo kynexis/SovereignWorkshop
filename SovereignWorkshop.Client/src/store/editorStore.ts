@@ -11,6 +11,16 @@ export interface FileNode {
     isLoaded?: boolean;
 }
 
+export interface TabEntry {
+    path: string;
+    content: string;
+    language: string;
+    lastModified: string;
+    diskVersion: number;
+    isDirty: boolean;
+}
+
+// Legacy type — kept for backward compatibility with existing consumers
 export interface OpenFile {
     path: string;
     content: string;
@@ -23,13 +33,15 @@ interface EditorState {
     workspaceRoot: string;
     fileTree: FileNode[];
     expandedFolders: Set<string>;
+    openTabs: Record<string, TabEntry>;
+    activeTabPath: string | null;
     activeFile: OpenFile | null;
     dirtyFiles: Map<string, boolean>;
     diskChangedFiles: Set<string>;
     showHidden: boolean;
     loading: boolean;
 
-    // Actions
+    // Legacy actions
     setWorkspaceRoot: (root: string) => void;
     initWorkspace: () => Promise<void>;
     loadFileTree: () => Promise<void>;
@@ -43,6 +55,14 @@ interface EditorState {
     setShowHidden: (show: boolean) => void;
     overwriteLocal: (path: string) => Promise<void>;
     setDiskChanged: (path: string, changed: boolean) => void;
+
+    // New tab actions
+    openTab: (path: string) => Promise<void>;
+    activateTab: (path: string) => void;
+    closeTab: (path: string) => void;
+    renameTab: (oldPath: string, newPath: string) => void;
+    markDirty: (path: string, isDirty: boolean) => void;
+    refreshTabContent: (path: string, newContent: string) => void;
 }
 
 const apiBase = import.meta.env.VITE_API_BASE_URL || '/api';
@@ -95,18 +115,32 @@ function detectLanguage(path: string): string {
     return langMap[ext] || 'plaintext';
 }
 
+function deriveActiveFile(openTabs: Record<string, TabEntry>, activeTabPath: string | null): OpenFile | null {
+    if (!activeTabPath || !openTabs[activeTabPath]) return null;
+    const tab = openTabs[activeTabPath];
+    return {
+        path: tab.path,
+        content: tab.content,
+        language: tab.language,
+        lastModified: tab.lastModified,
+        diskVersion: tab.diskVersion,
+    };
+}
+
 export const useEditorStore = create<EditorState>()(
     subscribeWithSelector((set, get) => ({
         workspaceRoot: '',
         fileTree: [],
         expandedFolders: new Set<string>(),
+        openTabs: {},
+        activeTabPath: null,
         activeFile: null,
         dirtyFiles: new Map<string, boolean>(),
         diskChangedFiles: new Set<string>(),
         showHidden: false,
         loading: false,
 
-    setWorkspaceRoot: (root: string) => set({ workspaceRoot: root }),
+        setWorkspaceRoot: (root: string) => set({ workspaceRoot: root }),
 
         initWorkspace: async () => {
             try {
@@ -184,23 +218,42 @@ export const useEditorStore = create<EditorState>()(
             set({ expandedFolders: next });
         },
 
+        // Legacy: delegates to openTab
         openFile: async (path: string) => {
+            await get().openTab(path);
+        },
+
+        // New: open a tab (fetch if not cached)
+        openTab: async (path: string) => {
+            const { openTabs } = get();
+            if (openTabs[path]) {
+                set({ activeTabPath: path, activeFile: deriveActiveFile(openTabs, path) });
+                return;
+            }
+
             set({ loading: true });
             try {
                 const res = await fetch(`${apiBase}/v1/files/content?path=${encodeURIComponent(path)}`);
                 if (!res.ok) throw new Error('Failed to read file');
                 const data = await res.json();
                 const language = detectLanguage(path);
-                set({
-                    activeFile: {
-                        path,
-                        content: data.content,
-                        language,
-                        lastModified: data.lastModified || new Date().toISOString(),
-                        diskVersion: 0,
-                    },
-                    dirtyFiles: new Map<string, boolean>(),
-                    diskChangedFiles: new Set<string>(),
+                const tab: TabEntry = {
+                    path,
+                    content: data.content,
+                    language,
+                    lastModified: data.lastModified || new Date().toISOString(),
+                    diskVersion: 0,
+                    isDirty: false,
+                };
+                set(state => {
+                    const nextTabs = { ...state.openTabs, [path]: tab };
+                    return {
+                        openTabs: nextTabs,
+                        activeTabPath: path,
+                        activeFile: deriveActiveFile(nextTabs, path),
+                        dirtyFiles: new Map<string, boolean>(),
+                        diskChangedFiles: new Set<string>(),
+                    };
                 });
             } catch (err) {
                 console.error('[EditorStore] Failed to open file:', err);
@@ -209,7 +262,86 @@ export const useEditorStore = create<EditorState>()(
             }
         },
 
+        // Activate an already-open tab
+        activateTab: (path: string) => {
+            const { openTabs } = get();
+            if (!openTabs[path]) return;
+            set({ activeTabPath: path, activeFile: deriveActiveFile(openTabs, path) });
+        },
+
+        // Close a tab
+        closeTab: (path: string) => {
+            set(state => {
+                const tabs = { ...state.openTabs };
+                delete tabs[path];
+
+                let nextActive = state.activeTabPath;
+                if (state.activeTabPath === path) {
+                    const paths = Object.keys(tabs);
+                    nextActive = paths.length > 0 ? paths[paths.length - 1] : null;
+                }
+
+                return {
+                    openTabs: tabs,
+                    activeTabPath: nextActive,
+                    activeFile: nextActive ? deriveActiveFile(tabs, nextActive) : null,
+                };
+            });
+        },
+
+        // Rename a tab (file renamed on disk)
+        renameTab: (oldPath: string, newPath: string) => {
+            set(state => {
+                const tab = state.openTabs[oldPath];
+                if (!tab) return {};
+
+                const nextTabs = { ...state.openTabs };
+                delete nextTabs[oldPath];
+                nextTabs[newPath] = { ...tab, path: newPath };
+
+                return {
+                    openTabs: nextTabs,
+                    activeTabPath: state.activeTabPath === oldPath ? newPath : state.activeTabPath,
+                    activeFile: deriveActiveFile(nextTabs, state.activeTabPath === oldPath ? newPath : state.activeTabPath),
+                };
+            });
+        },
+
+        // Mark a tab as dirty/clean
+        markDirty: (path: string, isDirty: boolean) => {
+            set(state => {
+                const tab = state.openTabs[path];
+                if (!tab) return {};
+                return {
+                    openTabs: {
+                        ...state.openTabs,
+                        [path]: { ...tab, isDirty },
+                    },
+                };
+            });
+        },
+
+        // Refresh tab content from disk (used by overwriteLocal)
+        refreshTabContent: (path: string, newContent: string) => {
+            set(state => {
+                const tab = state.openTabs[path];
+                if (!tab) return {};
+                const updated = {
+                    ...tab,
+                    content: newContent,
+                    isDirty: false,
+                };
+                const nextTabs = { ...state.openTabs, [path]: updated };
+                return {
+                    openTabs: nextTabs,
+                    activeFile: state.activeTabPath === path ? deriveActiveFile(nextTabs, path) : state.activeFile,
+                };
+            });
+        },
+
+        // Legacy: kept for backward compat
         setDirty: (path: string, dirty: boolean) => {
+            get().markDirty(path, dirty);
             set(state => {
                 const next = new Map(state.dirtyFiles);
                 next.set(path, dirty);
@@ -218,12 +350,15 @@ export const useEditorStore = create<EditorState>()(
         },
 
         onDiskChange: (path: string) => {
-            const { activeFile, dirtyFiles } = get();
-            if (!activeFile || activeFile.path !== path) return;
+            const { openTabs, activeTabPath, dirtyFiles } = get();
+            const tab = openTabs[path];
+            if (!tab) return;
 
-            if (!dirtyFiles.get(path)) {
+            // If active tab and not dirty: auto-refresh from disk
+            if (activeTabPath === path && !tab.isDirty && !dirtyFiles.get(path)) {
                 get().refreshFile(path);
             } else {
+                // Otherwise mark as disk-changed (works for dirty tabs too)
                 set(state => {
                     const next = new Set(state.diskChangedFiles);
                     next.add(path);
@@ -237,20 +372,26 @@ export const useEditorStore = create<EditorState>()(
                 const res = await fetch(`${apiBase}/v1/files/content?path=${encodeURIComponent(path)}`);
                 if (!res.ok) throw new Error('Failed to refresh file');
                 const data = await res.json();
+                const newContent = data.content;
+
                 set(state => {
-                    if (state.activeFile && state.activeFile.path === path) {
+                    const tab = state.openTabs[path];
+                    if (tab) {
+                        const updated = {
+                            ...tab,
+                            content: newContent,
+                            lastModified: data.lastModified || tab.lastModified,
+                            diskVersion: tab.diskVersion + 1,
+                        };
+                        const nextTabs = { ...state.openTabs, [path]: updated };
                         return {
-                            activeFile: {
-                                ...state.activeFile,
-                                content: data.content,
-                                lastModified: data.lastModified || state.activeFile.lastModified,
-                                diskVersion: state.activeFile.diskVersion + 1,
-                            },
+                            openTabs: nextTabs,
+                            activeFile: state.activeTabPath === path ? deriveActiveFile(nextTabs, path) : state.activeFile,
                         };
                     }
                     return {};
                 });
-                return data.content;
+                return newContent;
             } catch (err) {
                 console.error('[EditorStore] Failed to refresh file:', err);
                 return null;
@@ -263,7 +404,10 @@ export const useEditorStore = create<EditorState>()(
         },
 
         overwriteLocal: async (path: string) => {
-            await get().refreshFile(path);
+            const newContent = await get().refreshFile(path);
+            if (newContent) {
+                get().refreshTabContent(path, newContent);
+            }
             set(state => {
                 const dirty = new Map(state.dirtyFiles);
                 dirty.delete(path);

@@ -1,5 +1,6 @@
 import * as signalR from '@microsoft/signalr';
 import { useEditorStore } from '../store/editorStore';
+import { modelCache } from '../services/modelCache';
 
 const hubUrl = import.meta.env.VITE_HUB_URL || '/hubs/editor';
 
@@ -21,19 +22,30 @@ export function getEditorHub() {
         });
 
         connection.on('FileDeleted', (path: string) => {
-            const { activeFile } = useEditorStore.getState();
-            if (activeFile && activeFile.path === path) {
-                useEditorStore.setState({ activeFile: null });
+            const store = useEditorStore.getState();
+            if (store.openTabs[path]) {
+                const uri = store.getFullUri(path);
+                modelCache.dispose(uri);
+                store.closeTab(path);
             }
         });
 
         connection.on('FileRenamed', (oldPath: string, newPath: string) => {
-            const { activeFile } = useEditorStore.getState();
-            if (activeFile && activeFile.path === oldPath) {
-                useEditorStore.setState({
-                    activeFile: { ...activeFile, path: newPath },
-                });
+            const store = useEditorStore.getState();
+            const oldUri = store.getFullUri(oldPath);
+            const newUri = store.getFullUri(newPath);
+
+            // Save and migrate view state
+            const oldViewState = modelCache.getViewState(oldUri);
+            if (oldViewState) {
+                modelCache.saveViewState(newUri, oldViewState);
             }
+
+            // Dispose old model (triggers LSP didClose for old path)
+            modelCache.dispose(oldUri);
+
+            // Update store — MonacoEditor will create new model for new path
+            store.renameTab(oldPath, newPath);
         });
 
         connection.onreconnecting(() => {

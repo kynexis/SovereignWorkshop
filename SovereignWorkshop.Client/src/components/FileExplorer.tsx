@@ -22,11 +22,11 @@ const codeExtensions = new Set([
 const FileExplorer: React.FC = () => {
     const fileTree = useEditorStore(state => state.fileTree);
     const expandedFolders = useEditorStore(state => state.expandedFolders);
-    const activeFile = useEditorStore(state => state.activeFile);
+    const activeTabPath = useEditorStore(state => state.activeTabPath);
     const showHidden = useEditorStore(state => state.showHidden);
     const loading = useEditorStore(state => state.loading);
     const toggleFolder = useEditorStore(state => state.toggleFolder);
-    const openFile = useEditorStore(state => state.openFile);
+    const openTab = useEditorStore(state => state.openTab);
     const setShowHidden = useEditorStore(state => state.setShowHidden);
     const loadFileTree = useEditorStore(state => state.loadFileTree);
 
@@ -66,9 +66,9 @@ const FileExplorer: React.FC = () => {
                         node={node}
                         depth={0}
                         expandedFolders={expandedFolders}
-                        activePath={activeFile?.path || null}
+                        activePath={activeTabPath || null}
                         onToggleFolder={toggleFolder}
-                        onOpenFile={openFile}
+                        onOpenFile={openTab}
                     />
                 ))}
                 {fileTree.length === 0 && !loading && (

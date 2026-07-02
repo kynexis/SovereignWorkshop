@@ -1,3 +1,5 @@
+// src/services/lspManager.ts
+import 'vscode/localExtensionHost';
 import { LanguageClientManager } from 'monaco-languageclient/lcwrapper';
 import type { LanguageClientConfigs } from 'monaco-languageclient/lcwrapper';
 import { MonacoVscodeApiWrapper } from 'monaco-languageclient/vscodeApiWrapper';
@@ -6,7 +8,6 @@ import { defineRiderTheme } from '../themes/riderTheme';
 import '@codingame/monaco-vscode-standalone-languages';
 import * as monaco from 'monaco-editor';
 
-// Instantiate the global VS Code API Wrapper at the module level
 export const lspManager = new LanguageClientManager();
 
 export const apiWrapper = new MonacoVscodeApiWrapper({
@@ -21,6 +22,9 @@ export const apiWrapper = new MonacoVscodeApiWrapper({
         }),
     },
     monacoWorkerFactory: configureDefaultWorkerFactory,
+    advanced: {
+        enforceSemanticHighlighting: true
+    }
 });
 
 let isInitializing = false;
@@ -30,32 +34,36 @@ export const startLspServices = async (workspaceRoot?: string) => {
     isInitializing = true;
 
     try {
-        // 1. Start the wrapper
         await apiWrapper.start();
-
-        // 2. Define and apply the theme natively AFTER start
+        
         defineRiderTheme();
         monaco.editor.setTheme('islands-dark');
-        // Note: If you want to use the native Monaco dark theme instead, 
-        // you can change 'islands-dark' to 'vs-dark'.
 
         const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
         const host = window.location.host;
         const qs = workspaceRoot ? `?workspace=${encodeURIComponent(workspaceRoot)}` : '';
 
-        // Simplified Document Selectors for Classic Mode
         const configs: LanguageClientConfigs = {
             configs: {
                 csharp: {
                     languageId: 'csharp',
                     connection: { options: { $type: 'WebSocketUrl', url: `${wsProtocol}//${host}/lsp/csharp${qs}` } },
-                    clientOptions: { documentSelector: ['csharp'] },
+                    clientOptions: { 
+                        documentSelector: [{ scheme: 'file', language: 'csharp' }] 
+                    },
                 },
                 typescript: {
                     languageId: 'typescript',
                     connection: { options: { $type: 'WebSocketUrl', url: `${wsProtocol}//${host}/lsp/typescript${qs}` } },
                     clientOptions: {
-                        documentSelector: ['typescript', 'typescriptreact', 'javascript', 'javascriptreact'],
+                        // Includes wildcard patterns to guarantee VFS matching
+                        documentSelector: [
+                            { scheme: 'file', language: 'typescript' },
+                            { scheme: 'file', language: 'typescriptreact' },
+                            { scheme: 'file', language: 'javascript' },
+                            { scheme: 'file', language: 'javascriptreact' },
+                            { scheme: 'file', pattern: '**/*.{ts,tsx,js,jsx}' }
+                        ],
                         initializationOptions: { hostInfo: 'monaco' },
                     },
                 },
@@ -63,7 +71,10 @@ export const startLspServices = async (workspaceRoot?: string) => {
                     languageId: 'json',
                     connection: { options: { $type: 'WebSocketUrl', url: `${wsProtocol}//${host}/lsp/json${qs}` } },
                     clientOptions: {
-                        documentSelector: ['json'],
+                        documentSelector: [
+                            { scheme: 'file', language: 'json' },
+                            { scheme: 'file', pattern: '**/*.json' }
+                        ],
                         initializationOptions: { provideFormatter: true, schemas: [] },
                     },
                 },
@@ -71,7 +82,10 @@ export const startLspServices = async (workspaceRoot?: string) => {
                     languageId: 'html',
                     connection: { options: { $type: 'WebSocketUrl', url: `${wsProtocol}//${host}/lsp/html${qs}` } },
                     clientOptions: {
-                        documentSelector: ['html'],
+                        documentSelector: [
+                            { scheme: 'file', language: 'html' },
+                            { scheme: 'file', pattern: '**/*.html' }
+                        ],
                         initializationOptions: {
                             provideFormatter: true,
                             embeddedLanguages: { javascript: true, css: true },
@@ -83,7 +97,12 @@ export const startLspServices = async (workspaceRoot?: string) => {
                     languageId: 'css',
                     connection: { options: { $type: 'WebSocketUrl', url: `${wsProtocol}//${host}/lsp/css${qs}` } },
                     clientOptions: {
-                        documentSelector: ['css', 'scss', 'less'],
+                        documentSelector: [
+                            { scheme: 'file', language: 'css' },
+                            { scheme: 'file', language: 'scss' },
+                            { scheme: 'file', language: 'less' },
+                            { scheme: 'file', pattern: '**/*.{css,scss,less}' }
+                        ],
                         initializationOptions: { provideFormatter: true, validate: true, lint: { vendor: true } },
                     },
                 }
@@ -92,6 +111,23 @@ export const startLspServices = async (workspaceRoot?: string) => {
 
         lspManager.setConfigs(configs);
         await lspManager.start();
+
+        // Eagerly start all language clients.
+        const wrapperKeys = Object.keys(configs.configs);
+        for (const key of wrapperKeys) {
+            try {
+                const wrapper = lspManager.getLanguageClientWrapper(key);
+                if (wrapper) {
+                    // Fire and forget start to initialize connections in the background
+                    wrapper.start().catch(err => {
+                        console.warn(`[LSPManager] Eager start failed for ${key}, it may start lazily later:`, err);
+                    });
+                }
+            } catch (err) {
+                console.warn(`[LSPManager] Could not eagerly start wrapper ${key}:`, err);
+            }
+        }
+
         console.log('[LSPManager] Started successfully in Classic Mode');
     } catch (err) {
         console.error('[LSPManager] Failed to start:', err);
