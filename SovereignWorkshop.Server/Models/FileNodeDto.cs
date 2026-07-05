@@ -21,3 +21,9 @@ public class FileContentRequest
     public string Path { get; set; } = string.Empty;
     public string? Content { get; set; }
 }
+
+public class CreateFileRequest
+{
+    public string Path { get; set; } = string.Empty;
+    public string Kind { get; set; } = string.Empty;
+}

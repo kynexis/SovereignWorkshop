@@ -218,6 +218,90 @@ public class FilesController : ControllerBase
         }
     }
 
+    [HttpPost]
+    public IActionResult Create([FromBody] CreateFileRequest request)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(request.Path))
+            {
+                return BadRequest(new { error = "Path is required" });
+            }
+
+            var kind = request.Kind?.ToLowerInvariant();
+            if (kind != "file" && kind != "folder")
+            {
+                return BadRequest(new { error = "Kind must be 'file' or 'folder'" });
+            }
+
+            var fullPath = ResolveAndValidatePath(request.Path);
+            var name = Path.GetFileName(fullPath);
+            if (string.IsNullOrWhiteSpace(name))
+            {
+                return BadRequest(new { error = "Invalid file/folder name" });
+            }
+
+            if (kind == "folder")
+            {
+                if (Directory.Exists(fullPath))
+                {
+                    return Conflict(new { error = $"Folder already exists: {name}" });
+                }
+                Directory.CreateDirectory(fullPath);
+
+                var relativePath = GetRelativePath(fullPath);
+                return Ok(new FileNodeDto
+                {
+                    Name = name,
+                    Path = relativePath,
+                    Kind = "folder",
+                    LastModified = System.IO.File.GetLastWriteTimeUtc(fullPath),
+                });
+            }
+
+            if (System.IO.File.Exists(fullPath))
+            {
+                return Conflict(new { error = $"File already exists: {name}" });
+            }
+
+            var ext = Path.GetExtension(fullPath).ToLowerInvariant();
+            if (BinaryExtensions.Contains(ext))
+            {
+                return StatusCode(415, new { error = $"Binary files are not supported: {ext}" });
+            }
+
+            var directory = Path.GetDirectoryName(fullPath);
+            if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            _watcher?.SuppressPath(fullPath, TimeSpan.FromSeconds(2));
+            System.IO.File.WriteAllText(fullPath, string.Empty, System.Text.Encoding.UTF8);
+
+            var fileInfo = new FileInfo(fullPath);
+            var fileRelativePath = GetRelativePath(fullPath);
+            return Ok(new FileNodeDto
+            {
+                Name = name,
+                Path = fileRelativePath,
+                Kind = "file",
+                LastModified = fileInfo.LastWriteTimeUtc,
+                Size = fileInfo.Length,
+            });
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            _logger.LogWarning(ex, "Access denied creating: {Path}", request?.Path);
+            return StatusCode(403, new { error = "Access denied" });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error creating file/folder: {Path}", request?.Path);
+            return StatusCode(500, new { error = "Failed to create" });
+        }
+    }
+
     [HttpGet("workspace")]
     public IActionResult GetWorkspaceRoot()
     {
