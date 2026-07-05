@@ -102,6 +102,7 @@ export default function MainPage() {
     const initWorkspace = useEditorStore(state => state.initWorkspace)
     const workspaceRoot = useEditorStore(state => state.workspaceRoot)
     const activeTabPath = useEditorStore(state => state.activeTabPath)
+    const openTabs = useEditorStore(state => state.openTabs)
     const saveFile = useEditorStore(state => state.saveFile)
     const saveAllDirtyFiles = useEditorStore(state => state.saveAllDirtyFiles)
     const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
@@ -157,6 +158,19 @@ export default function MainPage() {
             if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
         }
     }, [saveAllDirtyFiles])
+
+    useEffect(() => {
+        const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+            const hasDirty = Object.values(openTabs).some(tab => tab.isDirty);
+            if (hasDirty) {
+                e.preventDefault();
+                e.returnValue = '';
+            }
+        };
+
+        window.addEventListener('beforeunload', handleBeforeUnload);
+        return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+    }, [openTabs])
 
     useEffect(() => {
         startEditorHub();
