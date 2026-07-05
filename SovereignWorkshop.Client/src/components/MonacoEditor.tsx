@@ -3,6 +3,7 @@ import { MonacoEditorReactComp } from '@typefox/monaco-editor-react';
 import type { EditorAppConfig } from 'monaco-languageclient/editorApp';
 import type { EditorApp } from 'monaco-languageclient/editorApp';
 import * as monaco from 'monaco-editor';
+import { KeyMod, KeyCode } from 'monaco-editor';
 import { useEditorStore } from '../store/editorStore';
 import { lspManager } from '../services/lspManager';
 import { modelCache } from '../services/modelCache';
@@ -14,10 +15,13 @@ export const MonacoEditor: React.FC = () => {
     const overwriteLocal = useEditorStore(state => state.overwriteLocal);
     const getFullUri = useEditorStore(state => state.getFullUri);
     const activeFile = useEditorStore(state => state.activeFile);
+    const saveFile = useEditorStore(state => state.saveFile);
+    const saveAllDirtyFiles = useEditorStore(state => state.saveAllDirtyFiles);
 
     const editorAppRef = useRef<EditorApp | null>(null);
     const welcomeModelRef = useRef<monaco.editor.ITextModel | null>(null);
     const isProgrammaticUpdate = useRef(false);
+    const commandsRegistered = useRef(false);
 
     const [isApiReady, setIsApiReady] = useState(lspManager.isStarted());
 
@@ -61,6 +65,20 @@ export const MonacoEditor: React.FC = () => {
             const editor = editorApp.getEditor();
             if (editor) {
                 welcomeModelRef.current = editor.getModel();
+
+                // Register save commands once on the Monaco editor
+                if (!commandsRegistered.current) {
+                    commandsRegistered.current = true;
+                    editor.addCommand(KeyMod.CtrlCmd | KeyCode.KeyS, () => {
+                        const state = useEditorStore.getState();
+                        if (state.activeTabPath) {
+                            state.saveFile(state.activeTabPath);
+                        }
+                    });
+                    editor.addCommand(KeyMod.CtrlCmd | KeyMod.Shift | KeyCode.KeyS, () => {
+                        useEditorStore.getState().saveAllDirtyFiles();
+                    });
+                }
             }
         }
     }, []);

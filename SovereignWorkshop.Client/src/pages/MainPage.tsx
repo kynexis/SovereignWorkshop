@@ -1,4 +1,4 @@
-import React, { useEffect } from 'react'
+import React, { useEffect, useRef } from 'react'
 import { ControlPanel } from '../components/ControlPanel'
 import { ActivityBar } from '../components/ActivityBar'
 import { ThreeColumnLayout } from '../components/ThreeColumnLayout'
@@ -101,6 +101,10 @@ export default function MainPage() {
     const loadFileTree = useEditorStore(state => state.loadFileTree)
     const initWorkspace = useEditorStore(state => state.initWorkspace)
     const workspaceRoot = useEditorStore(state => state.workspaceRoot)
+    const activeTabPath = useEditorStore(state => state.activeTabPath)
+    const saveFile = useEditorStore(state => state.saveFile)
+    const saveAllDirtyFiles = useEditorStore(state => state.saveAllDirtyFiles)
+    const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
     useEffect(() => {
         initWorkspace().then(() => loadFileTree());
@@ -112,10 +116,47 @@ export default function MainPage() {
                 e.preventDefault()
                 toggle()
             }
+
+            if (e.ctrlKey && e.key === 's' && !e.shiftKey) {
+                e.preventDefault()
+                e.stopPropagation()
+                if (activeTabPath) {
+                    saveFile(activeTabPath)
+                }
+            }
+
+            if (e.ctrlKey && e.shiftKey && (e.key === 'S' || e.key === 's')) {
+                e.preventDefault()
+                e.stopPropagation()
+                saveAllDirtyFiles()
+            }
         }
         window.addEventListener('keydown', handleKeyDown)
         return () => window.removeEventListener('keydown', handleKeyDown)
-    }, [toggle])
+    }, [toggle, activeTabPath, saveFile, saveAllDirtyFiles])
+
+    useEffect(() => {
+        const handleVisibilityChange = () => {
+            if (document.visibilityState === 'hidden') {
+                saveAllDirtyFiles()
+            }
+        }
+
+        const handleBlur = () => {
+            if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+            saveTimerRef.current = setTimeout(() => {
+                saveAllDirtyFiles()
+            }, 300)
+        }
+
+        document.addEventListener('visibilitychange', handleVisibilityChange)
+        window.addEventListener('blur', handleBlur)
+        return () => {
+            document.removeEventListener('visibilitychange', handleVisibilityChange)
+            window.removeEventListener('blur', handleBlur)
+            if (saveTimerRef.current) clearTimeout(saveTimerRef.current)
+        }
+    }, [saveAllDirtyFiles])
 
     useEffect(() => {
         startEditorHub();

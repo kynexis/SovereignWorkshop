@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import { subscribeWithSelector } from 'zustand/middleware';
+import { modelCache } from '../services/modelCache';
 
 export interface FileNode {
     name: string;
@@ -63,6 +64,10 @@ interface EditorState {
     renameTab: (oldPath: string, newPath: string) => void;
     markDirty: (path: string, isDirty: boolean) => void;
     refreshTabContent: (path: string, newContent: string) => void;
+
+    // Save actions
+    saveFile: (path: string) => Promise<void>;
+    saveAllDirtyFiles: () => Promise<void>;
 }
 
 const apiBase = import.meta.env.VITE_API_BASE_URL || '/api';
@@ -427,6 +432,58 @@ export const useEditorStore = create<EditorState>()(
                 }
                 return { diskChangedFiles: next };
             });
+        },
+
+        saveFile: async (path: string) => {
+            const { openTabs, getFullUri } = get();
+            const tab = openTabs[path];
+            if (!tab) return;
+
+            // Read current content from the Monaco model (has live edits), not the stale store snapshot
+            const uri = getFullUri(path);
+            const model = modelCache.getByUri(uri);
+            const content = model ? model.getValue() : tab.content;
+
+            try {
+                const res = await fetch(`${apiBase}/v1/files/content`, {
+                    method: 'PUT',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ path, content }),
+                });
+                if (!res.ok) throw new Error(`Save failed: ${res.status}`);
+                const data = await res.json();
+
+                set(state => {
+                    const updated = {
+                        ...tab,
+                        content,
+                        isDirty: false,
+                        lastModified: data.lastModified || tab.lastModified,
+                        diskVersion: tab.diskVersion + 1,
+                    };
+                    const nextTabs = { ...state.openTabs, [path]: updated };
+                    const diskChanged = new Set(state.diskChangedFiles);
+                    diskChanged.delete(path);
+                    return {
+                        openTabs: nextTabs,
+                        activeFile: state.activeTabPath === path ? deriveActiveFile(nextTabs, path) : state.activeFile,
+                        diskChangedFiles: diskChanged,
+                    };
+                });
+            } catch (err) {
+                console.error('[EditorStore] Failed to save file:', err);
+            }
+        },
+
+        saveAllDirtyFiles: async () => {
+            const { openTabs, saveFile } = get();
+            const dirtyPaths = Object.values(openTabs)
+                .filter(tab => tab.isDirty)
+                .map(tab => tab.path);
+
+            for (const path of dirtyPaths) {
+                await saveFile(path);
+            }
         },
     }))
 );
