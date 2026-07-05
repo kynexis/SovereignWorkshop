@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useRef, useEffect, useState } from 'react';
 import {
     Folder,
     FolderOpen,
@@ -9,6 +9,8 @@ import {
     RefreshCw,
     Eye,
     EyeOff,
+    FilePlus,
+    FolderPlus,
 } from 'lucide-react';
 import { useEditorStore, type FileNode } from '../store/editorStore';
 
@@ -18,6 +20,19 @@ const codeExtensions = new Set([
     '.scss', '.less', '.sql', '.graphql', '.gql', '.proto', '.sh',
     '.ps1', '.bat', '.cmd', '.r', '.m', '.pl', '.php',
 ]);
+
+const apiBase = import.meta.env.VITE_API_BASE_URL || '/api';
+
+interface ContextMenuState {
+    x: number;
+    y: number;
+    targetPath: string;
+}
+
+interface CreatingState {
+    parentPath: string;
+    kind: 'file' | 'folder';
+}
 
 const FileExplorer: React.FC = () => {
     const fileTree = useEditorStore(state => state.fileTree);
@@ -29,6 +44,79 @@ const FileExplorer: React.FC = () => {
     const openTab = useEditorStore(state => state.openTab);
     const setShowHidden = useEditorStore(state => state.setShowHidden);
     const loadFileTree = useEditorStore(state => state.loadFileTree);
+    const loadFolderChildren = useEditorStore(state => state.loadFolderChildren);
+
+    const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
+    const [creating, setCreating] = useState<CreatingState | null>(null);
+    const menuRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        const handleClick = (e: MouseEvent) => {
+            if (menuRef.current && !menuRef.current.contains(e.target as Node)) {
+                setContextMenu(null);
+            }
+        };
+        const handleKey = (e: KeyboardEvent) => {
+            if (e.key === 'Escape') setContextMenu(null);
+        };
+        document.addEventListener('mousedown', handleClick);
+        document.addEventListener('keydown', handleKey);
+        return () => {
+            document.removeEventListener('mousedown', handleClick);
+            document.removeEventListener('keydown', handleKey);
+        };
+    }, []);
+
+    const handleContextMenu = useCallback((e: React.MouseEvent, path: string) => {
+        e.preventDefault();
+        e.stopPropagation();
+        setContextMenu({ x: e.clientX, y: e.clientY, targetPath: path });
+    }, []);
+
+    const handleCreate = useCallback(async (kind: 'file' | 'folder') => {
+        setContextMenu(null);
+        if (creating) return;
+
+        const parentPath = contextMenu?.targetPath || '';
+        const folderPath = parentPath;
+
+        if (folderPath && !expandedFolders.has(folderPath)) {
+            toggleFolder(folderPath);
+        }
+
+        setTimeout(() => {
+            setCreating({ parentPath: folderPath, kind });
+        }, 100);
+    }, [contextMenu, creating, expandedFolders, toggleFolder]);
+
+    const handleCreateSubmit = useCallback(async (name: string, parentPath: string, kind: 'file' | 'folder') => {
+        const trimmed = name.trim();
+        if (!trimmed) return;
+
+        const path = parentPath ? `${parentPath}/${trimmed}` : trimmed;
+
+        try {
+            const res = await fetch(`${apiBase}/v1/files`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ path, kind }),
+            });
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({ error: 'Failed to create' }));
+                console.error('[FileExplorer] Create failed:', err);
+                return;
+            }
+            if (parentPath) {
+                loadFolderChildren(parentPath);
+            } else {
+                loadFileTree();
+            }
+        } catch (err) {
+            console.error('[FileExplorer] Create error:', err);
+        } finally {
+            setCreating(null);
+        }
+    }, [loadFileTree, loadFolderChildren]);
 
     return (
         <div className="control-panel" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
@@ -57,9 +145,13 @@ const FileExplorer: React.FC = () => {
                     </button>
                 </div>
             </div>
-            <div style={{
-                flex: 1, overflow: 'auto', padding: '4px 0',
-            }}>
+            <div
+                style={{ flex: 1, overflow: 'auto', padding: '4px 0' }}
+                onContextMenu={(e) => {
+                    if (fileTree.length > 0) return;
+                    handleContextMenu(e, '');
+                }}
+            >
                 {fileTree.map(node => (
                     <TreeNode
                         key={node.path}
@@ -69,6 +161,9 @@ const FileExplorer: React.FC = () => {
                         activePath={activeTabPath || null}
                         onToggleFolder={toggleFolder}
                         onOpenFile={openTab}
+                        onContextMenu={handleContextMenu}
+                        creating={creating}
+                        onCreateSubmit={handleCreateSubmit}
                     />
                 ))}
                 {fileTree.length === 0 && !loading && (
@@ -77,6 +172,16 @@ const FileExplorer: React.FC = () => {
                     </div>
                 )}
             </div>
+
+            {contextMenu && (
+                <ContextMenu
+                    ref={menuRef}
+                    x={contextMenu.x}
+                    y={contextMenu.y}
+                    onCreateFile={() => handleCreate('file')}
+                    onCreateFolder={() => handleCreate('folder')}
+                />
+            )}
         </div>
     );
 };
@@ -88,6 +193,9 @@ interface TreeNodeProps {
     activePath: string | null;
     onToggleFolder: (path: string) => void;
     onOpenFile: (path: string) => void;
+    onContextMenu: (e: React.MouseEvent, path: string) => void;
+    creating: CreatingState | null;
+    onCreateSubmit: (name: string, parentPath: string, kind: 'file' | 'folder') => void;
 }
 
 const TreeNode: React.FC<TreeNodeProps> = ({
@@ -97,10 +205,15 @@ const TreeNode: React.FC<TreeNodeProps> = ({
     activePath,
     onToggleFolder,
     onOpenFile,
+    onContextMenu,
+    creating,
+    onCreateSubmit,
 }) => {
     const isExpanded = expandedFolders.has(node.path);
     const isActive = node.kind === 'file' && node.path === activePath;
     const isCodeFile = node.kind === 'file' && codeExtensions.has(getExtension(node.name));
+
+    const isCreatingHere = node.kind === 'folder' && creating?.parentPath === node.path;
 
     const handleClick = useCallback(() => {
         if (node.kind === 'folder') {
@@ -114,6 +227,11 @@ const TreeNode: React.FC<TreeNodeProps> = ({
         <>
             <div
                 onClick={handleClick}
+                onContextMenu={(e) => {
+                    if (node.kind === 'folder') {
+                        onContextMenu(e, node.path);
+                    }
+                }}
                 style={{
                     display: 'flex',
                     alignItems: 'center',
@@ -160,6 +278,16 @@ const TreeNode: React.FC<TreeNodeProps> = ({
                 )}
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{node.name}</span>
             </div>
+
+            {isCreatingHere && (
+                <CreateInput
+                    depth={depth + 1}
+                    kind={creating.kind}
+                    onSubmit={(name) => onCreateSubmit(name, node.path, creating.kind)}
+                    onCancel={() => {}}
+                />
+            )}
+
             {node.kind === 'folder' && isExpanded && node.children && (
                 <>
                     {node.children.map(child => (
@@ -171,11 +299,151 @@ const TreeNode: React.FC<TreeNodeProps> = ({
                             activePath={activePath}
                             onToggleFolder={onToggleFolder}
                             onOpenFile={onOpenFile}
+                            onContextMenu={onContextMenu}
+                            creating={creating}
+                            onCreateSubmit={onCreateSubmit}
                         />
                     ))}
                 </>
             )}
         </>
+    );
+};
+
+interface CreateInputProps {
+    depth: number;
+    kind: 'file' | 'folder';
+    onSubmit: (name: string) => void;
+    onCancel: () => void;
+}
+
+const CreateInput: React.FC<CreateInputProps> = ({ depth, kind, onSubmit, onCancel }) => {
+    const inputRef = useRef<HTMLInputElement>(null);
+    const [name, setName] = useState('');
+
+    useEffect(() => {
+        inputRef.current?.focus();
+        inputRef.current?.select();
+    }, []);
+
+    const handleSubmit = () => {
+        if (name.trim()) {
+            onSubmit(name);
+        }
+    };
+
+    const handleKeyDown = (e: React.KeyboardEvent) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            handleSubmit();
+        } else if (e.key === 'Escape') {
+            onCancel();
+        }
+    };
+
+    return (
+        <div
+            style={{
+                display: 'flex',
+                alignItems: 'center',
+                padding: '2px 8px',
+                paddingLeft: 8 + depth * 16,
+                fontSize: 13,
+                lineHeight: '22px',
+                color: '#cccccc',
+                backgroundColor: 'rgba(0, 122, 204, 0.1)',
+                borderLeft: '2px solid #007acc',
+            }}
+        >
+            {kind === 'folder' ? (
+                <FolderPlus size={15} style={{ marginRight: 6, color: '#dcb67a', flexShrink: 0 }} />
+            ) : (
+                <FilePlus size={14} style={{ marginRight: 6, color: '#569cd6', flexShrink: 0 }} />
+            )}
+            <input
+                ref={inputRef}
+                value={name}
+                onChange={e => setName(e.target.value)}
+                onKeyDown={handleKeyDown}
+                onBlur={handleSubmit}
+                placeholder={kind === 'folder' ? 'New folder name' : 'New file name'}
+                style={{
+                    flex: 1,
+                    backgroundColor: '#3c3c3c',
+                    border: '1px solid #007acc',
+                    borderRadius: 2,
+                    color: '#e0e0e0',
+                    fontSize: 12,
+                    padding: '1px 4px',
+                    outline: 'none',
+                    minWidth: 0,
+                }}
+            />
+        </div>
+    );
+};
+
+interface ContextMenuProps {
+    x: number;
+    y: number;
+    onCreateFile: () => void;
+    onCreateFolder: () => void;
+}
+
+const ContextMenu = React.forwardRef<HTMLDivElement, ContextMenuProps>((
+    { x, y, onCreateFile, onCreateFolder }, ref) => {
+    return (
+        <div
+            ref={ref}
+            style={{
+                position: 'fixed',
+                left: x,
+                top: y,
+                zIndex: 2000,
+                backgroundColor: '#2d2d2d',
+                border: '1px solid #555',
+                borderRadius: 4,
+                padding: '4px 0',
+                minWidth: 180,
+                boxShadow: '0 4px 16px rgba(0, 0, 0, 0.4)',
+            }}
+        >
+            <MenuItem icon={<FilePlus size={14} />} label="New File..." onClick={onCreateFile} />
+            <MenuItem icon={<FolderPlus size={14} />} label="New Folder..." onClick={onCreateFolder} />
+        </div>
+    );
+});
+
+interface MenuItemProps {
+    icon: React.ReactNode;
+    label: string;
+    onClick: () => void;
+}
+
+const MenuItem: React.FC<MenuItemProps> = ({ icon, label, onClick }) => {
+    return (
+        <div
+            onClick={onClick}
+            style={{
+                display: 'flex',
+                alignItems: 'center',
+                gap: 8,
+                padding: '6px 16px',
+                fontSize: 13,
+                color: '#cccccc',
+                cursor: 'pointer',
+                fontFamily: "'Segoe UI', system-ui, sans-serif",
+            }}
+            onMouseEnter={e => {
+                (e.currentTarget as HTMLDivElement).style.backgroundColor = '#094771';
+            }}
+            onMouseLeave={e => {
+                (e.currentTarget as HTMLDivElement).style.backgroundColor = 'transparent';
+            }}
+        >
+            <span style={{ opacity: 0.7, display: 'flex' }}>{icon}</span>
+            <span>{label}</span>
+        </div>
     );
 };
 
