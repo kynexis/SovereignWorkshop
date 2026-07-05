@@ -15,6 +15,7 @@ public class WorkspaceFileWatcherService : IHostedService, IAsyncDisposable
 
     private FileSystemWatcher? _fileSystemWatcher;
     private readonly ConcurrentDictionary<string, System.Threading.Timer> _debounceTimers = new();
+    private readonly ConcurrentDictionary<string, DateTimeOffset> _suppressedPaths = new();
     private readonly TimeSpan _debounceInterval = TimeSpan.FromMilliseconds(500);
 
     private static readonly HashSet<string> AllowedExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -162,8 +163,22 @@ public class WorkspaceFileWatcherService : IHostedService, IAsyncDisposable
         _logger.LogWarning(e.GetException(), "File watcher error");
     }
 
+    public void SuppressPath(string fullPath, TimeSpan duration)
+    {
+        _suppressedPaths[fullPath] = DateTimeOffset.UtcNow + duration;
+    }
+
     private bool ShouldProcess(string fullPath, WatcherChangeTypes changeType)
     {
+        if (_suppressedPaths.TryGetValue(fullPath, out var expiry))
+        {
+            if (DateTimeOffset.UtcNow < expiry)
+            {
+                return false;
+            }
+            _suppressedPaths.TryRemove(fullPath, out _);
+        }
+
         if (changeType == WatcherChangeTypes.Created && IsTemporaryFile(fullPath))
         {
             return false;

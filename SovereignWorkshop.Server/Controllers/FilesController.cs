@@ -1,6 +1,7 @@
 using System.IO;
 using Microsoft.AspNetCore.Mvc;
 using SovereignWorkshop.Server.Models;
+using SovereignWorkshop.Server.Services;
 
 namespace SovereignWorkshop.Server.Controllers;
 
@@ -10,6 +11,7 @@ public class FilesController : ControllerBase
 {
     private readonly string _workspaceRoot;
     private readonly ILogger<FilesController> _logger;
+    private readonly WorkspaceFileWatcherService? _watcher;
 
     private static readonly HashSet<string> HiddenNames = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -37,12 +39,14 @@ public class FilesController : ControllerBase
         ".cache", ".tmp", ".temp", ".swp", ".swo"
     };
 
-    private const long MaxFileSize = 2 * 1024 * 1024; // 2 MB
+    private const long MaxReadFileSize = 2 * 1024 * 1024; // 2 MB
+    private const long MaxWriteFileSize = 5 * 1024 * 1024; // 5 MB
 
-    public FilesController(IConfiguration configuration, ILogger<FilesController> logger)
+    public FilesController(IConfiguration configuration, ILogger<FilesController> logger, WorkspaceFileWatcherService? watcher = null)
     {
         _workspaceRoot = configuration["WorkspaceRoot"] ?? Environment.CurrentDirectory;
         _logger = logger;
+        _watcher = watcher;
     }
 
     [HttpGet("tree")]
@@ -135,9 +139,9 @@ public class FilesController : ControllerBase
             }
 
             var fileInfo = new FileInfo(fullPath);
-            if (fileInfo.Length > MaxFileSize)
+            if (fileInfo.Length > MaxReadFileSize)
             {
-                return BadRequest(new { error = $"File too large ({fileInfo.Length} bytes). Maximum is {MaxFileSize} bytes." });
+                return BadRequest(new { error = $"File too large ({fileInfo.Length} bytes). Maximum is {MaxReadFileSize} bytes." });
             }
 
             var content = System.IO.File.ReadAllText(fullPath);
@@ -158,6 +162,59 @@ public class FilesController : ControllerBase
         {
             _logger.LogError(ex, "Error reading file: {Path}", path);
             return StatusCode(500, new { error = "Failed to read file" });
+        }
+    }
+
+    [HttpPut("content")]
+    public async Task<IActionResult> PutContent([FromBody] FileContentRequest request)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(request.Path))
+            {
+                return BadRequest(new { error = "File path is required" });
+            }
+
+            var fullPath = ResolveAndValidatePath(request.Path);
+            var ext = Path.GetExtension(fullPath).ToLowerInvariant();
+
+            if (BinaryExtensions.Contains(ext))
+            {
+                return StatusCode(415, new { error = $"Binary files are not supported: {ext}" });
+            }
+
+            var content = request.Content ?? string.Empty;
+            if (content.Length > MaxWriteFileSize)
+            {
+                return BadRequest(new { error = $"File too large ({content.Length} bytes). Maximum is {MaxWriteFileSize} bytes." });
+            }
+
+            var directory = Path.GetDirectoryName(fullPath);
+            if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
+            {
+                Directory.CreateDirectory(directory);
+            }
+
+            _watcher?.SuppressPath(fullPath, TimeSpan.FromSeconds(2));
+            await System.IO.File.WriteAllTextAsync(fullPath, content, System.Text.Encoding.UTF8);
+
+            var fileInfo = new FileInfo(fullPath);
+            return Ok(new FileContentResponse
+            {
+                Content = content,
+                Encoding = "utf-8",
+                LastModified = fileInfo.LastWriteTimeUtc
+            });
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            _logger.LogWarning(ex, "Access denied to file: {Path}", request?.Path);
+            return StatusCode(403, new { error = "Access denied" });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error writing file: {Path}", request?.Path);
+            return StatusCode(500, new { error = "Failed to write file" });
         }
     }
 

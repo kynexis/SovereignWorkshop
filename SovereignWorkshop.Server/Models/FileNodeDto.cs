@@ -15,3 +15,9 @@ public class FileContentResponse
     public string Encoding { get; set; } = "utf-8";
     public DateTimeOffset? LastModified { get; set; }
 }
+
+public class FileContentRequest
+{
+    public string Path { get; set; } = string.Empty;
+    public string? Content { get; set; }
+}

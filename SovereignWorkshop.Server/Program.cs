@@ -526,7 +526,8 @@ builder.Services.AddSingleton<IToolRegistryService>(sp =>
 });
 
 // File watcher for editor sync
-builder.Services.AddHostedService<WorkspaceFileWatcherService>();
+builder.Services.AddSingleton<WorkspaceFileWatcherService>();
+builder.Services.AddHostedService(sp => sp.GetRequiredService<WorkspaceFileWatcherService>());
 
 builder.Services.Configure<ScalarOptions>(options =>
 {
