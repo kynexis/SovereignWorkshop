@@ -79,6 +79,56 @@ public class GitService : IDisposable
         return result;
     }
 
+    public GitDiffResponse? GetDiff(string path)
+    {
+        var normalizedPath = path.Replace('\\', '/');
+
+        // Find the status entry for this specific path
+        var allStatus = _repo.RetrieveStatus();
+        var entry = allStatus.FirstOrDefault(e => e.FilePath.Replace('\\', '/') == normalizedPath);
+
+        if (entry == null)
+        {
+            _logger.LogWarning("GetDiff('{Path}'): no status entry found", normalizedPath);
+            return null;
+        }
+
+        var fileStatus = entry.State;
+        _logger.LogDebug("GetDiff('{Path}'): FileStatus={Status}", normalizedPath, fileStatus);
+
+        if (fileStatus == FileStatus.Nonexistent || fileStatus == FileStatus.Unaltered)
+            return null;
+
+        var statusStr = MapStatus(fileStatus);
+        string? original = null;
+        string? modified = null;
+
+        // Get original from HEAD
+        if (!fileStatus.HasFlag(FileStatus.NewInWorkdir) && !fileStatus.HasFlag(FileStatus.NewInIndex))
+        {
+            var blobTreeEntry = _repo.Head?.Tip?[normalizedPath];
+
+            if (blobTreeEntry != null && blobTreeEntry.Target is LibGit2Sharp.Blob blob)
+            {
+                using var stream = blob.GetContentStream();
+                using var reader = new StreamReader(stream);
+                original = reader.ReadToEnd();
+            }
+        }
+
+        // Get modified from working directory
+        if (!fileStatus.HasFlag(FileStatus.DeletedFromWorkdir) && !fileStatus.HasFlag(FileStatus.DeletedFromIndex))
+        {
+            var fullPath = Path.Combine(_workspaceRoot, normalizedPath);
+            if (File.Exists(fullPath))
+            {
+                modified = File.ReadAllText(fullPath);
+            }
+        }
+
+        return new GitDiffResponse(normalizedPath, statusStr, original, modified);
+    }
+
     private static string MapStatus(FileStatus status)
     {
         if (status.HasFlag(FileStatus.NewInWorkdir) || status.HasFlag(FileStatus.NewInIndex))

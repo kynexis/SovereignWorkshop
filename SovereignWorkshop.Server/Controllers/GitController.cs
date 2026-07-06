@@ -76,4 +76,21 @@ public class GitController : ControllerBase
             return StatusCode(500, new { error = "Failed to get git log" });
         }
     }
+
+    [HttpGet("diff/{**path}")]
+    public IActionResult GetDiff(string path)
+    {
+        try
+        {
+            var diff = _gitService.GetDiff(path);
+            if (diff == null)
+                return NotFound(new { error = "File not found in git status" });
+            return Ok(diff);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error getting diff for {Path}", path);
+            return StatusCode(500, new { error = "Failed to get diff" });
+        }
+    }
 }

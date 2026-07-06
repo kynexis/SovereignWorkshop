@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
@@ -688,8 +688,8 @@ namespace SovereignWorkshop.Server.Services
 
         private async Task CheckAndTriggerArchiveAsync(SessionInternalDto sessionDataDto, CancellationToken ct)
         {
-            const int archiveTokenThreshold = 64_000;
-            const int targetRemovalTokens = 32_000;
+            const int archiveTokenThreshold = 90_000;
+            const int targetRemovalTokens = 30_000;
             try
             {
                 var estimatedTokens = TokenEstimator.EstimateTokens(sessionDataDto.Messages);
