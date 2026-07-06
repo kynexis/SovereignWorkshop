@@ -68,6 +68,11 @@ interface EditorState {
     // Save actions
     saveFile: (path: string) => Promise<void>;
     saveAllDirtyFiles: () => Promise<void>;
+
+    // Diff actions
+    diffPath: string | null;
+    openDiff: (path: string) => void;
+    closeDiff: () => void;
 }
 
 const apiBase = import.meta.env.VITE_API_BASE_URL || '/api';
@@ -144,6 +149,7 @@ export const useEditorStore = create<EditorState>()(
         diskChangedFiles: new Set<string>(),
         showHidden: false,
         loading: false,
+        diffPath: null,
 
         setWorkspaceRoot: (root: string) => set({ workspaceRoot: root }),
 
@@ -485,6 +491,9 @@ export const useEditorStore = create<EditorState>()(
                 await saveFile(path);
             }
         },
+
+        openDiff: (path: string) => set({ diffPath: path }),
+        closeDiff: () => set({ diffPath: null }),
     }))
 );
 

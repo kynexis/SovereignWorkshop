@@ -10,6 +10,7 @@ import {
     FolderOpen,
 } from 'lucide-react';
 import { getGitStatus, gitCommit, type GitFileStatus } from '../services/gitApi';
+import { useEditorStore } from '../store/editorStore';
 
 const codeExtensions = new Set([
     '.cs', '.ts', '.tsx', '.js', '.jsx', '.py', '.rb', '.go', '.rs',
@@ -61,6 +62,7 @@ const SourceControl: React.FC<SourceControlProps> = ({ onClose }) => {
     const [error, setError] = useState<string | null>(null);
     const [success, setSuccess] = useState<string | null>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const openDiff = useEditorStore(state => state.openDiff);
 
     const loadStatus = useCallback(async () => {
         setLoading(true);
@@ -218,6 +220,7 @@ const SourceControl: React.FC<SourceControlProps> = ({ onClose }) => {
                     userSelect: 'none',
                 }}
                 onClick={() => togglePath(file.path)}
+                onDoubleClick={() => openDiff(file.path)}
                 onMouseEnter={e => {
                     (e.currentTarget as HTMLDivElement).style.backgroundColor = 'rgba(255, 255, 255, 0.06)';
                 }}

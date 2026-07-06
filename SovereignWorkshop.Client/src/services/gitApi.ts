@@ -27,6 +27,13 @@ export interface GitCommitResponse {
     shortSha: string;
 }
 
+export interface GitDiffResponse {
+    path: string;
+    status: string;
+    original: string | null;
+    modified: string | null;
+}
+
 export async function getGitStatus(): Promise<GitStatusResponse> {
     const res = await fetch(`${apiBase}/git/status`);
     if (!res.ok) {
@@ -56,4 +63,14 @@ export async function getGitLog(count = 50): Promise<GitLogResponse> {
         throw new Error(`Git log failed: ${err}`);
     }
     return res.json() as Promise<GitLogResponse>;
+}
+
+export async function getGitDiff(path: string): Promise<GitDiffResponse> {
+    const encodedPath = path.split('/').map(encodeURIComponent).join('/');
+    const res = await fetch(`${apiBase}/git/diff/${encodedPath}`);
+    if (!res.ok) {
+        const err = await res.text();
+        throw new Error(`Git diff failed: ${err}`);
+    }
+    return res.json() as Promise<GitDiffResponse>;
 }
