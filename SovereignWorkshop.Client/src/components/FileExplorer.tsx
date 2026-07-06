@@ -13,8 +13,10 @@ import {
     FolderPlus,
     Trash2,
     Pencil,
+    GitCommit,
 } from 'lucide-react';
 import { useEditorStore, type FileNode } from '../store/editorStore';
+import { SourceControl } from './SourceControl';
 
 const codeExtensions = new Set([
     '.cs', '.ts', '.tsx', '.js', '.jsx', '.py', '.rb', '.go', '.rs',
@@ -63,6 +65,7 @@ const FileExplorer: React.FC = () => {
     const [creating, setCreating] = useState<CreatingState | null>(null);
     const [deleting, setDeleting] = useState<DeletingState | null>(null);
     const [renaming, setRenaming] = useState<RenamingState | null>(null);
+    const [showSourceControl, setShowSourceControl] = useState(false);
     const menuRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
@@ -187,13 +190,21 @@ const FileExplorer: React.FC = () => {
     }, [loadFileTree, loadFolderChildren]);
 
     return (
-        <div className="control-panel" style={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+        <div className="control-panel" style={{ display: 'flex', flexDirection: 'column', height: '100%', position: 'relative' }}>
             <div style={{
                 display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                 padding: '8px 12px', borderBottom: '1px solid #333',
             }}>
                 <h4 style={{ margin: 0, fontSize: 13, fontWeight: 600 }}>Explorer</h4>
                 <div style={{ display: 'flex', gap: 4 }}>
+                    <button
+                        className="btn-ghost"
+                        onClick={() => setShowSourceControl(true)}
+                        title="Source Control"
+                        style={{ padding: '2px 4px', display: 'flex', alignItems: 'center' }}
+                    >
+                        <GitCommit size={14} />
+                    </button>
                     <button
                         className="btn-ghost"
                         onClick={() => setShowHidden(!showHidden)}
@@ -270,6 +281,19 @@ const FileExplorer: React.FC = () => {
                     onConfirm={() => handleDelete(deleting.path)}
                     onCancel={() => setDeleting(null)}
                 />
+            )}
+
+            {showSourceControl && (
+                <div style={{
+                    position: 'absolute',
+                    inset: 0,
+                    zIndex: 100,
+                    backgroundColor: '#181818',
+                    display: 'flex',
+                    flexDirection: 'column'
+                }}>
+                    <SourceControl onClose={() => setShowSourceControl(false)} />
+                </div>
             )}
         </div>
     );
