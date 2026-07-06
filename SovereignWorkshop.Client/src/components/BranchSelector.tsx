@@ -177,7 +177,7 @@ const BranchSelector: React.FC<BranchSelectorProps> = ({ onBranchChange }) => {
                 <div style={{
                     position: 'absolute',
                     top: '100%',
-                    left: 0,
+                    right: 0,
                     zIndex: 3000,
                     marginTop: 4,
                     minWidth: 280,
@@ -355,6 +355,18 @@ interface ContextMenuProps {
 
 const ContextMenu: React.FC<ContextMenuProps> = ({ x, y, branch, isCurrent, onCheckout, onDelete }) => {
     const menuRef = useRef<HTMLDivElement>(null);
+    const [adjustedPos, setAdjustedPos] = useState({ left: x, top: y });
+
+    useEffect(() => {
+        if (!menuRef.current) return;
+        const rect = menuRef.current.getBoundingClientRect();
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        setAdjustedPos({
+            left: x + rect.width > vw ? x - rect.width : x,
+            top: y + rect.height > vh ? y - rect.height : y,
+        });
+    }, []);
 
     useEffect(() => {
         const handleClick = (e: MouseEvent) => {
@@ -371,8 +383,8 @@ const ContextMenu: React.FC<ContextMenuProps> = ({ x, y, branch, isCurrent, onCh
             ref={menuRef}
             style={{
                 position: 'fixed',
-                left: x,
-                top: y,
+                left: adjustedPos.left,
+                top: adjustedPos.top,
                 zIndex: 4000,
                 backgroundColor: '#2d2d2d',
                 border: '1px solid #555',
