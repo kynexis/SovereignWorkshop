@@ -11,6 +11,8 @@ import {
     EyeOff,
     FilePlus,
     FolderPlus,
+    Trash2,
+    Pencil,
 } from 'lucide-react';
 import { useEditorStore, type FileNode } from '../store/editorStore';
 
@@ -27,11 +29,22 @@ interface ContextMenuState {
     x: number;
     y: number;
     targetPath: string;
+    targetKind: 'file' | 'folder';
 }
 
 interface CreatingState {
     parentPath: string;
     kind: 'file' | 'folder';
+}
+
+interface DeletingState {
+    path: string;
+    name: string;
+    kind: 'file' | 'folder';
+}
+
+interface RenamingState {
+    oldPath: string;
 }
 
 const FileExplorer: React.FC = () => {
@@ -48,6 +61,8 @@ const FileExplorer: React.FC = () => {
 
     const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
     const [creating, setCreating] = useState<CreatingState | null>(null);
+    const [deleting, setDeleting] = useState<DeletingState | null>(null);
+    const [renaming, setRenaming] = useState<RenamingState | null>(null);
     const menuRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
@@ -67,10 +82,10 @@ const FileExplorer: React.FC = () => {
         };
     }, []);
 
-    const handleContextMenu = useCallback((e: React.MouseEvent, path: string) => {
+    const handleContextMenu = useCallback((e: React.MouseEvent, path: string, kind: 'file' | 'folder') => {
         e.preventDefault();
         e.stopPropagation();
-        setContextMenu({ x: e.clientX, y: e.clientY, targetPath: path });
+        setContextMenu({ x: e.clientX, y: e.clientY, targetPath: path, targetKind: kind });
     }, []);
 
     const handleCreate = useCallback(async (kind: 'file' | 'folder') => {
@@ -88,6 +103,59 @@ const FileExplorer: React.FC = () => {
             setCreating({ parentPath: folderPath, kind });
         }, 100);
     }, [contextMenu, creating, expandedFolders, toggleFolder]);
+
+    const handleDelete = useCallback(async (path: string) => {
+        const parentPath = path.includes('/') ? path.substring(0, path.lastIndexOf('/')) : '';
+        try {
+            const res = await fetch(`${apiBase}/v1/files?path=${encodeURIComponent(path)}`, {
+                method: 'DELETE',
+            });
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({ error: 'Failed to delete' }));
+                console.error('[FileExplorer] Delete failed:', err);
+                return;
+            }
+            if (parentPath) {
+                loadFolderChildren(parentPath);
+            } else {
+                loadFileTree();
+            }
+        } catch (err) {
+            console.error('[FileExplorer] Delete error:', err);
+        } finally {
+            setDeleting(null);
+        }
+    }, [loadFileTree, loadFolderChildren]);
+
+    const handleRename = useCallback(async (oldPath: string, newName: string) => {
+        const trimmed = newName.trim();
+        if (!trimmed) return;
+
+        const parentPath = oldPath.includes('/') ? oldPath.substring(0, oldPath.lastIndexOf('/')) : '';
+        const newPath = parentPath ? `${parentPath}/${trimmed}` : trimmed;
+
+        try {
+            const res = await fetch(`${apiBase}/v1/files/rename`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ oldPath, newPath }),
+            });
+            if (!res.ok) {
+                const err = await res.json().catch(() => ({ error: 'Failed to rename' }));
+                console.error('[FileExplorer] Rename failed:', err);
+                return;
+            }
+            if (parentPath) {
+                loadFolderChildren(parentPath);
+            } else {
+                loadFileTree();
+            }
+        } catch (err) {
+            console.error('[FileExplorer] Rename error:', err);
+        } finally {
+            setRenaming(null);
+        }
+    }, [loadFileTree, loadFolderChildren]);
 
     const handleCreateSubmit = useCallback(async (name: string, parentPath: string, kind: 'file' | 'folder') => {
         const trimmed = name.trim();
@@ -149,7 +217,7 @@ const FileExplorer: React.FC = () => {
                 style={{ flex: 1, overflow: 'auto', padding: '4px 0' }}
                 onContextMenu={(e) => {
                     if (fileTree.length > 0) return;
-                    handleContextMenu(e, '');
+                    handleContextMenu(e, '', 'folder');
                 }}
             >
                 {fileTree.map(node => (
@@ -164,6 +232,8 @@ const FileExplorer: React.FC = () => {
                         onContextMenu={handleContextMenu}
                         creating={creating}
                         onCreateSubmit={handleCreateSubmit}
+                        renaming={renaming}
+                        onRenameSubmit={handleRename}
                     />
                 ))}
                 {fileTree.length === 0 && !loading && (
@@ -178,8 +248,27 @@ const FileExplorer: React.FC = () => {
                     ref={menuRef}
                     x={contextMenu.x}
                     y={contextMenu.y}
+                    targetKind={contextMenu.targetKind}
                     onCreateFile={() => handleCreate('file')}
                     onCreateFolder={() => handleCreate('folder')}
+                    onDelete={() => {
+                        setContextMenu(null);
+                        const name = contextMenu.targetPath.split('/').pop() || contextMenu.targetPath;
+                        setDeleting({ path: contextMenu.targetPath, name, kind: contextMenu.targetKind });
+                    }}
+                    onRename={() => {
+                        setContextMenu(null);
+                        setRenaming({ oldPath: contextMenu.targetPath });
+                    }}
+                />
+            )}
+
+            {deleting && (
+                <DeleteConfirmModal
+                    name={deleting.name}
+                    kind={deleting.kind}
+                    onConfirm={() => handleDelete(deleting.path)}
+                    onCancel={() => setDeleting(null)}
                 />
             )}
         </div>
@@ -193,9 +282,11 @@ interface TreeNodeProps {
     activePath: string | null;
     onToggleFolder: (path: string) => void;
     onOpenFile: (path: string) => void;
-    onContextMenu: (e: React.MouseEvent, path: string) => void;
+    onContextMenu: (e: React.MouseEvent, path: string, kind: 'file' | 'folder') => void;
     creating: CreatingState | null;
     onCreateSubmit: (name: string, parentPath: string, kind: 'file' | 'folder') => void;
+    renaming: RenamingState | null;
+    onRenameSubmit: (oldPath: string, newName: string) => void;
 }
 
 const TreeNode: React.FC<TreeNodeProps> = ({
@@ -208,29 +299,33 @@ const TreeNode: React.FC<TreeNodeProps> = ({
     onContextMenu,
     creating,
     onCreateSubmit,
+    renaming,
+    onRenameSubmit,
 }) => {
     const isExpanded = expandedFolders.has(node.path);
     const isActive = node.kind === 'file' && node.path === activePath;
     const isCodeFile = node.kind === 'file' && codeExtensions.has(getExtension(node.name));
 
     const isCreatingHere = node.kind === 'folder' && creating?.parentPath === node.path;
+    const isRenaming = renaming?.oldPath === node.path;
 
     const handleClick = useCallback(() => {
         if (node.kind === 'folder') {
             onToggleFolder(node.path);
-        } else {
-            onOpenFile(node.path);
         }
-    }, [node, onToggleFolder, onOpenFile]);
+    }, [node, onToggleFolder]);
+
+    const handleDoubleClick = useCallback(() => {
+        onOpenFile(node.path);
+    }, [node, onOpenFile]);
 
     return (
         <>
             <div
                 onClick={handleClick}
+                onDoubleClick={handleDoubleClick}
                 onContextMenu={(e) => {
-                    if (node.kind === 'folder') {
-                        onContextMenu(e, node.path);
-                    }
+                    onContextMenu(e, node.path, node.kind);
                 }}
                 style={{
                     display: 'flex',
@@ -276,7 +371,16 @@ const TreeNode: React.FC<TreeNodeProps> = ({
                 ) : (
                     <FileText size={14} style={{ marginRight: 6, color: '#888' }} />
                 )}
-                <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{node.name}</span>
+                {isRenaming ? (
+                    <RenameInput
+                        depth={depth}
+                        initialName={node.name}
+                        onSubmit={(newName) => onRenameSubmit(node.path, newName)}
+                        onCancel={() => {}}
+                    />
+                ) : (
+                    <span style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>{node.name}</span>
+                )}
             </div>
 
             {isCreatingHere && (
@@ -302,6 +406,8 @@ const TreeNode: React.FC<TreeNodeProps> = ({
                             onContextMenu={onContextMenu}
                             creating={creating}
                             onCreateSubmit={onCreateSubmit}
+                            renaming={renaming}
+                            onRenameSubmit={onRenameSubmit}
                         />
                     ))}
                 </>
@@ -386,12 +492,15 @@ const CreateInput: React.FC<CreateInputProps> = ({ depth, kind, onSubmit, onCanc
 interface ContextMenuProps {
     x: number;
     y: number;
+    targetKind: 'file' | 'folder';
     onCreateFile: () => void;
     onCreateFolder: () => void;
+    onDelete: () => void;
+    onRename: () => void;
 }
 
 const ContextMenu = React.forwardRef<HTMLDivElement, ContextMenuProps>((
-    { x, y, onCreateFile, onCreateFolder }, ref) => {
+    { x, y, targetKind, onCreateFile, onCreateFolder, onDelete, onRename }, ref) => {
     return (
         <div
             ref={ref}
@@ -408,8 +517,15 @@ const ContextMenu = React.forwardRef<HTMLDivElement, ContextMenuProps>((
                 boxShadow: '0 4px 16px rgba(0, 0, 0, 0.4)',
             }}
         >
-            <MenuItem icon={<FilePlus size={14} />} label="New File..." onClick={onCreateFile} />
-            <MenuItem icon={<FolderPlus size={14} />} label="New Folder..." onClick={onCreateFolder} />
+            {targetKind === 'folder' && (
+                <>
+                    <MenuItem icon={<FilePlus size={14} />} label="New File..." onClick={onCreateFile} />
+                    <MenuItem icon={<FolderPlus size={14} />} label="New Folder..." onClick={onCreateFolder} />
+                    <div style={{ height: 1, backgroundColor: '#444', margin: '4px 0' }} />
+                </>
+            )}
+            <MenuItem icon={<Pencil size={14} />} label="Rename" onClick={onRename} />
+            <MenuItem icon={<Trash2 size={14} />} label="Delete" onClick={onDelete} danger />
         </div>
     );
 });
@@ -418,9 +534,10 @@ interface MenuItemProps {
     icon: React.ReactNode;
     label: string;
     onClick: () => void;
+    danger?: boolean;
 }
 
-const MenuItem: React.FC<MenuItemProps> = ({ icon, label, onClick }) => {
+const MenuItem: React.FC<MenuItemProps> = ({ icon, label, onClick, danger }) => {
     return (
         <div
             onClick={onClick}
@@ -430,7 +547,7 @@ const MenuItem: React.FC<MenuItemProps> = ({ icon, label, onClick }) => {
                 gap: 8,
                 padding: '6px 16px',
                 fontSize: 13,
-                color: '#cccccc',
+                color: danger ? '#f48771' : '#cccccc',
                 cursor: 'pointer',
                 fontFamily: "'Segoe UI', system-ui, sans-serif",
             }}
@@ -451,5 +568,147 @@ function getExtension(name: string): string {
     const idx = name.lastIndexOf('.');
     return idx >= 0 ? name.slice(idx) : '';
 }
+
+interface RenameInputProps {
+    depth: number;
+    initialName: string;
+    onSubmit: (newName: string) => void;
+    onCancel: () => void;
+}
+
+const RenameInput: React.FC<RenameInputProps> = ({ depth, initialName, onSubmit, onCancel }) => {
+    const inputRef = useRef<HTMLInputElement>(null);
+    const [name, setName] = useState(initialName);
+
+    useEffect(() => {
+        inputRef.current?.focus();
+        inputRef.current?.select();
+    }, []);
+
+    const handleSubmit = () => {
+        const trimmed = name.trim();
+        if (trimmed && trimmed !== initialName) {
+            onSubmit(trimmed);
+        } else {
+            onCancel();
+        }
+    };
+
+    const handleKeyDown = (e: React.KeyboardEvent) => {
+        if (e.key === 'Enter') {
+            e.preventDefault();
+            handleSubmit();
+        } else if (e.key === 'Escape') {
+            onCancel();
+        }
+    };
+
+    return (
+        <input
+            ref={inputRef}
+            value={name}
+            onChange={e => setName(e.target.value)}
+            onKeyDown={handleKeyDown}
+            onBlur={handleSubmit}
+            style={{
+                flex: 1,
+                backgroundColor: '#3c3c3c',
+                border: '1px solid #007acc',
+                borderRadius: 2,
+                color: '#e0e0e0',
+                fontSize: 12,
+                padding: '1px 4px',
+                outline: 'none',
+                minWidth: 0,
+                maxWidth: 200,
+            }}
+        />
+    );
+};
+
+interface DeleteConfirmModalProps {
+    name: string;
+    kind: 'file' | 'folder';
+    onConfirm: () => void;
+    onCancel: () => void;
+}
+
+const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({ name, kind, onConfirm, onCancel }) => {
+    return (
+        <div
+            onClick={onCancel}
+            style={{
+                position: 'fixed',
+                inset: 0,
+                zIndex: 1000,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: 'rgba(0, 0, 0, 0.5)',
+            }}
+        >
+            <div
+                onClick={e => e.stopPropagation()}
+                style={{
+                    backgroundColor: '#2d2d2d',
+                    border: '1px solid #555',
+                    borderRadius: 6,
+                    padding: '20px 24px',
+                    minWidth: 360,
+                    maxWidth: 440,
+                    fontFamily: "'Segoe UI', system-ui, sans-serif",
+                }}
+            >
+                <p style={{
+                    margin: '0 0 20px',
+                    fontSize: 13,
+                    color: '#ccc',
+                    lineHeight: 1.5,
+                }}>
+                    Are you sure you want to delete <strong>{name}</strong>
+                    {kind === 'folder' ? ' and all its contents?' : '?'}
+                </p>
+                <div style={{
+                    display: 'flex',
+                    justifyContent: 'flex-end',
+                    gap: 8,
+                }}>
+                    <button
+                        onClick={onCancel}
+                        style={{
+                            padding: '4px 14px',
+                            fontSize: 12,
+                            backgroundColor: '#3c3c3c',
+                            color: '#ccc',
+                            border: '1px solid #555',
+                            borderRadius: 3,
+                            cursor: 'pointer',
+                        }}
+                        onMouseEnter={e => (e.currentTarget as HTMLButtonElement).style.backgroundColor = '#4c4c4c'}
+                        onMouseLeave={e => (e.currentTarget as HTMLButtonElement).style.backgroundColor = '#3c3c3c'}
+                    >
+                        Cancel
+                    </button>
+                    <button
+                        onClick={onConfirm}
+                        style={{
+                            padding: '4px 14px',
+                            fontSize: 12,
+                            backgroundColor: '#c42b1c',
+                            color: '#fff',
+                            border: '1px solid #c42b1c',
+                            borderRadius: 3,
+                            cursor: 'pointer',
+                        }}
+                        onMouseEnter={e => (e.currentTarget as HTMLButtonElement).style.backgroundColor = '#d43b2c'}
+                        onMouseLeave={e => (e.currentTarget as HTMLButtonElement).style.backgroundColor = '#c42b1c'}
+                    >
+                        Delete
+                    </button>
+                </div>
+            </div>
+        </div>
+    );
+};
 
 export { FileExplorer };
