@@ -6,7 +6,8 @@ interface TaskModalProps {
     projects: string[];
     onSave: (data: TaskCreate | TaskUpdate) => void;
     onClose: () => void;
-    defaultStatus?: string; // Added optional default status prop
+    onDelete?: (id: string) => void;
+    defaultStatus?: string;
 }
 
 const STATUSES = ['backlog', 'todo', 'in_progress', 'review', 'done', 'abandoned'];
@@ -17,7 +18,8 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                                                         projects,
                                                         onSave,
                                                         onClose,
-                                                        defaultStatus // Destructured here
+                                                        onDelete,
+                                                        defaultStatus
                                                     }) => {
     const isEdit = !!task;
     const titleRef = useRef<HTMLInputElement>(null);
@@ -25,7 +27,6 @@ export const TaskModal: React.FC<TaskModalProps> = ({
     const [title, setTitle] = React.useState(task?.title ?? '');
     const [description, setDescription] = React.useState(task?.description ?? '');
 
-    // Updated state initialization to fall back to the clicked column's status
     const [status, setStatus] = React.useState<Task['status']>(
         task?.status ?? (defaultStatus as Task['status']) ?? 'backlog'
     );
@@ -150,6 +151,14 @@ export const TaskModal: React.FC<TaskModalProps> = ({
                 </div>
 
                 <div className="task-modal-footer">
+                    {isEdit && task && onDelete && (
+                        <button
+                            className="btn-danger"
+                            onClick={() => onDelete(task.id)}
+                        >
+                            Delete
+                        </button>
+                    )}
                     <button className="btn-ghost" onClick={onClose}>Cancel</button>
                     <button
                         className="btn-primary"

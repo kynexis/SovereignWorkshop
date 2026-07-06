@@ -597,11 +597,11 @@ small { color: rgba(255,255,255,0.55); }
 .kanban-column {
     display: flex;
     flex-direction: column;
-    min-width: 260px;
-    max-width: 260px;
+    min-width: 325px;
+    max-width: 325px;
     max-height: calc(100vh - 100px);
-    background: rgba(255,255,255,0.015);
-    border: 1px solid rgba(255,255,255,0.04);
+    background: rgba(255, 255, 255, 0.015);
+    border: 1px solid rgba(255, 255, 255, 0.04);
     border-radius: 10px;
     flex-shrink: 0;
 }
@@ -869,11 +869,28 @@ small { color: rgba(255,255,255,0.55); }
     transition: opacity 100ms ease;
 }
 
+.task-modal-footer .btn-danger {
+    background: linear-gradient(180deg, #ef4444, #dc2626);
+    border: none;
+    color: white;
+    padding: 8px 16px;
+    border-radius: 8px;
+    cursor: pointer;
+    font-size: 0.85rem;
+    font-weight: 600;
+    transition: opacity 100ms ease;
+    margin-right: auto;
+}
+
 .task-modal-footer .btn-primary:disabled {
     opacity: 0.4;
     cursor: not-allowed;
 }
 
 .task-modal-footer .btn-primary:hover:not(:disabled) {
+    opacity: 0.9;
+}
+
+.task-modal-footer .btn-danger:hover {
     opacity: 0.9;
 }

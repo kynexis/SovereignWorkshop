@@ -6,9 +6,10 @@ interface TaskCardProps {
     task: Task;
     onClick: () => void;
     listeners?: React.HTMLAttributes<HTMLElement>;
+    showProjectName?: boolean;
 }
 
-export const TaskCard: React.FC<TaskCardProps> = ({ task, onClick, listeners }) => {
+export const TaskCard: React.FC<TaskCardProps> = ({ task, onClick, listeners, showProjectName = true }) => {
     const priorityColor = PRIORITY_COLORS[task.priority] || PRIORITY_COLORS.medium;
 
     return (
@@ -30,7 +31,7 @@ export const TaskCard: React.FC<TaskCardProps> = ({ task, onClick, listeners }) 
             )}
             <div className="kanban-card-meta">
                 {task.assignee && <span className="kanban-card-assignee">{task.assignee}</span>}
-                {task.projectName && <span className="kanban-card-project">{task.projectName}</span>}
+                {showProjectName && task.projectName && <span className="kanban-card-project">{task.projectName}</span>}
             </div>
         </div>
     );

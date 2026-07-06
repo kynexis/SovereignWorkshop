@@ -30,6 +30,7 @@ export const KanbanBoard: React.FC = () => {
     const addTask = useTaskStore(state => state.addTask);
     const reorderTask = useTaskStore(state => state.reorderTask);
     const updateTask = useTaskStore(state => state.updateTask);
+    const deleteTask = useTaskStore(state => state.deleteTask);
     const applyDragMove = useTaskStore(state => state.applyDragMove);
     const revertDragMove = useTaskStore(state => state.revertDragMove);
 
@@ -38,9 +39,7 @@ export const KanbanBoard: React.FC = () => {
     const [defaultStatus, setDefaultStatus] = useState<string>('backlog');
     const [activeTask, setActiveTask] = useState<Task | null>(null);
 
-    // Tracks current target column during active drag operations
     const sourceColumnRef = useRef<string | null>(null);
-    // Immutable record of where the task originally started when picked up
     const originalColumnRef = useRef<string | null>(null);
 
     const sensors = useSensors(
@@ -50,6 +49,9 @@ export const KanbanBoard: React.FC = () => {
 
     const visibleColumns = KANBAN_COLUMNS.filter(col => filters.status.includes(col.key));
     const columnIds = useMemo(() => visibleColumns.map(c => c.key) as string[], [visibleColumns]);
+
+    // Project name is hidden on cards if a specific project is selected in the UI sidebar
+    const showProjectName = !filters.project;
 
     const collisionDetectionStrategy = useCallback((args: any) => {
         const pointerCollisions = pointerWithin(args);
@@ -94,7 +96,6 @@ export const KanbanBoard: React.FC = () => {
             targetStatus = over.id as string;
         }
 
-        // Guard: Only update state if target column actually differs from the card's current status
         if (targetStatus && activeTask_.status !== targetStatus) {
             applyDragMove(activeEl.id as string, targetStatus, targetIndex);
             sourceColumnRef.current = targetStatus;
@@ -119,7 +120,6 @@ export const KanbanBoard: React.FC = () => {
             return;
         }
 
-        // If dropped outside any valid droppable area, restore original state
         if (!over) {
             if (activeTask_.status !== originalColumn) {
                 revertDragMove(activeEl.id as string, originalColumn, activeTask_.order);
@@ -150,9 +150,7 @@ export const KanbanBoard: React.FC = () => {
             return;
         }
 
-        // Compare targetStatus with originalColumn (not current status)
         if (originalColumn === targetStatus) {
-            // Same column reorder operation
             const currentColumnTasks = getTasksForColumn(targetStatus);
             const oldIdx = currentColumnTasks.findIndex(t => t.id === activeEl.id);
             if (oldIdx === -1 || targetIndex === undefined || oldIdx === targetIndex) {
@@ -166,9 +164,7 @@ export const KanbanBoard: React.FC = () => {
                 console.error('Reorder failed:', err);
             }
         } else {
-            // Cross-column move operation
             try {
-                // Pass both the target status AND the target order index
                 await updateTask(activeEl.id as string, {
                     status: targetStatus as Task['status'],
                     order: targetIndex ?? 0
@@ -220,6 +216,18 @@ export const KanbanBoard: React.FC = () => {
         setEditingTask(null);
     };
 
+    const handleDelete = async (id: string) => {
+        if (window.confirm('Are you sure you want to delete this task?')) {
+            try {
+                await deleteTask(id);
+                setModalOpen(false);
+                setEditingTask(null);
+            } catch (err) {
+                console.error('Deletion failed:', err);
+            }
+        }
+    };
+
     return (
         <DndContext
             sensors={sensors}
@@ -239,6 +247,7 @@ export const KanbanBoard: React.FC = () => {
                             columnTasks={columnTasks}
                             onCardClick={handleCardClick}
                             onNewTask={handleNewTask}
+                            showProjectName={showProjectName}
                         />
                     );
                 })}
@@ -247,7 +256,7 @@ export const KanbanBoard: React.FC = () => {
             <DragOverlay>
                 {activeTask ? (
                     <div className="kanban-card-dragging">
-                        <TaskCard task={activeTask} onClick={() => {}} />
+                        <TaskCard task={activeTask} onClick={() => {}} showProjectName={showProjectName} />
                     </div>
                 ) : null}
             </DragOverlay>
@@ -258,6 +267,7 @@ export const KanbanBoard: React.FC = () => {
                     projects={projects}
                     onSave={handleSave}
                     onClose={() => setModalOpen(false)}
+                    onDelete={handleDelete}
                     defaultStatus={defaultStatus}
                 />
             )}
@@ -265,12 +275,12 @@ export const KanbanBoard: React.FC = () => {
     );
 };
 
-// Dedicated sub-component to safely utilize useDroppable inside loops
 interface KanbanColumnProps {
     col: typeof KANBAN_COLUMNS[0];
     columnTasks: Task[];
     onCardClick: (task: Task) => void;
     onNewTask: (status: string) => void;
+    showProjectName: boolean;
 }
 
 const KanbanColumn: React.FC<KanbanColumnProps> = ({
@@ -278,6 +288,7 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
                                                        columnTasks,
                                                        onCardClick,
                                                        onNewTask,
+                                                       showProjectName,
                                                    }) => {
     const { setNodeRef } = useDroppable({
         id: col.key,
@@ -296,6 +307,7 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
                             key={task.id}
                             task={task}
                             onClick={() => onCardClick(task)}
+                            showProjectName={showProjectName}
                         />
                     ))}
                 </SortableContext>
@@ -310,9 +322,10 @@ const KanbanColumn: React.FC<KanbanColumnProps> = ({
 interface SortableTaskCardProps {
     task: Task;
     onClick: () => void;
+    showProjectName: boolean;
 }
 
-const SortableTaskCard: React.FC<SortableTaskCardProps> = ({ task, onClick }) => {
+const SortableTaskCard: React.FC<SortableTaskCardProps> = ({ task, onClick, showProjectName }) => {
     const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
         id: task.id,
     });
@@ -329,6 +342,7 @@ const SortableTaskCard: React.FC<SortableTaskCardProps> = ({ task, onClick }) =>
                 task={task}
                 onClick={onClick}
                 listeners={listeners}
+                showProjectName={showProjectName}
             />
         </div>
     );
