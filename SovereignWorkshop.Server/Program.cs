@@ -529,6 +529,9 @@ builder.Services.AddSingleton<IToolRegistryService>(sp =>
 builder.Services.AddSingleton<WorkspaceFileWatcherService>();
 builder.Services.AddHostedService(sp => sp.GetRequiredService<WorkspaceFileWatcherService>());
 
+// Git service
+builder.Services.AddSingleton<GitService>();
+
 builder.Services.Configure<ScalarOptions>(options =>
 {
     options.Title = builder.Configuration["Scalar:Title"] ?? "Sovereign Workshop API";
