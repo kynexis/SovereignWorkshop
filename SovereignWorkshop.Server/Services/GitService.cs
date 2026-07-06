@@ -148,6 +148,84 @@ public class GitService : IDisposable
         return status.ToString().ToLowerInvariant();
     }
 
+    public List<GitBranchEntry> GetBranches()
+    {
+        var currentBranch = _repo.Head.FriendlyName;
+        var result = new List<GitBranchEntry>();
+
+        foreach (var branch in _repo.Branches.Where(b => b.CanonicalName.StartsWith("refs/heads/")))
+        {
+            if (branch.Tip == null)
+                continue;
+
+            var lastCommit = branch.Tip;
+            result.Add(new GitBranchEntry(
+                branch.FriendlyName,
+                branch.FriendlyName == currentBranch,
+                branch.TrackedBranch?.FriendlyName,
+                lastCommit.Sha[..7],
+                lastCommit.Message.Trim().Split('\n')[0],
+                lastCommit.Committer.When
+            ));
+        }
+
+        result.Sort((a, b) => string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase));
+        return result;
+    }
+
+    public bool CreateBranch(string name, string? startPoint = null)
+    {
+        if (_repo.Branches.Any(b => b.FriendlyName.Equals(name, StringComparison.OrdinalIgnoreCase)))
+        {
+            throw new InvalidOperationException($"Branch '{name}' already exists");
+        }
+
+        var canonicalName = $"refs/heads/{name}";
+        string sha;
+
+        if (startPoint != null)
+        {
+            var refEntry = _repo.Refs.FirstOrDefault(r => r.CanonicalName.Equals(startPoint, StringComparison.OrdinalIgnoreCase));
+            if (refEntry != null && refEntry.TargetIdentifier != null)
+            {
+                sha = refEntry.TargetIdentifier;
+            }
+            else
+            {
+                sha = _repo.Head.Tip!.Sha;
+            }
+        }
+        else
+        {
+            sha = _repo.Head.Tip!.Sha;
+        }
+
+        _repo.Refs.Add(canonicalName, sha, $"branch: Created from {sha.Substring(0, 7)}");
+        return true;
+    }
+
+    public void CheckoutBranch(string branchName)
+    {
+        Commands.Checkout(_repo, branchName);
+    }
+
+    public bool DeleteBranch(string branchName, bool force = false)
+    {
+        if (branchName.Equals(_repo.Head.FriendlyName, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException($"Cannot delete the currently checked out branch '{branchName}'");
+        }
+
+        var branch = _repo.Branches.FirstOrDefault(b => b.FriendlyName.Equals(branchName, StringComparison.OrdinalIgnoreCase));
+        if (branch == null)
+        {
+            throw new InvalidOperationException($"Branch '{branchName}' does not exist");
+        }
+
+        _repo.Branches.Remove(branchName);
+        return true;
+    }
+
     public void Dispose()
     {
         _repo?.Dispose();

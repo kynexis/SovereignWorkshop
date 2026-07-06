@@ -77,20 +77,103 @@ public class GitController : ControllerBase
         }
     }
 
-    [HttpGet("diff/{**path}")]
-    public IActionResult GetDiff(string path)
-    {
-        try
+        [HttpGet("diff/{**path}")]
+        public IActionResult GetDiff(string path)
         {
-            var diff = _gitService.GetDiff(path);
-            if (diff == null)
-                return NotFound(new { error = "File not found in git status" });
-            return Ok(diff);
+            try
+            {
+                var diff = _gitService.GetDiff(path);
+                if (diff == null)
+                    return NotFound(new { error = "File not found in git status" });
+                return Ok(diff);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error getting diff for {Path}", path);
+                return StatusCode(500, new { error = "Failed to get diff" });
+            }
         }
-        catch (Exception ex)
+
+        [HttpGet("branches")]
+        public IActionResult GetBranches()
         {
-            _logger.LogError(ex, "Error getting diff for {Path}", path);
-            return StatusCode(500, new { error = "Failed to get diff" });
+            try
+            {
+                var branches = _gitService.GetBranches();
+                var current = branches.FirstOrDefault(b => b.IsCurrent)?.Name ?? "";
+                return Ok(new GitBranchesResponse(branches, current));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error getting git branches");
+                return StatusCode(500, new { error = "Failed to get git branches" });
+            }
+        }
+
+        [HttpPost("branches")]
+        public IActionResult CreateBranch([FromBody] GitCreateBranchRequest request)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(request.Name))
+                {
+                    return BadRequest(new { error = "Branch name is required" });
+                }
+
+                _gitService.CreateBranch(request.Name, request.StartPoint);
+                return Ok(new { message = $"Branch '{request.Name}' created" });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error creating branch");
+                return StatusCode(500, new { error = "Failed to create branch" });
+            }
+        }
+
+        [HttpPost("checkout")]
+        public IActionResult CheckoutBranch([FromBody] GitCheckoutRequest request)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(request.BranchName))
+                {
+                    return BadRequest(new { error = "Branch name is required" });
+                }
+
+                _gitService.CheckoutBranch(request.BranchName);
+                return Ok(new { message = $"Checked out '{request.BranchName}'" });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error checking out branch");
+                return StatusCode(500, new { error = "Failed to checkout branch" });
+            }
+        }
+
+        [HttpDelete("branches/{name}")]
+        public IActionResult DeleteBranch(string name, [FromQuery] bool force = false)
+        {
+            try
+            {
+                _gitService.DeleteBranch(name, force);
+                return Ok(new { message = $"Branch '{name}' deleted" });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error deleting branch");
+                return StatusCode(500, new { error = "Failed to delete branch" });
+            }
         }
     }
-}

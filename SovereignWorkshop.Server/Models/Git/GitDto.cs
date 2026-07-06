@@ -13,3 +13,11 @@ public record GitCommitEntry(string Sha, string ShortSha, string Message, string
 public record GitLogResponse(List<GitCommitEntry> Commits);
 
 public record GitDiffResponse(string Path, string Status, string? Original, string? Modified);
+
+public record GitBranchEntry(string Name, bool IsCurrent, string? Upstream, string LastCommitShortSha, string LastCommitMessage, DateTimeOffset LastCommitDate);
+
+public record GitBranchesResponse(List<GitBranchEntry> Branches, string CurrentBranch);
+
+public record GitCreateBranchRequest(string Name, string? StartPoint = null);
+
+public record GitCheckoutRequest(string BranchName);
