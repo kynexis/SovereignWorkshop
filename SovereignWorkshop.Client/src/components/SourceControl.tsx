@@ -11,6 +11,7 @@ import {
 } from 'lucide-react';
 import { getGitStatus, gitCommit, type GitFileStatus } from '../services/gitApi';
 import { useEditorStore } from '../store/editorStore';
+import { BranchSelector } from './BranchSelector';
 
 const codeExtensions = new Set([
     '.cs', '.ts', '.tsx', '.js', '.jsx', '.py', '.rb', '.go', '.rs',
@@ -376,7 +377,8 @@ const SourceControl: React.FC<SourceControlProps> = ({ onClose }) => {
                     <GitCommit size={14} style={{ color: '#6796e6' }} />
                     <h4 style={{ margin: 0, fontSize: 13, fontWeight: 600 }}>Source Control</h4>
                 </div>
-                <div style={{ display: 'flex', gap: 4 }}>
+                <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                    <BranchSelector onBranchChange={loadStatus} />
                     <button
                         className="btn-ghost"
                         onClick={loadStatus}
