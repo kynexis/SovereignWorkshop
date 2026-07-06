@@ -27,3 +27,9 @@ public class CreateFileRequest
     public string Path { get; set; } = string.Empty;
     public string Kind { get; set; } = string.Empty;
 }
+
+public class RenameFileRequest
+{
+    public string OldPath { get; set; } = string.Empty;
+    public string NewPath { get; set; } = string.Empty;
+}

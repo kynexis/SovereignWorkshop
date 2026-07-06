@@ -302,6 +302,110 @@ public class FilesController : ControllerBase
         }
     }
 
+    [HttpDelete]
+    public IActionResult Delete([FromQuery] string path)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(path))
+            {
+                return BadRequest(new { error = "Path is required" });
+            }
+
+            var fullPath = ResolveAndValidatePath(path);
+
+            if (System.IO.File.Exists(fullPath))
+            {
+                _watcher?.SuppressPath(fullPath, TimeSpan.FromSeconds(2));
+                System.IO.File.Delete(fullPath);
+                return Ok(new { success = true });
+            }
+
+            if (Directory.Exists(fullPath))
+            {
+                var dir = new DirectoryInfo(fullPath);
+                foreach (var subDir in dir.EnumerateDirectories("*", SearchOption.AllDirectories))
+                {
+                    subDir.Attributes &= ~FileAttributes.ReadOnly;
+                }
+                foreach (var file in dir.EnumerateFiles("*", SearchOption.AllDirectories))
+                {
+                    _watcher?.SuppressPath(file.FullName, TimeSpan.FromSeconds(2));
+                    file.Attributes &= ~FileAttributes.ReadOnly;
+                }
+                Directory.Delete(fullPath, true);
+                return Ok(new { success = true });
+            }
+
+            return NotFound(new { error = $"Path not found: {path}" });
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            _logger.LogWarning(ex, "Access denied deleting: {Path}", path);
+            return StatusCode(403, new { error = "Access denied" });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error deleting: {Path}", path);
+            return StatusCode(500, new { error = "Failed to delete" });
+        }
+    }
+
+    [HttpPost("rename")]
+    public IActionResult Rename([FromBody] RenameFileRequest request)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(request.OldPath) || string.IsNullOrWhiteSpace(request.NewPath))
+            {
+                return BadRequest(new { error = "OldPath and NewPath are required" });
+            }
+
+            var oldFullPath = ResolveAndValidatePath(request.OldPath);
+            var newFullPath = ResolveAndValidatePath(request.NewPath);
+
+            if (!System.IO.File.Exists(oldFullPath) && !Directory.Exists(oldFullPath))
+            {
+                return NotFound(new { error = $"Path not found: {request.OldPath}" });
+            }
+
+            if (System.IO.File.Exists(newFullPath) || Directory.Exists(newFullPath))
+            {
+                return Conflict(new { error = $"Path already exists: {request.NewPath}" });
+            }
+
+            var newDirectory = Path.GetDirectoryName(newFullPath);
+            if (!string.IsNullOrEmpty(newDirectory) && !Directory.Exists(newDirectory))
+            {
+                Directory.CreateDirectory(newDirectory);
+            }
+
+            _watcher?.SuppressPath(oldFullPath, TimeSpan.FromSeconds(2));
+            _watcher?.SuppressPath(newFullPath, TimeSpan.FromSeconds(2));
+
+            if (System.IO.File.Exists(oldFullPath))
+            {
+                System.IO.File.Move(oldFullPath, newFullPath);
+            }
+            else
+            {
+                System.IO.Directory.Move(oldFullPath, newFullPath);
+            }
+
+            return Ok(new { success = true });
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            _logger.LogWarning(ex, "Access denied renaming: {OldPath} -> {NewPath}", request?.OldPath, request?.NewPath);
+            return StatusCode(403, new { error = "Access denied" });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error renaming: {OldPath} -> {NewPath}", request?.OldPath, request?.NewPath);
+            return StatusCode(500, new { error = "Failed to rename" });
+        }
+    }
+
     [HttpGet("workspace")]
     public IActionResult GetWorkspaceRoot()
     {
