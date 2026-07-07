@@ -73,6 +73,11 @@ interface EditorState {
     diffPath: string | null;
     openDiff: (path: string) => void;
     closeDiff: () => void;
+
+    // Conflict actions
+    conflictPath: string | null;
+    openConflict: (path: string) => void;
+    closeConflict: () => void;
 }
 
 const apiBase = import.meta.env.VITE_API_BASE_URL || '/api';
@@ -150,6 +155,7 @@ export const useEditorStore = create<EditorState>()(
         showHidden: false,
         loading: false,
         diffPath: null,
+        conflictPath: null,
 
         setWorkspaceRoot: (root: string) => set({ workspaceRoot: root }),
 
@@ -491,9 +497,13 @@ export const useEditorStore = create<EditorState>()(
                 await saveFile(path);
             }
         },
-
         openDiff: (path: string) => set({ diffPath: path }),
+
         closeDiff: () => set({ diffPath: null }),
+
+        openConflict: (path: string) => set({ conflictPath: path }),
+
+        closeConflict: () => set({ conflictPath: null }),
     }))
 );
 

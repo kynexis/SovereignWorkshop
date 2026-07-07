@@ -8,8 +8,11 @@ import {
     FileText,
     Folder,
     FolderOpen,
+    AlertTriangle,
+    X,
+    ArrowRight,
 } from 'lucide-react';
-import { getGitStatus, gitCommit, type GitFileStatus } from '../services/gitApi';
+import { getGitStatus, gitCommit, getGitRepoState, gitMergeAbort, gitRebaseAbort, gitRebaseContinue, type GitFileStatus } from '../services/gitApi';
 import { useEditorStore } from '../store/editorStore';
 import { BranchSelector } from './BranchSelector';
 
@@ -62,16 +65,27 @@ const SourceControl: React.FC<SourceControlProps> = ({ onClose }) => {
     });
     const [error, setError] = useState<string | null>(null);
     const [success, setSuccess] = useState<string | null>(null);
+    const [repoState, setRepoState] = useState<{ isMerging: boolean; isRebasing: boolean; hasConflicts: boolean } | null>(null);
+    const [stateAction, setStateAction] = useState(false);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const openDiff = useEditorStore(state => state.openDiff);
+    const openConflict = useEditorStore(state => state.openConflict);
 
     const loadStatus = useCallback(async () => {
         setLoading(true);
         setError(null);
         setSuccess(null);
         try {
-            const resp = await getGitStatus();
-            setFiles(resp.files);
+            const [statusResp, stateResp] = await Promise.all([
+                getGitStatus(),
+                getGitRepoState(),
+            ]);
+            setFiles(statusResp.files);
+            setRepoState({
+                isMerging: stateResp.isMerging,
+                isRebasing: stateResp.isRebasing,
+                hasConflicts: stateResp.hasConflicts,
+            });
             setSelectedPaths(new Set());
         } catch (err: any) {
             setError(err.message || 'Failed to load git status');
@@ -193,6 +207,46 @@ const SourceControl: React.FC<SourceControlProps> = ({ onClose }) => {
         }
     }, [committing, selectedPaths, commitMessage, loadStatus]);
 
+    const handleAbort = useCallback(async () => {
+        if (stateAction || !repoState) return;
+        setStateAction(true);
+        setError(null);
+        setSuccess(null);
+        try {
+            if (repoState.isRebasing) {
+                await gitRebaseAbort();
+            } else {
+                await gitMergeAbort();
+            }
+            setSuccess('Operation aborted');
+            await loadStatus();
+        } catch (err: any) {
+            setError(err.message || 'Failed to abort');
+        } finally {
+            setStateAction(false);
+        }
+    }, [stateAction, repoState, loadStatus]);
+
+    const handleRebaseContinue = useCallback(async () => {
+        if (stateAction || !repoState?.isRebasing) return;
+        setStateAction(true);
+        setError(null);
+        setSuccess(null);
+        try {
+            const resp = await gitRebaseContinue();
+            if (resp.hasConflicts) {
+                setSuccess('More conflicts to resolve');
+            } else {
+                setSuccess('Rebase completed');
+            }
+            await loadStatus();
+        } catch (err: any) {
+            setError(err.message || 'Failed to continue rebase');
+        } finally {
+            setStateAction(false);
+        }
+    }, [stateAction, repoState, loadStatus]);
+
     const getFileName = (path: string) => path.split('/').pop() || path;
     const getExtension = (name: string) => {
         const idx = name.lastIndexOf('.');
@@ -205,6 +259,7 @@ const SourceControl: React.FC<SourceControlProps> = ({ onClose }) => {
         const isCode = codeExtensions.has(getExtension(fileName));
         const color = statusColors[file.status] || '#888';
         const label = statusLabels[file.status] || '?';
+        const isConflicted = file.status === 'conflicted';
 
         return (
             <div
@@ -220,8 +275,8 @@ const SourceControl: React.FC<SourceControlProps> = ({ onClose }) => {
                     cursor: 'pointer',
                     userSelect: 'none',
                 }}
-                onClick={() => togglePath(file.path)}
-                onDoubleClick={() => openDiff(file.path)}
+                onClick={() => !isConflicted && togglePath(file.path)}
+                onDoubleClick={() => isConflicted ? openConflict(file.path) : openDiff(file.path)}
                 onMouseEnter={e => {
                     (e.currentTarget as HTMLDivElement).style.backgroundColor = 'rgba(255, 255, 255, 0.06)';
                 }}
@@ -402,12 +457,86 @@ const SourceControl: React.FC<SourceControlProps> = ({ onClose }) => {
             <div style={{ flex: 1, overflow: 'auto', padding: '4px 0' }}>
                 {loading ? (
                     <div style={{ padding: '12px', color: '#888', fontSize: 12 }}>Loading...</div>
-                ) : files.length === 0 ? (
-                    <div style={{ padding: '12px', color: '#888', fontSize: 12 }}>No changes</div>
                 ) : (
                     <>
-                        {renderSection('Changes', 'changed', grouped.changed)}
-                        {renderSection('Untracked', 'untracked', grouped.untracked)}
+                        {repoState && (repoState.isMerging || repoState.isRebasing) && (
+                            <div style={{
+                                margin: '4px 8px',
+                                padding: '8px 10px',
+                                backgroundColor: repoState.hasConflicts ? 'rgba(224, 108, 117, 0.15)' : 'rgba(106, 153, 85, 0.15)',
+                                border: `1px solid ${repoState.hasConflicts ? 'rgba(224, 108, 117, 0.3)' : 'rgba(106, 153, 85, 0.3)'}`,
+                                borderRadius: 4,
+                                fontSize: 12,
+                            }}>
+                                <div style={{
+                                    display: 'flex',
+                                    alignItems: 'center',
+                                    gap: 6,
+                                    marginBottom: repoState.hasConflicts ? 8 : 0,
+                                    color: repoState.hasConflicts ? '#e06c75' : '#6a9955',
+                                }}>
+                                    <AlertTriangle size={13} />
+                                    <span style={{ fontWeight: 600 }}>
+                                        {repoState.isRebasing ? 'Rebase in progress' : 'Merge in progress'}
+                                        {repoState.hasConflicts && ' — Conflicts!'}
+                                    </span>
+                                </div>
+                                <div style={{ display: 'flex', gap: 6 }}>
+                                    {repoState.isRebasing && repoState.hasConflicts && (
+                                        <button
+                                            onClick={handleRebaseContinue}
+                                            disabled={stateAction}
+                                            style={{
+                                                padding: '3px 10px',
+                                                fontSize: 11,
+                                                fontWeight: 600,
+                                                backgroundColor: '#6a9955',
+                                                color: '#fff',
+                                                border: 'none',
+                                                borderRadius: 3,
+                                                cursor: stateAction ? 'not-allowed' : 'pointer',
+                                                opacity: stateAction ? 0.5 : 1,
+                                                display: 'flex',
+                                                alignItems: 'center',
+                                                gap: 4,
+                                            }}
+                                        >
+                                            <ArrowRight size={11} />
+                                            {stateAction ? '...' : 'Continue'}
+                                        </button>
+                                    )}
+                                    <button
+                                        onClick={handleAbort}
+                                        disabled={stateAction}
+                                        style={{
+                                            padding: '3px 10px',
+                                            fontSize: 11,
+                                            fontWeight: 600,
+                                            backgroundColor: '#c42b1c',
+                                            color: '#fff',
+                                            border: 'none',
+                                            borderRadius: 3,
+                                            cursor: stateAction ? 'not-allowed' : 'pointer',
+                                            opacity: stateAction ? 0.5 : 1,
+                                            display: 'flex',
+                                            alignItems: 'center',
+                                            gap: 4,
+                                        }}
+                                    >
+                                        <X size={11} />
+                                        {stateAction ? '...' : 'Abort'}
+                                    </button>
+                                </div>
+                            </div>
+                        )}
+                        {files.length === 0 ? (
+                            <div style={{ padding: '12px', color: '#888', fontSize: 12 }}>No changes</div>
+                        ) : (
+                            <>
+                                {renderSection('Changes', 'changed', grouped.changed)}
+                                {renderSection('Untracked', 'untracked', grouped.untracked)}
+                            </>
+                        )}
                     </>
                 )}
             </div>

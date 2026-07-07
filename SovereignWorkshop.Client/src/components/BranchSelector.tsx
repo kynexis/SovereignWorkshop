@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { GitBranch, GitCommit, Plus, Trash2, ChevronDown, Check } from 'lucide-react';
-import { getGitBranches, checkoutBranch, createBranch, deleteBranch, type GitBranchEntry } from '../services/gitApi';
+import { GitBranch, GitCommit, Plus, Trash2, ChevronDown, Check, GitMerge, GitPullRequest } from 'lucide-react';
+import { getGitBranches, checkoutBranch, createBranch, deleteBranch, gitMerge, gitRebase, type GitBranchEntry } from '../services/gitApi';
 
 interface BranchSelectorProps {
     onBranchChange: () => void;
@@ -12,6 +12,11 @@ interface ContextMenuState {
     branch: GitBranchEntry;
 }
 
+interface ActionConfirmState {
+    branch: GitBranchEntry;
+    action: 'merge' | 'rebase';
+}
+
 const BranchSelector: React.FC<BranchSelectorProps> = ({ onBranchChange }) => {
     const [branches, setBranches] = useState<GitBranchEntry[]>([]);
     const [currentBranch, setCurrentBranch] = useState('');
@@ -21,6 +26,8 @@ const BranchSelector: React.FC<BranchSelectorProps> = ({ onBranchChange }) => {
     const [newBranchName, setNewBranchName] = useState('');
     const [contextMenu, setContextMenu] = useState<ContextMenuState | null>(null);
     const [deleting, setDeleting] = useState<GitBranchEntry | null>(null);
+    const [actionConfirm, setActionConfirm] = useState<ActionConfirmState | null>(null);
+    const [actionLoading, setActionLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
     const [success, setSuccess] = useState<string | null>(null);
     const dropdownRef = useRef<HTMLDivElement>(null);
@@ -124,6 +131,48 @@ const BranchSelector: React.FC<BranchSelectorProps> = ({ onBranchChange }) => {
             setError(err.message || 'Failed to delete branch');
         }
     }, [deleting, loadBranches, onBranchChange]);
+
+    const handleMerge = useCallback(async (branchName: string) => {
+        setContextMenu(null);
+        setActionConfirm({ branch: branches.find(b => b.name === branchName)!, action: 'merge' });
+    }, [branches]);
+
+    const handleRebase = useCallback(async (branchName: string) => {
+        setContextMenu(null);
+        setActionConfirm({ branch: branches.find(b => b.name === branchName)!, action: 'rebase' });
+    }, [branches]);
+
+    const handleActionConfirm = useCallback(async () => {
+        if (!actionConfirm || actionLoading) return;
+        setError(null);
+        setSuccess(null);
+        setActionLoading(true);
+        try {
+            if (actionConfirm.action === 'merge') {
+                const resp = await gitMerge(actionConfirm.branch.name);
+                if (resp.hasConflicts) {
+                    setSuccess(`Merge has conflicts — resolve them below`);
+                } else {
+                    setSuccess(resp.message);
+                }
+            } else {
+                const resp = await gitRebase(actionConfirm.branch.name);
+                if (resp.hasConflicts) {
+                    setSuccess(`Rebase has conflicts — resolve them below`);
+                } else {
+                    setSuccess(resp.message);
+                }
+            }
+            setActionConfirm(null);
+            await loadBranches();
+            onBranchChange();
+        } catch (err: any) {
+            setError(err.message || `Failed to ${actionConfirm.action}`);
+            setActionConfirm(null);
+        } finally {
+            setActionLoading(false);
+        }
+    }, [actionConfirm, actionLoading, loadBranches, onBranchChange]);
 
     const formatRelativeDate = (dateStr: string) => {
         const date = new Date(dateStr);
@@ -330,6 +379,8 @@ const BranchSelector: React.FC<BranchSelectorProps> = ({ onBranchChange }) => {
                     isCurrent={contextMenu.branch.name === currentBranch}
                     onCheckout={() => handleCheckout(contextMenu.branch.name)}
                     onDelete={() => setDeleting(contextMenu.branch)}
+                    onMerge={() => handleMerge(contextMenu.branch.name)}
+                    onRebase={() => handleRebase(contextMenu.branch.name)}
                 />
             )}
 
@@ -338,6 +389,16 @@ const BranchSelector: React.FC<BranchSelectorProps> = ({ onBranchChange }) => {
                     name={deleting.name}
                     onConfirm={handleDelete}
                     onCancel={() => setDeleting(null)}
+                />
+            )}
+
+            {actionConfirm && (
+                <ActionConfirmModal
+                    branch={actionConfirm.branch}
+                    action={actionConfirm.action}
+                    onConfirm={handleActionConfirm}
+                    onCancel={() => setActionConfirm(null)}
+                    loading={actionLoading}
                 />
             )}
         </div>
@@ -351,9 +412,11 @@ interface ContextMenuProps {
     isCurrent: boolean;
     onCheckout: () => void;
     onDelete: () => void;
+    onMerge: () => void;
+    onRebase: () => void;
 }
 
-const ContextMenu: React.FC<ContextMenuProps> = ({ x, y, branch, isCurrent, onCheckout, onDelete }) => {
+const ContextMenu: React.FC<ContextMenuProps> = ({ x, y, branch, isCurrent, onCheckout, onDelete, onMerge, onRebase }) => {
     const menuRef = useRef<HTMLDivElement>(null);
     const [adjustedPos, setAdjustedPos] = useState({ left: x, top: y });
 
@@ -396,27 +459,71 @@ const ContextMenu: React.FC<ContextMenuProps> = ({ x, y, branch, isCurrent, onCh
             }}
         >
             {!isCurrent && (
-                <div
-                    onClick={onCheckout}
-                    style={{
-                        display: 'flex',
-                        alignItems: 'center',
-                        gap: 8,
-                        padding: '6px 16px',
-                        fontSize: 12,
-                        color: '#cccccc',
-                        cursor: 'pointer',
-                    }}
-                    onMouseEnter={e => {
-                        (e.currentTarget as HTMLDivElement).style.backgroundColor = '#094771';
-                    }}
-                    onMouseLeave={e => {
-                        (e.currentTarget as HTMLDivElement).style.backgroundColor = 'transparent';
-                    }}
-                >
-                    <GitCommit size={13} style={{ opacity: 0.7 }} />
-                    <span>Checkout</span>
-                </div>
+                <>
+                    <div
+                        onClick={onCheckout}
+                        style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                            padding: '6px 16px',
+                            fontSize: 12,
+                            color: '#cccccc',
+                            cursor: 'pointer',
+                        }}
+                        onMouseEnter={e => {
+                            (e.currentTarget as HTMLDivElement).style.backgroundColor = '#094771';
+                        }}
+                        onMouseLeave={e => {
+                            (e.currentTarget as HTMLDivElement).style.backgroundColor = 'transparent';
+                        }}
+                    >
+                        <GitCommit size={13} style={{ opacity: 0.7 }} />
+                        <span>Checkout</span>
+                    </div>
+                    <div
+                        onClick={onMerge}
+                        style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                            padding: '6px 16px',
+                            fontSize: 12,
+                            color: '#6a9955',
+                            cursor: 'pointer',
+                        }}
+                        onMouseEnter={e => {
+                            (e.currentTarget as HTMLDivElement).style.backgroundColor = '#094771';
+                        }}
+                        onMouseLeave={e => {
+                            (e.currentTarget as HTMLDivElement).style.backgroundColor = 'transparent';
+                        }}
+                    >
+                        <GitMerge size={13} style={{ opacity: 0.7 }} />
+                        <span>Merge into current</span>
+                    </div>
+                    <div
+                        onClick={onRebase}
+                        style={{
+                            display: 'flex',
+                            alignItems: 'center',
+                            gap: 8,
+                            padding: '6px 16px',
+                            fontSize: 12,
+                            color: '#d19a66',
+                            cursor: 'pointer',
+                        }}
+                        onMouseEnter={e => {
+                            (e.currentTarget as HTMLDivElement).style.backgroundColor = '#094771';
+                        }}
+                        onMouseLeave={e => {
+                            (e.currentTarget as HTMLDivElement).style.backgroundColor = 'transparent';
+                        }}
+                    >
+                        <GitPullRequest size={13} style={{ opacity: 0.7 }} />
+                        <span>Rebase current onto</span>
+                    </div>
+                </>
             )}
             <div
                 onClick={onDelete}
@@ -519,6 +626,106 @@ const DeleteConfirmModal: React.FC<DeleteConfirmModalProps> = ({ name, onConfirm
                         onMouseLeave={e => (e.currentTarget as HTMLButtonElement).style.backgroundColor = '#c42b1c'}
                     >
                         Delete
+                    </button>
+                </div>
+            </div>
+        </div>
+    );
+};
+
+interface ActionConfirmModalProps {
+    branch: GitBranchEntry;
+    action: 'merge' | 'rebase';
+    onConfirm: () => void;
+    onCancel: () => void;
+    loading: boolean;
+}
+
+const ActionConfirmModal: React.FC<ActionConfirmModalProps> = ({ branch, action, onConfirm, onCancel, loading }) => {
+    const isMerge = action === 'merge';
+    const title = isMerge ? `Merge "${branch.name}" into current?` : `Rebase current onto "${branch.name}"?`;
+    const desc = isMerge
+        ? `This will merge branch "${branch.name}" into your current branch.`
+        : `This will rebase your current branch onto "${branch.name}".`;
+
+    return (
+        <div
+            onClick={onCancel}
+            style={{
+                position: 'fixed',
+                inset: 0,
+                zIndex: 5000,
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'center',
+                backgroundColor: 'rgba(0, 0, 0, 0.5)',
+            }}
+        >
+            <div
+                onClick={e => e.stopPropagation()}
+                style={{
+                    backgroundColor: '#2d2d2d',
+                    border: '1px solid #555',
+                    borderRadius: 6,
+                    padding: '20px 24px',
+                    minWidth: 340,
+                    maxWidth: 420,
+                    fontFamily: "'Segoe UI', system-ui, sans-serif",
+                }}
+            >
+                <p style={{
+                    margin: '0 0 8px',
+                    fontSize: 14,
+                    fontWeight: 600,
+                    color: '#e0e0e0',
+                    lineHeight: 1.4,
+                }}>
+                    {title}
+                </p>
+                <p style={{
+                    margin: '0 0 20px',
+                    fontSize: 12,
+                    color: '#999',
+                    lineHeight: 1.5,
+                }}>
+                    {desc}
+                </p>
+                <div style={{
+                    display: 'flex',
+                    justifyContent: 'flex-end',
+                    gap: 8,
+                }}>
+                    <button
+                        onClick={onCancel}
+                        disabled={loading}
+                        style={{
+                            padding: '4px 14px',
+                            fontSize: 12,
+                            backgroundColor: '#3c3c3c',
+                            color: '#ccc',
+                            border: '1px solid #555',
+                            borderRadius: 3,
+                            cursor: loading ? 'not-allowed' : 'pointer',
+                            opacity: loading ? 0.5 : 1,
+                        }}
+                    >
+                        Cancel
+                    </button>
+                    <button
+                        onClick={onConfirm}
+                        disabled={loading}
+                        style={{
+                            padding: '4px 14px',
+                            fontSize: 12,
+                            backgroundColor: isMerge ? '#6a9955' : '#d19a66',
+                            color: '#fff',
+                            border: `1px solid ${isMerge ? '#6a9955' : '#d19a66'}`,
+                            borderRadius: 3,
+                            cursor: loading ? 'not-allowed' : 'pointer',
+                            opacity: loading ? 0.5 : 1,
+                        }}
+                    >
+                        {loading ? '...' : (isMerge ? 'Merge' : 'Rebase')}
                     </button>
                 </div>
             </div>

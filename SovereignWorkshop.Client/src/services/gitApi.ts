@@ -134,3 +134,117 @@ export async function getGitDiff(path: string): Promise<GitDiffResponse> {
     }
     return res.json() as Promise<GitDiffResponse>;
 }
+
+export interface GitMergeResponse {
+    success: boolean;
+    hasConflicts: boolean;
+    message: string;
+}
+
+export interface GitRebaseResponse {
+    success: boolean;
+    hasConflicts: boolean;
+    message: string;
+}
+
+export interface GitConflictEntry {
+    path: string;
+    ours: string | null;
+    theirs: string | null;
+    base: string | null;
+}
+
+export interface GitConflictResponse {
+    conflicts: GitConflictEntry[];
+}
+
+export interface GitRepoState {
+    isMerging: boolean;
+    isRebasing: boolean;
+    hasConflicts: boolean;
+    currentBranch: string;
+}
+
+export async function gitMerge(sourceBranch: string): Promise<GitMergeResponse> {
+    const res = await fetch(`${apiBase}/git/merge`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ sourceBranch }),
+    });
+    if (!res.ok) {
+        const err = await res.text();
+        throw new Error(`Merge failed: ${err}`);
+    }
+    return res.json() as Promise<GitMergeResponse>;
+}
+
+export async function gitMergeAbort(): Promise<{ message: string }> {
+    const res = await fetch(`${apiBase}/git/merge/abort`, { method: 'POST' });
+    if (!res.ok) {
+        const err = await res.text();
+        throw new Error(`Merge abort failed: ${err}`);
+    }
+    return res.json() as Promise<{ message: string }>;
+}
+
+export async function gitRebase(ontoBranch: string): Promise<GitRebaseResponse> {
+    const res = await fetch(`${apiBase}/git/rebase`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ ontoBranch }),
+    });
+    if (!res.ok) {
+        const err = await res.text();
+        throw new Error(`Rebase failed: ${err}`);
+    }
+    return res.json() as Promise<GitRebaseResponse>;
+}
+
+export async function gitRebaseContinue(): Promise<GitRebaseResponse> {
+    const res = await fetch(`${apiBase}/git/rebase/continue`, { method: 'POST' });
+    if (!res.ok) {
+        const err = await res.text();
+        throw new Error(`Rebase continue failed: ${err}`);
+    }
+    return res.json() as Promise<GitRebaseResponse>;
+}
+
+export async function gitRebaseAbort(): Promise<{ message: string }> {
+    const res = await fetch(`${apiBase}/git/rebase/abort`, { method: 'POST' });
+    if (!res.ok) {
+        const err = await res.text();
+        throw new Error(`Rebase abort failed: ${err}`);
+    }
+    return res.json() as Promise<{ message: string }>;
+}
+
+export async function getGitConflicts(): Promise<GitConflictResponse> {
+    const res = await fetch(`${apiBase}/git/conflicts`);
+    if (!res.ok) {
+        const err = await res.text();
+        throw new Error(`Get conflicts failed: ${err}`);
+    }
+    return res.json() as Promise<GitConflictResponse>;
+}
+
+export async function resolveConflict(path: string, resolution: 'ours' | 'theirs'): Promise<{ message: string }> {
+    const res = await fetch(`${apiBase}/git/conflicts/resolve`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ path, resolution }),
+    });
+    if (!res.ok) {
+        const err = await res.text();
+        throw new Error(`Resolve conflict failed: ${err}`);
+    }
+    return res.json() as Promise<{ message: string }>;
+}
+
+export async function getGitRepoState(): Promise<GitRepoState> {
+    const res = await fetch(`${apiBase}/git/state`);
+    if (!res.ok) {
+        const err = await res.text();
+        throw new Error(`Get repo state failed: ${err}`);
+    }
+    return res.json() as Promise<GitRepoState>;
+}
