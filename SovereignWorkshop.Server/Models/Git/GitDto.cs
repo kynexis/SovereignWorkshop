@@ -21,3 +21,19 @@ public record GitBranchesResponse(List<GitBranchEntry> Branches, string CurrentB
 public record GitCreateBranchRequest(string Name, string? StartPoint = null);
 
 public record GitCheckoutRequest(string BranchName);
+
+public record GitMergeRequest(string SourceBranch);
+
+public record GitMergeResponse(bool Success, bool HasConflicts, string Message);
+
+public record GitRebaseRequest(string OntoBranch);
+
+public record GitRebaseResponse(bool Success, bool HasConflicts, string Message);
+
+public record GitConflictEntry(string Path, string? Ours, string? Theirs, string? Base);
+
+public record GitConflictResponse(List<GitConflictEntry> Conflicts);
+
+public record GitConflictResolveRequest(string Path, string Resolution);
+
+public record GitRepoState(bool IsMerging, bool IsRebasing, bool HasConflicts, string CurrentBranch);

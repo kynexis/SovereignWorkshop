@@ -226,6 +226,232 @@ public class GitService : IDisposable
         return true;
     }
 
+    public GitMergeResponse Merge(string sourceBranch)
+    {
+        var branch = _repo.Branches.FirstOrDefault(b => b.FriendlyName.Equals(sourceBranch, StringComparison.OrdinalIgnoreCase));
+        if (branch == null || branch.Tip == null)
+        {
+            throw new InvalidOperationException($"Branch '{sourceBranch}' does not exist");
+        }
+
+        if (branch.FriendlyName.Equals(_repo.Head.FriendlyName, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException($"Cannot merge a branch into itself");
+        }
+
+        var sig = new Signature(
+            _repo.Config.Get<string>("user.name")?.Value ?? "Unknown",
+            _repo.Config.Get<string>("user.email")?.Value ?? "unknown@example.com",
+            DateTimeOffset.UtcNow
+        );
+        var mergeOptions = new MergeOptions();
+
+        try
+        {
+            var result = _repo.Merge(branch, sig, mergeOptions);
+
+            if (result.Status.HasFlag(MergeStatus.Conflicts))
+            {
+                return new GitMergeResponse(false, true, "Merge has conflicts that need to be resolved");
+            }
+
+            if (result.Status.HasFlag(MergeStatus.FastForward))
+            {
+                return new GitMergeResponse(true, false, "Fast-forward merge completed");
+            }
+
+            if (result.Status.HasFlag(MergeStatus.UpToDate))
+            {
+                return new GitMergeResponse(true, false, "Already up to date");
+            }
+
+            return new GitMergeResponse(true, false, "Merge commit created successfully");
+        }
+        catch (CheckoutConflictException ex)
+        {
+            _logger.LogError(ex, "Merge blocked by dirty working directory with '{Branch}'", sourceBranch);
+            throw new InvalidOperationException("Cannot merge: working directory has uncommitted changes that would be overwritten");
+        }
+    }
+
+    public void MergeAbort()
+    {
+        var currentBranch = _repo.Head.FriendlyName;
+        Commands.Checkout(_repo, currentBranch, new CheckoutOptions
+        {
+            CheckoutModifiers = CheckoutModifiers.Force,
+        });
+        _logger.LogInformation("Merge aborted, reset to '{Branch}'", currentBranch);
+    }
+
+    public GitRebaseResponse RebaseStart(string ontoBranch)
+    {
+        var onto = _repo.Branches.FirstOrDefault(b => b.FriendlyName.Equals(ontoBranch, StringComparison.OrdinalIgnoreCase));
+        if (onto == null)
+        {
+            throw new InvalidOperationException($"Branch '{ontoBranch}' does not exist");
+        }
+
+        var currentBranch = _repo.Branches.FirstOrDefault(b => b.FriendlyName.Equals(_repo.Head.FriendlyName, StringComparison.OrdinalIgnoreCase));
+        if (currentBranch == null)
+        {
+            throw new InvalidOperationException("Could not find current branch");
+        }
+
+        if (_repo.Head.FriendlyName.Equals(ontoBranch, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new InvalidOperationException($"Cannot rebase onto itself");
+        }
+
+        var identity = new Identity(
+            _repo.Config.Get<string>("user.name")?.Value ?? "Unknown",
+            _repo.Config.Get<string>("user.email")?.Value ?? "unknown@example.com"
+        );
+
+        try
+        {
+            var result = _repo.Rebase.Start(currentBranch, onto, null, identity, new RebaseOptions());
+
+            if (result.Status.HasFlag(RebaseStatus.Conflicts))
+            {
+                return new GitRebaseResponse(false, true, "Rebase has conflicts that need to be resolved");
+            }
+
+            return new GitRebaseResponse(true, false, "Rebase completed successfully");
+        }
+        catch (CheckoutConflictException ex)
+        {
+            _logger.LogError(ex, "Rebase blocked by dirty working directory with '{Branch}'", ontoBranch);
+            throw new InvalidOperationException("Cannot rebase: working directory has uncommitted changes that would be overwritten");
+        }
+    }
+
+    public GitRebaseResponse RebaseContinue()
+    {
+        var identity = new Identity(
+            _repo.Config.Get<string>("user.name")?.Value ?? "Unknown",
+            _repo.Config.Get<string>("user.email")?.Value ?? "unknown@example.com"
+        );
+
+        try
+        {
+            var result = _repo.Rebase.Continue(identity, new RebaseOptions());
+
+            if (result.Status.HasFlag(RebaseStatus.Conflicts))
+            {
+                return new GitRebaseResponse(false, true, "Rebase has more conflicts that need to be resolved");
+            }
+
+            return new GitRebaseResponse(true, false, "Rebase completed successfully");
+        }
+        catch (InvalidOperationException ex)
+        {
+            _logger.LogError(ex, "Rebase continue failed");
+            throw new InvalidOperationException("Nothing to continue. Rebase may already be complete or aborted.");
+        }
+    }
+
+    public void RebaseAbort()
+    {
+        _repo.Rebase.Abort();
+        _logger.LogInformation("Rebase aborted");
+    }
+
+    public List<GitConflictEntry> GetConflicts()
+    {
+        var result = new List<GitConflictEntry>();
+
+        foreach (var conflict in _repo.Index.Conflicts)
+        {
+            var path = (conflict.Ours?.Path ?? conflict.Theirs?.Path ?? "").Replace('\\', '/');
+
+            string? ours = null;
+            string? theirs = null;
+            string? @base = null;
+
+            if (conflict.Ours?.Id != null)
+            {
+                ours = ReadBlob(conflict.Ours.Id.Sha);
+            }
+
+            if (conflict.Theirs?.Id != null)
+            {
+                theirs = ReadBlob(conflict.Theirs.Id.Sha);
+            }
+
+            if (conflict.Ancestor?.Id != null)
+            {
+                @base = ReadBlob(conflict.Ancestor.Id.Sha);
+            }
+
+            result.Add(new GitConflictEntry(path, ours, theirs, @base));
+        }
+
+        return result;
+    }
+
+    public void ResolveConflict(string path, string resolution)
+    {
+        var normalizedPath = path.Replace('\\', '/');
+        var conflict = _repo.Index.Conflicts.FirstOrDefault(c =>
+            (c.Ours?.Path ?? c.Theirs?.Path ?? "").Replace('\\', '/') == normalizedPath);
+
+        if (conflict == null)
+        {
+            throw new InvalidOperationException($"No conflict found for '{path}'");
+        }
+
+        IndexEntry target = resolution switch
+        {
+            "ours" => conflict.Ours ?? throw new InvalidOperationException("No 'ours' content for this conflict"),
+            "theirs" => conflict.Theirs ?? throw new InvalidOperationException("No 'theirs' content for this conflict"),
+            _ => throw new InvalidOperationException($"Invalid resolution '{resolution}'")
+        };
+
+        var fullPath = Path.Combine(_workspaceRoot, normalizedPath);
+
+        if (target.Id != null)
+        {
+            var content = ReadBlob(target.Id.Sha);
+            if (content != null)
+            {
+                File.WriteAllText(fullPath, content);
+            }
+        }
+
+        _repo.Index.Add(normalizedPath);
+        _repo.Index.Write();
+    }
+
+    public GitRepoState GetRepoState()
+    {
+        var hasConflicts = !_repo.Index.IsFullyMerged;
+        var currentBranch = _repo.Head.FriendlyName;
+
+        var isRebasing = Directory.Exists(Path.Combine(_workspaceRoot, ".git", "rebase-merge"))
+            || Directory.Exists(Path.Combine(_workspaceRoot, ".git", "rebase-apply"));
+
+        var isMerging = File.Exists(Path.Combine(_workspaceRoot, ".git", "MERGE_HEAD"))
+            && !isRebasing;
+
+        return new GitRepoState(isMerging, isRebasing, hasConflicts, currentBranch);
+    }
+
+    private string? ReadBlob(string sha)
+    {
+        try
+        {
+            var blob = _repo.Lookup<LibGit2Sharp.Blob>(sha);
+            using var stream = blob.GetContentStream();
+            using var reader = new StreamReader(stream);
+            return reader.ReadToEnd();
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
     public void Dispose()
     {
         _repo?.Dispose();

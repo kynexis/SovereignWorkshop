@@ -176,4 +176,162 @@ public class GitController : ControllerBase
                 return StatusCode(500, new { error = "Failed to delete branch" });
             }
         }
+
+        [HttpPost("merge")]
+        public IActionResult Merge([FromBody] GitMergeRequest request)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(request.SourceBranch))
+                {
+                    return BadRequest(new { error = "Source branch is required" });
+                }
+
+                var response = _gitService.Merge(request.SourceBranch);
+                if (response.HasConflicts)
+                {
+                    return Ok(new { success = false, hasConflicts = true, message = response.Message });
+                }
+                return Ok(new { success = true, hasConflicts = false, message = response.Message });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error merging branch");
+                return StatusCode(500, new { error = "Failed to merge" });
+            }
+        }
+
+        [HttpPost("merge/abort")]
+        public IActionResult MergeAbort()
+        {
+            try
+            {
+                _gitService.MergeAbort();
+                return Ok(new { message = "Merge aborted" });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error aborting merge");
+                return StatusCode(500, new { error = "Failed to abort merge" });
+            }
+        }
+
+        [HttpPost("rebase")]
+        public IActionResult Rebase([FromBody] GitRebaseRequest request)
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(request.OntoBranch))
+                {
+                    return BadRequest(new { error = "Target branch is required" });
+                }
+
+                var response = _gitService.RebaseStart(request.OntoBranch);
+                if (response.HasConflicts)
+                {
+                    return Ok(new { success = false, hasConflicts = true, message = response.Message });
+                }
+                return Ok(new { success = true, hasConflicts = false, message = response.Message });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error rebasing");
+                return StatusCode(500, new { error = "Failed to rebase" });
+            }
+        }
+
+        [HttpPost("rebase/continue")]
+        public IActionResult RebaseContinue()
+        {
+            try
+            {
+                var response = _gitService.RebaseContinue();
+                if (response.HasConflicts)
+                {
+                    return Ok(new { success = false, hasConflicts = true, message = response.Message });
+                }
+                return Ok(new { success = true, hasConflicts = false, message = response.Message });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error continuing rebase");
+                return StatusCode(500, new { error = "Failed to continue rebase" });
+            }
+        }
+
+        [HttpPost("rebase/abort")]
+        public IActionResult RebaseAbort()
+        {
+            try
+            {
+                _gitService.RebaseAbort();
+                return Ok(new { message = "Rebase aborted" });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error aborting rebase");
+                return StatusCode(500, new { error = "Failed to abort rebase" });
+            }
+        }
+
+        [HttpGet("conflicts")]
+        public IActionResult GetConflicts()
+        {
+            try
+            {
+                var conflicts = _gitService.GetConflicts();
+                return Ok(new GitConflictResponse(conflicts));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error getting conflicts");
+                return StatusCode(500, new { error = "Failed to get conflicts" });
+            }
+        }
+
+        [HttpPost("conflicts/resolve")]
+        public IActionResult ResolveConflict([FromBody] GitConflictResolveRequest request)
+        {
+            try
+            {
+                _gitService.ResolveConflict(request.Path, request.Resolution);
+                return Ok(new { message = $"Conflict resolved for '{request.Path}'" });
+            }
+            catch (InvalidOperationException ex)
+            {
+                return BadRequest(new { error = ex.Message });
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error resolving conflict for {Path}", request.Path);
+                return StatusCode(500, new { error = "Failed to resolve conflict" });
+            }
+        }
+
+        [HttpGet("state")]
+        public IActionResult GetRepoState()
+        {
+            try
+            {
+                var state = _gitService.GetRepoState();
+                return Ok(state);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error getting repo state");
+                return StatusCode(500, new { error = "Failed to get repo state" });
+            }
+        }
     }
