@@ -45,7 +45,12 @@ public class GitService : IDisposable
 
     public GitCommitResponse Commit(List<string> paths, string message)
     {
-        _repo.Reset(ResetMode.Mixed);
+        // Skip resetting the index if we are currently performing a merge, rebase, etc.
+        // Resetting the index during these operations would abort them or discard staged files.
+        if (_repo.Info.CurrentOperation == CurrentOperation.None)
+        {
+            _repo.Reset(ResetMode.Mixed);
+        }
 
         foreach (var path in paths)
         {
