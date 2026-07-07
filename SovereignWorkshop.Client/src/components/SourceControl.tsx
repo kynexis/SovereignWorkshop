@@ -72,6 +72,10 @@ const SourceControl: React.FC<SourceControlProps> = ({ onClose }) => {
     const openConflict = useEditorStore(state => state.openConflict);
     const conflictPath = useEditorStore(state => state.conflictPath);
 
+    // Track the active conflict path to detect when it gets resolved and closed
+    const previousConflictPath = useRef<string | null>(null);
+    const resolvedPathPendingSelection = useRef<string | null>(null);
+
     const loadStatus = useCallback(async () => {
         setLoading(true);
         setError(null);
@@ -87,7 +91,28 @@ const SourceControl: React.FC<SourceControlProps> = ({ onClose }) => {
                 isRebasing: stateResp.isRebasing,
                 hasConflicts: stateResp.hasConflicts,
             });
-            setSelectedPaths(new Set());
+
+            setSelectedPaths(prev => {
+                const next = new Set<string>();
+
+                // Preserve valid selections that are still present in the workspace
+                for (const file of statusResp.files) {
+                    if (prev.has(file.path)) {
+                        next.add(file.path);
+                    }
+                }
+
+                // If a conflict was just resolved, auto-select it if it's no longer conflicted
+                if (resolvedPathPendingSelection.current) {
+                    const path = resolvedPathPendingSelection.current;
+                    const correspondingFile = statusResp.files.find(f => f.path === path);
+                    if (correspondingFile && correspondingFile.status !== 'conflicted') {
+                        next.add(path);
+                    }
+                    resolvedPathPendingSelection.current = null;
+                }
+                return next;
+            });
         } catch (err: any) {
             setError(err.message || 'Failed to load git status');
         } finally {
@@ -95,11 +120,14 @@ const SourceControl: React.FC<SourceControlProps> = ({ onClose }) => {
         }
     }, []);
 
+    // Consolidate status loading and tracking of closed/resolved conflicts
     useEffect(() => {
-        loadStatus();
-    }, [loadStatus]);
-
-    useEffect(() => {
+        if (conflictPath) {
+            previousConflictPath.current = conflictPath;
+        } else if (previousConflictPath.current) {
+            resolvedPathPendingSelection.current = previousConflictPath.current;
+            previousConflictPath.current = null;
+        }
         loadStatus();
     }, [conflictPath, loadStatus]);
 
