@@ -276,12 +276,11 @@ public class GitService : IDisposable
 
     public void MergeAbort()
     {
-        var currentBranch = _repo.Head.FriendlyName;
-        Commands.Checkout(_repo, currentBranch, new CheckoutOptions
+        if (_repo.Head.Tip != null)
         {
-            CheckoutModifiers = CheckoutModifiers.Force,
-        });
-        _logger.LogInformation("Merge aborted, reset to '{Branch}'", currentBranch);
+            _repo.Reset(ResetMode.Hard, _repo.Head.Tip);
+        }
+        _logger.LogInformation("Merge aborted, reset to '{Branch}'", _repo.Head.FriendlyName);
     }
 
     public GitRebaseResponse RebaseStart(string ontoBranch)
