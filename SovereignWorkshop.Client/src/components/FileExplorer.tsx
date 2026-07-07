@@ -14,9 +14,11 @@ import {
     Trash2,
     Pencil,
     GitCommit,
+    History,
 } from 'lucide-react';
 import { useEditorStore, type FileNode } from '../store/editorStore';
 import { SourceControl } from './SourceControl';
+import { CommitHistory } from './CommitHistory';
 
 const codeExtensions = new Set([
     '.cs', '.ts', '.tsx', '.js', '.jsx', '.py', '.rb', '.go', '.rs',
@@ -66,6 +68,7 @@ const FileExplorer: React.FC = () => {
     const [deleting, setDeleting] = useState<DeletingState | null>(null);
     const [renaming, setRenaming] = useState<RenamingState | null>(null);
     const [showSourceControl, setShowSourceControl] = useState(false);
+    const [showCommitHistory, setShowCommitHistory] = useState(false);
     const menuRef = useRef<HTMLDivElement>(null);
 
     useEffect(() => {
@@ -207,6 +210,14 @@ const FileExplorer: React.FC = () => {
                     </button>
                     <button
                         className="btn-ghost"
+                        onClick={() => setShowCommitHistory(true)}
+                        title="Commit History"
+                        style={{ padding: '2px 4px', display: 'flex', alignItems: 'center' }}
+                    >
+                        <History size={14} />
+                    </button>
+                    <button
+                        className="btn-ghost"
                         onClick={() => setShowHidden(!showHidden)}
                         title={showHidden ? 'Hide hidden files' : 'Show hidden files'}
                         style={{ padding: '2px 4px', display: 'flex', alignItems: 'center' }}
@@ -293,6 +304,19 @@ const FileExplorer: React.FC = () => {
                     flexDirection: 'column'
                 }}>
                     <SourceControl onClose={() => setShowSourceControl(false)} />
+                </div>
+            )}
+
+            {showCommitHistory && (
+                <div style={{
+                    position: 'absolute',
+                    inset: 0,
+                    zIndex: 100,
+                    backgroundColor: '#181818',
+                    display: 'flex',
+                    flexDirection: 'column'
+                }}>
+                    <CommitHistory onClose={() => setShowCommitHistory(false)} />
                 </div>
             )}
         </div>
