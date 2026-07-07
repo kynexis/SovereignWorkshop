@@ -70,6 +70,7 @@ const SourceControl: React.FC<SourceControlProps> = ({ onClose }) => {
     const textareaRef = useRef<HTMLTextAreaElement>(null);
     const openDiff = useEditorStore(state => state.openDiff);
     const openConflict = useEditorStore(state => state.openConflict);
+    const conflictPath = useEditorStore(state => state.conflictPath);
 
     const loadStatus = useCallback(async () => {
         setLoading(true);
@@ -99,11 +100,8 @@ const SourceControl: React.FC<SourceControlProps> = ({ onClose }) => {
     }, [loadStatus]);
 
     useEffect(() => {
-    const isInOperation = repoState?.isMerging || repoState?.isRebasing;
-    if (!isInOperation) return;
-    const timer = setInterval(loadStatus, 2000);
-    return () => clearInterval(timer);
-    }, [repoState?.isMerging, repoState?.isRebasing, loadStatus]);
+        loadStatus();
+    }, [conflictPath, loadStatus]);
 
     const grouped = useMemo(() => ({
         changed: files.filter(f => f.status !== 'untracked'),
