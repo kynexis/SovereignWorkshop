@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useRef, useState, useMemo } from 'react';
+﻿import React, { useCallback, useEffect, useRef, useState, useMemo } from 'react';
 import {
     GitCommit,
     RefreshCw,
@@ -97,6 +97,13 @@ const SourceControl: React.FC<SourceControlProps> = ({ onClose }) => {
     useEffect(() => {
         loadStatus();
     }, [loadStatus]);
+
+    useEffect(() => {
+    const isInOperation = repoState?.isMerging || repoState?.isRebasing;
+    if (!isInOperation) return;
+    const timer = setInterval(loadStatus, 2000);
+    return () => clearInterval(timer);
+    }, [repoState?.isMerging, repoState?.isRebasing, loadStatus]);
 
     const grouped = useMemo(() => ({
         changed: files.filter(f => f.status !== 'untracked'),
