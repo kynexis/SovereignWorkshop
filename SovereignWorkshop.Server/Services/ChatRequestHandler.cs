@@ -148,9 +148,22 @@ namespace SovereignWorkshop.Server.Services
             var toolDefsJson = _toolRegistryService.GetToolDefinitionsForLlamaServerByCategories(strategistCategories);
             var hasTools = !string.IsNullOrWhiteSpace(toolDefsJson) && toolDefsJson != "[]";
 
-            _logger.LogInformation(
+            _logger.LogDebug(
                 "ChatRequestHandler: tool categories={Categories}, hasTools={HasTools}, toolDefsJson length={JsonLen}",
                 string.Join(",", strategistCategories), hasTools, toolDefsJson?.Length ?? 0);
+
+            // 9.5. Pre-request archive check — prevents KV cache overflow
+            int extraContextTokens = TokenEstimator.EstimateTextTokens(effectiveSystemInstruction ?? string.Empty);
+            extraContextTokens += turnContextChunks.Sum(c => TokenEstimator.EstimateTextTokens(c));
+            extraContextTokens += TokenEstimator.EstimateTextTokens(toolDefsJson ?? string.Empty);
+
+            var preemptiveArchived = await CheckAndTriggerArchiveAsync(sessionDataDto, extraContextTokens, ct).ConfigureAwait(false);
+            if (preemptiveArchived.Count > 0)
+            {
+                _logger.LogInformation("Preemptively archived {Count} messages for session {SessionId} before LLM request.",
+                    preemptiveArchived.Count, sessionDataDto.Id);
+                yield return new ChatStreamItem("Status", Token: $"Archived {preemptiveArchived.Count} older messages to free context.");
+            }
 
             // 10. Build the LLM Request payload
             var llmRequest = LLMRequestBuilder.BuildFromClientDto(
@@ -344,9 +357,6 @@ namespace SovereignWorkshop.Server.Services
 
             yield return new ChatStreamItem("AssistantMessageAdded", Message: assistantDto,
                 ClientMessageId: clientMessageId);
-
-            // 15. Non-blocking check to archive overflow messages
-            await CheckAndTriggerArchiveAsync(sessionDataDto, ct).ConfigureAwait(false);
         }
 
         #region Helper Pipelines
@@ -686,25 +696,31 @@ namespace SovereignWorkshop.Server.Services
             return (success, fullContent, toolMessages, errMsg);
         }
 
-        private async Task CheckAndTriggerArchiveAsync(SessionInternalDto sessionDataDto, CancellationToken ct)
+        private async Task<List<Guid>> CheckAndTriggerArchiveAsync(
+            SessionInternalDto sessionDataDto,
+            int extraContextTokens,
+            CancellationToken ct)
         {
             const int archiveTokenThreshold = 90_000;
             const int targetRemovalTokens = 30_000;
+            var archivedIds = new List<Guid>();
             try
             {
                 var estimatedTokens = TokenEstimator.EstimateTokens(sessionDataDto.Messages);
-                if (estimatedTokens * 1.1 > archiveTokenThreshold)
+                var totalTokens = estimatedTokens + extraContextTokens;
+
+                if (totalTokens > archiveTokenThreshold)
                 {
                     _logger.LogInformation(
-                        "Session {SessionId} estimated token count ({TokenCount}) exceeded threshold ({Threshold}). Archiving oldest messages.",
-                        sessionDataDto.Id, estimatedTokens, archiveTokenThreshold);
+                        "Session {SessionId} estimated token count ({MessageTokens} + {ExtraContextTokens} = {TotalTokens}) exceeded threshold ({Threshold}). Archiving oldest messages.",
+                        sessionDataDto.Id, estimatedTokens, extraContextTokens, totalTokens, archiveTokenThreshold);
 
-                    var archivedIds = new HashSet<Guid>();
+                    var knownArchived = new HashSet<Guid>();
                     if (_librarianClient != null)
                     {
                         try
                         {
-                            archivedIds = new HashSet<Guid>(
+                            knownArchived = new HashSet<Guid>(
                                 await _librarianClient.GetArchivedMessageIdsAsync(sessionDataDto.Id.ToString(), ct)
                                     .ConfigureAwait(false));
                         }
@@ -716,7 +732,7 @@ namespace SovereignWorkshop.Server.Services
                     }
 
                     var toArchive = TokenEstimator.SelectMessagesToRemove(sessionDataDto.Messages, targetRemovalTokens);
-                    var newToArchive = toArchive.Where(m => !archivedIds.Contains(m.Id)).ToList();
+                    var newToArchive = toArchive.Where(m => !knownArchived.Contains(m.Id)).ToList();
 
                     if (newToArchive.Count > 0 && _librarianClient != null)
                     {
@@ -744,15 +760,16 @@ namespace SovereignWorkshop.Server.Services
                         var resp = await _librarianClient.IntakeArchiveVolumeAsync(volume, ct).ConfigureAwait(false);
                         if (resp.IsSuccessStatusCode)
                         {
-                            var archivedMsgIds = newToArchive.Select(m => m.Id).ToList();
+                            archivedIds = newToArchive.Select(m => m.Id).ToList();
                             foreach (var msg in newToArchive) msg.IsArchived = true;
+                            sessionDataDto.Messages.RemoveAll(m => archivedIds.Contains(m.Id));
 
                             await _bgQueue.EnqueueScopedAsync(async (sp, ct2) =>
                             {
                                 try
                                 {
                                     var repo = sp.GetRequiredService<ISessionRepository>();
-                                    var count = await repo.ArchiveMessagesAsync(sessionDataDto.Id, archivedMsgIds)
+                                    var count = await repo.ArchiveMessagesAsync(sessionDataDto.Id, archivedIds)
                                         .ConfigureAwait(false);
                                     _logger.LogInformation("Soft-deleted {Count} messages from session {SessionId}.",
                                         count, sessionDataDto.Id);
@@ -761,7 +778,7 @@ namespace SovereignWorkshop.Server.Services
                                 {
                                     _logger.LogError(exArch,
                                         "Failed to soft-delete {Count} messages for session {SessionId}.",
-                                        archivedMsgIds.Count, sessionDataDto.Id);
+                                        archivedIds.Count, sessionDataDto.Id);
                                 }
                             }).ConfigureAwait(false);
                         }
@@ -773,6 +790,8 @@ namespace SovereignWorkshop.Server.Services
                 _logger.LogError(ex, "Error checking token count or triggering archive for session {SessionId}.",
                     sessionDataDto.Id);
             }
+
+            return archivedIds;
         }
 
         private ServerMessage CreateErrorServerMessage(SessionInternalDto sessionDataDto, string? clientMessageId,

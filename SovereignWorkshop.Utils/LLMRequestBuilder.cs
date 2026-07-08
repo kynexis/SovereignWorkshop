@@ -56,12 +56,13 @@ public static class LLMRequestBuilder
         int? lastUserMessageIndex = null;
 
         foreach (var msg in sessionMessages.Where(m =>
-                 {
-                     var mapped = MessageMapper.ToLlmRole(m.SemanticRole);
-                     return !(string.Equals(mapped, "system", StringComparison.OrdinalIgnoreCase)
-                              || string.Equals(mapped, "developer", StringComparison.OrdinalIgnoreCase))
-                            && m.IsForModel;
-                 }))
+                  {
+                      if (m.IsArchived) return false;
+                      var mapped = MessageMapper.ToLlmRole(m.SemanticRole);
+                      return !(string.Equals(mapped, "system", StringComparison.OrdinalIgnoreCase)
+                               || string.Equals(mapped, "developer", StringComparison.OrdinalIgnoreCase))
+                             && m.IsForModel;
+                  }))
         {
             var contentPartsList = new List<object>();
             bool hasImages = false;

@@ -9,6 +9,15 @@ namespace SovereignWorkshop.Utils;
 public static class TokenEstimator
 {
     /// <summary>
+    /// Estimate token count for arbitrary text using char/4 heuristic.
+    /// </summary>
+    public static int EstimateTextTokens(string text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return 0;
+        return Math.Max(1, text.Length / 4);
+    }
+
+    /// <summary>
     /// Estimate token count for a single ServerMessage using char/4 heuristic.
     /// Attachment-only parts are counted as placeholder text length.
     /// </summary>
