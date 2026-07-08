@@ -248,3 +248,20 @@ export async function getGitRepoState(): Promise<GitRepoState> {
     }
     return res.json() as Promise<GitRepoState>;
 }
+
+export interface GenerateCommitMessageResponse {
+    message: string;
+}
+
+export async function generateCommitMessage(paths: string[]): Promise<GenerateCommitMessageResponse> {
+    const res = await fetch(`${apiBase}/git/commit-message/generate`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ paths }),
+    });
+    if (!res.ok) {
+        const err = await res.text();
+        throw new Error(`Generate commit message failed: ${err}`);
+    }
+    return res.json() as Promise<GenerateCommitMessageResponse>;
+}

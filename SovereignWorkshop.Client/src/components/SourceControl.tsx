@@ -11,8 +11,9 @@ import {
     AlertTriangle,
     X,
     ArrowRight,
+    Sparkles,
 } from 'lucide-react';
-import { getGitStatus, gitCommit, getGitRepoState, gitMergeAbort, gitRebaseAbort, gitRebaseContinue, type GitFileStatus } from '../services/gitApi';
+import { getGitStatus, gitCommit, getGitRepoState, gitMergeAbort, gitRebaseAbort, gitRebaseContinue, generateCommitMessage, type GitFileStatus } from '../services/gitApi';
 import { useEditorStore } from '../store/editorStore';
 import { BranchSelector } from './BranchSelector';
 
@@ -58,6 +59,7 @@ const SourceControl: React.FC<SourceControlProps> = ({ onClose }) => {
     const [commitMessage, setCommitMessage] = useState('');
     const [loading, setLoading] = useState(true);
     const [committing, setCommitting] = useState(false);
+    const [generating, setGenerating] = useState(false);
     const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
     const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
         changed: true,
@@ -279,6 +281,20 @@ const SourceControl: React.FC<SourceControlProps> = ({ onClose }) => {
             setStateAction(false);
         }
     }, [stateAction, repoState, loadStatus]);
+
+    const handleGenerateMessage = useCallback(async () => {
+        if (generating || selectedPaths.size === 0) return;
+        setGenerating(true);
+        setError(null);
+        try {
+            const resp = await generateCommitMessage(Array.from(selectedPaths));
+            setCommitMessage(resp.message);
+        } catch (err: any) {
+            setError(err.message || 'Failed to generate commit message');
+        } finally {
+            setGenerating(false);
+        }
+    }, [generating, selectedPaths]);
 
     const getFileName = (path: string) => path.split('/').pop() || path;
     const getExtension = (name: string) => {
@@ -613,22 +629,45 @@ const SourceControl: React.FC<SourceControlProps> = ({ onClose }) => {
                     <span style={{ fontSize: 11, color: '#888' }}>
                         {selectedPaths.size > 0 ? `${selectedPaths.size} file${selectedPaths.size > 1 ? 's' : ''} selected` : 'No files selected'}
                     </span>
-                    <button
-                        onClick={handleCommit}
-                        disabled={committing || selectedPaths.size === 0}
-                        style={{
-                            padding: '4px 14px',
-                            fontSize: 12,
-                            fontWeight: 600,
-                            backgroundColor: selectedPaths.size > 0 && !committing ? '#007acc' : '#3c3c3c',
-                            color: selectedPaths.size > 0 && !committing ? '#fff' : '#666',
-                            border: 'none',
-                            borderRadius: 3,
-                            cursor: selectedPaths.size > 0 && !committing ? 'pointer' : 'not-allowed',
-                        }}
-                    >
-                        {committing ? '...' : 'Commit'}
-                    </button>
+                    <div style={{ display: 'flex', gap: 6 }}>
+                        <button
+                            onClick={handleGenerateMessage}
+                            disabled={generating || selectedPaths.size === 0}
+                            title="Generate commit message with AI"
+                            style={{
+                                padding: '4px 10px',
+                                fontSize: 11,
+                                fontWeight: 600,
+                                backgroundColor: selectedPaths.size > 0 && !generating ? '#3c3c3c' : '#2a2a2a',
+                                color: selectedPaths.size > 0 && !generating ? '#c4a444' : '#666',
+                                border: '1px solid #555',
+                                borderRadius: 3,
+                                cursor: selectedPaths.size > 0 && !generating ? 'pointer' : 'not-allowed',
+                                display: 'flex',
+                                alignItems: 'center',
+                                gap: 4,
+                            }}
+                        >
+                            <Sparkles size={11} />
+                            {generating ? '...' : 'Generate'}
+                        </button>
+                        <button
+                            onClick={handleCommit}
+                            disabled={committing || selectedPaths.size === 0}
+                            style={{
+                                padding: '4px 14px',
+                                fontSize: 12,
+                                fontWeight: 600,
+                                backgroundColor: selectedPaths.size > 0 && !committing ? '#007acc' : '#3c3c3c',
+                                color: selectedPaths.size > 0 && !committing ? '#fff' : '#666',
+                                border: 'none',
+                                borderRadius: 3,
+                                cursor: selectedPaths.size > 0 && !committing ? 'pointer' : 'not-allowed',
+                            }}
+                        >
+                            {committing ? '...' : 'Commit'}
+                        </button>
+                    </div>
                 </div>
             </div>
         </div>
