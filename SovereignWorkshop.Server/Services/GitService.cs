@@ -168,13 +168,19 @@ public class GitService : IDisposable
                 continue;
 
             var lastCommit = branch.Tip;
+            int aheadBy = 0;
+            if (branch.IsTracking)
+            {
+                aheadBy = branch.TrackingDetails.AheadBy ?? 0;
+            }
             result.Add(new GitBranchEntry(
                 branch.FriendlyName,
                 branch.FriendlyName == currentBranch,
                 branch.TrackedBranch?.FriendlyName,
                 lastCommit.Sha[..7],
                 lastCommit.Message.Trim().Split('\n')[0],
-                lastCommit.Committer.When
+                lastCommit.Committer.When,
+                aheadBy
             ));
         }
 

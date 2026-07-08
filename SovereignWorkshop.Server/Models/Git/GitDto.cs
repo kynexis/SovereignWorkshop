@@ -14,7 +14,7 @@ public record GitLogResponse(List<GitCommitEntry> Commits);
 
 public record GitDiffResponse(string Path, string Status, string? Original, string? Modified);
 
-public record GitBranchEntry(string Name, bool IsCurrent, string? Upstream, string LastCommitShortSha, string LastCommitMessage, DateTimeOffset LastCommitDate);
+public record GitBranchEntry(string Name, bool IsCurrent, string? Upstream, string LastCommitShortSha, string LastCommitMessage, DateTimeOffset LastCommitDate, int AheadBy);
 
 public record GitBranchesResponse(List<GitBranchEntry> Branches, string CurrentBranch);
 
