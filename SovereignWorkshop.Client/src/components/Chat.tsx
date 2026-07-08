@@ -301,6 +301,9 @@ export default function Chat() {
                         // 2a. Handle Status updates (e.g. "Using tools...")
                         else if (itemType === 'status' && item.token) {
                             store.updateStreamStatus(item.token);
+                            if (item.archivedMessageIds && item.archivedMessageIds.length > 0) {
+                                item.archivedMessageIds.forEach((id: string) => store.removeMessage(id));
+                            }
                         }
                         // 2b. Handle Tool messages from agentic loop
                         else if (itemType === 'toolmessage' && item.message) {

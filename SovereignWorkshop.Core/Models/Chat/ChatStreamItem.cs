@@ -10,5 +10,6 @@ public sealed record ChatStreamItem(
     ChatHubAck? Ack = null,
     string? ClientMessageId = null,
     string? AudioBase64 = null,
-    int? AudioSampleRate = null
+    int? AudioSampleRate = null,
+    Guid[]? ArchivedMessageIds = null
 );

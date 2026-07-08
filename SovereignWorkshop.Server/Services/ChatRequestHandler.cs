@@ -162,7 +162,9 @@ namespace SovereignWorkshop.Server.Services
             {
                 _logger.LogInformation("Preemptively archived {Count} messages for session {SessionId} before LLM request.",
                     preemptiveArchived.Count, sessionDataDto.Id);
-                yield return new ChatStreamItem("Status", Token: $"Archived {preemptiveArchived.Count} older messages to free context.");
+                yield return new ChatStreamItem("Status",
+                    Token: $"Archived {preemptiveArchived.Count} older messages to free context.",
+                    ArchivedMessageIds: preemptiveArchived.ToArray());
             }
 
             // 10. Build the LLM Request payload
