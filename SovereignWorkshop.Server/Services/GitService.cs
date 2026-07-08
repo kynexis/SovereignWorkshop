@@ -7,11 +7,15 @@ public class GitService : IDisposable
 {
     private readonly Repository _repo;
     private readonly string _workspaceRoot;
+    private readonly string _gitUsername;
+    private readonly string _gitToken;
     private readonly ILogger<GitService> _logger;
 
     public GitService(IConfiguration configuration, ILogger<GitService> logger)
     {
         _workspaceRoot = configuration["WorkspaceRoot"] ?? Environment.CurrentDirectory;
+        _gitUsername = configuration["GIT_USERNAME"] ?? "";
+        _gitToken = configuration["GIT_TOKEN"] ?? "";
         _logger = logger;
 
         if (!Directory.Exists(Path.Combine(_workspaceRoot, ".git")))
@@ -439,6 +443,98 @@ public class GitService : IDisposable
             && !isRebasing;
 
         return new GitRepoState(isMerging, isRebasing, hasConflicts, currentBranch);
+    }
+
+    public List<GitRemoteInfo> GetRemotes()
+    {
+        var result = new List<GitRemoteInfo>();
+        foreach (var remote in _repo.Network.Remotes)
+        {
+            result.Add(new GitRemoteInfo(remote.Name, remote.Url));
+        }
+        return result;
+    }
+
+    public GitPushResponse Push()
+    {
+        var branchName = _repo.Head.FriendlyName;
+        var remote = _repo.Network.Remotes.FirstOrDefault(r => r.Name.Equals("origin", StringComparison.OrdinalIgnoreCase));
+
+        if (remote == null)
+        {
+            return new GitPushResponse(false, "", "No 'origin' remote configured");
+        }
+
+        var branchSpec = $"refs/heads/{branchName}:refs/heads/{branchName}";
+        var pushOptions = new PushOptions
+        {
+            CredentialsProvider = CreateCredentialsHandler
+        };
+
+        try
+        {
+            _repo.Network.Push(remote, branchSpec, pushOptions);
+            _logger.LogInformation("Pushed '{Branch}' to '{Remote}'", branchName, remote.Name);
+            return new GitPushResponse(true, $"Pushed '{branchName}' to {remote.Name}", null);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Push failed for '{Branch}'", branchName);
+            return new GitPushResponse(false, "", ex.Message);
+        }
+    }
+
+    public GitPullResponse Pull()
+    {
+        var branchName = _repo.Head.FriendlyName;
+        var remote = _repo.Network.Remotes.FirstOrDefault(r => r.Name.Equals("origin", StringComparison.OrdinalIgnoreCase));
+
+        if (remote == null)
+        {
+            return new GitPullResponse(false, "", "No 'origin' remote configured", 0);
+        }
+
+        var pullOptions = new PullOptions
+        {
+            FetchOptions = new FetchOptions
+            {
+                CredentialsProvider = CreateCredentialsHandler
+            }
+        };
+
+        try
+        {
+            var result = Commands.Pull(_repo, _repo.Config.BuildSignature(DateTimeOffset.UtcNow), pullOptions);
+            var updatesReceived = result.Status != MergeStatus.UpToDate ? 1 : 0;
+
+            if (result.Status.HasFlag(MergeStatus.Conflicts))
+            {
+                _logger.LogWarning("Pull resulted in conflicts for '{Branch}'", branchName);
+                return new GitPullResponse(false, "Pull completed with conflicts", "Merge conflicts detected", updatesReceived);
+            }
+
+            _logger.LogInformation("Pulled '{Branch}' from '{Remote}', {Count} updates", branchName, remote.Name, updatesReceived);
+            return new GitPullResponse(true, $"Pulled '{branchName}' from {remote.Name}", null, updatesReceived);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Pull failed for '{Branch}'", branchName);
+            return new GitPullResponse(false, "", ex.Message, 0);
+        }
+    }
+
+    private Credentials CreateCredentialsHandler(string url, string usernameFromUrl, SupportedCredentialTypes allowedTypes)
+    {
+        if (!string.IsNullOrEmpty(_gitToken) && !string.IsNullOrEmpty(_gitUsername))
+        {
+            return new UsernamePasswordCredentials
+            {
+                Username = _gitUsername,
+                Password = _gitToken
+            };
+        }
+
+        return new DefaultCredentials();
     }
 
     private string? ReadBlob(string sha)

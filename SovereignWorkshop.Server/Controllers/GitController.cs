@@ -356,4 +356,57 @@ public class GitController : ControllerBase
                 return StatusCode(500, new { error = "Failed to get repo state" });
             }
         }
+
+        [HttpGet("remotes")]
+        public IActionResult GetRemotes()
+        {
+            try
+            {
+                var remotes = _gitService.GetRemotes();
+                return Ok(new GitRemotesResponse(remotes));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error getting git remotes");
+                return StatusCode(500, new { error = "Failed to get git remotes" });
+            }
+        }
+
+        [HttpPost("push")]
+        public IActionResult Push()
+        {
+            try
+            {
+                var response = _gitService.Push();
+                if (!response.Success)
+                {
+                    return BadRequest(new { success = false, message = response.Message, error = response.Error });
+                }
+                return Ok(response);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error pushing");
+                return StatusCode(500, new { error = "Failed to push" });
+            }
+        }
+
+        [HttpPost("pull")]
+        public IActionResult Pull()
+        {
+            try
+            {
+                var response = _gitService.Pull();
+                if (!response.Success && response.Error != null)
+                {
+                    return Ok(new { success = false, message = response.Message, error = response.Error, updatesReceived = response.UpdatesReceived });
+                }
+                return Ok(response);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error pulling");
+                return StatusCode(500, new { error = "Failed to pull" });
+            }
+        }
     }

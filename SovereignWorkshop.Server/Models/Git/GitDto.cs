@@ -41,3 +41,11 @@ public record GitRepoState(bool IsMerging, bool IsRebasing, bool HasConflicts, s
 public record GenerateCommitMessageRequest(List<string> Paths);
 
 public record GenerateCommitMessageResponse(string Message);
+
+public record GitRemoteInfo(string Name, string Url);
+
+public record GitRemotesResponse(List<GitRemoteInfo> Remotes);
+
+public record GitPushResponse(bool Success, string Message, string? Error);
+
+public record GitPullResponse(bool Success, string Message, string? Error, int UpdatesReceived);
