@@ -6,8 +6,6 @@ using SovereignWorkshop.Utils;
 
 namespace SovereignWorkshop.Server.Services.Agentic;
 
-//TODO: Update CommitPlanHandler -> DraftPlanHandler
-
 public class CommitPlanHandler : ICommitPlanHandler
 {
     readonly ILLMClient _llmClient;
@@ -61,7 +59,7 @@ Include:
 - Proposed Milestones with descriptions
 - Known Risks and Open Questions
 
-       Format as clean markdown with headings, lists, and code references. Do NOT output JSON.";
+       Format as clean markdown with headings, lists, and code references.";
 
         var history = new List<LLMMessage>
         {
@@ -101,8 +99,8 @@ Include:
                 Prompt = new PromptSettings
                 {
                     SlotId = 0,
-                    Temperature = 0.3f,
-                    TopP = 0.9f,
+                    Temperature = 0.6f,
+                    TopP = 0.85f,
                     TopK = 20,
                     MaxTokens = 4096,
                     Thinking = false
