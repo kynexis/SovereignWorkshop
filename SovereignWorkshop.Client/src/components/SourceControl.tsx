@@ -15,7 +15,7 @@ import {
     Upload,
     Download,
 } from 'lucide-react';
-import { getGitStatus, gitCommit, getGitRepoState, gitMergeAbort, gitRebaseAbort, gitRebaseContinue, generateCommitMessage, gitPush, gitPull, getGitRemotes, type GitFileStatus } from '../services/gitApi';
+import { getGitStatus, gitCommit, getGitRepoState, gitMergeAbort, gitRebaseAbort, gitRebaseContinue, generateCommitMessage, gitPush, gitPull, getGitRemotes, getGitBranches, type GitFileStatus } from '../services/gitApi';
 import { useEditorStore } from '../store/editorStore';
 import { BranchSelector } from './BranchSelector';
 
@@ -65,6 +65,7 @@ const SourceControl: React.FC<SourceControlProps> = ({ onClose }) => {
     const [pushing, setPushing] = useState(false);
     const [pulling, setPulling] = useState(false);
     const [hasOrigin, setHasOrigin] = useState(false);
+    const [currentAheadBy, setCurrentAheadBy] = useState<number>(0);
     const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
     const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
         changed: true,
@@ -88,10 +89,11 @@ const SourceControl: React.FC<SourceControlProps> = ({ onClose }) => {
         setError(null);
         setSuccess(null);
         try {
-            const [statusResp, stateResp, remotesResp] = await Promise.all([
+            const [statusResp, stateResp, remotesResp, branchesResp] = await Promise.all([
                 getGitStatus(),
                 getGitRepoState(),
                 getGitRemotes().catch(() => ({ remotes: [] as any })),
+                getGitBranches().catch(() => ({ branches: [] as any, currentBranch: '' })),
             ]);
             setFiles(statusResp.files);
             setRepoState({
@@ -100,6 +102,8 @@ const SourceControl: React.FC<SourceControlProps> = ({ onClose }) => {
                 hasConflicts: stateResp.hasConflicts,
             });
             setHasOrigin(remotesResp.remotes.some((r: any) => r.name === 'origin'));
+            const currentBranch = branchesResp.branches.find((b: any) => b.isCurrent);
+            setCurrentAheadBy(currentBranch?.aheadBy ?? 0);
 
             setSelectedPaths(prev => {
                 const next = new Set<string>();
@@ -529,7 +533,7 @@ const SourceControl: React.FC<SourceControlProps> = ({ onClose }) => {
                     <h4 style={{ margin: 0, fontSize: 13, fontWeight: 600 }}>Source Control</h4>
                 </div>
                 <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
-                    <BranchSelector onBranchChange={loadStatus} />
+                    <BranchSelector onBranchChange={loadStatus} aheadBy={currentAheadBy} />
                     <button
                         className="btn-ghost"
                         onClick={handlePush}

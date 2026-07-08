@@ -4,6 +4,7 @@ import { getGitBranches, checkoutBranch, createBranch, deleteBranch, gitMerge, g
 
 interface BranchSelectorProps {
     onBranchChange: () => void;
+    aheadBy?: number;
 }
 
 interface ContextMenuState {
@@ -17,7 +18,7 @@ interface ActionConfirmState {
     action: 'merge' | 'rebase';
 }
 
-const BranchSelector: React.FC<BranchSelectorProps> = ({ onBranchChange }) => {
+const BranchSelector: React.FC<BranchSelectorProps> = ({ onBranchChange, aheadBy }) => {
     const [branches, setBranches] = useState<GitBranchEntry[]>([]);
     const [currentBranch, setCurrentBranch] = useState('');
     const [isOpen, setIsOpen] = useState(false);
@@ -219,6 +220,11 @@ const BranchSelector: React.FC<BranchSelectorProps> = ({ onBranchChange }) => {
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 120 }}>
                     {loading ? '...' : currentBranch || '(none)'}
                 </span>
+                {!loading && aheadBy && aheadBy > 0 && (
+                    <span style={{ fontSize: 10, color: '#6796e6', fontWeight: 600 }}>
+                        +{aheadBy}
+                    </span>
+                )}
                 <ChevronDown size={11} style={{ opacity: 0.6 }} />
             </div>
 
@@ -341,11 +347,6 @@ const BranchSelector: React.FC<BranchSelectorProps> = ({ onBranchChange }) => {
                                     <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                         {branch.name}
                                     </span>
-                                    {branch.aheadBy > 0 && (
-                                        <span style={{ fontSize: 10, color: '#6796e6', marginLeft: 4, flexShrink: 0, fontWeight: 600 }}>
-                                            +{branch.aheadBy}
-                                        </span>
-                                    )}
                                     <span style={{ fontSize: 10, color: '#666', marginLeft: 4, flexShrink: 0 }}>
                                         {branch.lastCommitShortSha}
                                     </span>
