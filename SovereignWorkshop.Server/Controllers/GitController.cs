@@ -9,11 +9,13 @@ namespace SovereignWorkshop.Server.Controllers;
 public class GitController : ControllerBase
 {
     private readonly GitService _gitService;
+    private readonly GenerateCommitMessageService _commitMessageService;
     private readonly ILogger<GitController> _logger;
 
-    public GitController(GitService gitService, ILogger<GitController> logger)
+    public GitController(GitService gitService, GenerateCommitMessageService commitMessageService, ILogger<GitController> logger)
     {
         _gitService = gitService;
+        _commitMessageService = commitMessageService;
         _logger = logger;
     }
 
@@ -317,6 +319,26 @@ public class GitController : ControllerBase
             {
                 _logger.LogError(ex, "Error resolving conflict for {Path}", request.Path);
                 return StatusCode(500, new { error = "Failed to resolve conflict" });
+            }
+        }
+
+        [HttpPost("commit-message/generate")]
+        public async Task<IActionResult> GenerateCommitMessage([FromBody] GenerateCommitMessageRequest request)
+        {
+            try
+            {
+                if (request.Paths == null || request.Paths.Count == 0)
+                {
+                    return BadRequest(new { error = "No files selected" });
+                }
+
+                var message = await _commitMessageService.GenerateAsync(request.Paths);
+                return Ok(new GenerateCommitMessageResponse(message));
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Error generating commit message");
+                return StatusCode(500, new { error = "Failed to generate commit message" });
             }
         }
 

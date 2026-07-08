@@ -37,3 +37,7 @@ public record GitConflictResponse(List<GitConflictEntry> Conflicts);
 public record GitConflictResolveRequest(string Path, string Resolution);
 
 public record GitRepoState(bool IsMerging, bool IsRebasing, bool HasConflicts, string CurrentBranch);
+
+public record GenerateCommitMessageRequest(List<string> Paths);
+
+public record GenerateCommitMessageResponse(string Message);

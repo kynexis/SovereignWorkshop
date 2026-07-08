@@ -479,6 +479,7 @@ builder.Services.AddScoped<AgenticExecutor>();
 builder.Services.AddScoped<MarkdownPlanManager>();
 builder.Services.AddScoped<FocusChainEngine>();
 builder.Services.AddScoped<ICommitPlanHandler, CommitPlanHandler>();
+builder.Services.AddScoped<GenerateCommitMessageService>();
 builder.Services.AddSingleton<IQuestionService, QuestionService>();
 
 // Command handlers
