@@ -316,6 +316,7 @@ const SourceControl: React.FC<SourceControlProps> = ({ onClose }) => {
             const resp = await gitPush();
             if (resp.success) {
                 setSuccess(resp.message);
+                await loadStatus();
             } else {
                 setError(resp.error || resp.message || 'Push failed');
             }
