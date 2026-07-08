@@ -220,7 +220,7 @@ const BranchSelector: React.FC<BranchSelectorProps> = ({ onBranchChange, aheadBy
                 <span style={{ overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', maxWidth: 120 }}>
                     {loading ? '...' : currentBranch || '(none)'}
                 </span>
-                {!loading && aheadBy && aheadBy > 0 && (
+                {!loading && aheadBy !== undefined && aheadBy > 0 && (
                     <span style={{ fontSize: 10, color: '#6796e6', fontWeight: 600 }}>
                         +{aheadBy}
                     </span>
