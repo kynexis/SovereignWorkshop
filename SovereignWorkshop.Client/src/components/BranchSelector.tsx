@@ -341,6 +341,11 @@ const BranchSelector: React.FC<BranchSelectorProps> = ({ onBranchChange }) => {
                                     <span style={{ flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
                                         {branch.name}
                                     </span>
+                                    {branch.aheadBy > 0 && (
+                                        <span style={{ fontSize: 10, color: '#6796e6', marginLeft: 4, flexShrink: 0, fontWeight: 600 }}>
+                                            +{branch.aheadBy}
+                                        </span>
+                                    )}
                                     <span style={{ fontSize: 10, color: '#666', marginLeft: 4, flexShrink: 0 }}>
                                         {branch.lastCommitShortSha}
                                     </span>

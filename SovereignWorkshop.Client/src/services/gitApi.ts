@@ -72,6 +72,7 @@ export interface GitBranchEntry {
     lastCommitShortSha: string;
     lastCommitMessage: string;
     lastCommitDate: string;
+    aheadBy: number;
 }
 
 export interface GitBranchesResponse {
