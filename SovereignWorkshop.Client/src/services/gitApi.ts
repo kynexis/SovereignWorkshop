@@ -265,3 +265,52 @@ export async function generateCommitMessage(paths: string[]): Promise<GenerateCo
     }
     return res.json() as Promise<GenerateCommitMessageResponse>;
 }
+
+export interface GitRemoteInfo {
+    name: string;
+    url: string;
+}
+
+export interface GitRemotesResponse {
+    remotes: GitRemoteInfo[];
+}
+
+export interface GitPushResponse {
+    success: boolean;
+    message: string;
+    error: string | null;
+}
+
+export interface GitPullResponse {
+    success: boolean;
+    message: string;
+    error: string | null;
+    updatesReceived: number;
+}
+
+export async function getGitRemotes(): Promise<GitRemotesResponse> {
+    const res = await fetch(`${apiBase}/git/remotes`);
+    if (!res.ok) {
+        const err = await res.text();
+        throw new Error(`Get remotes failed: ${err}`);
+    }
+    return res.json() as Promise<GitRemotesResponse>;
+}
+
+export async function gitPush(): Promise<GitPushResponse> {
+    const res = await fetch(`${apiBase}/git/push`, { method: 'POST' });
+    if (!res.ok) {
+        const err = await res.text();
+        throw new Error(`Git push failed: ${err}`);
+    }
+    return res.json() as Promise<GitPushResponse>;
+}
+
+export async function gitPull(): Promise<GitPullResponse> {
+    const res = await fetch(`${apiBase}/git/pull`, { method: 'POST' });
+    if (!res.ok) {
+        const err = await res.text();
+        throw new Error(`Git pull failed: ${err}`);
+    }
+    return res.json() as Promise<GitPullResponse>;
+}

@@ -12,8 +12,10 @@ import {
     X,
     ArrowRight,
     Sparkles,
+    Upload,
+    Download,
 } from 'lucide-react';
-import { getGitStatus, gitCommit, getGitRepoState, gitMergeAbort, gitRebaseAbort, gitRebaseContinue, generateCommitMessage, type GitFileStatus } from '../services/gitApi';
+import { getGitStatus, gitCommit, getGitRepoState, gitMergeAbort, gitRebaseAbort, gitRebaseContinue, generateCommitMessage, gitPush, gitPull, getGitRemotes, type GitFileStatus } from '../services/gitApi';
 import { useEditorStore } from '../store/editorStore';
 import { BranchSelector } from './BranchSelector';
 
@@ -60,6 +62,9 @@ const SourceControl: React.FC<SourceControlProps> = ({ onClose }) => {
     const [loading, setLoading] = useState(true);
     const [committing, setCommitting] = useState(false);
     const [generating, setGenerating] = useState(false);
+    const [pushing, setPushing] = useState(false);
+    const [pulling, setPulling] = useState(false);
+    const [hasOrigin, setHasOrigin] = useState(false);
     const [expandedFolders, setExpandedFolders] = useState<Set<string>>(new Set());
     const [expandedSections, setExpandedSections] = useState<Record<string, boolean>>({
         changed: true,
@@ -83,9 +88,10 @@ const SourceControl: React.FC<SourceControlProps> = ({ onClose }) => {
         setError(null);
         setSuccess(null);
         try {
-            const [statusResp, stateResp] = await Promise.all([
+            const [statusResp, stateResp, remotesResp] = await Promise.all([
                 getGitStatus(),
                 getGitRepoState(),
+                getGitRemotes().catch(() => ({ remotes: [] as any })),
             ]);
             setFiles(statusResp.files);
             setRepoState({
@@ -93,6 +99,7 @@ const SourceControl: React.FC<SourceControlProps> = ({ onClose }) => {
                 isRebasing: stateResp.isRebasing,
                 hasConflicts: stateResp.hasConflicts,
             });
+            setHasOrigin(remotesResp.remotes.some((r: any) => r.name === 'origin'));
 
             setSelectedPaths(prev => {
                 const next = new Set<string>();
@@ -296,6 +303,46 @@ const SourceControl: React.FC<SourceControlProps> = ({ onClose }) => {
         }
     }, [generating, selectedPaths]);
 
+    const handlePush = useCallback(async () => {
+        if (pushing || !hasOrigin) return;
+        setPushing(true);
+        setError(null);
+        setSuccess(null);
+        try {
+            const resp = await gitPush();
+            if (resp.success) {
+                setSuccess(resp.message);
+            } else {
+                setError(resp.error || resp.message || 'Push failed');
+            }
+        } catch (err: any) {
+            setError(err.message || 'Push failed');
+        } finally {
+            setPushing(false);
+        }
+    }, [pushing, hasOrigin]);
+
+    const handlePull = useCallback(async () => {
+        if (pulling || !hasOrigin) return;
+        setPulling(true);
+        setError(null);
+        setSuccess(null);
+        try {
+            const resp = await gitPull();
+            if (resp.success) {
+                setSuccess(resp.message);
+                await loadStatus();
+            } else {
+                setError(resp.error || resp.message || 'Pull failed');
+                await loadStatus();
+            }
+        } catch (err: any) {
+            setError(err.message || 'Pull failed');
+        } finally {
+            setPulling(false);
+        }
+    }, [pulling, hasOrigin, loadStatus]);
+
     const getFileName = (path: string) => path.split('/').pop() || path;
     const getExtension = (name: string) => {
         const idx = name.lastIndexOf('.');
@@ -483,6 +530,24 @@ const SourceControl: React.FC<SourceControlProps> = ({ onClose }) => {
                 </div>
                 <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
                     <BranchSelector onBranchChange={loadStatus} />
+                    <button
+                        className="btn-ghost"
+                        onClick={handlePush}
+                        title="Push to origin"
+                        disabled={pushing || !hasOrigin}
+                        style={{ padding: '2px 4px', display: 'flex', alignItems: 'center', opacity: pushing || !hasOrigin ? 0.4 : 1 }}
+                    >
+                        <Upload size={14} />
+                    </button>
+                    <button
+                        className="btn-ghost"
+                        onClick={handlePull}
+                        title="Pull from origin"
+                        disabled={pulling || !hasOrigin}
+                        style={{ padding: '2px 4px', display: 'flex', alignItems: 'center', opacity: pulling || !hasOrigin ? 0.4 : 1 }}
+                    >
+                        <Download size={14} />
+                    </button>
                     <button
                         className="btn-ghost"
                         onClick={loadStatus}
