@@ -40,10 +40,10 @@ public class WeaverSummarizer : ISummarizer
         _weaverGrammarPath = configuration1.GetValue<string?>("Weaver:GrammarPath");
 
         // Read adapter defaults from config or use reasonable defaults
-        var defaultTemp = configuration1.GetValue<float?>("Weaver:DefaultTemperature") ?? 0.5f;
-        var defaultTopP = configuration1.GetValue<float?>("Weaver:DefaultTopP") ?? 0.95f;
+        var defaultTemp = configuration1.GetValue<float?>("Weaver:DefaultTemperature") ?? 0.6f;
+        var defaultTopP = configuration1.GetValue<float?>("Weaver:DefaultTopP") ?? 0.85f;
         var defaultMaxTokens = configuration1.GetValue<int?>("Weaver:DefaultMaxTokens") ?? 10000;
-        var defaultTopK = configuration1.GetValue<int?>("Weaver:DefaultTopK") ?? 25;
+        var defaultTopK = configuration1.GetValue<int?>("Weaver:DefaultTopK") ?? 20;
         _adapterDefaults = new AdapterMappingHelper.AdapterDefaults(defaultTemp, defaultTopP, defaultMaxTokens, defaultTopK);
     }
 
