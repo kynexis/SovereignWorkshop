@@ -4,6 +4,7 @@ using SovereignMCPServer.Tools.AST;
 using SovereignMCPServer.Tools.Build;
 using SovereignMCPServer.Tools.FileSystem;
 using SovereignMCPServer.Tools.Git;
+using SovereignMCPServer.Tools.Kanban;
 
 namespace SovereignMCPServer.Services;
 
@@ -12,16 +13,25 @@ public class McpToolManager
     private readonly Dictionary<string, IMcpTool> _tools;
     private readonly Dictionary<string, object> _schemaCache;
     private readonly ISovereignEmissaryClient _emissaryClient;
+    private readonly SovereignServerClient? _serverClient;
     public string WorkspaceRoot { get; }
     public string ServerName { get; }
 
-    public McpToolManager(ISovereignEmissaryClient emissaryClient, string workspaceRoot, string serverName = "SovereignLocal")
+    public McpToolManager(
+        ISovereignEmissaryClient emissaryClient,
+        string workspaceRoot,
+        string serverName = "SovereignLocal",
+        string? serverUrl = null,
+        string defaultProjectName = "Sovereign Workshop")
     {
         _emissaryClient = emissaryClient;
         WorkspaceRoot = Path.GetFullPath(workspaceRoot);
         ServerName = serverName;
+        _serverClient = !string.IsNullOrWhiteSpace(serverUrl)
+            ? new SovereignServerClient(serverUrl, Microsoft.Extensions.Logging.LoggerFactory.Create(_ => { }).CreateLogger(typeof(SovereignServerClient).FullName!))
+            : null;
 
-        var builtInTools = GetBuiltInTools(_emissaryClient, WorkspaceRoot);
+        var builtInTools = GetBuiltInTools(_emissaryClient, _serverClient, WorkspaceRoot, defaultProjectName);
         _tools = builtInTools.ToDictionary(tool => tool.Name, tool => tool);
 
         _schemaCache = new Dictionary<string, object>();
@@ -66,9 +76,13 @@ public class McpToolManager
         return segments.Any(s => IgnoredDirectories.Contains(s));
     }
 
-    private List<IMcpTool> GetBuiltInTools(ISovereignEmissaryClient emissaryClient, string workspaceRoot)
+    private List<IMcpTool> GetBuiltInTools(
+        ISovereignEmissaryClient emissaryClient,
+        SovereignServerClient? serverClient,
+        string workspaceRoot,
+        string defaultProjectName)
     {
-        return new List<IMcpTool>
+        var tools = new List<IMcpTool>
         {
             new ReadFile(workspaceRoot),
             new EditFile(workspaceRoot),
@@ -82,5 +96,15 @@ public class McpToolManager
             new RunBuild(workspaceRoot),
             new Tools.Git.GitDiff(workspaceRoot)
         };
+
+        if (serverClient != null)
+        {
+            tools.Add(new ListTasks(serverClient, defaultProjectName));
+            tools.Add(new GetTask(serverClient));
+            tools.Add(new CreateTask(serverClient, defaultProjectName));
+            tools.Add(new UpdateTask(serverClient));
+        }
+
+        return tools;
     }
 }

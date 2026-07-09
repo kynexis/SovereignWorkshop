@@ -146,3 +146,50 @@ public record GitDiffResultDto(
     [property: JsonPropertyName("untracked_files")] int UntrackedFiles,
     [property: JsonPropertyName("duration_ms")] int DurationMs
 );
+
+// --- Task tools ---
+
+public record ListTasksArgs(
+    [property: JsonPropertyName("project")] string? Project = null,
+    [property: JsonPropertyName("status")] string? Status = null,
+    [property: JsonPropertyName("include_abandoned")] bool IncludeAbandoned = false
+);
+
+public record GetTaskArgs(
+    [property: JsonPropertyName("id")] string Id
+);
+
+public record CreateTaskArgs(
+    [property: JsonPropertyName("title")] string Title,
+    [property: JsonPropertyName("project")] string? Project = null,
+    [property: JsonPropertyName("description")] string? Description = null,
+    [property: JsonPropertyName("status")] string? Status = null,
+    [property: JsonPropertyName("priority")] string? Priority = null,
+    [property: JsonPropertyName("labels")] string[]? Labels = null,
+    [property: JsonPropertyName("assignee")] string? Assignee = null
+);
+
+public record UpdateTaskArgs(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("title")] string? Title = null,
+    [property: JsonPropertyName("description")] string? Description = null,
+    [property: JsonPropertyName("status")] string? Status = null,
+    [property: JsonPropertyName("priority")] string? Priority = null,
+    [property: JsonPropertyName("labels")] string[]? Labels = null,
+    [property: JsonPropertyName("assignee")] string? Assignee = null,
+    [property: JsonPropertyName("project")] string? Project = null
+);
+
+public record TaskResult(
+    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("project")] string? Project,
+    [property: JsonPropertyName("title")] string Title,
+    [property: JsonPropertyName("description")] string? Description,
+    [property: JsonPropertyName("status")] string Status,
+    [property: JsonPropertyName("priority")] string Priority,
+    [property: JsonPropertyName("labels")] string[]? Labels,
+    [property: JsonPropertyName("assignee")] string? Assignee,
+    [property: JsonPropertyName("order")] int Order,
+    [property: JsonPropertyName("created_utc")] string CreatedUtc,
+    [property: JsonPropertyName("updated_utc")] string? UpdatedUtc
+);

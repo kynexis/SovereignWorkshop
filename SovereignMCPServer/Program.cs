@@ -18,18 +18,30 @@ string[] cmdArgs = Environment.GetCommandLineArgs();
 string workspaceRoot = Environment.GetEnvironmentVariable("WORKSPACE_ROOT")
                        ?? FindSolutionRoot(AppContext.BaseDirectory)
                        ?? Environment.CurrentDirectory;
+string? serverUrl = null;
+string defaultProjectName = "Sovereign Workshop";
 
-for (int i = 1; i < cmdArgs.Length; i++) // Change from cmdArgs.Length - 1
+for (int i = 1; i < cmdArgs.Length; i++)
 {
     if ((cmdArgs[i] == "--workspace-root" || cmdArgs[i] == "-w") && i + 1 < cmdArgs.Length)
     {
         workspaceRoot = cmdArgs[i + 1];
         i++;
     }
+    else if (cmdArgs[i] == "--server-url" && i + 1 < cmdArgs.Length)
+    {
+        serverUrl = cmdArgs[i + 1];
+        i++;
+    }
+    else if (cmdArgs[i] == "--default-project-name" && i + 1 < cmdArgs.Length)
+    {
+        defaultProjectName = cmdArgs[i + 1];
+        i++;
+    }
 }
 
 var emissaryClient = new SovereignEmissaryClient(loggerFactory.CreateLogger<SovereignEmissaryClient>());
-var toolManager = new McpToolManager(emissaryClient, workspaceRoot, "SovereignLocal");
+var toolManager = new McpToolManager(emissaryClient, workspaceRoot, "SovereignLocal", serverUrl, defaultProjectName);
 
 var jsonOptions = new JsonSerializerOptions
 {
