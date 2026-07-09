@@ -31,7 +31,8 @@ public class McpController : ControllerBase
             ["build"] = "Run project builds and check compilation",
             ["builtin"] = "Built-in agent tools (ask_question, explore_codebase)",
             ["web"] = "Web search and browsing",
-            ["github"] = "GitHub API operations"
+            ["github"] = "GitHub API operations",
+            ["task"] = "Kanban board task management (list, get, create, update)"
         };
 
         var categories = _toolRegistry.GetCategories();

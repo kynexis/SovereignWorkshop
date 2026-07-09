@@ -16,15 +16,15 @@ public static class ToolProfiles
         ToolCategories.Search, ToolCategories.Inspect
     };
 
-    // Planner: explorer + built-in tools (ask_question, explore_codebase)
+    // Planner: explorer + built-in tools (ask_question, explore_codebase) + task management
     public static readonly string[] Planner =
     {
-        ToolCategories.Search, ToolCategories.Inspect, ToolCategories.Builtin
+        ToolCategories.Search, ToolCategories.Inspect, ToolCategories.Builtin, ToolCategories.Task
     };
 
-    // Strategist default: full workspace (toggleable via UI)
+    // Strategist default: full workspace + task management (toggleable via UI)
     public static readonly string[] StrategistDefault =
     {
-        ToolCategories.Search, ToolCategories.Inspect, ToolCategories.Edit, ToolCategories.Build, ToolCategories.Web
+        ToolCategories.Search, ToolCategories.Inspect, ToolCategories.Edit, ToolCategories.Build, ToolCategories.Web, ToolCategories.Task
     };
 }

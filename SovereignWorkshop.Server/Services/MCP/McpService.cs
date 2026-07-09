@@ -158,9 +158,9 @@ public class McpService : IMcpService
 
                 foreach (var t in tools)
                 {
-                    var effectiveCategory = !string.IsNullOrWhiteSpace(t.Category) && t.Category != "general"
+                    var effectiveCategory = !string.IsNullOrWhiteSpace(t.Category)
                         ? t.Category
-                        : (server.DefaultCategories?.FirstOrDefault() ?? t.Category);
+                        : (server.DefaultCategories?.FirstOrDefault() ?? "external");
 
                     var enriched = t with
                     {
