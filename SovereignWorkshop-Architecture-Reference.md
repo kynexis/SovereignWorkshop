@@ -15,7 +15,7 @@ The platform is partitioned across two local hardware nodes to separate low-late
 │ [SovereignMCPServer] (Tool Execution)         │        │ [ChromaDB] (Vector Store)                               │
 │                                               │ ◄────► │ [LibrarianDbContext] (Metadata Db - SQLite/Postgres)    │
 │ Model: Qwen3.6 27B via llama-server           │  HTTP  │                                                         │
-│ - 2 slots x ~60k context each                 │        │ Models:                                                 │
+│ - 2 slots x ~90k context each                 │        │ Models:                                                 │
 │ - 8-bit Quantized KV Cache (q8_0)             │        │ - Librarian: Qwen3.5 4B (Archival Decision-making)      │
 │ - Handles: Strategist (Slot 0) [saved/erased] │        │ - Reranker: gte-reranker-modernbert-base via TEI        │
 │   Observer (Slot 0), Artificer (Slot 1)       │        │ - Embedding: bge-large-en-v1.5 via TEI                  │
@@ -29,7 +29,7 @@ The platform is partitioned across two local hardware nodes to separate low-late
 ### System A (Primary / "Hot" Node) - NVIDIA 3090 + 3080
 *   **Services:** `SovereignWorkshop.Server` (Composition Root/Orchestrator) and `SovereignMCPServer` (Local tool protocol).
 *   **Inference Engine:** Native `llama-server` hosting **Qwen3.6 27B**.
-*   **Inference Configuration:** 2 parallel slots (`-np 2`), each with a **~60k context window** running continuous batching (`-cb`) with 8-bit quantized KV cache (`q8_0`).
+*   **Inference Configuration:** 2 parallel slots (`-np 2`), each with a **~90k context window** running continuous batching (`-cb`) with 8-bit quantized KV cache (`q8_0`).
 *   **User Interface Interface:** SignalR hubs streaming completions using `IAsyncEnumerable<string>` to the web client and the `SovereignEmissary` IDE plugin.
 
 ### System B (Secondary / "Steward" Node) - NVIDIA 1080TI
@@ -52,7 +52,7 @@ To isolate interactive user sessions from long-running autonomous execution task
                                   v
 +-----------------------------------------------------------------------------+
 | SLOT 0: The Strategist → The Observer (time-multiplexed)                    |
-| - Context: ~60k                                                            |
+| - Context: ~90k                                                            |
 | - Phase 1 (Strategist): Interactive planning, architecting, blueprint creation.|
 | - Handoff (/commit-plan): Save KV cache to disk → erase slot → Observer.    |
 | - Phase 2 (Observer): Ingests blueprint, decomposes steps, reviews diffs.   |
@@ -65,7 +65,7 @@ To isolate interactive user sessions from long-running autonomous execution task
                                   v                 |
 +-----------------------------------------------------+------------------------+
 | SLOT 1: The Artificer (The Builder / Execution)                             |
-| - Context: ~60k                                                            |
+| - Context: ~90k                                                            |
 | - Action: Executes edits using Emissary/MCP tools based on active tasks.    |
 +-----------------------------------------------------------------------------+
 ```
