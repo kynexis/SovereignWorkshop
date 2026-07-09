@@ -31,7 +31,7 @@ public class GetTask : IMcpTool
             if (string.IsNullOrWhiteSpace(getArgs.Id))
                 return new ToolResponse { Error = "Task ID is required" };
 
-            var task = await _client.GetTaskAsync(getArgs.Id);
+            var task = await _client.GetTaskAsync(getArgs.Id.Trim());
             return new ToolResponse { Result = task };
         }
         catch (Exception ex)

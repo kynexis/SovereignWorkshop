@@ -6,18 +6,16 @@ namespace SovereignMCPServer.Tools.Kanban;
 public class CreateTask : IMcpTool
 {
     private readonly SovereignServerClient _client;
-    private readonly string _defaultProject;
 
-    public CreateTask(SovereignServerClient client, string defaultProject)
+    public CreateTask(SovereignServerClient client)
     {
         _client = client;
-        _defaultProject = defaultProject;
     }
 
     public string Name => "create_task";
 
     public string Description =>
-        "Create a new kanban board task. Title is required. If no project is specified, defaults to the configured project name. Status defaults to 'backlog' and priority to 'medium' on the server side.";
+        "Create a new kanban board task. Title is required. Project is optional. Status defaults to 'backlog' and priority to 'medium' on the server side. Labels should be an array of strings.";
 
     public string Category => "task";
 
@@ -33,16 +31,14 @@ public class CreateTask : IMcpTool
             if (string.IsNullOrWhiteSpace(createArgs.Title))
                 return new ToolResponse { Error = "Task title is required" };
 
-            string? project = string.IsNullOrWhiteSpace(createArgs.Project) ? _defaultProject : createArgs.Project;
-
             var task = await _client.CreateTaskAsync(
                 createArgs.Title.Trim(),
-                project,
-                createArgs.Description,
-                createArgs.Status,
-                createArgs.Priority,
+                NullIfEmpty(createArgs.Project),
+                NullIfEmpty(createArgs.Description),
+                NullIfEmpty(createArgs.Status),
+                NullIfEmpty(createArgs.Priority),
                 createArgs.Labels,
-                createArgs.Assignee);
+                NullIfEmpty(createArgs.Assignee));
 
             return new ToolResponse { Result = task };
         }
@@ -51,4 +47,6 @@ public class CreateTask : IMcpTool
             return new ToolResponse { Error = $"Failed to create task: {ex.Message}" };
         }
     }
+
+    static string? NullIfEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

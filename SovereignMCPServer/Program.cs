@@ -3,6 +3,7 @@ using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using SovereignMCPServer;
 using SovereignMCPServer.Clients;
+using SovereignMCPServer.Converters;
 using SovereignMCPServer.Services;
 
 Console.InputEncoding = Encoding.UTF8;
@@ -19,7 +20,6 @@ string workspaceRoot = Environment.GetEnvironmentVariable("WORKSPACE_ROOT")
                        ?? FindSolutionRoot(AppContext.BaseDirectory)
                        ?? Environment.CurrentDirectory;
 string? serverUrl = null;
-string defaultProjectName = "Sovereign Workshop";
 
 for (int i = 1; i < cmdArgs.Length; i++)
 {
@@ -33,21 +33,17 @@ for (int i = 1; i < cmdArgs.Length; i++)
         serverUrl = cmdArgs[i + 1];
         i++;
     }
-    else if (cmdArgs[i] == "--default-project-name" && i + 1 < cmdArgs.Length)
-    {
-        defaultProjectName = cmdArgs[i + 1];
-        i++;
-    }
 }
 
 var emissaryClient = new SovereignEmissaryClient(loggerFactory.CreateLogger<SovereignEmissaryClient>());
-var toolManager = new McpToolManager(emissaryClient, workspaceRoot, "SovereignLocal", serverUrl, defaultProjectName);
+var toolManager = new McpToolManager(emissaryClient, workspaceRoot, "SovereignLocal", serverUrl);
 
 var jsonOptions = new JsonSerializerOptions
 {
     PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
     WriteIndented = false
 };
+jsonOptions.Converters.Add(new FlexibleStringArrayConverter());
 
 logger.LogInformation("SovereignMCPServer ready. {ToolCount} tools registered.", toolManager.GetAllTools().Count());
 

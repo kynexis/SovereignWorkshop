@@ -6,18 +6,16 @@ namespace SovereignMCPServer.Tools.Kanban;
 public class ListTasks : IMcpTool
 {
     private readonly SovereignServerClient _client;
-    private readonly string _defaultProject;
 
-    public ListTasks(SovereignServerClient client, string defaultProject)
+    public ListTasks(SovereignServerClient client)
     {
         _client = client;
-        _defaultProject = defaultProject;
     }
 
     public string Name => "list_tasks";
 
     public string Description =>
-        "List kanban board tasks with optional filters. If no project is specified, defaults to the configured project name. Returns tasks ordered by status and position.";
+        "List kanban board tasks with optional filters. If no project is specified, returns tasks from all projects. Returns tasks ordered by status and position.";
 
     public string Category => "task";
 
@@ -30,8 +28,9 @@ public class ListTasks : IMcpTool
             var listArgs = args as ListTasksArgs
                 ?? throw new InvalidOperationException("Invalid args type for list_tasks");
 
-            string? project = string.IsNullOrWhiteSpace(listArgs.Project) ? _defaultProject : listArgs.Project;
-            var tasks = await _client.ListTasksAsync(project, listArgs.Status, listArgs.IncludeAbandoned);
+            string? project = string.IsNullOrWhiteSpace(listArgs.Project) ? null : listArgs.Project.Trim();
+            string? status = string.IsNullOrWhiteSpace(listArgs.Status) ? null : listArgs.Status.Trim();
+            var tasks = await _client.ListTasksAsync(project, status, listArgs.IncludeAbandoned);
 
             return new ToolResponse
             {
@@ -39,7 +38,7 @@ public class ListTasks : IMcpTool
                 {
                     tasks,
                     count = tasks.Count,
-                    project = project
+                    project
                 }
             };
         }

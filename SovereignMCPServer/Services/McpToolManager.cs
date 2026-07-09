@@ -21,8 +21,7 @@ public class McpToolManager
         ISovereignEmissaryClient emissaryClient,
         string workspaceRoot,
         string serverName = "SovereignLocal",
-        string? serverUrl = null,
-        string defaultProjectName = "Sovereign Workshop")
+        string? serverUrl = null)
     {
         _emissaryClient = emissaryClient;
         WorkspaceRoot = Path.GetFullPath(workspaceRoot);
@@ -31,7 +30,7 @@ public class McpToolManager
             ? new SovereignServerClient(serverUrl, Microsoft.Extensions.Logging.LoggerFactory.Create(_ => { }).CreateLogger(typeof(SovereignServerClient).FullName!))
             : null;
 
-        var builtInTools = GetBuiltInTools(_emissaryClient, _serverClient, WorkspaceRoot, defaultProjectName);
+        var builtInTools = GetBuiltInTools(_emissaryClient, _serverClient, WorkspaceRoot);
         _tools = builtInTools.ToDictionary(tool => tool.Name, tool => tool);
 
         _schemaCache = new Dictionary<string, object>();
@@ -79,8 +78,7 @@ public class McpToolManager
     private List<IMcpTool> GetBuiltInTools(
         ISovereignEmissaryClient emissaryClient,
         SovereignServerClient? serverClient,
-        string workspaceRoot,
-        string defaultProjectName)
+        string workspaceRoot)
     {
         var tools = new List<IMcpTool>
         {
@@ -99,9 +97,9 @@ public class McpToolManager
 
         if (serverClient != null)
         {
-            tools.Add(new ListTasks(serverClient, defaultProjectName));
+            tools.Add(new ListTasks(serverClient));
             tools.Add(new GetTask(serverClient));
-            tools.Add(new CreateTask(serverClient, defaultProjectName));
+            tools.Add(new CreateTask(serverClient));
             tools.Add(new UpdateTask(serverClient));
         }
 

@@ -32,14 +32,14 @@ public class UpdateTask : IMcpTool
                 return new ToolResponse { Error = "Task ID is required" };
 
             var task = await _client.UpdateTaskAsync(
-                updateArgs.Id,
-                updateArgs.Title,
-                updateArgs.Description,
-                updateArgs.Status,
-                updateArgs.Priority,
+                updateArgs.Id.Trim(),
+                NullIfEmpty(updateArgs.Title),
+                NullIfEmpty(updateArgs.Description),
+                NullIfEmpty(updateArgs.Status),
+                NullIfEmpty(updateArgs.Priority),
                 updateArgs.Labels,
-                updateArgs.Assignee,
-                updateArgs.Project);
+                NullIfEmpty(updateArgs.Assignee),
+                NullIfEmpty(updateArgs.Project));
 
             return new ToolResponse { Result = task };
         }
@@ -48,4 +48,6 @@ public class UpdateTask : IMcpTool
             return new ToolResponse { Error = $"Failed to update task: {ex.Message}" };
         }
     }
+
+    static string? NullIfEmpty(string? value) => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

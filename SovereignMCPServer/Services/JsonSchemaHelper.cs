@@ -16,13 +16,10 @@ public static class JsonSchemaHelper
         {
             string name = GetJsonPropertyName(prop);
 
-            var schema = new Dictionary<string, object>
-            {
-                ["type"] = MapType(prop.PropertyType)
-            };
+            var schema = BuildSchema(prop.PropertyType);
 
             var isRequired = prop.GetCustomAttribute<RequiredAttribute>() != null
-                || !prop.PropertyType.IsClass
+                || (!prop.PropertyType.IsClass && prop.PropertyType != typeof(string))
                 || prop.PropertyType == typeof(string);
 
             if (isRequired)
@@ -72,5 +69,23 @@ public static class JsonSchemaHelper
             || unwrapped == typeof(decimal)) return "number";
         if (unwrapped == typeof(bool)) return "boolean";
         return "string";
+    }
+
+    static Dictionary<string, object> BuildSchema(Type t)
+    {
+        if (t.IsArray || (t.IsGenericType && t.GetGenericTypeDefinition() == typeof(List<>)))
+        {
+            var elementType = t.IsArray ? t.GetElementType()! : t.GetGenericArguments()[0];
+            return new Dictionary<string, object>
+            {
+                ["type"] = "array",
+                ["items"] = new Dictionary<string, object> { ["type"] = MapType(elementType) }
+            };
+        }
+
+        return new Dictionary<string, object>
+        {
+            ["type"] = MapType(t)
+        };
     }
 }
