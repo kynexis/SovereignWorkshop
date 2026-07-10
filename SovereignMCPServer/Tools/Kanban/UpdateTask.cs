@@ -15,7 +15,7 @@ public class UpdateTask : IMcpTool
     public string Name => "update_task";
 
     public string Description =>
-        "Update an existing task. Only provided fields will be modified. Use this to change status, priority, assignee, or any other task property. The updated task is returned.";
+        "Update an existing task. Only provided fields will be modified. Use this to change status, priority, assignee, or any other task property. Labels should be an array of strings. The updated task is returned.";
 
     public string Category => "task";
 

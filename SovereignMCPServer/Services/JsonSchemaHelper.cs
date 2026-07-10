@@ -18,9 +18,9 @@ public static class JsonSchemaHelper
 
             var schema = BuildSchema(prop.PropertyType);
 
+            var unwrapped = Nullable.GetUnderlyingType(prop.PropertyType) ?? prop.PropertyType;
             var isRequired = prop.GetCustomAttribute<RequiredAttribute>() != null
-                || (!prop.PropertyType.IsClass && prop.PropertyType != typeof(string))
-                || prop.PropertyType == typeof(string);
+                || (Nullable.GetUnderlyingType(prop.PropertyType) == null && unwrapped != typeof(string));
 
             if (isRequired)
             {
