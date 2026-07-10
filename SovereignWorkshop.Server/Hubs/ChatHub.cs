@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Interfaces;
@@ -14,6 +15,10 @@ namespace SovereignWorkshop.Server.Hubs;
 
 public class ChatHub : Hub
 {
+    private static readonly JsonSerializerOptions UnescapedOptions = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
     private readonly ILogger<ChatHub> _logger;
     private readonly IMcpService _mcpService;
     private readonly ISessionRepository _sessionRepository;
@@ -130,7 +135,7 @@ public class ChatHub : Hub
         catch (Exception ex)
         {
             _logger.LogError(ex, "MCP tool execution failed for {ToolName}", toolName);
-            resultJson = JsonSerializer.Serialize(new { ok = false, error = ex.Message });
+            resultJson = JsonSerializer.Serialize(new { ok = false, error = ex.Message }, UnescapedOptions);
         }
 
         var toolMessage = new ServerMessage

@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using Polly.CircuitBreaker;
 using SovereignWorkshop.Core.Interfaces;
@@ -34,6 +35,11 @@ public class McpService : IMcpService
     private static readonly JsonSerializerOptions CaseInsensitiveOptions = new()
     {
         PropertyNameCaseInsensitive = true
+    };
+
+    private static readonly JsonSerializerOptions UnescapedOptions = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
     public McpService(
@@ -367,16 +373,16 @@ public class McpService : IMcpService
                 if (owningServer == null)
                 {
                     _logger.LogError("Tool {ToolName} maps to server '{ServerName}' but no matching config found.", toolName, serverName);
-                    return JsonSerializer.Serialize(new { ok = false, error = $"Tool '{toolName}' server config not found." });
+                    return JsonSerializer.Serialize(new { ok = false, error = $"Tool '{toolName}' server config not found." }, UnescapedOptions);
                 }
 
                 var result = await TryExecuteOnServer(toolName, payloadJson, owningServer, transportType, true, cancellationToken).ConfigureAwait(false);
-                return result ?? JsonSerializer.Serialize(new { ok = false, error = $"Tool '{toolName}' execution failed on server '{owningServer.Name}'." });
+                return result ?? JsonSerializer.Serialize(new { ok = false, error = $"Tool '{toolName}' execution failed on server '{owningServer.Name}'." }, UnescapedOptions);
             }
         }
 
         _logger.LogWarning("Tool {ToolName} is not registered in any MCP server (routing map size: {MapSize}).", toolName, _toolToServer.Count);
-        return JsonSerializer.Serialize(new { ok = false, error = $"Tool '{toolName}' is not registered." });
+        return JsonSerializer.Serialize(new { ok = false, error = $"Tool '{toolName}' is not registered." }, UnescapedOptions);
     }
 
     async Task<string?> TryExecuteOnServer(string toolName, string payloadJson, McpServerConfig server, McpTransportType transport, bool isOwningServer, CancellationToken ct)
@@ -395,7 +401,7 @@ public class McpService : IMcpService
             if (isOwningServer)
             {
                 _logger.LogWarning("Tool execution blocked by circuit breaker for MCP at {Name}.", server.Name);
-                return JsonSerializer.Serialize(new { ok = false, error = $"Circuit breaker open for server '{server.Name}'." });
+                return JsonSerializer.Serialize(new { ok = false, error = $"Circuit breaker open for server '{server.Name}'." }, UnescapedOptions);
             }
             _logger.LogWarning("Tool execution blocked by circuit breaker for MCP at {Name}; trying next.", server.Name);
             return null;
@@ -405,7 +411,7 @@ public class McpService : IMcpService
             if (isOwningServer)
             {
                 _logger.LogError(ex, "Failed to execute tool {ToolName} on owning MCP server {Name}.", toolName, server.Name);
-                return JsonSerializer.Serialize(new { ok = false, error = $"Tool execution failed on server '{server.Name}': {ex.Message}" });
+                return JsonSerializer.Serialize(new { ok = false, error = $"Tool execution failed on server '{server.Name}': {ex.Message}" }, UnescapedOptions);
             }
             _logger.LogWarning(ex, "Failed to execute tool {ToolName} on MCP at {Name}; trying next.", toolName, server.Name);
             return null;
@@ -418,7 +424,7 @@ public class McpService : IMcpService
         if (transport == null)
         {
             _logger.LogWarning("Stdio transport for '{Name}' is not available.", server.Name);
-            return JsonSerializer.Serialize(new { ok = false, error = $"Stdio transport for '{server.Name}' is not available." });
+            return JsonSerializer.Serialize(new { ok = false, error = $"Stdio transport for '{server.Name}' is not available." }, UnescapedOptions);
         }
 
         await transport.InitializeAsync(ct).ConfigureAwait(false);
@@ -491,13 +497,13 @@ public class McpService : IMcpService
                 : "Unknown JSON-RPC error";
 
             _logger.LogWarning("Standard MCP tool execution error from {Name}: {Error}", server.Name, errorMessage);
-            return JsonSerializer.Serialize(new { ok = false, error = errorMessage });
+            return JsonSerializer.Serialize(new { ok = false, error = errorMessage }, UnescapedOptions);
         }
 
         if (!doc.RootElement.TryGetProperty("result", out var result))
         {
             _logger.LogWarning("Standard MCP tool execution response from {Name} had no 'result' property.", server.Name);
-            return JsonSerializer.Serialize(new { ok = false, error = "Malformed response from server" });
+            return JsonSerializer.Serialize(new { ok = false, error = "Malformed response from server" }, UnescapedOptions);
         }
 
         var contentArray = result.GetProperty("content");

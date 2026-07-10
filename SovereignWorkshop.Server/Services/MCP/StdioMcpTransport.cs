@@ -1,4 +1,5 @@
 using System.Collections.Concurrent;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using SovereignWorkshop.Core.Models.MCP;
 
@@ -18,6 +19,11 @@ public sealed class StdioMcpTransport : IAsyncDisposable
     private readonly int _requestTimeoutMs;
     private readonly ConcurrentDictionary<long, TaskCompletionSource<JsonDocument>> _pendingRequests;
     private readonly SemaphoreSlim _stdinLock;
+
+    private static readonly JsonSerializerOptions UnescapedOptions = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
     private readonly SemaphoreSlim _initLock;
     private readonly CancellationTokenSource _shutdownCts;
 
@@ -244,7 +250,7 @@ public sealed class StdioMcpTransport : IAsyncDisposable
         {
             var msg = errorElem.TryGetProperty("message", out var m) ? m.GetString() : "Unknown error";
             _logger.LogWarning("Stdio MCP tool error from {Name}: {Error}", _name, msg);
-            return JsonSerializer.Serialize(new { ok = false, error = msg });
+            return JsonSerializer.Serialize(new { ok = false, error = msg }, UnescapedOptions);
         }
 
         var result = response.RootElement.GetProperty("result");
