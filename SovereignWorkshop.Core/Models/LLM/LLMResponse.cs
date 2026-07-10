@@ -19,3 +19,17 @@ public class LLMResponse
     public List<ToolCall>? ToolCalls { get; set; }
 }
 
+/// <summary>
+/// Result of a streaming LLM call with post-hoc tool call extraction.
+/// Accumulates full text, separates thinking/reasoning, and extracts <tool_call>...</tool_call> tool calls.
+/// </summary>
+public sealed record StreamingResponse(
+    string FullContent,
+    string DisplayContent,
+    string ReasoningContent,
+    List<ToolCall> ToolCalls,
+    bool StopRequested)
+{
+    public StreamingResponse() : this(string.Empty, string.Empty, string.Empty, new List<ToolCall>(), false) { }
+}
+

@@ -18,7 +18,6 @@ public static class LLMRequestBuilder
         IEnumerable<ServerMessage> sessionMessages,
         IEnumerable<string>? injectedContextChunks = null,
         string? toolsXml = null,
-        string? functionDefinitionsJson = null,
         ModelSettings? overrides = null,
         bool useDeveloperRole = false,
         Dictionary<string, (string MediaType, string Base64)>? imageBase64Map = null)
@@ -28,10 +27,6 @@ public static class LLMRequestBuilder
         var llm = new LLMRequest
         {
             ModelSettings = derivedSettings,
-            FunctionDefinitionsJson = functionDefinitionsJson,
-            Metadata = !string.IsNullOrWhiteSpace(functionDefinitionsJson)
-                ? new Dictionary<string, object> { { "function_definitions", functionDefinitionsJson } }
-                : null
         };
 
         // 1) System prompt initialization
