@@ -27,7 +27,7 @@ public record ToolExecutionRequest(
 public record ReadFileArgs(
     [property: JsonPropertyName("path")] string Path,
     [property: JsonPropertyName("offset")] int Offset = 1,
-    [property: JsonPropertyName("limit")] int? Limit = null
+    [property: JsonPropertyName("limit")] long? Limit = null
 );
 
 // edit_file tool

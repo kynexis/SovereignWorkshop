@@ -56,9 +56,11 @@ public class ReadFile : IMcpTool
                     )
                 };
 
-            int end = readArgs.Limit.HasValue
-                ? Math.Min(totalLines, start + readArgs.Limit.Value)
-                : totalLines;
+            const long MaxLimit = 10000;
+            long effectiveLimit = readArgs.Limit.HasValue
+                ? Math.Min(MaxLimit, readArgs.Limit.Value)
+                : MaxLimit;
+            int end = Math.Min(totalLines, start + (int)effectiveLimit);
 
             string[] chunk = lines.Skip(start).Take(end - start).ToArray();
 
