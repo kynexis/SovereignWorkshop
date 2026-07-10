@@ -671,7 +671,7 @@ namespace SovereignWorkshop.Server.Services
                                 .SendAsync("MessageAdded", toolMsg, sessionDataDto.Id.ToString(), null, ct);
                         }
                     },
-                    maxIterations: 10,
+                    maxIterations: 25,
                     ct: ct
                 ).ConfigureAwait(false);
 
