@@ -50,14 +50,14 @@ public record GrepArgs(
     [property: JsonPropertyName("pattern")] string Pattern,
     [property: JsonPropertyName("path")] string Path = "",
     [property: JsonPropertyName("include")] string? Include = null,
-    [property: JsonPropertyName("limit")] int? Limit = null
+    [property: JsonPropertyName("limit")] long? Limit = null
 );
 
 // glob tool
 public record GlobArgs(
     [property: JsonPropertyName("pattern")] string Pattern,
     [property: JsonPropertyName("path")] string Path = "",
-    [property: JsonPropertyName("limit")] int? Limit = null
+    [property: JsonPropertyName("limit")] long? Limit = null
 );
 
 // --- RESULT DTOs ---

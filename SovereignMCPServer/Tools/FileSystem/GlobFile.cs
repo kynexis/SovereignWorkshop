@@ -24,6 +24,7 @@ public class GlobFile : IMcpTool
     public Type ArgType => typeof(GlobArgs);
 
     public const int DefaultLimit = 50;
+    public const int MaxLimit = 10000;
 
     public Task<object> ExecuteAsync(object args)
     {
@@ -43,7 +44,7 @@ public class GlobFile : IMcpTool
         if (!Directory.Exists(searchPath))
             return Task.FromResult<object>(new ToolResponse { Error = $"Directory not found: {searchPath}" });
 
-        int limit = globArgs.Limit ?? DefaultLimit;
+        int limit = Math.Max(1, (int)Math.Min(globArgs.Limit ?? DefaultLimit, (long)MaxLimit));
 
         var matcher = new Matcher(SanitizeComparison());
         matcher.AddInclude(globArgs.Pattern);

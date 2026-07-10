@@ -24,6 +24,7 @@ public class GrepFile : IMcpTool
     public Type ArgType => typeof(GrepArgs);
 
     public const int DefaultLimit = 50;
+    public const int MaxLimit = 10000;
 
     public Task<object> ExecuteAsync(object args)
     {
@@ -43,7 +44,7 @@ public class GrepFile : IMcpTool
         if (!File.Exists(searchPath) && !Directory.Exists(searchPath))
             return Task.FromResult<object>(new ToolResponse { Error = $"Path not found: {searchPath}" });
 
-        int limit = grepArgs.Limit ?? DefaultLimit;
+        int limit = Math.Max(1, (int)Math.Min(grepArgs.Limit ?? DefaultLimit, (long)MaxLimit));
 
         var psi = new ProcessStartInfo
         {
