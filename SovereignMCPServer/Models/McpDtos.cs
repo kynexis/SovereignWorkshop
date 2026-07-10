@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json.Serialization;
 
 namespace SovereignMCPServer.Models;
@@ -25,29 +26,29 @@ public record ToolExecutionRequest(
 
 // read_file tool
 public record ReadFileArgs(
-    [property: JsonPropertyName("path")] string Path,
-    [property: JsonPropertyName("offset")] int Offset = 1,
+    [property: JsonPropertyName("path")] [property: Required] string Path,
+    [property: JsonPropertyName("offset")] [property: Required] int Offset = 1,
     [property: JsonPropertyName("limit")] long? Limit = null
 );
 
 // edit_file tool
 public record EditFileArgs(
-    [property: JsonPropertyName("path")] string Path,
-    [property: JsonPropertyName("oldString")] string OldString,
-    [property: JsonPropertyName("newString")] string NewString,
+    [property: JsonPropertyName("path")] [property: Required] string Path,
+    [property: JsonPropertyName("oldString")] [property: Required] string OldString,
+    [property: JsonPropertyName("newString")] [property: Required] string NewString,
     [property: JsonPropertyName("replaceAll")] bool? ReplaceAll = false
 );
 
 // list_directory tool
 public record ListDirectoryArgs(
-    [property: JsonPropertyName("path")] string Path,
-    [property: JsonPropertyName("offset")] int Offset = 0,
+    [property: JsonPropertyName("path")] [property: Required] string Path,
+    [property: JsonPropertyName("offset")] [property: Required] int Offset = 0,
     [property: JsonPropertyName("limit")] int? Limit = null
 );
 
 // grep tool
 public record GrepArgs(
-    [property: JsonPropertyName("pattern")] string Pattern,
+    [property: JsonPropertyName("pattern")] [property: Required] string Pattern,
     [property: JsonPropertyName("path")] string Path = "",
     [property: JsonPropertyName("include")] string? Include = null,
     [property: JsonPropertyName("limit")] long? Limit = null
@@ -55,7 +56,7 @@ public record GrepArgs(
 
 // glob tool
 public record GlobArgs(
-    [property: JsonPropertyName("pattern")] string Pattern,
+    [property: JsonPropertyName("pattern")] [property: Required] string Pattern,
     [property: JsonPropertyName("path")] string Path = "",
     [property: JsonPropertyName("limit")] long? Limit = null
 );
@@ -102,8 +103,8 @@ public record GlobResult(
 
 // write_file tool
 public record WriteFileArgs(
-    [property: JsonPropertyName("path")] string Path,
-    [property: JsonPropertyName("content")] string Content
+    [property: JsonPropertyName("path")] [property: Required] string Path,
+    [property: JsonPropertyName("content")] [property: Required] string Content
 );
 
 // Write file results
@@ -152,15 +153,15 @@ public record GitDiffResultDto(
 public record ListTasksArgs(
     [property: JsonPropertyName("project")] string? Project = null,
     [property: JsonPropertyName("status")] string? Status = null,
-    [property: JsonPropertyName("include_abandoned")] bool IncludeAbandoned = false
+    [property: JsonPropertyName("include_abandoned")] bool? IncludeAbandoned = false
 );
 
 public record GetTaskArgs(
-    [property: JsonPropertyName("id")] string Id
+    [property: JsonPropertyName("id")] [property: Required] string Id
 );
 
 public record CreateTaskArgs(
-    [property: JsonPropertyName("title")] string Title,
+    [property: JsonPropertyName("title")] [property: Required] string Title,
     [property: JsonPropertyName("project")] string? Project = null,
     [property: JsonPropertyName("description")] string? Description = null,
     [property: JsonPropertyName("status")] string? Status = null,
@@ -170,7 +171,7 @@ public record CreateTaskArgs(
 );
 
 public record UpdateTaskArgs(
-    [property: JsonPropertyName("id")] string Id,
+    [property: JsonPropertyName("id")] [property: Required] string Id,
     [property: JsonPropertyName("title")] string? Title = null,
     [property: JsonPropertyName("description")] string? Description = null,
     [property: JsonPropertyName("status")] string? Status = null,

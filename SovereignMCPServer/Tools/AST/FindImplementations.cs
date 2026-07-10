@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using SovereignMCPServer.Models;
@@ -145,7 +146,7 @@ public class FindImplementations : IMcpTool
 }
 
 public record FindImplementationsArgs(
-    [property: JsonPropertyName("interface_name")] string InterfaceName,
+    [property: JsonPropertyName("interface_name")] [property: Required] string InterfaceName,
     [property: JsonPropertyName("search_root")] string? SearchRoot = null
 );
 

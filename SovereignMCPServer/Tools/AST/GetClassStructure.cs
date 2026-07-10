@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using SovereignMCPServer.Models;
@@ -265,7 +266,7 @@ public class GetClassStructure : IMcpTool
 }
 
 public record GetClassStructureArgs(
-    [property: JsonPropertyName("relative_path")] string RelativePath
+    [property: JsonPropertyName("relative_path")] [property: Required] string RelativePath
 );
 
 public record ClassStructureResult(

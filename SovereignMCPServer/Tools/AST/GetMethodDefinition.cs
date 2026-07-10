@@ -1,3 +1,4 @@
+using System.ComponentModel.DataAnnotations;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using SovereignMCPServer.Models;
@@ -110,8 +111,8 @@ public class GetMethodDefinition : IMcpTool
 }
 
 public record GetMethodDefinitionArgs(
-    [property: JsonPropertyName("relative_path")] string RelativePath,
-    [property: JsonPropertyName("method_name")] string MethodName
+    [property: JsonPropertyName("relative_path")] [property: Required] string RelativePath,
+    [property: JsonPropertyName("method_name")] [property: Required] string MethodName
 );
 
 public record MethodDefinitionResult(

@@ -30,7 +30,7 @@ public class ListTasks : IMcpTool
 
             string? project = string.IsNullOrWhiteSpace(listArgs.Project) ? null : listArgs.Project.Trim();
             string? status = string.IsNullOrWhiteSpace(listArgs.Status) ? null : listArgs.Status.Trim();
-            var tasks = await _client.ListTasksAsync(project, status, listArgs.IncludeAbandoned);
+            var tasks = await _client.ListTasksAsync(project, status, listArgs.IncludeAbandoned ?? false);
 
             return new ToolResponse
             {
