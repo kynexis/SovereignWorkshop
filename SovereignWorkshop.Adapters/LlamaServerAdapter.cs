@@ -761,17 +761,11 @@ namespace SovereignWorkshop.Adapters
             if (string.IsNullOrWhiteSpace(argsJson))
                 return "{}";
 
-            // 1. Try parsing as-is — if already valid JSON object, return it
-            try
-            {
-                using var doc = JsonDocument.Parse(argsJson);
-                if (doc.RootElement.ValueKind == JsonValueKind.Object)
-                    return argsJson;
-            }
-            catch { }
-
-            // 2. Strip thinking tags and XML-like function call syntax, then retry
-            var cleaned = StripThinkingFromArguments(argsJson);
+            // 1. Strip leaked escaped quotes at end of JSON string values.
+            //    The LLM sometimes embeds \" + whitespace before the real closing quote,
+            //    producing values like "*.cs\" " → literal string *.cs" .
+            //    A legitimate escaped quote has content after it, not just whitespace + closing ".
+            var cleaned = Regex.Replace(argsJson, "\\\"(\\s*)\"(?=[,}])", "\"", RegexOptions.None);
             if (cleaned != argsJson)
             {
                 try
@@ -783,7 +777,29 @@ namespace SovereignWorkshop.Adapters
                 catch { }
             }
 
-            // 3. Structurally broken (e.g., thinking injected mid-value) — fall back to empty
+            // 2. Try parsing as-is — if already valid JSON object, return it
+            try
+            {
+                using var doc = JsonDocument.Parse(argsJson);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                    return argsJson;
+            }
+            catch { }
+
+            // 3. Strip thinking tags and XML-like function call syntax, then retry
+            var stripped = StripThinkingFromArguments(argsJson);
+            if (stripped != argsJson)
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(stripped);
+                    if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                        return stripped;
+                }
+                catch { }
+            }
+
+            // 4. Structurally broken (e.g., thinking injected mid-value) — fall back to empty
             return "{}";
         }
 
