@@ -24,6 +24,8 @@ namespace SovereignWorkshop.Adapters
 
         private readonly string _clientName;
 
+        enum ParseState { Normal, InThinking, InToolCall }
+
         // Restrict the capture group to valid Base64 characters, padding (=), and whitespace/newlines
         private static readonly Regex ImageMarkerRegex =
             new(@"\[image:(?<base64>[a-zA-Z0-9+\/=\s\r\n]+)\]", RegexOptions.Compiled);
@@ -70,6 +72,310 @@ namespace SovereignWorkshop.Adapters
                     Client.BaseAddress);
                 throw;
             }
+        }
+
+        public async Task<StreamingResponse> StreamWithToolExtractionAsync(
+            LLMRequest request,
+            Action<string> onToken,
+            Action<string> onThinkingToken,
+            CancellationToken ct = default)
+        {
+            var client = _httpFactory.CreateClient(_clientName);
+            var endpoint = $"{client.BaseAddress?.ToString().TrimEnd('/')}/v1/chat/completions";
+
+            request.ModelSettings ??= new ModelSettings { Prompt = new PromptSettings() };
+            var p = request.ModelSettings.Prompt ?? new PromptSettings();
+
+            var requestBody = new Dictionary<string, object?>
+            {
+                { "messages", MapMessages(request.History, p) },
+                { "temperature", p.Temperature ?? 0.6f },
+                { "top_p", p.TopP ?? 0.95f },
+                { "top_k", p.TopK ?? 20 },
+                { "presence_penalty", p.PresencePenalty ?? 1f },
+                { "frequency_penalty", p.FrequencyPenalty ?? 1f },
+                { "max_tokens", p.MaxTokens ?? -1 },
+                { "stream", true },
+                { "stop", p.Stop ?? Array.Empty<string>() },
+                { "grammar", null },
+                { "response_format", null }
+            };
+
+            var templateKwargs = BuildChatTemplateKwargs(p);
+            if (templateKwargs.Count > 0)
+                requestBody["chat_template_kwargs"] = templateKwargs;
+
+            ApplyReasoningBudget(requestBody, p);
+
+            using var httpRequest = new HttpRequestMessage(HttpMethod.Post, endpoint)
+            {
+                Content = JsonContent.Create(requestBody)
+            };
+
+            using var response = await client.SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, ct)
+                .ConfigureAwait(false);
+
+            if (!response.IsSuccessStatusCode)
+            {
+                var errorContent = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
+                _logger.LogError("Llama-server streaming tool extraction error: {Error}", errorContent);
+                return new StreamingResponse();
+            }
+
+            await using var networkStream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
+            using var streamReader = new StreamReader(networkStream, System.Text.Encoding.UTF8, true, 4096, true);
+
+            // Accumulators
+            var fullContentSb = new System.Text.StringBuilder();
+            var displayContentSb = new System.Text.StringBuilder();
+            var reasoningContentSb = new System.Text.StringBuilder();
+            var toolCalls = new List<ToolCall>();
+            var toolJsonSb = new System.Text.StringBuilder();
+            bool stopRequested = false;
+
+            var state = ParseState.Normal;
+
+            // Markers (use string construction to avoid Unicode tokenization issues)
+            var toolOpen = new string(new[] { '\u2591', '{' }); // <tool_call>
+            var toolClose = new string(new[] { '}', '\u2591' }); // </tool_call>
+            var thinkOpen = new string(new[] { '<', 't', 'h', 'i', 'n', 'k', '>' });
+            var thinkClose = new string(new[] { '<', '/', 't', 'h', 'i', 'n', 'k', '>' });
+
+            var partialBuffer = new System.Text.StringBuilder();
+
+            while (!streamReader.EndOfStream)
+            {
+                ct.ThrowIfCancellationRequested();
+                var line = await streamReader.ReadLineAsync(ct).ConfigureAwait(false);
+
+                if (string.IsNullOrWhiteSpace(line)) continue;
+                if (line.StartsWith("data: [DONE]", StringComparison.OrdinalIgnoreCase))
+                {
+                    stopRequested = true;
+                    break;
+                }
+
+                if (!line.StartsWith("data: ", StringComparison.OrdinalIgnoreCase)) continue;
+
+                var jsonPayload = line.Substring(6).Trim();
+                string? token = null;
+
+                try
+                {
+                    using var jsonDocument = JsonDocument.Parse(jsonPayload);
+                    var rootElement = jsonDocument.RootElement;
+
+                    if (rootElement.TryGetProperty("choices", out var choicesArray) &&
+                        choicesArray.ValueKind == JsonValueKind.Array &&
+                        choicesArray.GetArrayLength() > 0)
+                    {
+                        var deltaElement = choicesArray[0].GetProperty("delta");
+
+                        if (deltaElement.TryGetProperty("content", out var contentProperty) &&
+                            contentProperty.ValueKind == JsonValueKind.String)
+                        {
+                            token = contentProperty.GetString();
+                        }
+
+                        // Check finish_reason for stop
+                        if (deltaElement.TryGetProperty("finish_reason", out var finishReason) &&
+                            finishReason.ValueKind == JsonValueKind.String)
+                        {
+                            var reason = finishReason.GetString();
+                            if (reason == "stop" || reason == "tool_calls")
+                                stopRequested = true;
+                        }
+                    }
+                }
+                catch (JsonException)
+                {
+                    _logger.LogWarning("Failed parsing SSE token frame: {Line}", line);
+                    continue;
+                }
+
+                if (string.IsNullOrEmpty(token)) continue;
+
+                fullContentSb.Append(token);
+                partialBuffer.Append(token);
+
+                // Process the partial buffer for markers
+                var buf = partialBuffer.ToString();
+                var processed = 0;
+
+                while (processed < buf.Length)
+                {
+                    var remaining = buf.Substring(processed);
+
+                    if (state == ParseState.InToolCall)
+                    {
+                        var closeIdx = remaining.IndexOf(toolClose, StringComparison.Ordinal);
+                        if (closeIdx >= 0)
+                        {
+                            toolJsonSb.Append(remaining.Substring(0, closeIdx));
+                            var jsonStr = CleanToolCallArguments(toolJsonSb.ToString().Trim());
+
+                            // Parse the tool call JSON
+                            try
+                            {
+                                using var doc = JsonDocument.Parse(jsonStr);
+                                string? name = null;
+                                string? args = "{}";
+
+                                if (doc.RootElement.TryGetProperty("name", out var nameElem))
+                                    name = nameElem.GetString();
+                                if (doc.RootElement.TryGetProperty("arguments", out var argsElem))
+                                {
+                                    args = argsElem.ValueKind == JsonValueKind.String
+                                        ? argsElem.GetString() ?? "{}"
+                                        : argsElem.GetRawText();
+                                }
+
+                                if (!string.IsNullOrEmpty(name))
+                                {
+                                    toolCalls.Add(new ToolCall(
+                                        $"call_{Guid.NewGuid():N}",
+                                        name,
+                                        args ?? "{}"));
+                                }
+                            }
+                            catch (JsonException ex)
+                            {
+                                _logger.LogWarning(ex, "Failed to parse tool call JSON: {Json}", toolJsonSb.ToString());
+                                // Add as malformed — LLM will retry with error
+                                toolCalls.Add(new ToolCall(
+                                    $"call_{Guid.NewGuid():N}",
+                                    "unknown",
+                                    "{}"));
+                            }
+
+                            toolJsonSb.Clear();
+                            processed += closeIdx + toolClose.Length;
+                            state = ParseState.Normal;
+                            continue;
+                        }
+
+                        // No close found — keep buffering
+                        break;
+                    }
+
+                    // In Normal or InThinking state — look for open markers
+                    int nextMarker = buf.Length - processed;
+                    string? foundMarker = null;
+
+                    // Check for tool open
+                    var toolIdx = remaining.IndexOf(toolOpen, StringComparison.Ordinal);
+                    if (toolIdx >= 0)
+                    {
+                        nextMarker = toolIdx;
+                        foundMarker = "tool";
+                    }
+
+                    // Check for thinking open (only in Normal state)
+                    if (state == ParseState.Normal)
+                    {
+                        var thinkIdx = remaining.IndexOf(thinkOpen, StringComparison.Ordinal);
+                        if (thinkIdx >= 0 && (foundMarker == null || thinkIdx < nextMarker))
+                        {
+                            nextMarker = thinkIdx;
+                            foundMarker = "think";
+                        }
+                    }
+
+                    // Check for thinking close (only in InThinking state)
+                    if (state == ParseState.InThinking)
+                    {
+                        var thinkCloseIdx = remaining.IndexOf(thinkClose, StringComparison.Ordinal);
+                        if (thinkCloseIdx >= 0 && (foundMarker == null || thinkCloseIdx < nextMarker))
+                        {
+                            nextMarker = thinkCloseIdx;
+                            foundMarker = "thinkclose";
+                        }
+                    }
+
+                    if (foundMarker == null)
+                    {
+                        // No more markers in this buffer — route remainder
+                        RouteRemaining(remaining, state, displayContentSb, reasoningContentSb, onToken, onThinkingToken);
+                        break;
+                    }
+
+                    // Content before the marker
+                    if (nextMarker > 0)
+                    {
+                        var beforeMarker = remaining.Substring(0, nextMarker);
+                        RouteText(beforeMarker, state, displayContentSb, reasoningContentSb, onToken, onThinkingToken);
+                    }
+
+                    processed += nextMarker;
+
+                    // Advance past the marker
+                    if (foundMarker == "tool")
+                    {
+                        processed += toolOpen.Length;
+                        state = ParseState.InToolCall;
+                        toolJsonSb.Clear();
+                    }
+                    else if (foundMarker == "think")
+                    {
+                        processed += thinkOpen.Length;
+                        state = ParseState.InThinking;
+                    }
+                    else if (foundMarker == "thinkclose")
+                    {
+                        processed += thinkClose.Length;
+                        state = ParseState.Normal;
+                    }
+                }
+
+                // Keep unprocessed buffer for cross-token markers
+                if (processed < buf.Length)
+                {
+                    partialBuffer.Clear();
+                    partialBuffer.Append(buf.Substring(processed));
+                }
+                else
+                {
+                    partialBuffer.Clear();
+                }
+            }
+
+            // Flush any remaining partial buffer content
+            var remainingBuf = partialBuffer.ToString();
+            if (!string.IsNullOrEmpty(remainingBuf))
+            {
+                RouteText(remainingBuf, state == ParseState.InToolCall ? ParseState.Normal : state,
+                    displayContentSb, reasoningContentSb, onToken, onThinkingToken);
+            }
+
+            return new StreamingResponse(
+                FullContent: fullContentSb.ToString(),
+                DisplayContent: displayContentSb.ToString().Trim(),
+                ReasoningContent: reasoningContentSb.ToString().Trim(),
+                ToolCalls: toolCalls,
+                StopRequested: stopRequested);
+        }
+
+        private static void RouteText(string text, ParseState state,
+            System.Text.StringBuilder displaySb, System.Text.StringBuilder reasoningSb,
+            Action<string> onToken, Action<string> onThinkingToken)
+        {
+            if (state == ParseState.InThinking)
+            {
+                reasoningSb.Append(text);
+                onThinkingToken(text);
+            }
+            else
+            {
+                displaySb.Append(text);
+                onToken(text);
+            }
+        }
+
+        private static void RouteRemaining(string text, ParseState state,
+            System.Text.StringBuilder displaySb, System.Text.StringBuilder reasoningSb,
+            Action<string> onToken, Action<string> onThinkingToken)
+        {
+            RouteText(text, state, displaySb, reasoningSb, onToken, onThinkingToken);
         }
 
         public async IAsyncEnumerable<string> StreamChatAsync(LLMRequest request,
@@ -236,12 +542,6 @@ namespace SovereignWorkshop.Adapters
             body["stop"] = p?.Stop;
             body["cache_prompt"] = p?.CachePrompt ?? true;
             body["slot_id"] = p?.SlotId;
-
-            // Inject native tool definitions for llama-server function calling
-            if (!string.IsNullOrWhiteSpace(request.FunctionDefinitionsJson))
-            {
-                body["tools"] = JsonSerializer.Deserialize<object>(request.FunctionDefinitionsJson);
-            }
 
             // Include grammar if provided
             if (!string.IsNullOrWhiteSpace(p?.Grammar))
@@ -425,52 +725,15 @@ namespace SovereignWorkshop.Adapters
                             contentExtracted = StripMarkdownFences(reasoningExtracted);
                         }
 
-                        // Parse tool_calls if present
-                        List<ToolCall>? toolCalls = null;
-                        if (message.TryGetProperty("tool_calls", out var toolCallsElem) &&
-                            toolCallsElem.ValueKind == JsonValueKind.Array)
-                        {
-                            var calls = new List<ToolCall>();
-                            foreach (var tc in toolCallsElem.EnumerateArray())
-                            {
-                                if (tc.ValueKind != JsonValueKind.Object) continue;
-
-                                string? id = null;
-                                string? functionName = null;
-                                string? argumentsJson = null;
-
-                                if (tc.TryGetProperty("id", out var idElem))
-                                    id = idElem.GetString();
-
-                                if (tc.TryGetProperty("function", out var funcElem) &&
-                                    funcElem.ValueKind == JsonValueKind.Object)
-                                {
-                                    if (funcElem.TryGetProperty("name", out var nameElem))
-                                        functionName = nameElem.GetString();
-                                    if (funcElem.TryGetProperty("arguments", out var argsElem))
-                                        argumentsJson = CleanToolCallArguments(argsElem.GetString() ?? "{}");
-                                }
-
-                                if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(functionName))
-                                {
-                                    calls.Add(new ToolCall(id, functionName, argumentsJson ?? "{}"));
-                                }
-                            }
-
-                            toolCalls = calls;
-                        }
-
                         if (!string.IsNullOrWhiteSpace(contentExtracted) ||
-                            !string.IsNullOrWhiteSpace(reasoningExtracted) ||
-                            (toolCalls != null && toolCalls.Count > 0))
+                            !string.IsNullOrWhiteSpace(reasoningExtracted))
                         {
                             return new LLMResponse
                             {
                                 Content = contentExtracted ?? string.Empty,
                                 ReasoningContent = reasoningExtracted ?? string.Empty,
                                 Metadata = meta.Where(kv => kv.Value != null)
-                                    .ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty),
-                                ToolCalls = toolCalls != null && toolCalls.Count > 0 ? toolCalls : null
+                                    .ToDictionary(kv => kv.Key, kv => kv.Value ?? string.Empty)
                             };
                         }
                     }
@@ -523,28 +786,6 @@ namespace SovereignWorkshop.Adapters
                             : m.Content
                     }
                 };
-
-                // Tool result messages need tool_call_id
-                if (string.Equals(role, "tool", StringComparison.OrdinalIgnoreCase)
-                    && !string.IsNullOrEmpty(m.ToolCallId))
-                {
-                    dict["tool_call_id"] = m.ToolCallId;
-                }
-
-                // Assistant messages with tool calls
-                if (m.ToolCalls != null && m.ToolCalls.Count > 0)
-                {
-                    dict["tool_calls"] = m.ToolCalls.Select(tc => new
-                    {
-                        id = tc.Id,
-                        type = "function",
-                        function = new
-                        {
-                            name = tc.FunctionName,
-                            arguments = tc.ArgumentsJson
-                        }
-                    }).ToList();
-                }
 
                 messages.Add(dict);
             }

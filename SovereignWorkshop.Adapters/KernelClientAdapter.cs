@@ -88,6 +88,11 @@ public class KernelClientAdapter : ILLMClient, IEmbeddingProvider
         throw new NotImplementedException();
     }
 
+    public Task<StreamingResponse> StreamWithToolExtractionAsync(LLMRequest request, Action<string> onToken, Action<string> onThinkingToken, CancellationToken ct = default)
+    {
+        throw new NotImplementedException();
+    }
+
     public Task<int> CountTokensForMessagesAsync(IEnumerable<ServerMessage> messages, string? conversationId,
         CancellationToken cancellationToken = default)
     {

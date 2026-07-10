@@ -151,6 +151,11 @@ public class OllamaChatAdapter : ILLMClient
         throw new NotImplementedException();
     }
 
+    public Task<StreamingResponse> StreamWithToolExtractionAsync(LLMRequest request, Action<string> onToken, Action<string> onThinkingToken, CancellationToken ct = default)
+    {
+        throw new NotImplementedException();
+    }
+
     // Minimal token counting fallback - rely on existing ITokenCountingClient elsewhere
     public Task<int> CountTokensForMessagesAsync(IEnumerable<ServerMessage> messages, string? conversationId, CancellationToken cancellationToken = default)
     {
