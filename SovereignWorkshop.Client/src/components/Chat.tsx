@@ -272,7 +272,7 @@ export default function Chat() {
             if (streamingMode) {
                 let tokenBuffer = "";
                 let lastUpdateTime = 0;
-                const UPDATE_INTERVAL = 100;
+                const UPDATE_INTERVAL = 16;
 
                 await streamChat(
                     req,
