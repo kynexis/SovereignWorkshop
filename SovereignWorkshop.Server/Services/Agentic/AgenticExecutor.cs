@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using SovereignWorkshop.Core.Interfaces;
@@ -204,7 +205,7 @@ public class AgenticExecutor
         var slotId = request.ModelSettings?.Prompt?.SlotId ?? 0;
         var history = new List<LLMMessage>(request.History);
         var allToolResults = new List<ToolCallResult>();
-        string finalContent = string.Empty;
+        var finalContentBuilder = new StringBuilder();
 
         for (int i = 0; i < maxIterations; i++)
         {
@@ -253,12 +254,12 @@ public class AgenticExecutor
                     false);
             }
 
-            finalContent = response.DisplayContent ?? string.Empty;
+            finalContentBuilder.Append(response.DisplayContent);
 
             if (response.ToolCalls.Count == 0)
             {
                 _logger.LogInformation("AgenticExecutor.ExecuteWithHistoryAsync: no tool calls on iteration {Iteration}, returning final answer", i + 1);
-                return new AgenticResult(finalContent, i + 1, allToolResults, false);
+                return new AgenticResult(finalContentBuilder.ToString(), i + 1, allToolResults, false);
             }
 
             // Execute all tool calls in parallel
@@ -314,7 +315,7 @@ public class AgenticExecutor
         }
 
         _logger.LogWarning("AgenticExecutor.ExecuteWithHistoryAsync: hit max iterations ({Max}) for slot {SlotId}", maxIterations, slotId);
-        return new AgenticResult(finalContent, maxIterations, allToolResults, true);
+        return new AgenticResult(finalContentBuilder.ToString(), maxIterations, allToolResults, true);
     }
 
     /// <summary>

@@ -396,7 +396,7 @@ public class AgenticExecutorTests
             maxIterations: 5,
             ct: CancellationToken.None);
 
-        Assert.Equal("Final answer.", result.Content);
+        Assert.Equal("Doing work:  And: Final answer.", result.Content);
         Assert.Equal(2, result.Iterations);
         Assert.Equal(2, result.ToolResults.Count);
         Assert.Contains("tool_a_start", executionOrder);

@@ -324,20 +324,27 @@ export default function Chat() {
                         }
                         // 3. Handle Final Message (AssistantMessageAdded)
                         else if ((itemType === 'assistantmessageadded' || itemType === 'message') && item.message) {
-                            // Capture accumulated thinking content from streaming placeholder before discarding it
-                            const thinkingMsg = store.messages.find(m => m.isTransient && m.id.startsWith('stream-active-'));
-                            const savedThinking = (thinkingMsg as any)?.thinkingContent;
+                            // Capture accumulated text and thinking content from streaming placeholder
+                            const streamMsg = store.messages.find(m => m.isTransient && m.id.startsWith('stream-active-'));
+                            const savedThinking = (streamMsg as any)?.thinkingContent;
+                            const savedText = streamMsg?.text;
 
                             // Cleanup placeholder BEFORE adding final DTO to avoid flicker
                             useChatStore.setState((state) => ({
                                 messages: state.messages.filter((m) => !m.id.startsWith('stream-active-'))
                             }));
 
-                            // Restore thinking content onto the final assistant message
+                            // Merge accumulated content onto the final assistant message
+                            const finalDto: MessageDto = { ...item.message };
                             if (savedThinking) {
-                                item.message = { ...item.message, thinkingContent: savedThinking };
+                                (finalDto as any).thinkingContent = savedThinking;
                             }
-                            store.addDtoMessage(item.message);
+                            // If server's final text is shorter than what was streamed (e.g. buffering gap),
+                            // use the accumulated text to avoid content disappearing
+                            if (savedText && savedText.length > (item.message.contents?.[0]?.text?.length ?? 0)) {
+                                finalDto.contents = [{ ...finalDto.contents?.[0], text: savedText }];
+                            }
+                            store.addDtoMessage(finalDto);
                         }
                     },
                     () => {
