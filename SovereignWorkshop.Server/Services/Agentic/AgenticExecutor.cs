@@ -26,11 +26,11 @@ public class AgenticExecutor
     readonly IToolRegistryService _toolRegistry;
     readonly ILogger<AgenticExecutor> _logger;
 
-    // Hermes-format tool call markers
+    // Hermes-format tool call markers — support both Unicode block and XML-style [] brackets
     static readonly string ToolOpen = new(new[] { '\u2591', '{' });
     static readonly string ToolClose = new(new[] { '}', '\u2591' });
     static readonly Regex ToolCallRegex = new(
-        @"\u2591\{(.*?)\}\u2591",
+        @"(?:[\u2581\u2591]\{(.*?)\}[\u2581\u2591]|<tool_call>(.*?)</tool_call>)",
         RegexOptions.Singleline | RegexOptions.Compiled);
 
     public AgenticExecutor(
@@ -329,16 +329,27 @@ public class AgenticExecutor
 
         foreach (Match match in ToolCallRegex.Matches(content))
         {
-            var jsonStr = match.Groups[1].Value.Trim();
+            // Group 1 = Unicode block markers, Group 2 = XML-style [] markers
+            var jsonStr = (match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value).Trim();
             try
             {
                 using var doc = JsonDocument.Parse(jsonStr);
+                var root = doc.RootElement;
+
+                // Unwrap nested tool_calls array if present
+                if (root.TryGetProperty("tool_calls", out var toolCallsArr) &&
+                    toolCallsArr.ValueKind == JsonValueKind.Array &&
+                    toolCallsArr.GetArrayLength() > 0)
+                {
+                    root = toolCallsArr[0];
+                }
+
                 string? name = null;
                 string? args = "{}";
 
-                if (doc.RootElement.TryGetProperty("name", out var nameElem))
+                if (root.TryGetProperty("name", out var nameElem))
                     name = nameElem.GetString();
-                if (doc.RootElement.TryGetProperty("arguments", out var argsElem))
+                if (root.TryGetProperty("arguments", out var argsElem))
                 {
                     args = argsElem.ValueKind == JsonValueKind.String
                         ? argsElem.GetString() ?? "{}"

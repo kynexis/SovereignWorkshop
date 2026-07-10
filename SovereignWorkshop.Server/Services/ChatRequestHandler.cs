@@ -207,6 +207,7 @@ namespace SovereignWorkshop.Server.Services
 
                 var toolMessages = new List<ServerMessage>();
                 var thinkingTokens = new List<string>();
+                var displayTokens = new List<string>();
 
                 try
                 {
@@ -214,6 +215,8 @@ namespace SovereignWorkshop.Server.Services
                         llmRequest,
                         onToken: token =>
                         {
+                            lock (displayTokens) displayTokens.Add(token);
+
                             if (_ttsClient != null && _ttsOptions.Enabled)
                             {
                                 var sentences = sentenceSplitter.ProcessToken(token);
@@ -280,10 +283,14 @@ namespace SovereignWorkshop.Server.Services
                     await EnqueuePersistMessageAsync(sessionDataDto.Id, toolMsg).ConfigureAwait(false);
                 }
 
-                // Yield thinking tokens (buffered because yield return can't be used inside lambda callbacks)
+                // Yield buffered tokens (can't yield from inside lambda callbacks)
                 foreach (var thinkingToken in thinkingTokens)
                 {
                     yield return new ChatStreamItem("Thinking", Token: thinkingToken);
+                }
+                foreach (var displayToken in displayTokens)
+                {
+                    yield return new ChatStreamItem("Token", Token: displayToken);
                 }
 
                 // Tool messages and final assistant message are delivered via SignalR MessageAdded broadcasts,
