@@ -1,4 +1,5 @@
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using Microsoft.Extensions.Logging;
 using SovereignMCPServer;
@@ -41,7 +42,8 @@ var toolManager = new McpToolManager(emissaryClient, workspaceRoot, "SovereignLo
 var jsonOptions = new JsonSerializerOptions
 {
     PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-    WriteIndented = false
+    WriteIndented = false,
+    Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
 };
 jsonOptions.Converters.Add(new FlexibleStringArrayConverter());
 
