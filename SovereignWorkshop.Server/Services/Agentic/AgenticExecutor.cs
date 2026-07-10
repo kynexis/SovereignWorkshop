@@ -193,8 +193,9 @@ public class AgenticExecutor
 
     public virtual async Task<AgenticResult> ExecuteWithHistoryAsync(
         LLMRequest request,
-        Action<string> onToken,
-        Action<string> onThinkingToken,
+        Action<string, Guid> onToken,
+        Action<string, Guid> onThinkingToken,
+        Func<Guid, string, Task> onAssistantResponseReady,
         Action<int, List<ToolCallResult>> onIteration,
         int maxIterations = 10,
         CancellationToken ct = default)
@@ -210,6 +211,8 @@ public class AgenticExecutor
         for (int i = 0; i < maxIterations; i++)
         {
             _logger.LogInformation("AgenticExecutor.ExecuteWithHistoryAsync iteration {Iteration}/{MaxIterations} for slot {SlotId}", i + 1, maxIterations, slotId);
+
+            var currentAssistantMessageId = Guid.NewGuid();
 
             var iterationRequest = new LLMRequest
             {
@@ -240,8 +243,8 @@ public class AgenticExecutor
             {
                 response = await _llmClient.StreamWithToolExtractionAsync(
                     iterationRequest,
-                    onToken: onToken,
-                    onThinkingToken: onThinkingToken,
+                    onToken: token => onToken?.Invoke(token, currentAssistantMessageId),
+                    onThinkingToken: token => onThinkingToken?.Invoke(token, currentAssistantMessageId),
                     ct: ct).ConfigureAwait(false);
             }
             catch (Exception ex)
@@ -254,7 +257,13 @@ public class AgenticExecutor
                     false);
             }
 
-            finalContentBuilder.Append(response.DisplayContent);
+            var displayContent = response.DisplayContent ?? string.Empty;
+            finalContentBuilder.Append(displayContent);
+
+            if (onAssistantResponseReady != null)
+            {
+                await onAssistantResponseReady(currentAssistantMessageId, displayContent).ConfigureAwait(false);
+            }
 
             if (response.ToolCalls.Count == 0)
             {

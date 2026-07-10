@@ -252,9 +252,10 @@ public class AgenticExecutorTests
     [Fact]
     public async Task ExecuteWithHistoryAsync_StreamsTokens()
     {
-        var receivedTokens = new List<string>();
-        var receivedThinking = new List<string>();
-        var receivedIterations = new List<(int, List<ToolCallResult>)>();
+        var receivedTokens = new List<(string Token, Guid Id)>();
+        var receivedThinking = new List<(string Token, Guid Id)>();
+        var receivedIterations = new List<(int Iteration, List<ToolCallResult> Results)>();
+        var receivedAssistantCalls = new List<(Guid Id, string Content)>();
 
         var streamingResponse = new StreamingResponse
         {
@@ -294,16 +295,28 @@ public class AgenticExecutorTests
 
         var result = await executor.ExecuteWithHistoryAsync(
             request,
-            onToken: t => receivedTokens.Add(t),
-            onThinkingToken: t => receivedThinking.Add(t),
+            onToken: (t, id) => receivedTokens.Add((t, id)),
+            onThinkingToken: (t, id) => receivedThinking.Add((t, id)),
+            onAssistantResponseReady: (id, text) =>
+            {
+                receivedAssistantCalls.Add((id, text));
+                return Task.CompletedTask;
+            },
             onIteration: (iter, results) => receivedIterations.Add((iter, results)),
             maxIterations: 5,
             ct: CancellationToken.None);
 
         Assert.Equal("Hello world", result.Content);
         Assert.Equal(1, result.Iterations);
-        Assert.Equal(new[] { "Hello ", "world" }, receivedTokens.ToArray());
-        Assert.Equal(new[] { "Let me think..." }, receivedThinking.ToArray());
+        Assert.Equal(new[] { "Hello ", "world" }, receivedTokens.Select(x => x.Token).ToArray());
+        Assert.Equal(new[] { "Let me think..." }, receivedThinking.Select(x => x.Token).ToArray());
+
+        // Validate the unique iteration Guid was populated and thread-propagated correctly
+        Assert.Single(receivedAssistantCalls);
+        var expectedId = receivedAssistantCalls[0].Id;
+        Assert.NotEqual(Guid.Empty, expectedId);
+        Assert.All(receivedTokens, x => Assert.Equal(expectedId, x.Id));
+        Assert.All(receivedThinking, x => Assert.Equal(expectedId, x.Id));
     }
 
     [Fact]
@@ -390,8 +403,9 @@ public class AgenticExecutorTests
 
         var result = await executor.ExecuteWithHistoryAsync(
             request,
-            onToken: _ => { },
-            onThinkingToken: _ => { },
+            onToken: (t, id) => { },
+            onThinkingToken: (t, id) => { },
+            onAssistantResponseReady: (id, text) => Task.CompletedTask,
             onIteration: (_, __) => { },
             maxIterations: 5,
             ct: CancellationToken.None);

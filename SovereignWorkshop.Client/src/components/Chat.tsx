@@ -84,7 +84,12 @@ export default function Chat() {
                     }));
 
                     useChatStore.getState().addDtoMessage(dto);
-                    useChatStore.getState().setIsSending(false);
+
+                    // Only release sending state if not in streaming mode to let streamChat's onComplete manage final state
+                    const { streamingMode } = useSettingsStore.getState();
+                    if (!streamingMode) {
+                        useChatStore.getState().setIsSending(false);
+                    }
                 };
 
                 const onMessageReceived = (user: string, message: string) => {

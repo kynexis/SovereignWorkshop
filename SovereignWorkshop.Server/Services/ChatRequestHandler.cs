@@ -158,10 +158,12 @@ namespace SovereignWorkshop.Server.Services
             extraContextTokens += turnContextChunks.Sum(c => TokenEstimator.EstimateTextTokens(c));
             extraContextTokens += TokenEstimator.EstimateTextTokens(toolDefsHermes ?? string.Empty);
 
-            var preemptiveArchived = await CheckAndTriggerArchiveAsync(sessionDataDto, extraContextTokens, ct).ConfigureAwait(false);
+            var preemptiveArchived = await CheckAndTriggerArchiveAsync(sessionDataDto, extraContextTokens, ct)
+                .ConfigureAwait(false);
             if (preemptiveArchived.Count > 0)
             {
-                _logger.LogInformation("Preemptively archived {Count} messages for session {SessionId} before LLM request.",
+                _logger.LogInformation(
+                    "Preemptively archived {Count} messages for session {SessionId} before LLM request.",
                     preemptiveArchived.Count, sessionDataDto.Id);
                 yield return new ChatStreamItem("Status",
                     Token: $"Archived {preemptiveArchived.Count} older messages to free context.",
@@ -220,7 +222,7 @@ namespace SovereignWorkshop.Server.Services
                     {
                         var agenticResult = await _agenticExecutor.ExecuteWithHistoryAsync(
                             llmRequest,
-                            onToken: token =>
+                            onToken: (token, currentId) =>
                             {
                                 channel.Writer.TryWrite(new ChatStreamItem("Token", Token: token));
 
@@ -232,13 +234,50 @@ namespace SovereignWorkshop.Server.Services
                                         var currentSentence = sentence;
                                         var currentIndex = sentenceIndex++;
                                         ttsDispatchChain = ChainTtsTask(ttsDispatchChain, currentSentence, currentIndex,
-                                            sessionIdStr, assistantMessageId.ToString(), ct);
+                                            sessionIdStr, currentId.ToString(), ct);
                                     }
                                 }
                             },
-                            onThinkingToken: token =>
+                            onThinkingToken: (token, currentId) =>
                             {
                                 channel.Writer.TryWrite(new ChatStreamItem("Thinking", Token: token));
+                            },
+                            onAssistantResponseReady: async (currentId, displayContent) =>
+                            {
+                                // Flush remaining TTS buffer specifically for this iteration's assistant message
+                                if (_ttsClient != null && _ttsOptions.Enabled)
+                                {
+                                    var remaining = sentenceSplitter.Flush();
+                                    if (!string.IsNullOrWhiteSpace(remaining))
+                                    {
+                                        var currentIndex = sentenceIndex++;
+                                        ttsDispatchChain = ChainTtsTask(ttsDispatchChain, remaining, currentIndex,
+                                            sessionIdStr,
+                                            currentId.ToString(), ct);
+                                    }
+                                }
+
+                                // Create, cache, and immediately persist assistant message for this iteration
+                                var assistantDto = CreateAssistantDto(sessionDataDto.Id, displayContent,
+                                    sessionDataDto.CurrentGhostIdentity, currentId);
+                                sessionDataDto.Messages.Add(assistantDto);
+                                await EnqueuePersistMessageAsync(sessionDataDto.Id, assistantDto).ConfigureAwait(false);
+
+                                // Broadcast to other tabs/sessions
+                                try
+                                {
+                                    await _hub.Clients.Group(sessionIdStr)
+                                        .SendAsync("MessageAdded", assistantDto, sessionIdStr, clientMessageId, ct)
+                                        .ConfigureAwait(false);
+                                }
+                                catch (Exception exCast)
+                                {
+                                    _logger.LogWarning(exCast, "Assistant message group broadcast failed.");
+                                }
+
+                                // Return finalized stream state to client caller
+                                channel.Writer.TryWrite(new ChatStreamItem("AssistantMessageAdded",
+                                    Message: assistantDto, ClientMessageId: clientMessageId));
                             },
                             onIteration: (iteration, iterationResults) =>
                             {
@@ -416,8 +455,8 @@ namespace SovereignWorkshop.Server.Services
                 yield break;
             }
 
-            // 13. Flush remaining TTS buffers
-            if (_ttsClient != null && _ttsOptions.Enabled && !string.IsNullOrWhiteSpace(fullContent))
+            // 13. Flush remaining TTS buffers (if not using tools; tools path handles this iteration-by-iteration)
+            if (!hasTools && _ttsClient != null && _ttsOptions.Enabled && !string.IsNullOrWhiteSpace(fullContent))
             {
                 if (clientDto.modelSettings?.prompt?.stream != true)
                 {
@@ -440,24 +479,29 @@ namespace SovereignWorkshop.Server.Services
                 }
             }
 
-            // 14. Sync and save final Assistant response
-            var assistantDto = CreateAssistantDto(sessionDataDto.Id, fullContent, sessionDataDto.CurrentGhostIdentity,
-                assistantMessageId);
-            sessionDataDto.Messages.Add(assistantDto);
-            await EnqueuePersistMessageAsync(sessionDataDto.Id, assistantDto).ConfigureAwait(false);
-
-            try
+            // 14. Sync and save final Assistant response (only if not handled by the agentic loop)
+            if (!hasTools)
             {
-                await _hub.Clients.Group(sessionIdStr)
-                    .SendAsync("MessageAdded", assistantDto, sessionIdStr, clientMessageId, ct).ConfigureAwait(false);
-            }
-            catch (Exception exCast)
-            {
-                _logger.LogWarning(exCast, "Assistant message group broadcast failed.");
-            }
+                var assistantDto = CreateAssistantDto(sessionDataDto.Id, fullContent,
+                    sessionDataDto.CurrentGhostIdentity,
+                    assistantMessageId);
+                sessionDataDto.Messages.Add(assistantDto);
+                await EnqueuePersistMessageAsync(sessionDataDto.Id, assistantDto).ConfigureAwait(false);
 
-            yield return new ChatStreamItem("AssistantMessageAdded", Message: assistantDto,
-                ClientMessageId: clientMessageId);
+                try
+                {
+                    await _hub.Clients.Group(sessionIdStr)
+                        .SendAsync("MessageAdded", assistantDto, sessionIdStr, clientMessageId, ct)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception exCast)
+                {
+                    _logger.LogWarning(exCast, "Assistant message group broadcast failed.");
+                }
+
+                yield return new ChatStreamItem("AssistantMessageAdded", Message: assistantDto,
+                    ClientMessageId: clientMessageId);
+            }
         }
 
         #region Helper Pipelines
