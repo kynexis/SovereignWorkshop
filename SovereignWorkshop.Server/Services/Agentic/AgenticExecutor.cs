@@ -264,19 +264,25 @@ public class AgenticExecutor
             {
                 History = history,
                 FunctionDefinitionsJson = hasTools ? toolDefsJson : null,
-                ModelSettings = request.ModelSettings ?? new ModelSettings
-                {
-                    Prompt = new PromptSettings
-                    {
-                        SlotId = slotId,
-                        Temperature = 0.6f,
-                        TopP = 0.95f,
-                        TopK = 20,
-                        Thinking = true,
-                        ReasoningBudgetTokens = 4096,
-                        MaxTokens = 4096
+                ModelSettings = request.ModelSettings != null
+                    ? request.ModelSettings with {
+                        Prompt = (request.ModelSettings.Prompt ?? new PromptSettings()) with {
+                            SlotId = request.ModelSettings.Prompt?.SlotId ?? slotId
+                        }
                     }
-                }
+                    : new ModelSettings
+                    {
+                        Prompt = new PromptSettings
+                        {
+                            SlotId = slotId,
+                            Temperature = 0.6f,
+                            TopP = 0.95f,
+                            TopK = 20,
+                            Thinking = true,
+                            ReasoningBudgetTokens = 4096,
+                            MaxTokens = 4096
+                        }
+                    }
             };
 
             LLMResponse response;

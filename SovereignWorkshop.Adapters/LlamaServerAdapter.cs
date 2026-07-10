@@ -448,7 +448,7 @@ namespace SovereignWorkshop.Adapters
                                     if (funcElem.TryGetProperty("name", out var nameElem))
                                         functionName = nameElem.GetString();
                                     if (funcElem.TryGetProperty("arguments", out var argsElem))
-                                        argumentsJson = argsElem.GetString() ?? "{}";
+                                        argumentsJson = CleanToolCallArguments(argsElem.GetString() ?? "{}");
                                 }
 
                                 if (!string.IsNullOrEmpty(id) && !string.IsNullOrEmpty(functionName))
@@ -750,6 +750,92 @@ namespace SovereignWorkshop.Adapters
             content = Regex.Replace(content, @"(\r?\n){3,}", "\n\n").Trim();
 
             return (content, reasoning);
+        }
+
+        /// <summary>
+        /// Strips thinking tags and XML-like tags from tool call arguments, returning clean JSON.
+        /// Falls back to "{}" if the arguments are structurally broken and unrecoverable.
+        /// </summary>
+        private static string CleanToolCallArguments(string argsJson)
+        {
+            if (string.IsNullOrWhiteSpace(argsJson))
+                return "{}";
+
+            // 1. Try parsing as-is — if already valid JSON object, return it
+            try
+            {
+                using var doc = JsonDocument.Parse(argsJson);
+                if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                    return argsJson;
+            }
+            catch { }
+
+            // 2. Strip thinking tags and XML-like function call syntax, then retry
+            var cleaned = StripThinkingFromArguments(argsJson);
+            if (cleaned != argsJson)
+            {
+                try
+                {
+                    using var doc = JsonDocument.Parse(cleaned);
+                    if (doc.RootElement.ValueKind == JsonValueKind.Object)
+                        return cleaned;
+                }
+                catch { }
+            }
+
+            // 3. Structurally broken (e.g., thinking injected mid-value) — fall back to empty
+            return "{}";
+        }
+
+        /// <summary>
+        /// Removes thinking tags (...), XML-like tags (&lt;function&gt;, &lt;parameter&gt;, etc.),
+        /// and collapses excess whitespace. Returns the original string if no tags found.
+        /// </summary>
+        private static string StripThinkingFromArguments(string s)
+        {
+            var openTag = new string(new[] { '<', 't', 'h', 'i', 'n', 'k', '>' });
+            var closeTag = new string(new[] { '<', '/', 't', 'h', 'i', 'n', 'k', '>' });
+
+            var result = s;
+            bool changed = false;
+
+            // Strip ... tags
+            var idx = result.IndexOf(openTag, StringComparison.Ordinal);
+            while (idx >= 0)
+            {
+                changed = true;
+                var afterOpen = idx + openTag.Length;
+                var nextClose = result.IndexOf(closeTag, afterOpen, StringComparison.Ordinal);
+                if (nextClose >= 0)
+                {
+                    result = result.Substring(0, idx) + result.Substring(nextClose + closeTag.Length);
+                    idx = result.IndexOf(openTag, idx, StringComparison.Ordinal);
+                }
+                else
+                {
+                    // Unclosed tag — strip from open tag to end
+                    result = result.Substring(0, idx);
+                    break;
+                }
+            }
+
+            // Strip XML-like tags: &lt;function&gt;, &lt;/function&gt;, &lt;parameter...&gt;, etc.
+            if (changed || Regex.IsMatch(result, @"<\??/?\w+[^>]*>"))
+            {
+                var xmlStripped = Regex.Replace(result, @"<\??/?\w+[^>]*>", string.Empty);
+                if (xmlStripped != result)
+                {
+                    changed = true;
+                    result = xmlStripped;
+                }
+            }
+
+            if (!changed)
+                return s;
+
+            // Collapse excess whitespace
+            result = Regex.Replace(result, @"\s+", " ").Trim();
+            return result;
         }
 
         private static string ExtractContentFromJsonElement(JsonElement contentElem)
