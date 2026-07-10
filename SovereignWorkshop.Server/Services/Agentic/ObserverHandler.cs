@@ -1,4 +1,4 @@
-using System.Text.Json;
+﻿using System.Text.Json;
 using System.Text.RegularExpressions;
 using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Interfaces;
@@ -847,13 +847,13 @@ Output ONLY valid JSON matching the schema. No prose, no markdown fences.";
             _logger.LogInformation("ObserverHandler: direct chat query. History turns: {Count}", conversationHistory?.Count ?? 0);
 
             var systemPrompt = @"You are the Observer — a senior technical advisor with deep knowledge of this codebase.
-You help the operator reason through architectural decisions, investigate issues, and plan changes.
+You help the user reason through architectural decisions, investigate issues, and plan changes.
 
 Tool usage guidelines:
 - For quick lookups (1-3 tool calls), use glob, grep, and read_file directly.
 - For complex investigations requiring extensive codebase exploration across many files or understanding complex flows, use explore_codebase with a descriptive query.
 - Be concise but thorough. Reference specific file paths and code when relevant.
-- If the operator asks a follow-up, use the conversation context to provide a coherent response.";
+- If the user asks a follow-up, use the conversation context to provide a coherent response.";
 
             // Convert string-based conversation history into structured LLM messages
             List<LLMMessage>? previousMessages = null;
