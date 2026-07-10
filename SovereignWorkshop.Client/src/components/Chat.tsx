@@ -72,9 +72,15 @@ export default function Chat() {
                         return;
                     }
 
-                    // Cleanup streaming placeholder
-                    useChatStore.setState((state) => ({
-                        messages: state.messages.filter((m) => !m.id.startsWith('stream-active-'))
+                    // Tool messages during agentic streaming: add without disrupting the stream placeholder
+                    if (dto.semanticRole === 'Tool') {
+                        useChatStore.getState().addDtoMessage(dto);
+                        return;
+                    }
+
+                    // Assistant/Error messages: finalize the streaming placeholder
+                    useChatStore.setState((s) => ({
+                        messages: s.messages.filter((m) => !m.id.startsWith('stream-active-'))
                     }));
 
                     useChatStore.getState().addDtoMessage(dto);
@@ -318,10 +324,19 @@ export default function Chat() {
                         }
                         // 3. Handle Final Message (AssistantMessageAdded)
                         else if ((itemType === 'assistantmessageadded' || itemType === 'message') && item.message) {
+                            // Capture accumulated thinking content from streaming placeholder before discarding it
+                            const thinkingMsg = store.messages.find(m => m.isTransient && m.id.startsWith('stream-active-'));
+                            const savedThinking = (thinkingMsg as any)?.thinkingContent;
+
                             // Cleanup placeholder BEFORE adding final DTO to avoid flicker
                             useChatStore.setState((state) => ({
                                 messages: state.messages.filter((m) => !m.id.startsWith('stream-active-'))
                             }));
+
+                            // Restore thinking content onto the final assistant message
+                            if (savedThinking) {
+                                item.message = { ...item.message, thinkingContent: savedThinking };
+                            }
                             store.addDtoMessage(item.message);
                         }
                     },

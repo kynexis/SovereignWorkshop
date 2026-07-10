@@ -213,5 +213,5 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({ msg, on
         )
     }
 }, (prev, next) => {
-    return prev.msg.text === next.msg.text && prev.msg.id === next.msg.id;
+    return prev.msg.text === next.msg.text && prev.msg.id === next.msg.id && (prev.msg as any).thinkingContent === (next.msg as any).thinkingContent;
 });

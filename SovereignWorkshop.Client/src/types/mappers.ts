@@ -28,6 +28,7 @@ export function mapDtoToUi(m: MessageDto): UiMessage {
     isTransient: m.isTransient,
     raw: m,
     ghostIdentity: m.ghostIdentity ?? null,
+    thinkingContent: (m as any).thinkingContent,
     // displayName: for UI label (use ghostIdentity for assistant, friendly label otherwise)
     displayName: role === 'assistant'
         ? (m.ghostIdentity ?? 'Assistant')
