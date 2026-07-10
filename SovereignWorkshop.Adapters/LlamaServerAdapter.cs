@@ -135,9 +135,13 @@ namespace SovereignWorkshop.Adapters
 
             var state = ParseState.Normal;
 
-            // Markers (use string construction to avoid Unicode tokenization issues)
-            var toolOpen = new string(new[] { '\u2591', '{' }); // <tool_call>
-            var toolClose = new string(new[] { '}', '\u2591' }); // </tool_call>
+            // Markers — support both Unicode block characters and custom XML-style [] brackets
+            var toolOpen2581 = new string(new[] { '\u2581', '{' });
+            var toolOpen2591 = new string(new[] { '\u2591', '{' });
+            var toolOpenXml = "<tool_call>";
+            var toolClose2581 = new string(new[] { '}', '\u2581' });
+            var toolClose2591 = new string(new[] { '}', '\u2591' });
+            var toolCloseXml = "</tool_call>";
             var thinkOpen = new string(new[] { '<', 't', 'h', 'i', 'n', 'k', '>' });
             var thinkClose = new string(new[] { '<', '/', 't', 'h', 'i', 'n', 'k', '>' });
 
@@ -208,7 +212,22 @@ namespace SovereignWorkshop.Adapters
 
                     if (state == ParseState.InToolCall)
                     {
-                        var closeIdx = remaining.IndexOf(toolClose, StringComparison.Ordinal);
+                        var closeIdx2581 = remaining.IndexOf(toolClose2581, StringComparison.Ordinal);
+                        var closeIdx2591 = remaining.IndexOf(toolClose2591, StringComparison.Ordinal);
+                        var closeIdxXml = remaining.IndexOf(toolCloseXml, StringComparison.Ordinal);
+                        int closeIdx = -1;
+                        int closeLen = 2;
+                        var candidates = new (int idx, int len)[]
+                        {
+                            (closeIdx2581, 2),
+                            (closeIdx2591, 2),
+                            (closeIdxXml, toolCloseXml.Length)
+                        }.Where(c => c.idx >= 0).OrderBy(c => c.idx).ToArray();
+                        if (candidates.Length > 0)
+                        {
+                            closeIdx = candidates[0].idx;
+                            closeLen = candidates[0].len;
+                        }
                         if (closeIdx >= 0)
                         {
                             toolJsonSb.Append(remaining.Substring(0, closeIdx));
@@ -218,12 +237,23 @@ namespace SovereignWorkshop.Adapters
                             try
                             {
                                 using var doc = JsonDocument.Parse(jsonStr);
+                                var root = doc.RootElement;
+
+                                // Unwrap nested tool_calls array if present
+                                if (root.TryGetProperty("tool_calls", out var toolCallsArr) &&
+                                    toolCallsArr.ValueKind == JsonValueKind.Array &&
+                                    toolCallsArr.GetArrayLength() > 0)
+                                {
+                                    root = toolCallsArr[0];
+                                }
+
                                 string? name = null;
                                 string? args = "{}";
+                                _logger.LogDebug("LlamaServerAdapter: detected tool call marker, JSON length={Len}", jsonStr.Length);
 
-                                if (doc.RootElement.TryGetProperty("name", out var nameElem))
+                                if (root.TryGetProperty("name", out var nameElem))
                                     name = nameElem.GetString();
-                                if (doc.RootElement.TryGetProperty("arguments", out var argsElem))
+                                if (root.TryGetProperty("arguments", out var argsElem))
                                 {
                                     args = argsElem.ValueKind == JsonValueKind.String
                                         ? argsElem.GetString() ?? "{}"
@@ -249,7 +279,7 @@ namespace SovereignWorkshop.Adapters
                             }
 
                             toolJsonSb.Clear();
-                            processed += closeIdx + toolClose.Length;
+                            processed += closeIdx + closeLen;
                             state = ParseState.Normal;
                             continue;
                         }
@@ -261,13 +291,23 @@ namespace SovereignWorkshop.Adapters
                     // In Normal or InThinking state — look for open markers
                     int nextMarker = buf.Length - processed;
                     string? foundMarker = null;
+                    int openMarkerLen = 2;
 
-                    // Check for tool open
-                    var toolIdx = remaining.IndexOf(toolOpen, StringComparison.Ordinal);
-                    if (toolIdx >= 0)
+                    // Check for tool open (Unicode block + XML-style [] variants)
+                    var toolIdx2581 = remaining.IndexOf(toolOpen2581, StringComparison.Ordinal);
+                    var toolIdx2591 = remaining.IndexOf(toolOpen2591, StringComparison.Ordinal);
+                    var toolIdxXml = remaining.IndexOf(toolOpenXml, StringComparison.Ordinal);
+                    var openCandidates = new (int idx, int len)[]
                     {
-                        nextMarker = toolIdx;
+                        (toolIdx2581, 2),
+                        (toolIdx2591, 2),
+                        (toolIdxXml, toolOpenXml.Length)
+                    }.Where(c => c.idx >= 0).OrderBy(c => c.idx).ToArray();
+                    if (openCandidates.Length > 0)
+                    {
+                        nextMarker = openCandidates[0].idx;
                         foundMarker = "tool";
+                        openMarkerLen = openCandidates[0].len;
                     }
 
                     // Check for thinking open (only in Normal state)
@@ -278,6 +318,7 @@ namespace SovereignWorkshop.Adapters
                         {
                             nextMarker = thinkIdx;
                             foundMarker = "think";
+                            openMarkerLen = thinkOpen.Length;
                         }
                     }
 
@@ -289,13 +330,15 @@ namespace SovereignWorkshop.Adapters
                         {
                             nextMarker = thinkCloseIdx;
                             foundMarker = "thinkclose";
+                            openMarkerLen = thinkClose.Length;
                         }
                     }
 
                     if (foundMarker == null)
                     {
-                        // No more markers in this buffer — route remainder
+                        // No more markers in this buffer — route remainder and advance processed pointer
                         RouteRemaining(remaining, state, displayContentSb, reasoningContentSb, onToken, onThinkingToken);
+                        processed += remaining.Length;
                         break;
                     }
 
@@ -311,18 +354,18 @@ namespace SovereignWorkshop.Adapters
                     // Advance past the marker
                     if (foundMarker == "tool")
                     {
-                        processed += toolOpen.Length;
+                        processed += openMarkerLen;
                         state = ParseState.InToolCall;
                         toolJsonSb.Clear();
                     }
                     else if (foundMarker == "think")
                     {
-                        processed += thinkOpen.Length;
+                        processed += openMarkerLen;
                         state = ParseState.InThinking;
                     }
                     else if (foundMarker == "thinkclose")
                     {
-                        processed += thinkClose.Length;
+                        processed += openMarkerLen;
                         state = ParseState.Normal;
                     }
                 }
