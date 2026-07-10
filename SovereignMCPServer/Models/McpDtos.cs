@@ -182,7 +182,7 @@ public record UpdateTaskArgs(
 
 public record TaskResult(
     [property: JsonPropertyName("id")] string Id,
-    [property: JsonPropertyName("project")] string? Project,
+    [property: JsonPropertyName("projectName")] string? Project,
     [property: JsonPropertyName("title")] string Title,
     [property: JsonPropertyName("description")] string? Description,
     [property: JsonPropertyName("status")] string Status,
@@ -190,6 +190,6 @@ public record TaskResult(
     [property: JsonPropertyName("labels")] string[]? Labels,
     [property: JsonPropertyName("assignee")] string? Assignee,
     [property: JsonPropertyName("order")] int Order,
-    [property: JsonPropertyName("created_utc")] string CreatedUtc,
-    [property: JsonPropertyName("updated_utc")] string? UpdatedUtc
+    [property: JsonPropertyName("createdUtc")] string CreatedUtc,
+    [property: JsonPropertyName("updatedUtc")] string? UpdatedUtc
 );
