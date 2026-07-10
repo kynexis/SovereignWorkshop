@@ -298,7 +298,14 @@ export default function Chat() {
                                 lastUpdateTime = now;
                             }
                         }
-                        // 2a. Handle Status updates (e.g. "Using tools...")
+                        // 2a. Handle Thinking (reasoning) tokens
+                        else if (itemType === 'thinking' && item.token) {
+                            if (!store.messages.some(m => m.isTransient && m.id.startsWith('stream-active-'))) {
+                                store.initializeStreamLocal(targetSessionId);
+                            }
+                            store.receiveThinkingTokenLocal(item.token, targetSessionId);
+                        }
+                        // 2b. Handle Status updates (e.g. "Using tools...")
                         else if (itemType === 'status' && item.token) {
                             store.updateStreamStatus(item.token);
                             if (item.archivedMessageIds && item.archivedMessageIds.length > 0) {

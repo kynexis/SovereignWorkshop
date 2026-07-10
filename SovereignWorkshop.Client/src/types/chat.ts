@@ -142,6 +142,7 @@ export interface UiMessage {
     raw?: MessageDto
     ghostIdentity?: string | null
     displayName?: string
+    thinkingContent?: string
 }
 
 export interface SessionSummary {

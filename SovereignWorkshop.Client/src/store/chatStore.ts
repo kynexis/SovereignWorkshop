@@ -49,6 +49,7 @@ export type ChatActions = {
     createAndSaveSessionFromCurrent: (name: string) => Promise<string | null>
     initializeStreamLocal: (sessionId: string) => void
     receiveTokenLocal: (token: string, sessionId: string) => void
+    receiveThinkingTokenLocal: (token: string, sessionId: string) => void
     updateStreamStatus: (status: string) => void
 }
 
@@ -263,6 +264,22 @@ export const useChatStore = create<ChatStore>((set, get) => ({
             updatedMessages[streamMsgIdx] = {
                 ...targetMsg,
                 text: (targetMsg.text ?? '') + token
+            };
+
+            return { messages: updatedMessages };
+        }),
+
+    receiveThinkingTokenLocal: (token: string, sessionId: string) =>
+        set((state) => {
+            const streamMsgIdx = state.messages.findIndex(m => m.isTransient && m.id.startsWith('stream-active-'));
+            if (streamMsgIdx === -1) return state;
+
+            const updatedMessages = [...state.messages];
+            const targetMsg = updatedMessages[streamMsgIdx];
+
+            updatedMessages[streamMsgIdx] = {
+                ...targetMsg,
+                thinkingContent: ((targetMsg as any).thinkingContent ?? '') + token
             };
 
             return { messages: updatedMessages };

@@ -135,6 +135,9 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({ msg, on
                 )}
             </div>
 
+            {(msg as any).thinkingContent && (
+                <ThinkBubble text={(msg as any).thinkingContent} />
+            )}
             <div style={{ marginTop: 8, whiteSpace: 'pre-wrap', lineHeight: 1.45 }}>
                 {isThinking ? (
                     <div className={styles.loadingDots}>Generating response...</div>
