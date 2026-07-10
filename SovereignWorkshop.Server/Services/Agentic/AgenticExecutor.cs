@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.RegularExpressions;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.LLM;
 using SovereignWorkshop.Server.Services.MCP;
@@ -24,6 +25,13 @@ public class AgenticExecutor
     readonly IMcpService _mcpService;
     readonly IToolRegistryService _toolRegistry;
     readonly ILogger<AgenticExecutor> _logger;
+
+    // Hermes-format tool call markers
+    static readonly string ToolOpen = new(new[] { '\u2591', '{' });
+    static readonly string ToolClose = new(new[] { '}', '\u2591' });
+    static readonly Regex ToolCallRegex = new(
+        @"\u2591\{(.*?)\}\u2591",
+        RegexOptions.Singleline | RegexOptions.Compiled);
 
     public AgenticExecutor(
         ILLMClient llmClient,
@@ -51,19 +59,6 @@ public class AgenticExecutor
         if (string.IsNullOrWhiteSpace(prompt))
             throw new ArgumentException("Prompt cannot be empty.", nameof(prompt));
 
-        // Categories take precedence over toolNames if both provided
-        string toolDefsJson;
-        if (categories != null && categories.Any())
-        {
-            toolDefsJson = _toolRegistry.GetToolDefinitionsForLlamaServerByCategories(categories);
-        }
-        else
-        {
-            toolDefsJson = _toolRegistry.GetToolDefinitionsForLlamaServer(toolNames);
-        }
-
-        var hasTools = !string.IsNullOrWhiteSpace(toolDefsJson) && toolDefsJson != "[]";
-
         var history = new List<LLMMessage>();
 
         if (!string.IsNullOrWhiteSpace(systemInstruction))
@@ -75,7 +70,6 @@ public class AgenticExecutor
             });
         }
 
-        // Inject prior conversation history between system message and current prompt
         if (previousMessages != null && previousMessages.Count > 0)
         {
             history.AddRange(previousMessages);
@@ -97,7 +91,6 @@ public class AgenticExecutor
             var request = new LLMRequest
             {
                 History = history,
-                FunctionDefinitionsJson = hasTools ? toolDefsJson : null,
                 ModelSettings = new ModelSettings
                 {
                     Prompt = new PromptSettings
@@ -132,42 +125,34 @@ public class AgenticExecutor
 
             finalContent = response.Content ?? string.Empty;
 
-            if (response.ToolCalls == null || response.ToolCalls.Count == 0)
+            // Post-hoc tool call extraction from content
+            var toolCalls = ExtractToolCalls(finalContent);
+
+            if (toolCalls.Count == 0)
             {
                 _logger.LogInformation("AgenticExecutor: no tool calls on iteration {Iteration}, returning final answer", i + 1);
                 return new AgenticResult(finalContent, i + 1, allToolResults, false);
             }
 
-            // Append assistant message with tool calls to history
-            history.Add(new LLMMessage
-            {
-                Role = "assistant",
-                Content = string.IsNullOrWhiteSpace(finalContent) ? string.Empty : (object)finalContent,
-                ToolCalls = response.ToolCalls
-            });
-
-            _logger.LogInformation("AgenticExecutor: received {ToolCallCount} tool call(s) on iteration {Iteration}: {ToolNames}",
-                    response.ToolCalls.Count, i + 1, string.Join(", ", response.ToolCalls.Select(tc => tc.FunctionName)));
-
-            // Execute each tool call
-            foreach (var tc in response.ToolCalls)
+            // Execute tool calls sequentially for terminal path
+            var iterationResults = new List<ToolCallResult>();
+            foreach (var tc in toolCalls)
             {
                 string result;
                 try
                 {
-                    // Check built-in tools first (ask_question, explore_codebase, etc.)
-                    if (builtInTools != null && builtInTools.TryGetValue(tc.FunctionName, out var handler))
+                    if (tc.FunctionName == "unknown")
+                    {
+                        result = "{\"error\":\"Failed to parse tool call arguments. Ensure your JSON is valid and all backslashes/quotes are correctly escaped.\"}";
+                    }
+                    else if (builtInTools != null && builtInTools.TryGetValue(tc.FunctionName, out var handler))
                     {
                         result = await handler(tc.ArgumentsJson, ct).ConfigureAwait(false);
-                        _logger.LogInformation("AgenticExecutor: built-in tool {ToolName} executed, result length {Len}",
-                            tc.FunctionName, result?.Length ?? 0);
                     }
                     else
                     {
                         result = await _mcpService.ExecuteToolAsync(tc.FunctionName, tc.ArgumentsJson, ct)
                             .ConfigureAwait(false);
-                        _logger.LogInformation("AgenticExecutor: executed tool {ToolName}, result length {Len}",
-                            tc.FunctionName, result?.Length ?? 0);
                     }
                 }
                 catch (Exception ex)
@@ -176,15 +161,29 @@ public class AgenticExecutor
                     result = $"Error executing tool '{tc.FunctionName}': {ex.Message}";
                 }
 
-                allToolResults.Add(new ToolCallResult(tc.Id, tc.FunctionName, tc.ArgumentsJson, result ?? string.Empty));
+                iterationResults.Add(new ToolCallResult(tc.Id, tc.FunctionName, tc.ArgumentsJson, result ?? string.Empty));
+                allToolResults.Add(iterationResults[^1]);
+            }
 
+            // Add assistant message with raw content (preserves tool call markers for model context)
+            history.Add(new LLMMessage
+            {
+                Role = "assistant",
+                Content = finalContent
+            });
+
+            // Append tool results as separate tool messages for proper role alternation
+            foreach (var tr in iterationResults)
+            {
                 history.Add(new LLMMessage
                 {
                     Role = "tool",
-                    ToolCallId = tc.Id,
-                    Content = result ?? string.Empty
+                    Content = tr.Result
                 });
             }
+
+            _logger.LogInformation("AgenticExecutor: received {ToolCallCount} tool call(s) on iteration {Iteration}: {ToolNames}",
+                toolCalls.Count, i + 1, string.Join(", ", toolCalls.Select(tc => tc.FunctionName)));
         }
 
         _logger.LogWarning("AgenticExecutor: hit max iterations ({Max}) for slot {SlotId}", maxIterations, slotId);
@@ -193,6 +192,8 @@ public class AgenticExecutor
 
     public virtual async Task<AgenticResult> ExecuteWithHistoryAsync(
         LLMRequest request,
+        Action<string> onToken,
+        Action<string> onThinkingToken,
         Action<int, List<ToolCallResult>> onIteration,
         int maxIterations = 10,
         CancellationToken ct = default)
@@ -200,59 +201,8 @@ public class AgenticExecutor
         if (request.History == null || request.History.Count == 0)
             throw new ArgumentException("Request history cannot be empty.", nameof(request));
 
-        string? systemInstruction = null;
-        List<LLMMessage> previousMessages = new();
-        string? userPrompt = null;
-
-        for (int i = 0; i < request.History.Count; i++)
-        {
-            var msg = request.History[i];
-            var role = MessageMapper.ToLlmRole(msg.Role);
-
-            if (string.Equals(role, "system", StringComparison.OrdinalIgnoreCase) && string.IsNullOrEmpty(systemInstruction))
-            {
-                systemInstruction = msg.Content?.ToString();
-            }
-            else if (string.Equals(role, "user", StringComparison.OrdinalIgnoreCase))
-            {
-                userPrompt = msg.Content?.ToString();
-            }
-            else
-            {
-                previousMessages.Add(msg);
-            }
-        }
-
-        if (string.IsNullOrWhiteSpace(userPrompt))
-            throw new ArgumentException("No user message found in request history.", nameof(request));
-
         var slotId = request.ModelSettings?.Prompt?.SlotId ?? 0;
-
-        string? toolDefsJson = request.FunctionDefinitionsJson;
-        var hasTools = !string.IsNullOrWhiteSpace(toolDefsJson) && toolDefsJson != "[]";
-
-        var history = new List<LLMMessage>();
-
-        if (!string.IsNullOrWhiteSpace(systemInstruction))
-        {
-            history.Add(new LLMMessage
-            {
-                Role = "system",
-                Content = systemInstruction.Trim()
-            });
-        }
-
-        if (previousMessages.Count > 0)
-        {
-            history.AddRange(previousMessages);
-        }
-
-        history.Add(new LLMMessage
-        {
-            Role = "user",
-            Content = userPrompt
-        });
-
+        var history = new List<LLMMessage>(request.History);
         var allToolResults = new List<ToolCallResult>();
         string finalContent = string.Empty;
 
@@ -263,7 +213,6 @@ public class AgenticExecutor
             var iterationRequest = new LLMRequest
             {
                 History = history,
-                FunctionDefinitionsJson = hasTools ? toolDefsJson : null,
                 ModelSettings = request.ModelSettings != null
                     ? request.ModelSettings with {
                         Prompt = (request.ModelSettings.Prompt ?? new PromptSettings()) with {
@@ -285,10 +234,14 @@ public class AgenticExecutor
                     }
             };
 
-            LLMResponse response;
+            StreamingResponse response;
             try
             {
-                response = await _llmClient.GetResponseAsync(iterationRequest, ct).ConfigureAwait(false);
+                response = await _llmClient.StreamWithToolExtractionAsync(
+                    iterationRequest,
+                    onToken: onToken,
+                    onThinkingToken: onThinkingToken,
+                    ct: ct).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
@@ -300,59 +253,116 @@ public class AgenticExecutor
                     false);
             }
 
-            finalContent = response.Content ?? string.Empty;
+            finalContent = response.DisplayContent ?? string.Empty;
 
-            if (response.ToolCalls == null || response.ToolCalls.Count == 0)
+            if (response.ToolCalls.Count == 0)
             {
                 _logger.LogInformation("AgenticExecutor.ExecuteWithHistoryAsync: no tool calls on iteration {Iteration}, returning final answer", i + 1);
                 return new AgenticResult(finalContent, i + 1, allToolResults, false);
             }
 
-            history.Add(new LLMMessage
-            {
-                Role = "assistant",
-                Content = string.IsNullOrWhiteSpace(finalContent) ? string.Empty : (object)finalContent,
-                ToolCalls = response.ToolCalls
-            });
-
-            _logger.LogInformation("AgenticExecutor.ExecuteWithHistoryAsync: received {ToolCallCount} tool call(s) on iteration {Iteration}: {ToolNames}",
-                response.ToolCalls.Count, i + 1, string.Join(", ", response.ToolCalls.Select(tc => tc.FunctionName)));
-
-            var iterationResults = new List<ToolCallResult>();
-
-            foreach (var tc in response.ToolCalls)
+            // Execute all tool calls in parallel
+            var executionTasks = response.ToolCalls.Select(async tc =>
             {
                 string result;
                 try
                 {
-                    result = await _mcpService.ExecuteToolAsync(tc.FunctionName, tc.ArgumentsJson, ct)
-                        .ConfigureAwait(false);
-                    _logger.LogInformation("AgenticExecutor.ExecuteWithHistoryAsync: executed tool {ToolName}, result length {Len}",
-                        tc.FunctionName, result?.Length ?? 0);
+                    if (tc.FunctionName == "unknown")
+                    {
+                        result = "{\"error\":\"Failed to parse tool call arguments. Ensure your JSON is valid and all backslashes/quotes are correctly escaped.\"}";
+                    }
+                    else
+                    {
+                        result = await _mcpService.ExecuteToolAsync(tc.FunctionName, tc.ArgumentsJson, ct)
+                            .ConfigureAwait(false);
+                        _logger.LogInformation("AgenticExecutor.ExecuteWithHistoryAsync: executed tool {ToolName}, result length {Len}",
+                            tc.FunctionName, result?.Length ?? 0);
+                    }
                 }
                 catch (Exception ex)
                 {
                     _logger.LogWarning(ex, "AgenticExecutor.ExecuteWithHistoryAsync: tool {ToolName} failed", tc.FunctionName);
                     result = $"Error executing tool '{tc.FunctionName}': {ex.Message}";
                 }
+                return new ToolCallResult(tc.Id, tc.FunctionName, tc.ArgumentsJson, result ?? string.Empty);
+            });
 
-                var toolResult = new ToolCallResult(tc.Id, tc.FunctionName, tc.ArgumentsJson, result ?? string.Empty);
-                iterationResults.Add(toolResult);
-                allToolResults.Add(toolResult);
+            var iterationResults = (await Task.WhenAll(executionTasks)).ToList();
 
+            // Add assistant message with raw content (preserves tool call markers for model context)
+            history.Add(new LLMMessage
+            {
+                Role = "assistant",
+                Content = response.FullContent
+            });
+
+            // Append tool results as separate tool messages for proper role alternation
+            foreach (var tr in iterationResults)
+            {
                 history.Add(new LLMMessage
                 {
                     Role = "tool",
-                    ToolCallId = tc.Id,
-                    Content = result ?? string.Empty
+                    Content = tr.Result
                 });
             }
 
+            _logger.LogInformation("AgenticExecutor.ExecuteWithHistoryAsync: received {ToolCallCount} tool call(s) on iteration {Iteration}: {ToolNames}",
+                iterationResults.Count, i + 1, string.Join(", ", iterationResults.Select(tr => tr.ToolName)));
+
+            allToolResults.AddRange(iterationResults);
             onIteration?.Invoke(i + 1, iterationResults);
         }
 
         _logger.LogWarning("AgenticExecutor.ExecuteWithHistoryAsync: hit max iterations ({Max}) for slot {SlotId}", maxIterations, slotId);
         return new AgenticResult(finalContent, maxIterations, allToolResults, true);
+    }
+
+    /// <summary>
+    /// Extracts tool calls from content using post-hoc regex matching on <tool_call>...</tool_call> markers.
+    /// </summary>
+    static List<ToolCall> ExtractToolCalls(string content)
+    {
+        var toolCalls = new List<ToolCall>();
+
+        if (string.IsNullOrWhiteSpace(content))
+            return toolCalls;
+
+        foreach (Match match in ToolCallRegex.Matches(content))
+        {
+            var jsonStr = match.Groups[1].Value.Trim();
+            try
+            {
+                using var doc = JsonDocument.Parse(jsonStr);
+                string? name = null;
+                string? args = "{}";
+
+                if (doc.RootElement.TryGetProperty("name", out var nameElem))
+                    name = nameElem.GetString();
+                if (doc.RootElement.TryGetProperty("arguments", out var argsElem))
+                {
+                    args = argsElem.ValueKind == JsonValueKind.String
+                        ? argsElem.GetString() ?? "{}"
+                        : argsElem.GetRawText();
+                }
+
+                if (!string.IsNullOrEmpty(name))
+                {
+                    toolCalls.Add(new ToolCall(
+                        $"call_{Guid.NewGuid():N}",
+                        name,
+                        args ?? "{}"));
+                }
+            }
+            catch (JsonException)
+            {
+                toolCalls.Add(new ToolCall(
+                    $"call_{Guid.NewGuid():N}",
+                    "unknown",
+                    "{}"));
+            }
+        }
+
+        return toolCalls;
     }
 
     internal static string ExtractQuestionFromArgs(string? argsJson)

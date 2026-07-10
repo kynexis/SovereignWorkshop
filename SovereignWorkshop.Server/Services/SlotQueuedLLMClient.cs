@@ -50,6 +50,11 @@ public class SlotQueuedLLMClient : ILLMClient
         return _inner.StreamChatAsync(request, ct);
     }
 
+    public Task<StreamingResponse> StreamWithToolExtractionAsync(LLMRequest request, Action<string> onToken, Action<string> onThinkingToken, CancellationToken ct = default)
+    {
+        return _inner.StreamWithToolExtractionAsync(request, onToken, onThinkingToken, ct);
+    }
+
     public Task<int> CountTokensForMessagesAsync(IEnumerable<ServerMessage> messages, string? conversationId, CancellationToken cancellationToken = default)
     {
         return _inner.CountTokensForMessagesAsync(messages, conversationId, cancellationToken);

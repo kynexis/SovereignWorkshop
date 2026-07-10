@@ -145,17 +145,17 @@ namespace SovereignWorkshop.Server.Services
             // 9. Check tool category configurations
             var strategistCategories =
                 clientDto.modelSettings?.tools?.enabledCategories ?? ToolProfiles.StrategistDefault;
-            var toolDefsJson = _toolRegistryService.GetToolDefinitionsForLlamaServerByCategories(strategistCategories);
-            var hasTools = !string.IsNullOrWhiteSpace(toolDefsJson) && toolDefsJson != "[]";
+            var toolDefsHermes = _toolRegistryService.GetToolDefinitionsForHermesPrompt(strategistCategories);
+            var hasTools = !string.IsNullOrWhiteSpace(toolDefsHermes);
 
             _logger.LogDebug(
-                "ChatRequestHandler: tool categories={Categories}, hasTools={HasTools}, toolDefsJson length={JsonLen}",
-                string.Join(",", strategistCategories), hasTools, toolDefsJson?.Length ?? 0);
+                "ChatRequestHandler: tool categories={Categories}, hasTools={HasTools}, toolDefsHermes length={HermesLen}",
+                string.Join(",", strategistCategories), hasTools, toolDefsHermes?.Length ?? 0);
 
             // 9.5. Pre-request archive check — prevents KV cache overflow
             int extraContextTokens = TokenEstimator.EstimateTextTokens(effectiveSystemInstruction ?? string.Empty);
             extraContextTokens += turnContextChunks.Sum(c => TokenEstimator.EstimateTextTokens(c));
-            extraContextTokens += TokenEstimator.EstimateTextTokens(toolDefsJson ?? string.Empty);
+            extraContextTokens += TokenEstimator.EstimateTextTokens(toolDefsHermes ?? string.Empty);
 
             var preemptiveArchived = await CheckAndTriggerArchiveAsync(sessionDataDto, extraContextTokens, ct).ConfigureAwait(false);
             if (preemptiveArchived.Count > 0)
@@ -172,8 +172,7 @@ namespace SovereignWorkshop.Server.Services
                 clientDto with { systemInstructions = effectiveSystemInstruction },
                 sessionDataDto.Messages,
                 injectedContextChunks: turnContextChunks,
-                toolsXml: null,
-                functionDefinitionsJson: hasTools ? toolDefsJson : null,
+                toolsXml: hasTools ? toolDefsHermes : null,
                 useDeveloperRole: _llmSettings?.UseDeveloperRole ?? false,
                 imageBase64Map: imageBase64Map
             );
@@ -192,27 +191,103 @@ namespace SovereignWorkshop.Server.Services
             // 11. Execute LLM path
             if (hasTools)
             {
-                yield return new ChatStreamItem("Status", Token: "Using tools...");
-                var (success, content, toolMessages, errorMsg) =
-                    await ExecuteAgenticLoopAsync(llmRequest, sessionDataDto, clientMessageId, ct)
+                _logger.LogInformation(
+                    "ChatRequestHandler: entering streaming agentic path (with tools) for session {SessionId}.",
+                    sessionDataDto.Id);
+
+                try
+                {
+                    await _hub.Clients.Group(sessionIdStr).SendAsync("InitializeStream", sessionIdStr, ct)
                         .ConfigureAwait(false);
-                fullContent = content;
-                hasError = !success;
-                errMsg = errorMsg;
+                }
+                catch (Exception exCast)
+                {
+                    _logger.LogWarning(exCast, "InitializeStream group broadcast failed.");
+                }
+
+                var toolMessages = new List<ServerMessage>();
+                var thinkingTokens = new List<string>();
+
+                try
+                {
+                    var agenticResult = await _agenticExecutor.ExecuteWithHistoryAsync(
+                        llmRequest,
+                        onToken: token =>
+                        {
+                            if (_ttsClient != null && _ttsOptions.Enabled)
+                            {
+                                var sentences = sentenceSplitter.ProcessToken(token);
+                                foreach (var sentence in sentences)
+                                {
+                                    var currentSentence = sentence;
+                                    var currentIndex = sentenceIndex++;
+                                    ttsDispatchChain = ChainTtsTask(ttsDispatchChain, currentSentence, currentIndex,
+                                        sessionIdStr, assistantMessageId.ToString(), ct);
+                                }
+                            }
+                        },
+                        onThinkingToken: token =>
+                        {
+                            lock (thinkingTokens) thinkingTokens.Add(token);
+                        },
+                        onIteration: (iteration, iterationResults) =>
+                        {
+                            foreach (var tr in iterationResults)
+                            {
+                                var toolMsg = new ServerMessage
+                                {
+                                    Id = Guid.NewGuid(),
+                                    SessionId = sessionDataDto.Id,
+                                    SemanticRole = "Tool",
+                                    Contents = new List<ServerMessageContentPart>
+                                    {
+                                        new($"Tool: {tr.ToolName}\nArguments: {tr.Arguments}\nResult: {tr.Result}")
+                                    },
+                                    GhostIdentity = sessionDataDto.CurrentGhostIdentity,
+                                    CreatedUtc = DateTime.UtcNow,
+                                    IsForModel = false,
+                                    DoNotSummarize = true,
+                                    ClientMessageId = clientMessageId
+                                };
+
+                                toolMessages.Add(toolMsg);
+                                sessionDataDto.Messages.Add(toolMsg);
+                                _ = _hub.Clients.Group(sessionDataDto.Id.ToString())
+                                    .SendAsync("MessageAdded", toolMsg, sessionDataDto.Id.ToString(), null, ct);
+                            }
+                        },
+                        maxIterations: 25,
+                        ct: ct
+                    ).ConfigureAwait(false);
+
+                    fullContent = agenticResult.Content;
+                    if (agenticResult.HitMaxIterations)
+                    {
+                        _logger.LogWarning("AgenticExecutor hit max iterations for session {SessionId}.",
+                            sessionDataDto.Id);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "AgenticExecutor failed for session {SessionId}.", sessionDataDto.Id);
+                    errMsg = CreateErrorServerMessage(sessionDataDto, clientMessageId,
+                        $"Agent execution failed: {ex.Message}");
+                    hasError = true;
+                }
 
                 foreach (var toolMsg in toolMessages)
                 {
-                    yield return new ChatStreamItem("ToolMessage", Message: toolMsg);
+                    await EnqueuePersistMessageAsync(sessionDataDto.Id, toolMsg).ConfigureAwait(false);
                 }
 
-                if (success && !string.IsNullOrWhiteSpace(fullContent))
+                // Yield thinking tokens (buffered because yield return can't be used inside lambda callbacks)
+                foreach (var thinkingToken in thinkingTokens)
                 {
-                    var words = fullContent.Split(new[] { ' ', '\n', '\t' }, StringSplitOptions.RemoveEmptyEntries);
-                    foreach (var word in words)
-                    {
-                        yield return new ChatStreamItem("Token", Token: word + " ");
-                    }
+                    yield return new ChatStreamItem("Thinking", Token: thinkingToken);
                 }
+
+                // Tool messages and final assistant message are delivered via SignalR MessageAdded broadcasts,
+                // not via SSE stream items. This avoids duplicate delivery.
             }
             else if (clientDto.modelSettings?.prompt?.stream == true)
             {
@@ -626,76 +701,6 @@ namespace SovereignWorkshop.Server.Services
             }
 
             return imageBase64Map;
-        }
-
-        private async Task<(bool Success, string Content, List<ServerMessage> ToolMessages, ServerMessage? ErrorMsg)>
-            ExecuteAgenticLoopAsync(
-                LLMRequest llmRequest, SessionInternalDto sessionDataDto, string? clientMessageId, CancellationToken ct)
-        {
-            _logger.LogInformation("ChatRequestHandler: entering agentic tool execution loop for session {SessionId}.",
-                sessionDataDto.Id);
-            var toolMessages = new List<ServerMessage>();
-            var allToolResults = new List<ToolCallResult>();
-            string fullContent = string.Empty;
-            ServerMessage? errMsg = null;
-            bool success = true;
-
-            try
-            {
-                var agenticResult = await _agenticExecutor.ExecuteWithHistoryAsync(
-                    llmRequest,
-                    onIteration: (iteration, iterationResults) =>
-                    {
-                        allToolResults.AddRange(iterationResults);
-                        foreach (var tr in iterationResults)
-                        {
-                            var toolMsg = new ServerMessage
-                            {
-                                Id = Guid.NewGuid(),
-                                SessionId = sessionDataDto.Id,
-                                SemanticRole = "Tool",
-                                Contents = new List<ServerMessageContentPart>
-                                {
-                                    new($"Tool: {tr.ToolName}\nArguments: {tr.Arguments}\nResult: {tr.Result}")
-                                },
-                                GhostIdentity = sessionDataDto.CurrentGhostIdentity,
-                                CreatedUtc = DateTime.UtcNow,
-                                IsForModel = false,
-                                DoNotSummarize = true,
-                                ClientMessageId = clientMessageId
-                            };
-
-                            toolMessages.Add(toolMsg);
-                            sessionDataDto.Messages.Add(toolMsg);
-                            _ = _hub.Clients.Group(sessionDataDto.Id.ToString())
-                                .SendAsync("MessageAdded", toolMsg, sessionDataDto.Id.ToString(), null, ct);
-                        }
-                    },
-                    maxIterations: 25,
-                    ct: ct
-                ).ConfigureAwait(false);
-
-                fullContent = agenticResult.Content;
-                if (agenticResult.HitMaxIterations)
-                {
-                    _logger.LogWarning("AgenticExecutor hit max iterations for session {SessionId}.",
-                        sessionDataDto.Id);
-                }
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "AgenticExecutor failed for session {SessionId}.", sessionDataDto.Id);
-                errMsg = CreateErrorServerMessage(sessionDataDto, clientMessageId,
-                    $"Agent execution failed: {ex.Message}");
-                success = false;
-            }
-
-            foreach (var toolMsg in toolMessages)
-            {
-                await EnqueuePersistMessageAsync(sessionDataDto.Id, toolMsg).ConfigureAwait(false);
-            }
-
-            return (success, fullContent, toolMessages, errMsg);
         }
 
         private async Task<List<Guid>> CheckAndTriggerArchiveAsync(

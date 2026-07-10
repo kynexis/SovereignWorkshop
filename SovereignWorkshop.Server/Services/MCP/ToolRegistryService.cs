@@ -8,10 +8,8 @@ public interface IToolRegistryService
 {
     Task InitializeAsync(CancellationToken cancellationToken = default);
     IEnumerable<ToolInfo> GetToolDefinitions();
-    string GetToolsForSystemPrompt();
-    string GetToolDefinitionsForLlamaServer(string[]? toolNames = null);
     IEnumerable<ToolInfo> GetToolDefinitionsForCategories(IEnumerable<string> categories);
-    string GetToolDefinitionsForLlamaServerByCategories(IEnumerable<string> categories);
+    string GetToolDefinitionsForHermesPrompt(IEnumerable<string> categories);
     HashSet<string> GetCategories();
     IEnumerable<ToolInfo> GetToolsForServer(string serverName);
 }
@@ -138,93 +136,35 @@ public class ToolRegistryService : IToolRegistryService
             string.Equals(t.SourceServer, serverName, StringComparison.OrdinalIgnoreCase));
     }
 
-    public string GetToolsForSystemPrompt()
-    {
-        var tools = GetToolDefinitions();
-        if (!tools.Any())
-        {
-            return string.Empty;
-        }
-
-        var sb = new StringBuilder();
-        sb.AppendLine("<tool_code>");
-        sb.AppendLine("[");
-        var toolList = new List<string>();
-        foreach (var tool in tools)
-        {
-            var parametersJson = tool.InputSchema != null
-                ? System.Text.Json.JsonSerializer.Serialize(tool.InputSchema)
-                : "{}";
-            toolList.Add(
-                $@"{{""name"": ""{tool.Name}"", ""description"": ""{tool.Description}"", ""parameters"": {parametersJson}}}");
-        }
-
-        sb.AppendLine(string.Join(",\n", toolList));
-        sb.AppendLine("]");
-        sb.AppendLine("</tool_code>");
-        return sb.ToString();
-    }
-
-    // TODO: LEGACY PATH, REMOVE AND TRANSITION ALL CALLS TO GetToolDefinitionsForLlamaServerByCategories
     /// <summary>
-    /// Produces modern OpenAI/llama-server-compatible tool definitions JSON filtered by tool names.
+    /// Produces a human-readable Hermes-format tool definitions block for the system prompt.
+    /// Uses <tool_call>...</tool_call> markers for tool invocation.
     /// </summary>
-    public string GetToolDefinitionsForLlamaServer(string[]? toolNames = null)
-    {
-        var tools = GetToolDefinitions().ToList();
-
-        if (toolNames != null && toolNames.Length > 0)
+    public string GetToolDefinitionsForHermesPrompt(IEnumerable<string> categories)
         {
-            var nameSet = new HashSet<string>(toolNames, StringComparer.OrdinalIgnoreCase);
-            tools = tools.Where(t => nameSet.Contains(t.Name)).ToList();
-        }
+            var tools = GetToolDefinitionsForCategories(categories).ToList();
+            if (!tools.Any()) return string.Empty;
 
-        return SerializeToolDefinitions(tools);
-    }
+            var sb = new StringBuilder();
+            sb.AppendLine("You have access to the following tools:");
+            sb.AppendLine();
 
-    /// <summary>
-    /// Produces modern OpenAI/llama-server-compatible tool definitions JSON filtered by categories.
-    /// </summary>
-    public string GetToolDefinitionsForLlamaServerByCategories(IEnumerable<string> categories)
-    {
-        var tools = GetToolDefinitionsForCategories(categories).ToList();
-        return SerializeToolDefinitions(tools);
-    }
-
-    string SerializeToolDefinitions(List<ToolInfo> tools)
-    {
-        if (!tools.Any()) return "[]";
-
-        var toolList = new List<object>();
-        foreach (var tool in tools)
-        {
-            System.Text.Json.JsonElement parameters;
-            var maybe = tool.InputSchema?.ToOpenAiJsonSchema();
-            if (maybe.HasValue)
+            foreach (var tool in tools)
             {
-                parameters = maybe.Value;
-            }
-            else
-            {
-                using var doc =
-                    System.Text.Json.JsonDocument.Parse("{\"type\":\"object\",\"properties\":{},\"required\":[]}");
-                parameters = doc.RootElement.Clone();
+                sb.AppendLine($"Tool: {tool.Name}");
+                sb.AppendLine($"Description: {tool.Description}");
+                sb.AppendLine($"Parameters: {System.Text.Json.JsonSerializer.Serialize(tool.InputSchema ?? new InputSchema("object", new Dictionary<string, PropertyDetails>(), new List<string>()))}");
+                sb.AppendLine();
             }
 
-            toolList.Add(new
-            {
-                type = "function",
-                function = new
-                {
-                    name = tool.Name,
-                    description = tool.Description,
-                    parameters
-                }
-            });
-        }
+            sb.AppendLine("To use a tool, output a JSON object wrapped in special markers:");
+            sb.AppendLine("<tool_call>{\"name\":\"tool_name\",\"arguments\":{\"param1\":\"value1\"}}");
+            sb.AppendLine("</tool_call>");
+            sb.AppendLine();
+            sb.AppendLine("You can call multiple tools in a single response. Put each call in its own <tool_call>...</tool_call> block.");
 
-        return System.Text.Json.JsonSerializer.Serialize(toolList);
-    }
+            return sb.ToString();
+        }
 
     static ToolInfo[] GetBuiltInTools()
     {
