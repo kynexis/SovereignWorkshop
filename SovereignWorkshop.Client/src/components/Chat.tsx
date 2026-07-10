@@ -78,14 +78,22 @@ export default function Chat() {
                         return;
                     }
 
+                    // Capture local thinking content from the placeholder before removing it
+                    const streamMsg = state.messages.find(m => m.isTransient && m.id.startsWith('stream-active-'));
+                    const savedThinking = (streamMsg as any)?.thinkingContent;
+
                     // Assistant/Error messages: finalize the streaming placeholder
                     useChatStore.setState((s) => ({
                         messages: s.messages.filter((m) => !m.id.startsWith('stream-active-'))
                     }));
 
-                    useChatStore.getState().addDtoMessage(dto);
+                    const finalDto = { ...dto };
+                    if (savedThinking) {
+                        (finalDto as any).thinkingContent = savedThinking;
+                    }
 
-                    // Only release sending state if not in streaming mode to let streamChat's onComplete manage final state
+                    useChatStore.getState().addDtoMessage(finalDto);
+
                     const { streamingMode } = useSettingsStore.getState();
                     if (!streamingMode) {
                         useChatStore.getState().setIsSending(false);
