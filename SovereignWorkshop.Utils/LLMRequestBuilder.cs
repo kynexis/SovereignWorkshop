@@ -208,15 +208,6 @@ public static class LLMRequestBuilder
                 Thinking = dto.modelSettings?.prompt?.enableThinking ?? dto.modelSettings?.prompt?.thinking,
                 ReasoningBudgetTokens = dto.modelSettings?.prompt?.reasoningBudgetTokens
             },
-            Tools = new ToolSettings
-            {
-                UseGoogleSearch = dto.modelSettings?.tools?.useGoogleSearch,
-                UseCodeExecution = dto.modelSettings?.tools?.useCodeExecution,
-                UseGrounding = dto.modelSettings?.tools?.useGrounding,
-                UseUrlContext = dto.modelSettings?.tools?.useUrlContext,
-                UseComputerUse = dto.modelSettings?.tools?.useComputerUse,
-                UseFileSearch = dto.modelSettings?.tools?.useFileSearch
-            },
             ContextSynthesis = new ContextSynthesisSettings
             {
                 MinRelevanceScore = dto.modelSettings?.minRelevanceScore
