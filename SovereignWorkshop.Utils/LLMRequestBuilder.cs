@@ -8,7 +8,6 @@ namespace SovereignWorkshop.Utils;
 
 public static class LLMRequestBuilder
 {
-    // Matches base64 data URIs inside prompt strings to prevent llama-server auto-parsing
     private static readonly Regex Base64ImageRegex = new(
         @"data:image\/[a-zA-Z0-9.-]+;base64,[a-zA-Z0-9+\/=\s\r\n""']+",
         RegexOptions.Compiled | RegexOptions.IgnoreCase);
@@ -19,7 +18,6 @@ public static class LLMRequestBuilder
         IEnumerable<string>? injectedContextChunks = null,
         string? toolsXml = null,
         ModelSettings? overrides = null,
-        bool useDeveloperRole = false,
         Dictionary<string, (string MediaType, string Base64)>? imageBase64Map = null)
     {
         var derivedSettings = overrides ?? BuildModelSettingsFromClientDto(incomingClient);
@@ -42,7 +40,7 @@ public static class LLMRequestBuilder
         {
             llm.History.Add(new LLMMessage
             {
-                Role = MessageMapper.ToLlmRole(useDeveloperRole ? "developer" : "system"),
+                Role = "system",
                 Content = unifiedSystemPrompt.ToString().Trim()
             });
         }
@@ -54,9 +52,8 @@ public static class LLMRequestBuilder
                   {
                       if (m.IsArchived) return false;
                       var mapped = MessageMapper.ToLlmRole(m.SemanticRole);
-                      return !(string.Equals(mapped, "system", StringComparison.OrdinalIgnoreCase)
-                               || string.Equals(mapped, "developer", StringComparison.OrdinalIgnoreCase))
-                             && m.IsForModel;
+                      return !string.Equals(mapped, "system", StringComparison.OrdinalIgnoreCase)
+                            && m.IsForModel;
                   }))
         {
             var contentPartsList = new List<object>();
@@ -117,30 +114,25 @@ public static class LLMRequestBuilder
             object finalContent;
             if (hasImages)
             {
-                // Standard polymorphic OpenAI part list
                 finalContent = contentPartsList;
             }
             else
             {
-                // Fallback to text string for backwards compatibility with non-multimodal pipelines
                 var rawJoinedText = string.Join("\n\n", contentPartsList
                     .Select(p => p.GetType().GetProperty("text")?.GetValue(p) as string)
                     .Where(s => !string.IsNullOrEmpty(s)));
 
-                // DYNAMIC HEALING: Redact any un-redacted base64 strings loaded from legacy DB history
                 finalContent = Base64ImageRegex.Replace(rawJoinedText, "[REDACTED BASE64 IMAGE DATA]");
             }
 
             var mappedRole = MessageMapper.ToLlmRole(msg.SemanticRole);
             
-            // Add the message to history first
             llm.History.Add(new LLMMessage
             {
                 Role = mappedRole,
                 Content = finalContent
             });
 
-            // Set index targeting the actual position in history
             if (string.Equals(mappedRole, "user", StringComparison.OrdinalIgnoreCase))
             {
                 lastUserMessageIndex = llm.History.Count - 1;
@@ -177,10 +169,7 @@ public static class LLMRequestBuilder
     private static string BuildContextBlock(List<string> chunks)
     {
         var contextContent = string.Join("\n\n---\n\n", chunks);
-        
-        // Redact base64 image patterns from prompt context to insulate llama-server
         contextContent = Base64ImageRegex.Replace(contextContent, "[REDACTED BASE64 IMAGE DATA]");
-        
         return $"<context>\n{contextContent}\n</context>";
     }
 

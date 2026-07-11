@@ -176,7 +176,6 @@ namespace SovereignWorkshop.Server.Services
                 sessionDataDto.Messages,
                 injectedContextChunks: turnContextChunks,
                 toolsXml: hasTools ? toolDefsHermes : null,
-                useDeveloperRole: _llmSettings?.UseDeveloperRole ?? false,
                 imageBase64Map: imageBase64Map
             );
 
