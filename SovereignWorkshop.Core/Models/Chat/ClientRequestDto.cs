@@ -40,49 +40,18 @@ public sealed record ClientPromptSettings
     public bool? stream { get; init; }
     public string[]? stop { get; init; }
     public string? verbosity { get; init; }
-    public string? reasoningEffort { get; init; } // Keep for openAI fallback
+    public string? reasoningEffort { get; init; }
     public string? grammar { get; init; }
     public Dictionary<string,string>? metadata { get; init; }
-    // provider-agnostic flag to request a "thinking" mode. Adapters may map this
     public bool? thinking { get; init; }
     public bool? enableThinking { get; init; }
     public int? reasoningBudgetTokens { get; init; }
 }
 
-public sealed record ClientToolSettings
-{
-    public bool? useGoogleSearch { get; init; }
-    public bool? useCodeExecution { get; init; }
-    public bool? useGrounding { get; init; }
-    public bool? useUrlContext { get; init; }
-    public bool? useComputerUse { get; init; }
-    public bool? useFileSearch { get; init; }
-    public string[]? enabledCategories { get; init; }
-}
-
-public sealed record ClientProviderOverrides
-{
-    public ClientOpenAIOverrides? openAI { get; init; }
-    public ClientGeminiOverrides? gemini { get; init; }
-}
-
-public sealed record ClientOpenAIOverrides
-{
-    public int? maxCompletionTokens { get; init; }
-    // add other OpenAI-specific override fields if you expose them from the client
-}
-
-public sealed record ClientGeminiOverrides
-{
-    public bool? useFunctionCalling { get; init; }
-    // add other Gemini-specific override fields if needed
-}
-
 public sealed record ClientModelSettings
 {
     public ClientPromptSettings? prompt { get; init; }
-    public ClientToolSettings? tools { get; init; }
-    public ClientProviderOverrides? provider { get; init; }
+    public string[]? enabledCategories { get; init; }
     public double? minRelevanceScore { get; init; }
     public ClientContextSynthesisSettings? contextSynthesis { get; init; }
 }
