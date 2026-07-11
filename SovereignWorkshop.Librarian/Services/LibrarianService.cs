@@ -285,9 +285,11 @@ namespace SovereignWorkshop.Librarian.Services
                 {
                     collectionNames.AddRange(request.CollectionNames);
                 }
+#pragma warning disable CS0618 // Type or member is obsolete
                 else if (!string.IsNullOrWhiteSpace(request.CollectionName))
                 {
                     collectionNames.Add(request.CollectionName);
+#pragma warning restore CS0618 // Type or member is obsolete
                 }
 
                 if (!collectionNames.Any())
@@ -405,7 +407,7 @@ namespace SovereignWorkshop.Librarian.Services
 
                         // 1. Pass 'null' for topK so we receive scores for all candidates
                         var rerankResults = await _rerankerService.RerankAsync(
-                            rerankQuery,
+                            rerankQuery!,
                             dedupedContexts,
                             null, 
                             cancellationToken).ConfigureAwait(false);

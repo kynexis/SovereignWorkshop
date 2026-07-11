@@ -27,7 +27,9 @@ namespace SovereignWorkshop.Librarian.Repositories
         }
         
         public async Task<RevelationItem?> GetRevelationItemAsync(Guid id, CancellationToken ct = default) =>
+#pragma warning disable CS8602
             await _db.RevelationItems.Include(r => r.Part).ThenInclude(p => p.Book).Include(r => r.Decisions).Include(r => r.Chunks).FirstOrDefaultAsync(r => r.Id == id, ct);
+#pragma warning restore CS8602
 
         // Persist an ArchivalDecision entity (small helper).
         public async Task AddArchivalDecisionAsync(ArchivalDecision? decision, CancellationToken ct = default)

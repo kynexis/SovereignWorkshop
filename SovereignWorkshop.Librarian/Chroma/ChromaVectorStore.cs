@@ -112,7 +112,7 @@ namespace SovereignWorkshop.Librarian.Chroma
                 var embeddings = vectorList.Select(v => v.Embedding).ToList();
                 var metadatas = vectorList.Select(v => v.Metadata).ToList();
 
-                await _chroma.UpsertEmbeddingsAsync(chromaCollectionId, ids, embeddings, metadatas, ct).ConfigureAwait(false);
+                await _chroma.UpsertEmbeddingsAsync(chromaCollectionId, ids, embeddings, metadatas.Cast<Dictionary<string, object>>().ToList(), ct).ConfigureAwait(false);
                 _logger?.LogInformation("ChromaVectorStore: upserted {Count} vectors to collection {CollectionName}", vectorList.Count, collectionName);
             }
             catch (Exception ex)

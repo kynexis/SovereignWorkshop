@@ -217,7 +217,7 @@ namespace SovereignWorkshop.Librarian.Controllers
             // === end debug logging ===
 
             if (string.IsNullOrWhiteSpace(request.Query) &&
-                string.IsNullOrWhiteSpace(request.CollectionName))
+                (request.CollectionNames == null || !request.CollectionNames.Any()))
             {
                 return BadRequest("Either Query or CollectionName must be provided.");
             }

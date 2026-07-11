@@ -494,8 +494,10 @@ public class LibrarianAdminController : ControllerBase
         }
 
         // Resolve the canonical item
+#pragma warning disable CS8602
         var rev = await _db.RevelationItems.Include(r => r.Part).ThenInclude(p => p.Book)
             .FirstOrDefaultAsync(r => r.Id == id, cancellationToken);
+#pragma warning restore CS8602
         if (rev == null)
         {
             return NotFound(new { error = $"RevelationItem {id} not found." });

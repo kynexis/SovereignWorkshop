@@ -172,7 +172,7 @@ public class LibrarianSessionSummarizer : ILibrarianSessionSummarizer
                     parts.Add($"{(role ?? "unknown")}: {string.Join(" ", texts)}");
                 }
             }
-            catch (Exception ex)
+            catch
             {
                 // Skip malformed lines
             }
