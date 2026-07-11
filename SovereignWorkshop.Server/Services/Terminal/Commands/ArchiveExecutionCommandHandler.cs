@@ -67,6 +67,7 @@ public class ArchiveExecutionCommandHandler : ICommandHandler
             }
         }, ct);
 
+        await Task.CompletedTask;
         return new CommandResult(
             true,
             null,

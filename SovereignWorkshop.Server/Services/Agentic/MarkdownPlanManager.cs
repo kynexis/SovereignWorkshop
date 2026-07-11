@@ -258,5 +258,6 @@ public class MarkdownPlanManager
         {
             _logger.LogWarning(ex, "Failed to cleanup plan files");
         }
+        await Task.CompletedTask;
     }
 }

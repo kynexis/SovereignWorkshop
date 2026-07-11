@@ -269,7 +269,7 @@ public class
             {
                 foreach (var v in kvp.Value)
                 {
-                    content.Add(new StringContent(v), kvp.Key);
+                    content.Add(new StringContent(v ?? string.Empty), kvp.Key);
                 }
             }
 

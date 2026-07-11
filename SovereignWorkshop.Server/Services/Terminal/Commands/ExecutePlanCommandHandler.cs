@@ -83,6 +83,7 @@ public class ExecutePlanCommandHandler : ICommandHandler
             }
         }, ct);
 
+        await Task.CompletedTask;
         return new CommandResult(true, null, execSummary, null);
     }
 }

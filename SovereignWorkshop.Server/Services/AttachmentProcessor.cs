@@ -66,7 +66,7 @@ public class AttachmentProcessor : IAttachmentProcessor
                                      || mediaType.Equals("application/x-sh", StringComparison.OrdinalIgnoreCase));
 
                     // 1. Save attachment to file system and DB
-                    var metadata = await _attachmentStore.SaveAttachmentAsync(base64Data, filename, mediaType, sessionId);
+                    var metadata = await _attachmentStore.SaveAttachmentAsync(base64Data, filename, mediaType!, sessionId);
 
                     // 2. Identify file types and extract contents
                     string? description = null;

@@ -93,7 +93,7 @@ public class CommitPlanCommandHandler : ICommandHandler
                 var query = AgenticExecutor.ExtractExploreQueryFromArgs(argsJson);
                 var exploreResult = await _observerHandler.ExploreCodebaseAsync(query, toolCt).ConfigureAwait(false);
                 _logger.LogInformation("explore_codebase returned findings (length {Len})", exploreResult.Findings?.Length ?? 0);
-                return exploreResult.Findings;
+                return exploreResult.Findings ?? string.Empty;
             },
             ["update_todo"] = async (args, token) =>
             {

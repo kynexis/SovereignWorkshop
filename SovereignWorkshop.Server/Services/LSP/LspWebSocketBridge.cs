@@ -92,6 +92,7 @@ public sealed class LspWebSocketBridge : IAsyncDisposable
         _stderrTask = Task.Run(() => ReadStderrLoopAsync(_shutdownCts.Token));
         _wsToProcessTask = Task.Run(() => ReadWebSocketLoopAsync(_shutdownCts.Token));
         _processToWsTask = Task.Run(() => ReadStdoutLoopAsync(_shutdownCts.Token));
+        await Task.CompletedTask;
     }
 
     /// <summary>

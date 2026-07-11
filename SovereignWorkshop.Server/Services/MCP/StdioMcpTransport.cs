@@ -312,6 +312,7 @@ public sealed class StdioMcpTransport : IAsyncDisposable
 
         _stderrTask = Task.Run(() => ReadStderrLoopAsync(_shutdownCts.Token));
         _stdoutTask = Task.Run(() => ReadStdoutLoopAsync(_shutdownCts.Token));
+        await Task.CompletedTask;
     }
 
     async Task ReadStderrLoopAsync(CancellationToken ct)
@@ -410,6 +411,7 @@ public sealed class StdioMcpTransport : IAsyncDisposable
         {
             _logger.LogWarning("Received response for unknown request ID {Id} from '{Name}'.", requestId, _name);
         }
+        await Task.CompletedTask;
     }
 
     async Task<JsonDocument> GetResponseAsync(long requestId, CancellationToken ct)
