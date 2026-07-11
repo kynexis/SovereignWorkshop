@@ -2,6 +2,8 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Configuration;
 using SovereignWorkshop.Server.Services;
 using SovereignWorkshop.Server.Services.Agentic;
+using SovereignWorkshop.Server.Services.MCP;
+using SovereignWorkshop.Utils;
 
 namespace SovereignWorkshop.Server.Controllers;
 
@@ -12,15 +14,22 @@ public class AgentController : ControllerBase
     readonly AgenticExecutor _executor;
     readonly ILogger<AgentController> _logger;
     readonly string _workspaceRoot;
+    readonly string _workspaceContext;
+    readonly string _agenticInstructions;
+    readonly IToolRegistryService _toolRegistry;
 
     public AgentController(
         AgenticExecutor executor,
         ILogger<AgentController> logger,
-        IConfiguration config)
+        IConfiguration config,
+        IToolRegistryService toolRegistry)
     {
         _executor = executor;
         _logger = logger;
         _workspaceRoot = config["WorkspaceRoot"] ?? Environment.CurrentDirectory;
+        _workspaceContext = WorkspaceContextLoader.LoadAgentsMd(_workspaceRoot);
+        _agenticInstructions = WorkspaceContextLoader.LoadAgenticInstructions(_workspaceRoot);
+        _toolRegistry = toolRegistry;
     }
 
     public record ExploreRequest(
@@ -47,13 +56,17 @@ public class AgentController : ControllerBase
 
         try
         {
-            var systemInstruction = BuildSystemInstruction(req.SystemInstruction);
+            var rolePrompt = BuildSystemInstruction(req.SystemInstruction);
+            var toolsXml = req.EnabledCategories != null && req.EnabledCategories.Length > 0
+                ? _toolRegistry.GetToolDefinitionsForHermesPrompt(req.EnabledCategories)
+                : string.Empty;
+            var systemInstruction = WorkspaceContextLoader.ComposeSystemPrompt(
+                rolePrompt, _workspaceRoot, _workspaceContext, toolsXml, _agenticInstructions);
 
             var result = await _executor.ExecuteAsync(
                 req.Prompt,
                 systemInstruction,
                 req.SlotId,
-                req.EnabledCategories,
                 req.ToolNames,
                 req.MaxIterations,
                 ct);

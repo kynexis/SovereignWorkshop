@@ -53,6 +53,7 @@ namespace SovereignWorkshop.Server.Services
         private readonly ChatterboxTtsClient? _ttsClient;
         private readonly TtsOptions _ttsOptions;
         private readonly AgenticExecutor _agenticExecutor;
+        private readonly string _agenticInstructions;
 
         public ChatRequestHandler(
             ILLMClient chatClient,
@@ -69,6 +70,7 @@ namespace SovereignWorkshop.Server.Services
             FocusChainEngine focusChainEngine,
             ICommandRouter commandRouter,
             AgenticExecutor agenticExecutor,
+            IConfiguration config,
             ChatterboxTtsClient? ttsClient = null,
             TtsOptions? ttsOptions = null)
         {
@@ -88,6 +90,8 @@ namespace SovereignWorkshop.Server.Services
             _agenticExecutor = agenticExecutor;
             _ttsClient = ttsClient;
             _ttsOptions = ttsOptions ?? new TtsOptions();
+            var workspaceRoot = config["WorkspaceRoot"] ?? Environment.CurrentDirectory;
+            _agenticInstructions = WorkspaceContextLoader.LoadAgenticInstructions(workspaceRoot);
         }
 
         /// <summary>
@@ -173,6 +177,7 @@ namespace SovereignWorkshop.Server.Services
                 sessionDataDto.Messages,
                 injectedContextChunks: turnContextChunks,
                 toolsXml: hasTools ? toolDefsHermes : null,
+                agenticInstructions: _agenticInstructions,
                 imageBase64Map: imageBase64Map
             );
 

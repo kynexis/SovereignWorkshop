@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Server.Hubs;
+using SovereignWorkshop.Server.Services.MCP;
 using SovereignWorkshop.Utils;
 
 namespace SovereignWorkshop.Server.Services.Agentic;
@@ -23,6 +24,7 @@ public class ArtificerHandler : IArtificerHandler
     readonly string _workspaceRoot;
     readonly string _workspaceContext;
     readonly string _agenticInstructions;
+    readonly IToolRegistryService _toolRegistry;
     readonly bool _autoArchiveOnSuccess;
 
     const int ArtificerSlotId = 1;
@@ -45,7 +47,8 @@ public class ArtificerHandler : IArtificerHandler
         MarkdownPlanManager planManager,
         IHubContext<ChatHub> hub,
         ILogger<ArtificerHandler> logger,
-        IConfiguration config)
+        IConfiguration config,
+        IToolRegistryService toolRegistry)
     {
         _agenticExecutor = agenticExecutor ?? throw new ArgumentNullException(nameof(agenticExecutor));
         _slotStateManager = slotStateManager ?? throw new ArgumentNullException(nameof(slotStateManager));
@@ -61,12 +64,19 @@ public class ArtificerHandler : IArtificerHandler
         _workspaceRoot = config["WorkspaceRoot"] ?? Environment.CurrentDirectory;
         _workspaceContext = WorkspaceContextLoader.LoadAgentsMd(_workspaceRoot);
         _agenticInstructions = WorkspaceContextLoader.LoadAgenticInstructions(_workspaceRoot);
+        _toolRegistry = toolRegistry;
         _autoArchiveOnSuccess = config.GetValue<bool?>("ExecutionArchiver:AutoArchiveOnSuccess")
             ?? true;
     }
 
-    string WithWorkspaceContext(string prompt)
-        => WorkspaceContextLoader.ComposeSystemPrompt(_workspaceRoot, prompt, _workspaceContext, _agenticInstructions);
+    string WithWorkspaceContext(string rolePrompt, IEnumerable<string>? categories = null)
+    {
+        var toolsXml = categories != null && categories.Any()
+            ? _toolRegistry.GetToolDefinitionsForHermesPrompt(categories)
+            : string.Empty;
+        return WorkspaceContextLoader.ComposeSystemPrompt(
+            rolePrompt, _workspaceRoot, _workspaceContext, toolsXml, _agenticInstructions);
+    }
 
     public async Task<ExecutionResult> ExecuteMilestoneAsync(
         Guid blueprintId,
@@ -253,9 +263,8 @@ Apply these fixes. Then run run_build to verify.";
 
             var fixResult = await _agenticExecutor.ExecuteAsync(
                 prompt: fixPrompt,
-                systemInstruction: WithWorkspaceContext("You are the Artificer. Apply the Observer's review feedback precisely. Make targeted edits only."),
+                systemInstruction: WithWorkspaceContext("You are the Artificer. Apply the Observer's review feedback precisely. Make targeted edits only.", ToolProfiles.Artificer),
                 slotId: ArtificerSlotId,
-                categories: ToolProfiles.Artificer,
                 maxIterations: 15,
                 ct: ct).ConfigureAwait(false);
 
@@ -606,9 +615,8 @@ or
         // Run agentic loop on Slot 1
         var agenticResult = await _agenticExecutor.ExecuteAsync(
             prompt: stepPrompt,
-            systemInstruction: WithWorkspaceContext("You are the Artificer. Your job is to execute code changes precisely. Read files, make edits, and verify compilation. Use run_build to check your work."),
+            systemInstruction: WithWorkspaceContext("You are the Artificer. Your job is to execute code changes precisely. Read files, make edits, and verify compilation. Use run_build to check your work.", ToolProfiles.Artificer),
             slotId: ArtificerSlotId,
-            categories: ToolProfiles.Artificer,
             maxIterations: 20,
             ct: ct).ConfigureAwait(false);
 
@@ -685,9 +693,8 @@ Apply this strategy carefully. Make minimal, targeted edits. Then run run_build 
 
                 var observerRetryResult = await _agenticExecutor.ExecuteAsync(
                     prompt: observerRetryPrompt,
-                    systemInstruction: WithWorkspaceContext("You are the Artificer. Apply the Observer's strategy precisely. Make minimal edits."),
+                    systemInstruction: WithWorkspaceContext("You are the Artificer. Apply the Observer's strategy precisely. Make minimal edits.", ToolProfiles.Artificer),
                     slotId: ArtificerSlotId,
-                    categories: ToolProfiles.Artificer,
                     maxIterations: 10,
                     ct: ct).ConfigureAwait(false);
 
@@ -832,9 +839,8 @@ Apply this strategy. Make structural changes if needed. Then run run_build to ve
 
                 var observerRetryResult = await _agenticExecutor.ExecuteAsync(
                     prompt: observerRetryPrompt,
-                    systemInstruction: WithWorkspaceContext("You are the Artificer. Apply the Observer's structural analysis. Make the necessary changes."),
+                    systemInstruction: WithWorkspaceContext("You are the Artificer. Apply the Observer's structural analysis. Make the necessary changes.", ToolProfiles.Artificer),
                     slotId: ArtificerSlotId,
-                    categories: ToolProfiles.Artificer,
                     maxIterations: 15,
                     ct: ct).ConfigureAwait(false);
 
@@ -901,9 +907,8 @@ Analyze the errors and fix them. Then run run_build again to verify.";
 
             var retryResult = await _agenticExecutor.ExecuteAsync(
                 prompt: retryPrompt,
-                systemInstruction: WithWorkspaceContext("You are the Artificer. Fix the compilation errors and rebuild."),
+                systemInstruction: WithWorkspaceContext("You are the Artificer. Fix the compilation errors and rebuild.", ToolProfiles.Artificer),
                 slotId: ArtificerSlotId,
-                categories: ToolProfiles.Artificer,
                 maxIterations: 10,
                 ct: ct).ConfigureAwait(false);
 

@@ -24,7 +24,7 @@ public class CommitPlanHandler : ICommitPlanHandler
     }
 
     string WithWorkspaceContext(string prompt)
-        => WorkspaceContextLoader.ComposeSystemPrompt(_workspaceRoot, prompt, _workspaceContext, _agenticInstructions);
+        => WorkspaceContextLoader.ComposeSystemPrompt(prompt, _workspaceRoot, _workspaceContext, string.Empty, _agenticInstructions);
 
     public async Task<DraftPlanResult> DraftPlanAsync(
         IEnumerable<ServerMessage>? conversationHistory = null,

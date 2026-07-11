@@ -24,7 +24,6 @@ public class AgenticExecutor
 {
     readonly ILLMClient _llmClient;
     readonly IMcpService _mcpService;
-    readonly IToolRegistryService _toolRegistry;
     readonly ILogger<AgenticExecutor> _logger;
 
     // Hermes-format tool call markers — support both Unicode block and XML-style [] brackets
@@ -44,12 +43,10 @@ public class AgenticExecutor
     public AgenticExecutor(
         ILLMClient llmClient,
         IMcpService mcpService,
-        IToolRegistryService toolRegistry,
         ILogger<AgenticExecutor> logger)
     {
         _llmClient = llmClient;
         _mcpService = mcpService;
-        _toolRegistry = toolRegistry;
         _logger = logger;
     }
 
@@ -57,7 +54,6 @@ public class AgenticExecutor
         string prompt,
         string? systemInstruction,
         int slotId,
-        IEnumerable<string>? categories = null,
         string[]? toolNames = null,
         int maxIterations = 10,
         CancellationToken ct = default,
@@ -67,22 +63,8 @@ public class AgenticExecutor
         if (string.IsNullOrWhiteSpace(prompt))
             throw new ArgumentException("Prompt cannot be empty.", nameof(prompt));
 
-        // Inject structured tool definitions into the system prompt when categories are provided
+        // System instruction is pre-composed by the caller (includes tools, workspace context, agentic instructions)
         var effectiveSystem = systemInstruction;
-        if (categories != null)
-        {
-            var catList = categories.ToList();
-            if (catList.Count > 0)
-            {
-                var toolDefs = _toolRegistry.GetToolDefinitionsForHermesPrompt(catList);
-                if (!string.IsNullOrWhiteSpace(toolDefs))
-                {
-                    effectiveSystem = string.IsNullOrWhiteSpace(systemInstruction)
-                        ? toolDefs.Trim()
-                        : toolDefs.Trim() + "\n\n" + systemInstruction.Trim();
-                }
-            }
-        }
 
         var history = new List<LLMMessage>();
 

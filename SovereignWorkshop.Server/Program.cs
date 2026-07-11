@@ -252,13 +252,14 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
     var agenticExecutor = sp.GetRequiredService<AgenticExecutor>();
     var ttsClient = sp.GetService<ChatterboxTtsClient>();
     var ttsOptions = sp.GetRequiredService<IOptions<TtsOptions>>().Value;
+    var config = sp.GetRequiredService<IConfiguration>();
 
     return new ChatRequestHandler(
         chatClient, logger, sessionRepo, hub, attachOpts,
         bgQueue, db, serviceProvider, diagnosticsService,
         attachmentProcessor, toolRegistryService,
         focusChainEngine, commandRouter, agenticExecutor,
-        ttsClient, ttsOptions);
+        config, ttsClient, ttsOptions);
 });
 
 builder.Services.AddScoped<IAttachmentProcessor, AttachmentProcessor>();

@@ -4,6 +4,7 @@ using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.LLM;
 using SovereignWorkshop.Core.Services;
+using SovereignWorkshop.Server.Services.MCP;
 using SovereignWorkshop.Utils;
 
 namespace SovereignWorkshop.Server.Services.Agentic;
@@ -19,6 +20,7 @@ public class ObserverHandler : IObserverHandler
     private readonly string _workspaceRoot;
     private readonly string _workspaceContext;
     private readonly string _agenticInstructions;
+    private readonly IToolRegistryService _toolRegistry;
     private const int ExplorerSlotId = 0;
 
     // Grep fallback patterns for dirty files (compiled + multiline)
@@ -40,7 +42,8 @@ public class ObserverHandler : IObserverHandler
         CompilerErrorClassifier errorClassifier,
         MarkdownPlanManager planManager,
         ILogger<ObserverHandler> logger,
-        IConfiguration config)
+        IConfiguration config,
+        IToolRegistryService toolRegistry)
     {
         _slotStateManager = slotStateManager ?? throw new ArgumentNullException(nameof(slotStateManager));
         _agenticExecutor = agenticExecutor ?? throw new ArgumentNullException(nameof(agenticExecutor));
@@ -52,10 +55,17 @@ public class ObserverHandler : IObserverHandler
         _workspaceRoot = config["WorkspaceRoot"] ?? Environment.CurrentDirectory;
         _workspaceContext = WorkspaceContextLoader.LoadAgentsMd(_workspaceRoot);
         _agenticInstructions = WorkspaceContextLoader.LoadAgenticInstructions(_workspaceRoot);
+        _toolRegistry = toolRegistry;
     }
 
-    string WithWorkspaceContext(string prompt)
-        => WorkspaceContextLoader.ComposeSystemPrompt(_workspaceRoot, prompt, _workspaceContext, _agenticInstructions);
+    string WithWorkspaceContext(string rolePrompt, IEnumerable<string>? categories = null)
+    {
+        var toolsXml = categories != null && categories.Any()
+            ? _toolRegistry.GetToolDefinitionsForHermesPrompt(categories)
+            : string.Empty;
+        return WorkspaceContextLoader.ComposeSystemPrompt(
+            rolePrompt, _workspaceRoot, _workspaceContext, toolsXml, _agenticInstructions);
+    }
 
     public async Task<FinalizePlanResult> FinalizePlanAsync(
         string draftMarkdown,
@@ -113,9 +123,8 @@ Ground this plan against the actual codebase. Use glob, grep, and read_file for 
 
             var agenticResult = await _agenticExecutor.ExecuteAsync(
                 prompt: userPrompt,
-                systemInstruction: WithWorkspaceContext(systemPrompt),
+                systemInstruction: WithWorkspaceContext(systemPrompt, ToolProfiles.Planner),
                 slotId: ExplorerSlotId,
-                categories: ToolProfiles.Planner,
                 maxIterations: 25,
                 ct: ct,
                 builtInTools: builtInTools).ConfigureAwait(false);
@@ -213,9 +222,8 @@ Return your findings as concise natural-language bullet points. Include specific
 
             var result = await _agenticExecutor.ExecuteAsync(
                 prompt: query,
-                systemInstruction: WithWorkspaceContext(explorerSystemPrompt),
+                systemInstruction: WithWorkspaceContext(explorerSystemPrompt, ToolProfiles.Explorer),
                 slotId: ExplorerSlotId,
-                categories: ToolProfiles.Explorer,
                 maxIterations: 15,
                 ct: ct).ConfigureAwait(false);
 
@@ -324,9 +332,8 @@ Output ONLY valid JSON. No prose, no markdown fences.";
 
             var agenticResult = await _agenticExecutor.ExecuteAsync(
                 prompt: reviewPrompt,
-                systemInstruction: WithWorkspaceContext(systemPrompt),
+                systemInstruction: WithWorkspaceContext(systemPrompt, ToolProfiles.Explorer),
                 slotId: ExplorerSlotId,
-                categories: ToolProfiles.Explorer,
                 maxIterations: 5,
                 ct: ct).ConfigureAwait(false);
 
@@ -468,9 +475,8 @@ Output ONLY valid JSON. No prose, no markdown fences.";
 
             var agenticResult = await _agenticExecutor.ExecuteAsync(
                 prompt: reviewPrompt,
-                systemInstruction: WithWorkspaceContext(systemPrompt),
+                systemInstruction: WithWorkspaceContext(systemPrompt, ToolProfiles.Explorer),
                 slotId: ExplorerSlotId,
-                categories: ToolProfiles.Explorer,
                 maxIterations: 8,
                 ct: ct).ConfigureAwait(false);
 
@@ -625,9 +631,8 @@ steps. Output a structured JSON with frictionNotes, suggestedAdjustments, and re
 
             var agenticResult = await _agenticExecutor.ExecuteAsync(
                 prompt: groundingPrompt,
-                systemInstruction: WithWorkspaceContext(systemPrompt),
+                systemInstruction: WithWorkspaceContext(systemPrompt, ToolProfiles.Explorer),
                 slotId: ExplorerSlotId,
-                categories: ToolProfiles.Explorer,
                 maxIterations: 15,
                 ct: ct).ConfigureAwait(false);
 
@@ -776,9 +781,8 @@ Output ONLY valid JSON matching the schema. No prose, no markdown fences.";
 
             var agenticResult = await _agenticExecutor.ExecuteAsync(
                 prompt: analysisPrompt,
-                systemInstruction: WithWorkspaceContext(systemPrompt),
+                systemInstruction: WithWorkspaceContext(systemPrompt, ToolProfiles.Explorer),
                 slotId: ExplorerSlotId,
-                categories: ToolProfiles.Explorer,
                 maxIterations: 10,
                 ct: ct).ConfigureAwait(false);
 
@@ -863,9 +867,8 @@ Tool usage guidelines:
 
             var agenticResult = await _agenticExecutor.ExecuteAsync(
                 prompt: userMessage,
-                systemInstruction: WithWorkspaceContext(systemPrompt),
+                systemInstruction: WithWorkspaceContext(systemPrompt, ToolProfiles.Planner),
                 slotId: ExplorerSlotId,
-                categories: ToolProfiles.Planner,
                 maxIterations: 15,
                 ct: ct,
                 previousMessages: previousMessages).ConfigureAwait(false);
