@@ -4,6 +4,7 @@ using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.LLM;
 using SovereignWorkshop.Core.Services;
+using SovereignWorkshop.Utils;
 
 namespace SovereignWorkshop.Server.Services.Agentic;
 
@@ -17,6 +18,7 @@ public class ObserverHandler : IObserverHandler
     private readonly string _snapshotDir;
     private readonly string _workspaceRoot;
     private readonly string _workspaceContext;
+    private readonly string _agenticInstructions;
     private const int ExplorerSlotId = 0;
 
     // Grep fallback patterns for dirty files (compiled + multiline)
@@ -48,34 +50,12 @@ public class ObserverHandler : IObserverHandler
         _snapshotDir = config.GetValue<string>("LlamaServer:Local:SlotSavePath")
             ?? Path.Combine(Directory.GetCurrentDirectory(), "slot-snapshots");
         _workspaceRoot = config["WorkspaceRoot"] ?? Environment.CurrentDirectory;
-        _workspaceContext = LoadWorkspaceContext(_workspaceRoot);
-    }
-
-    static string LoadWorkspaceContext(string workspaceRoot)
-    {
-        try
-        {
-            var agentsPath = Path.Combine(workspaceRoot, "AGENTS.md");
-            if (File.Exists(agentsPath))
-                return File.ReadAllText(agentsPath).Trim();
-        }
-        catch
-        {
-            // Non-fatal: workspace context is optional
-        }
-        return string.Empty;
+        _workspaceContext = WorkspaceContextLoader.LoadAgentsMd(_workspaceRoot);
+        _agenticInstructions = WorkspaceContextLoader.LoadAgenticInstructions(_workspaceRoot);
     }
 
     string WithWorkspaceContext(string prompt)
-    {
-        var header = $"You have access to the workspace at: {_workspaceRoot}\nWhen using tools, prefer absolute paths or paths relative to the workspace root.\n";
-        if (_workspaceContext.Length == 0) return header + prompt;
-        return $@"{header}<workspace_context>
-{_workspaceContext}
-</workspace_context>
-
-{prompt}";
-    }
+        => WorkspaceContextLoader.ComposeSystemPrompt(_workspaceRoot, prompt, _workspaceContext, _agenticInstructions);
 
     public async Task<FinalizePlanResult> FinalizePlanAsync(
         string draftMarkdown,

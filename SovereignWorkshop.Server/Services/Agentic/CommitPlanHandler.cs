@@ -12,39 +12,19 @@ public class CommitPlanHandler : ICommitPlanHandler
     readonly ILogger<CommitPlanHandler> _logger;
     readonly string _workspaceRoot;
     readonly string _workspaceContext;
+    readonly string _agenticInstructions;
 
     public CommitPlanHandler(ILLMClient llmClient, ILogger<CommitPlanHandler> logger, IConfiguration config)
     {
         _llmClient = llmClient;
         _logger = logger;
         _workspaceRoot = config["WorkspaceRoot"] ?? Environment.CurrentDirectory;
-        _workspaceContext = LoadWorkspaceContext(_workspaceRoot);
-    }
-
-    static string LoadWorkspaceContext(string workspaceRoot)
-    {
-        try
-        {
-            var agentsPath = Path.Combine(workspaceRoot, "AGENTS.md");
-            if (File.Exists(agentsPath))
-                return File.ReadAllText(agentsPath).Trim();
-        }
-        catch
-        {
-        }
-        return string.Empty;
+        _workspaceContext = WorkspaceContextLoader.LoadAgentsMd(_workspaceRoot);
+        _agenticInstructions = WorkspaceContextLoader.LoadAgenticInstructions(_workspaceRoot);
     }
 
     string WithWorkspaceContext(string prompt)
-    {
-        var header = $"You have access to the workspace at: {_workspaceRoot}\nWhen using tools, prefer absolute paths or paths relative to the workspace root.\n";
-        if (_workspaceContext.Length == 0) return header + prompt;
-        return $@"{header}<workspace_context>
-{_workspaceContext}
-</workspace_context>
-
-{prompt}";
-    }
+        => WorkspaceContextLoader.ComposeSystemPrompt(_workspaceRoot, prompt, _workspaceContext, _agenticInstructions);
 
     public async Task<DraftPlanResult> DraftPlanAsync(
         IEnumerable<ServerMessage>? conversationHistory = null,

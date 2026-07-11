@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Server.Hubs;
+using SovereignWorkshop.Utils;
 
 namespace SovereignWorkshop.Server.Services.Agentic;
 
@@ -21,6 +22,7 @@ public class ArtificerHandler : IArtificerHandler
     readonly string _snapshotDir;
     readonly string _workspaceRoot;
     readonly string _workspaceContext;
+    readonly string _agenticInstructions;
     readonly bool _autoArchiveOnSuccess;
 
     const int ArtificerSlotId = 1;
@@ -57,35 +59,14 @@ public class ArtificerHandler : IArtificerHandler
         _snapshotDir = config.GetValue<string>("LlamaServer:Local:SlotSavePath")
             ?? Path.Combine(Directory.GetCurrentDirectory(), "slot-snapshots");
         _workspaceRoot = config["WorkspaceRoot"] ?? Environment.CurrentDirectory;
-        _workspaceContext = LoadWorkspaceContext(_workspaceRoot);
+        _workspaceContext = WorkspaceContextLoader.LoadAgentsMd(_workspaceRoot);
+        _agenticInstructions = WorkspaceContextLoader.LoadAgenticInstructions(_workspaceRoot);
         _autoArchiveOnSuccess = config.GetValue<bool?>("ExecutionArchiver:AutoArchiveOnSuccess")
             ?? true;
     }
 
-    static string LoadWorkspaceContext(string workspaceRoot)
-    {
-        try
-        {
-            var agentsPath = Path.Combine(workspaceRoot, "AGENTS.md");
-            if (File.Exists(agentsPath))
-                return File.ReadAllText(agentsPath).Trim();
-        }
-        catch
-        {
-        }
-        return string.Empty;
-    }
-
     string WithWorkspaceContext(string prompt)
-    {
-        var header = $"You have access to the workspace at: {_workspaceRoot}\nWhen using tools, prefer absolute paths or paths relative to the workspace root.\n";
-        if (_workspaceContext.Length == 0) return header + prompt;
-        return $@"{header}<workspace_context>
-{_workspaceContext}
-</workspace_context>
-
-{prompt}";
-    }
+        => WorkspaceContextLoader.ComposeSystemPrompt(_workspaceRoot, prompt, _workspaceContext, _agenticInstructions);
 
     public async Task<ExecutionResult> ExecuteMilestoneAsync(
         Guid blueprintId,
