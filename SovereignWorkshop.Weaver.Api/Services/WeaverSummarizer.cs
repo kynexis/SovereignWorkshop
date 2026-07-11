@@ -1,24 +1,16 @@
 using System.Security.Cryptography;
 using System.Text;
-using Mscc.GenerativeAI;
 using SovereignWorkshop.Adapters.Helpers;
-using SovereignWorkshop.Adapters.Interfaces;
 using SovereignWorkshop.Core;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.LLM;
+using SovereignWorkshop.Utils;
 
 namespace SovereignWorkshop.Weaver.Api.Services;
 
-/// <summary>
-/// A vendor-agnostic summarizer that uses the generic ILLMClient to produce
-/// summaries and an ITokenCountingClient for accurate token counts when available.
-/// This WeaverSummarizer is tuned to use the editable Docs/WeaverPrompt.md as the system
-/// instruction and to honor configurable/default model settings for deterministic output.
-/// </summary>
 public class WeaverSummarizer : ISummarizer
 {
-    private readonly ITokenCountingClient? _tokenCountingClient;
     private readonly ILLMClient _llmClient;
     private readonly ISlotQueueManager? _slotQueueManager;
     private readonly ILogger<WeaverSummarizer> _logger;
@@ -28,9 +20,8 @@ public class WeaverSummarizer : ISummarizer
     private string? _cachedPromptText;
     private string? _cachedGrammarText;
 
-    public WeaverSummarizer(ITokenCountingClient? tokenCountingClient, ILLMClient? llmClient, ISlotQueueManager? slotQueueManager, ILogger<WeaverSummarizer>? logger, IConfiguration? configuration)
+    public WeaverSummarizer(ILLMClient? llmClient, ISlotQueueManager? slotQueueManager, ILogger<WeaverSummarizer>? logger, IConfiguration? configuration)
     {
-        _tokenCountingClient = tokenCountingClient; // optional
         _llmClient = llmClient ?? throw new ArgumentNullException(nameof(llmClient));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         var configuration1 = configuration ?? throw new ArgumentNullException(nameof(configuration));
@@ -39,7 +30,6 @@ public class WeaverSummarizer : ISummarizer
         _weaverPromptPath = configuration1.GetValue<string?>("Weaver:PromptPath");
         _weaverGrammarPath = configuration1.GetValue<string?>("Weaver:GrammarPath");
 
-        // Read adapter defaults from config or use reasonable defaults
         var defaultTemp = configuration1.GetValue<float?>("Weaver:DefaultTemperature") ?? 0.6f;
         var defaultTopP = configuration1.GetValue<float?>("Weaver:DefaultTopP") ?? 0.85f;
         var defaultMaxTokens = configuration1.GetValue<int?>("Weaver:DefaultMaxTokens") ?? 10000;
@@ -51,47 +41,10 @@ public class WeaverSummarizer : ISummarizer
     {
         if (messages == null) return 0;
 
-        // 1) If a vendor-specific token counter is available, prefer it for accuracy.
         var serverMessages = messages.ToList();
-        if (_tokenCountingClient != null)
-        {
-            try
-            {
-                var contents = serverMessages.Select(dto =>
-                {
-                    var parts = new List<IPart>();
-                    foreach (var p in dto.Contents)
-                    {
-                        if (!string.IsNullOrWhiteSpace(p.Text))
-                        {
-                            parts.Add(new TextData { Text = p.Text });
-                        }
-                        else if (!string.IsNullOrWhiteSpace(p.AttachmentId) || !string.IsNullOrWhiteSpace(p.DataUri) || !string.IsNullOrWhiteSpace(p.MediaType))
-                        {
-                            var placeholder = $"[attachment:{(p.AttachmentId ?? p.MediaType ?? "file")}]";
-                            parts.Add(new TextData { Text = placeholder });
-                        }
-                    }
-                    if (parts.Count == 0) parts.Add(new TextData { Text = string.Empty });
+        if (serverMessages.Count == 0) return 0;
 
-                    return new Content
-                    {
-                        Role = dto.SemanticRole?.Equals("user", StringComparison.OrdinalIgnoreCase) ?? false ? "user" : "model",
-                        Parts = parts
-                    };
-                }).ToList();
-
-                var request = new GenerateContentRequest { Contents = contents };
-
-                return await _tokenCountingClient.CountTokensAsync(request, cancellationToken).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogDebug(ex, "Preferred vendor token counting failed; falling back.");
-            }
-        }
-
-        // 2) Ask the generic LLM client if it can provide a count (adapters may implement heuristic)
+        // Try the generic LLM client first
         try
         {
             return await _llmClient.CountTokensForMessagesAsync(serverMessages, conversationId, cancellationToken).ConfigureAwait(false);
@@ -101,11 +54,10 @@ public class WeaverSummarizer : ISummarizer
             _logger.LogDebug(ex, "LLM client token counting failed; using heuristic.");
         }
 
-        // 3) Heuristic fallback: approximate tokens by characters / 4
-        var approx = string.Join("\n", serverMessages.SelectMany(m => m.Contents.Select(c => c.Text ?? string.Empty)));
-        var approxTokens = Math.Max(1, approx.Length / 4);
-        _logger.LogDebug("WeaverSummarizer: using heuristic token estimate = {Estimate}", approxTokens);
-        return approxTokens;
+        // Fallback: TokenEstimator heuristic
+        var estimate = TokenEstimator.EstimateTokens(serverMessages);
+        _logger.LogDebug("WeaverSummarizer: using heuristic token estimate = {Estimate}", estimate);
+        return estimate;
     }
 
     public async Task<(string? summary, int? tokens)> SummarizeBatchAsync(IReadOnlyList<ServerMessage>? batch,
@@ -113,8 +65,6 @@ public class WeaverSummarizer : ISummarizer
     {
         if (batch == null || batch.Count == 0) return (null, null);
 
-        // Only include messages that have at least one non-empty text part. Messages composed solely of attachments
-        // or empty text should be ignored for summarization.
         var meaningfulMessages = batch
             .Where(m => m.Contents.Any(p => !string.IsNullOrWhiteSpace(p.Text)))
             .ToList();
@@ -127,16 +77,13 @@ public class WeaverSummarizer : ISummarizer
 
         if (string.IsNullOrWhiteSpace(historyText)) return (null, null);
 
-        // Compute deterministic seed from content + conversationId (if provided) to allow repeatable summarization given same inputs.
         int seed = ComputeDeterministicSeed((conversationId ?? string.Empty) + "|" + historyText);
 
-        // Prefer explicit configured prompt path, then fallback to distribution Docs, then inline fallback.
         string systemPrompt;
         try
         {
             if (!string.IsNullOrWhiteSpace(_weaverPromptPath))
             {
-                // Use configured absolute/relative path (preferred)
                 if (_cachedPromptText == null)
                 {
                     if (File.Exists(_weaverPromptPath))
@@ -151,14 +98,12 @@ public class WeaverSummarizer : ISummarizer
                 }
             }
 
-            // If not loaded yet, try app base Docs location (useful when running from build/output)
             if (string.IsNullOrWhiteSpace(_cachedPromptText))
             {
                 var baseDir = AppContext.BaseDirectory;
                 var promptPathCandidate = Path.Combine(baseDir, "Docs", "WeaverPrompt.md");
                 if (!File.Exists(promptPathCandidate))
                 {
-                    // also try solution/workdir Docs folder as fallback
                     promptPathCandidate = Path.Combine(Directory.GetCurrentDirectory(), "Docs", "WeaverPrompt.md");
                 }
 
@@ -180,7 +125,6 @@ public class WeaverSummarizer : ISummarizer
                 }
             }
 
-            // Use cached prompt if available, otherwise inline fallback
             if (!string.IsNullOrWhiteSpace(_cachedPromptText))
             {
                 systemPrompt = _cachedPromptText;
@@ -202,42 +146,28 @@ public class WeaverSummarizer : ISummarizer
             systemPrompt = "You are The Weaver, the Royal Historian. Produce a concise factual summary in JSON.";
         }
 
-        // Append a deterministic seed instruction (this is a soft instruction for determinism)
         systemPrompt += $"\n\n// DeterministicSeed: {seed}\n";
 
-        // Resolve model settings using AdapterMappingHelper defaults so we can set temperature/topP/topK/stream
-        // Build a minimal ModelSettings object to pass into the ILLM client if supported by adapter
-        var (temperature, topP, maxTokens, topK, _, configuredSeed, numPredict) =
-            AdapterMappingHelper.MapCorePromptSettings(
-                modelSettings: null,
-                logger: _logger,
-                defaults: _adapterDefaults,
-                openAiPicker: _ => null);
-
-        // Build LLMRequest using the system prompt + the history text as user content
         var llmRequest = new LLMRequest();
         llmRequest.History.Add(new LLMMessage { Role = "system", Content = systemPrompt });
         llmRequest.History.Add(new LLMMessage { Role = "user", Content = historyText });
 
-        // Resolve model settings using AdapterMappingHelper (already computed earlier)
         var promptSettings = new PromptSettings
         {
             Temperature = 0.65f,
             TopP = 0.85f,
             MaxTokens = 8000,
             TopK = 20,
-            Stream = false, // We want a single response
-            Seed = configuredSeed ??
-                   Math.Abs(ComputeDeterministicSeed((conversationId ?? string.Empty) + "|" + historyText)),
-            NumPredict = numPredict ?? maxTokens,
+            Stream = false,
+            Seed = Math.Abs(ComputeDeterministicSeed((conversationId ?? string.Empty) + "|" + historyText)),
+            NumPredict = 8000,
             PresencePenalty = 1.5f,
             FrequencyPenalty = 1f,
             Thinking = false,
-            SlotId = 0, // Weaver uses slot 0 for the summary
+            SlotId = 0,
             CachePrompt = false,
         };
         
-        // Merge grammar from configuration (lazy-read & cache)
         if (!string.IsNullOrWhiteSpace(_weaverGrammarPath))
         {
             try
@@ -259,7 +189,6 @@ public class WeaverSummarizer : ISummarizer
             }
         }
 
-        // Assign ModelSettings once, using the promptSettings we built/merged above
         llmRequest.ModelSettings = new ModelSettings
         {
             Prompt = promptSettings
@@ -267,8 +196,6 @@ public class WeaverSummarizer : ISummarizer
 
         try
         {
-            // If caller requested to skip internal slot queueing OR if a SlotQueueManager is not available,
-            // call the ILLMClient directly. Otherwise enqueue into the slot manager (normal behavior for direct callers).
             string? summary = null;
             if (skipSlotQueue || _slotQueueManager == null)
             {
