@@ -205,8 +205,20 @@ namespace SovereignWorkshop.Adapters
                     {
                         var deltaElement = choicesArray[0].GetProperty("delta");
 
-                        if (deltaElement.TryGetProperty("content", out var contentProperty) &&
-                            contentProperty.ValueKind == JsonValueKind.String)
+                        // Check delta.reasoning_content first (deepseek format separates reasoning)
+                        if (deltaElement.TryGetProperty("reasoning_content", out var reasoningProperty) &&
+                            reasoningProperty.ValueKind == JsonValueKind.String)
+                        {
+                            var reasoningToken = reasoningProperty.GetString();
+                            if (!string.IsNullOrEmpty(reasoningToken))
+                            {
+                                fullContentSb.Append(reasoningToken);
+                                reasoningContentSb.Append(reasoningToken);
+                                onThinkingToken(reasoningToken);
+                            }
+                        }
+                        else if (deltaElement.TryGetProperty("content", out var contentProperty) &&
+                                 contentProperty.ValueKind == JsonValueKind.String)
                         {
                             token = contentProperty.GetString();
                         }
