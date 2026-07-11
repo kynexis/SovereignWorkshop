@@ -15,6 +15,10 @@ public class MessagePartEntity
     // Simple text content; for binary attachments you can add DataUri or blob reference fields.
     public string? Text { get; set; }
 
+    // Thinking/reasoning content from models that support chain-of-thought.
+    // Stored separately from Text so the model sees only Text, but the UI can render thinking.
+    public string? ThinkingText { get; set; }
+
     public string? DataUri { get; set; }
 
     public string? MediaType { get; set; }

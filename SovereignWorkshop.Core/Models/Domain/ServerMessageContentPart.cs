@@ -3,14 +3,16 @@ namespace SovereignWorkshop.Core.Models.Domain;
 public sealed record ServerMessageContentPart
 {
     public ServerMessageContentPart() { }
-    public ServerMessageContentPart(string? text, string? dataUri = null, string? mediaType = null)
+    public ServerMessageContentPart(string? text, string? dataUri = null, string? mediaType = null, string? thinkingText = null)
     {
         Text = text;
         DataUri = dataUri;
         MediaType = mediaType;
+        ThinkingText = thinkingText;
     }
 
     public string? Text { get; init; }
+    public string? ThinkingText { get; init; }
     // Optional: when content part is non-text (attachment inlined), DataUri contains data:{mediaType};base64,...
     public string? DataUri { get; init; }
     public string? MediaType { get; init; }

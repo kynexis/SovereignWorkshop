@@ -21,8 +21,6 @@ namespace SovereignWorkshop.Core.Interfaces
             LLMRequest request,
             CancellationToken cancellationToken = default);
 
-        IAsyncEnumerable<string> StreamChatAsync(LLMRequest request, CancellationToken ct = default);
-
         Task<StreamingResponse> StreamWithToolExtractionAsync(
             LLMRequest request,
             Action<string> onToken,

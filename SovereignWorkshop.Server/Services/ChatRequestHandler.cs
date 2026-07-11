@@ -188,6 +188,7 @@ namespace SovereignWorkshop.Server.Services
             Task ttsDispatchChain = Task.CompletedTask;
 
             string fullContent = string.Empty;
+            string? finalThinkingContent = null;
             ServerMessage? errMsg = null;
             bool hasError = false;
 
@@ -216,6 +217,9 @@ namespace SovereignWorkshop.Server.Services
                         SingleWriter = false
                     });
 
+                // Accumulate thinking/reasoning content per iteration
+                var reasoningSb = new StringBuilder();
+
                 var executorTask = Task.Run(async () =>
                 {
                     try
@@ -241,6 +245,7 @@ namespace SovereignWorkshop.Server.Services
                             onThinkingToken: (token, currentId) =>
                             {
                                 channel.Writer.TryWrite(new ChatStreamItem("Thinking", Token: token));
+                                reasoningSb.Append(token);
                             },
                             onAssistantResponseReady: async (currentId, displayContent) =>
                             {
@@ -257,9 +262,13 @@ namespace SovereignWorkshop.Server.Services
                                     }
                                 }
 
+                                // Capture thinking content for this iteration, then reset for next
+                                var thinkingText = reasoningSb.ToString().Trim();
+                                reasoningSb.Clear();
+
                                 // Create, cache, and immediately persist assistant message for this iteration
                                 var assistantDto = CreateAssistantDto(sessionDataDto.Id, displayContent,
-                                    sessionDataDto.CurrentGhostIdentity, currentId);
+                                    sessionDataDto.CurrentGhostIdentity, currentId, thinkingText);
                                 sessionDataDto.Messages.Add(assistantDto);
                                 await EnqueuePersistMessageAsync(sessionDataDto.Id, assistantDto).ConfigureAwait(false);
 
@@ -368,55 +377,69 @@ namespace SovereignWorkshop.Server.Services
                     _logger.LogWarning(exCast, "InitializeStream group broadcast failed.");
                 }
 
-                var enumerator = _chatClient.StreamChatAsync(llmRequest, ct).GetAsyncEnumerator(ct);
+                // Use StreamWithToolExtractionAsync for thinking separation (even without tools)
+                var streamChannel = Channel.CreateUnbounded<ChatStreamItem>(
+                    new UnboundedChannelOptions { SingleReader = true, SingleWriter = false });
+
+                var streamTask = Task.Run(async () =>
+                {
+                    try
+                    {
+                        var streamResponse = await _chatClient.StreamWithToolExtractionAsync(
+                            llmRequest,
+                            onToken: token =>
+                            {
+                                streamChannel.Writer.TryWrite(new ChatStreamItem("Token", Token: token));
+
+                                if (_ttsClient != null && _ttsOptions.Enabled)
+                                {
+                                    var sentences = sentenceSplitter.ProcessToken(token);
+                                    foreach (var sentence in sentences)
+                                    {
+                                        var currentSentence = sentence;
+                                        var currentIndex = sentenceIndex++;
+                                        ttsDispatchChain = ChainTtsTask(ttsDispatchChain, currentSentence, currentIndex,
+                                            sessionIdStr, assistantMessageId.ToString(), ct);
+                                    }
+                                }
+                            },
+                            onThinkingToken: token =>
+                            {
+                                streamChannel.Writer.TryWrite(new ChatStreamItem("Thinking", Token: token));
+                            },
+                            ct: ct).ConfigureAwait(false);
+
+                        fullContent = streamResponse.DisplayContent ?? string.Empty;
+                        finalThinkingContent = streamResponse.ReasoningContent;
+                    }
+                    catch (Exception ex)
+                    {
+                        _logger.LogError(ex, "Chat client call failed during streaming.");
+                        errMsg = CreateErrorServerMessage(sessionDataDto, clientMessageId,
+                            "Chat client call failed.");
+                        hasError = true;
+                    }
+                    finally
+                    {
+                        streamChannel.Writer.Complete();
+                    }
+                }, ct);
+
+                while (await streamChannel.Reader.WaitToReadAsync(ct).ConfigureAwait(false))
+                {
+                    while (streamChannel.Reader.TryRead(out var streamItem))
+                    {
+                        yield return streamItem;
+                    }
+                }
+
                 try
                 {
-                    var tokenBuilder = new StringBuilder();
-                    while (true)
-                    {
-                        string? token = null;
-                        bool moveNextSucceeded;
-                        try
-                        {
-                            moveNextSucceeded = await enumerator.MoveNextAsync().ConfigureAwait(false);
-                            if (moveNextSucceeded) token = enumerator.Current;
-                        }
-                        catch (Exception ex)
-                        {
-                            _logger.LogError(ex, "Chat client call failed during streaming.");
-                            errMsg = CreateErrorServerMessage(sessionDataDto, clientMessageId,
-                                "Chat client call failed.");
-                            hasError = true;
-                            break;
-                        }
-
-                        if (!moveNextSucceeded) break;
-
-                        if (token != null)
-                        {
-                            tokenBuilder.Append(token);
-
-                            if (_ttsClient != null && _ttsOptions.Enabled)
-                            {
-                                var sentences = sentenceSplitter.ProcessToken(token);
-                                foreach (var sentence in sentences)
-                                {
-                                    var currentSentence = sentence;
-                                    var currentIndex = sentenceIndex++;
-                                    ttsDispatchChain = ChainTtsTask(ttsDispatchChain, currentSentence, currentIndex,
-                                        sessionIdStr, assistantMessageId.ToString(), ct);
-                                }
-                            }
-
-                            yield return new ChatStreamItem("Token", Token: token);
-                        }
-                    }
-
-                    fullContent = tokenBuilder.ToString();
+                    await streamTask.ConfigureAwait(false);
                 }
-                finally
+                catch (Exception)
                 {
-                    await enumerator.DisposeAsync().ConfigureAwait(false);
+                    // Exception already logged and mapped to errMsg in the stream task
                 }
             }
             else
@@ -428,6 +451,7 @@ namespace SovereignWorkshop.Server.Services
                 {
                     var response = await _chatClient.GetResponseAsync(llmRequest, ct).ConfigureAwait(false);
                     fullContent = response.Content ?? string.Empty;
+                    finalThinkingContent = response.ReasoningContent;
                 }
                 catch (Exception ex)
                 {
@@ -484,7 +508,7 @@ namespace SovereignWorkshop.Server.Services
             {
                 var assistantDto = CreateAssistantDto(sessionDataDto.Id, fullContent,
                     sessionDataDto.CurrentGhostIdentity,
-                    assistantMessageId);
+                    assistantMessageId, finalThinkingContent);
                 sessionDataDto.Messages.Add(assistantDto);
                 await EnqueuePersistMessageAsync(sessionDataDto.Id, assistantDto).ConfigureAwait(false);
 
@@ -925,14 +949,14 @@ namespace SovereignWorkshop.Server.Services
         }
 
         private ServerMessage CreateAssistantDto(Guid sessionId, string assistantText, string? ghostIdentity,
-            Guid? messageId = null)
+            Guid? messageId = null, string? thinkingText = null)
         {
             return new ServerMessage
             {
                 Id = messageId ?? Guid.NewGuid(),
                 SessionId = sessionId,
                 SemanticRole = "Assistant",
-                Contents = new List<ServerMessageContentPart> { new(assistantText) },
+                Contents = new List<ServerMessageContentPart> { new(assistantText, thinkingText: thinkingText) },
                 GhostIdentity = ghostIdentity,
                 CreatedUtc = DateTime.SpecifyKind(DateTime.UtcNow, DateTimeKind.Utc),
                 ClientMessageId = null

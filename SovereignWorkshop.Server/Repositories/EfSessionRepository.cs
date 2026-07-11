@@ -73,7 +73,7 @@ public class EfSessionRepository : ISessionRepository
                 m.IsForModel,
                 m.ClientMessageId,
                 m.CreatedUtc,
-                Parts = m.Parts.OrderBy(p => p.Ordinal).Select(p => new { p.Text, p.DataUri, p.MediaType, p.AttachmentId }).ToList()
+                Parts = m.Parts.OrderBy(p => p.Ordinal).Select(p => new { p.Text, p.ThinkingText, p.DataUri, p.MediaType, p.AttachmentId }).ToList()
             }).ToListAsync();
 
         // Debug: log the first few rows' CreatedUtc/Id for diagnosis (inspectable and deterministic).
@@ -91,7 +91,7 @@ public class EfSessionRepository : ISessionRepository
 
         foreach (var r in rows)
         {
-            var parts = r.Parts.Select(p => new ServerMessageContentPart(p.Text, p.DataUri, p.MediaType)
+            var parts = r.Parts.Select(p => new ServerMessageContentPart(p.Text, p.DataUri, p.MediaType, p.ThinkingText)
             {
                 AttachmentId = p.AttachmentId
             }).ToList();
@@ -261,6 +261,7 @@ public class EfSessionRepository : ISessionRepository
                     Id = Guid.NewGuid(),
                     MessageId = msgEntity.Id,
                     Text = p.Text,
+                    ThinkingText = p.ThinkingText,
                     DataUri = p.DataUri,
                     MediaType = p.MediaType,
                     Ordinal = i

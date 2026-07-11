@@ -1,4 +1,3 @@
-using System.Runtime.CompilerServices;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Core;
 using SovereignWorkshop.Core.Interfaces;
@@ -43,11 +42,6 @@ public class SlotQueuedLLMClient : ILLMClient
 
         _logger.LogDebug("SlotQueuedLLMClient: no slot ID, bypassing queue");
         return await _inner.GetResponseAsync(request, cancellationToken).ConfigureAwait(false);
-    }
-
-    public IAsyncEnumerable<string> StreamChatAsync(LLMRequest request, CancellationToken ct = default)
-    {
-        return _inner.StreamChatAsync(request, ct);
     }
 
     public Task<StreamingResponse> StreamWithToolExtractionAsync(LLMRequest request, Action<string> onToken, Action<string> onThinkingToken, CancellationToken ct = default)
