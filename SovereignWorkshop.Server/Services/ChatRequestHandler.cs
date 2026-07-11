@@ -145,7 +145,7 @@ namespace SovereignWorkshop.Server.Services
 
             // 9. Check tool category configurations
             var strategistCategories =
-                clientDto.modelSettings?.tools?.enabledCategories ?? ToolProfiles.StrategistDefault;
+                clientDto.modelSettings?.enabledCategories ?? ToolProfiles.StrategistDefault;
             var toolDefsHermes = _toolRegistryService.GetToolDefinitionsForHermesPrompt(strategistCategories);
             var hasTools = !string.IsNullOrWhiteSpace(toolDefsHermes);
 

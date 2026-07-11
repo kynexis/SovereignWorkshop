@@ -1,6 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Hosting;
-using Microsoft.SemanticKernel.Memory;
 using Microsoft.EntityFrameworkCore;
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Configuration;
@@ -14,8 +13,6 @@ using SovereignWorkshop.Core.Models.Weaver;
 using SovereignWorkshop.Server.Data;
 using SovereignWorkshop.Weaver;
 
-# pragma warning disable SKEXP0001
-
 namespace SovereignWorkshop.Server.Controllers;
 
 [ApiController]
@@ -26,7 +23,6 @@ public class DiagnosticsController : ControllerBase
     private readonly IBackgroundTaskQueue _queue;
     private readonly ApplicationDbContext _db;
     private readonly IHostEnvironment _env;
-    private readonly IMemoryStore? _memoryStore;
     private readonly ILibrarianClient? _librarianClient;
     private readonly ILogger<DiagnosticsController> _logger;
     private readonly LlmSettings _llmSettings;
@@ -42,8 +38,6 @@ public class DiagnosticsController : ControllerBase
         _queue = queue;
         _db = db;
         _env = env;
-        // Resolve IMemoryStore optionally so controller can work when WorkshopMemory is not registered.
-        _memoryStore = serviceProvider.GetService(typeof(IMemoryStore)) as IMemoryStore;
         _librarianClient = serviceProvider.GetService(typeof(ILibrarianClient)) as ILibrarianClient;
         _logger = logger;
         _llmSettings = llmSettings;
@@ -54,29 +48,22 @@ public class DiagnosticsController : ControllerBase
     [HttpGet("llm-settings")]
     public IActionResult GetLlmSettings()
     {
-        // Resolve LlamaServer config values to determine active model name.
         string? activeModelName = null;
         if (_llmSettings.UseLocalLlm)
         {
-            // Prefer LlamaServer:Local:ChatModel
             activeModelName = _cfg.GetValue<string?>("LlamaServer:Local:ChatModel")
                               ?? _cfg.GetValue<string?>("LlamaServer:Local:Model")
                               ?? "Unknown";
         }
         else
         {
-            // If not using local LLM, prefer Gemini configured model name, but fall back to Archivist librarian model from LlamaServer
-            activeModelName = _llmSettings.GeminiModelName
-                              ?? _cfg.GetValue<string?>("LlamaServer:Archivist:LibrarianModel")
+            activeModelName = _cfg.GetValue<string?>("LlamaServer:Archivist:LibrarianModel")
                               ?? "Unknown";
         }
 
-        return Ok(new LlmSettingsRequest
+        return Ok(new
         {
             UseLocalLlm = _llmSettings.UseLocalLlm,
-            UseGemini = _llmSettings.UseGemini,
-            UseVertexAi = _llmSettings.UseVertexAi,
-            GeminiModelName = _llmSettings.GeminiModelName,
             ActiveModelName = activeModelName ?? "Unknown"
         });
     }
@@ -84,26 +71,13 @@ public class DiagnosticsController : ControllerBase
     [HttpGet("llm-diagnostics")]
     public IActionResult GetLlmDiagnostics()
     {
-        // Resolve the active ILLMClient implementation (if any) from the request scope
         var client = HttpContext.RequestServices.GetService(typeof(ILLMClient)) as ILLMClient;
         var adapterType = client?.GetType().Name ?? "None";
-
-        // Read a few helpful config values (do not return secrets)
-        var cfg = HttpContext.RequestServices.GetRequiredService<IConfiguration>();
-        var geminiApiKeyConfigured = !string.IsNullOrWhiteSpace(cfg["GeminiChat:ApiKey"]);
-        var projectId = cfg["GeminiChat:GcpProjectId"] ?? cfg["GCP_PROJECT_ID"];
-        var region = cfg["GeminiChat:GcpRegion"] ?? cfg["GCP_REGION"];
-        var model = cfg["GeminiChat:Model"] ?? string.Empty;
 
         return Ok(new
         {
             AdapterType = adapterType,
-            UseVertexAI = _llmSettings.UseVertexAi,
-            UseGemini = _llmSettings.UseGemini,
-            GeminiApiKeyConfigured = geminiApiKeyConfigured,
-            ProjectId = projectId,
-            Region = region,
-            Model = model
+            UseLocalLlm = _llmSettings.UseLocalLlm
         });
     }
 
