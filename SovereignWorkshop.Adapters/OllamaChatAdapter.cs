@@ -35,7 +35,7 @@ public class OllamaChatAdapter : ILLMClient
 
     private HttpClient Client => _httpFactory.CreateClient(_clientName);
 
-    public IReadOnlyDictionary<string, string> Attributes { get; }
+    public IReadOnlyDictionary<string, string> Attributes { get; } = new Dictionary<string, string>();
 
     public async Task<LLMResponse> GetResponseAsync(LLMRequest request, CancellationToken cancellationToken = default)
 {

@@ -38,7 +38,7 @@ public class OllamaEmbeddingProvider : IEmbeddingProvider
             _logger.LogDebug("OllamaEmbeddingProvider: Response status={Status} bodyPreview={BodyPreview}", resp.StatusCode, json?.Length > 1000 ? json.Substring(0,1000) + "..." : json);
 
             // Try parse common responses: { "data": [ { "embedding": [ ... ] }, ... ] }
-            using var doc = JsonDocument.Parse(json);
+            using var doc = JsonDocument.Parse(json!);
             var root = doc.RootElement;
             var outList = new List<ReadOnlyMemory<float>>();
 

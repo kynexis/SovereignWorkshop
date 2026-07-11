@@ -14,7 +14,7 @@ public static class AdapterMappingHelper
         ModelSettings? modelSettings,
         ILogger logger,
         AdapterDefaults defaults,
-        Func<ProviderOverrides?, OpenAIOverrides?> openAiPicker = null)
+        Func<ProviderOverrides?, OpenAIOverrides?>? openAiPicker = null)
     {
         var prompt = modelSettings?.Prompt;
         var providerOpenAi = openAiPicker?.Invoke(modelSettings?.Provider) ?? modelSettings?.Provider?.OpenAI;

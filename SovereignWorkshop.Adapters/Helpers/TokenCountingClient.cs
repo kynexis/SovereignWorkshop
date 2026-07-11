@@ -59,7 +59,7 @@ namespace SovereignWorkshop.Adapters.Helpers
         {
             if (string.IsNullOrWhiteSpace(text)) return 0;
             // Simple word split - conservative approx.
-            var tokens = text.Split((char[])null, StringSplitOptions.RemoveEmptyEntries);
+            var tokens = text.Split(default(char[]), StringSplitOptions.RemoveEmptyEntries);
             return tokens.Length;
         }
 
