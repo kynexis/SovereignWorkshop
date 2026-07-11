@@ -202,24 +202,9 @@ builder.Services.AddScoped<LlamaServerAdapter>(sp =>
 });
 
 // LLM client wiring
-var llmSettings = builder.Configuration.GetSection("LLMSettings").Get<LlmSettings>() ?? new LlmSettings();
-builder.Services.AddSingleton(llmSettings);
-
 builder.Services.AddScoped<ILLMClient>(sp =>
 {
-    var cfg = sp.GetRequiredService<IConfiguration>();
-    var settings = cfg.GetSection("LLMSettings").Get<LlmSettings>() ?? new LlmSettings();
-
-    ILLMClient inner;
-    if (settings.UseLocalLlm)
-    {
-        inner = sp.GetRequiredService<LlamaServerAdapter>();
-    }
-    else
-    {
-        throw new InvalidOperationException("No LLM provider configured.");
-    }
-
+    var inner = sp.GetRequiredService<LlamaServerAdapter>();
     return new SlotQueuedLLMClient(inner, sp.GetRequiredService<ISlotQueueManager>(), sp.GetRequiredService<ILogger<SlotQueuedLLMClient>>());
 });
 
@@ -262,7 +247,6 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
     var diagnosticsService = sp.GetRequiredService<IDiagnosticsService>();
     var attachmentProcessor = sp.GetRequiredService<IAttachmentProcessor>();
     var toolRegistryService = sp.GetRequiredService<IToolRegistryService>();
-    var settings = sp.GetRequiredService<LlmSettings>();
     var focusChainEngine = sp.GetRequiredService<FocusChainEngine>();
     var commandRouter = sp.GetRequiredService<ICommandRouter>();
     var agenticExecutor = sp.GetRequiredService<AgenticExecutor>();
@@ -272,7 +256,7 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
     return new ChatRequestHandler(
         chatClient, logger, sessionRepo, hub, attachOpts,
         bgQueue, db, serviceProvider, diagnosticsService,
-        attachmentProcessor, toolRegistryService, settings,
+        attachmentProcessor, toolRegistryService,
         focusChainEngine, commandRouter, agenticExecutor,
         ttsClient, ttsOptions);
 });

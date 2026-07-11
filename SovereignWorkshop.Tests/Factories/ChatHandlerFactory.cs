@@ -9,6 +9,7 @@ using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Moq;
 using SovereignWorkshop.Core.Clients;
+using SovereignWorkshop.Core.Configuration;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Tests.Fakes;
 using SovereignWorkshop.Tests.Helpers;
@@ -16,7 +17,6 @@ using SovereignWorkshop.Server.Data;
 using SovereignWorkshop.Server.Hubs;
 using SovereignWorkshop.Server.Repositories;
 using SovereignWorkshop.Server.Services;
-using SovereignWorkshop.Core.Configuration;
 using SovereignWorkshop.Server.Services.Agentic;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Server.Services.MCP;
@@ -36,7 +36,6 @@ public class ChatHandlerFactory
         IAttachmentStore? attachmentStore = null,
         ApplicationDbContext? db = null,
         Microsoft.Extensions.Logging.ILogger<ChatRequestHandler>? logger = null,
-        LlmSettings? llmSettings = null,
         ILibrarianClient? librarianClient = null,
         IWeaverApiClient? weaverApiClient = null,
         FocusChainEngine? focusChainEngine = null,
@@ -105,7 +104,6 @@ public class ChatHandlerFactory
             Mock.Of<IDiagnosticsService>(),
             attachmentProcessor,
             toolRegistry,
-            llmSettings ?? new LlmSettings(),
             focusChainFinal,
             commandRouterFinal,
             agenticExecutorFinal

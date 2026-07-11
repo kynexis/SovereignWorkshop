@@ -5,7 +5,6 @@ using SovereignWorkshop.Adapters;
 using SovereignWorkshop.Adapters.Embeddings;
 using SovereignWorkshop.Core;
 using SovereignWorkshop.Core.Clients;
-using SovereignWorkshop.Core.Configuration;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Utils.Http;
 using SovereignWorkshop.Weaver.Api.Interfaces;
@@ -18,9 +17,6 @@ builder.Services.AddControllers();
 
 builder.Services.AddScoped<IBackgroundTaskQueue, BackgroundTaskQueue>();
 builder.Services.AddSingleton<ISlotQueueManager, SlotQueueManager>();
-
-var llmSettings = builder.Configuration.GetSection("LLMSettings").Get<LlmSettings>() ?? new LlmSettings();
-builder.Services.AddSingleton(llmSettings);
 
 // Always-available local LlamaServer adapter
 builder.Services.AddScoped<ILLMClient>(sp =>

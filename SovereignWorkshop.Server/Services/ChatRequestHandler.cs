@@ -48,7 +48,6 @@ namespace SovereignWorkshop.Server.Services
         private readonly ILibrarianClient? _librarianClient;
         private readonly IDiagnosticsService _diagnosticsService;
         private readonly IToolRegistryService _toolRegistryService;
-        private readonly LlmSettings _llmSettings;
         private readonly FocusChainEngine _focusChainEngine;
         private readonly ICommandRouter _commandRouter;
         private readonly ChatterboxTtsClient? _ttsClient;
@@ -67,7 +66,6 @@ namespace SovereignWorkshop.Server.Services
             IDiagnosticsService diagnosticsService,
             IAttachmentProcessor attachmentProcessor,
             IToolRegistryService toolRegistryService,
-            LlmSettings llmSettings,
             FocusChainEngine focusChainEngine,
             ICommandRouter commandRouter,
             AgenticExecutor agenticExecutor,
@@ -85,7 +83,6 @@ namespace SovereignWorkshop.Server.Services
             _librarianClient = serviceProvider.GetService(typeof(ILibrarianClient)) as ILibrarianClient;
             _diagnosticsService = diagnosticsService;
             _toolRegistryService = toolRegistryService;
-            _llmSettings = llmSettings;
             _focusChainEngine = focusChainEngine;
             _commandRouter = commandRouter;
             _agenticExecutor = agenticExecutor;

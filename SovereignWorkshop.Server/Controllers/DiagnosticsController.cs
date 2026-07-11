@@ -2,7 +2,6 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.Hosting;
 using Microsoft.EntityFrameworkCore;
 using SovereignWorkshop.Core.Clients;
-using SovereignWorkshop.Core.Configuration;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models;
 using SovereignWorkshop.Core.Models.Chat;
@@ -25,13 +24,10 @@ public class DiagnosticsController : ControllerBase
     private readonly IHostEnvironment _env;
     private readonly ILibrarianClient? _librarianClient;
     private readonly ILogger<DiagnosticsController> _logger;
-    private readonly LlmSettings _llmSettings;
-    private readonly IConfiguration _cfg;
-
 
     public DiagnosticsController(IDiagnosticsService diagnosticsService, IBackgroundTaskQueue queue,
         ApplicationDbContext db, IHostEnvironment env, IServiceProvider serviceProvider,
-        ILogger<DiagnosticsController> logger, LlmSettings llmSettings, IConfiguration cfg)
+        ILogger<DiagnosticsController> logger)
 
     {
         _diagnosticsService = diagnosticsService;
@@ -40,33 +36,8 @@ public class DiagnosticsController : ControllerBase
         _env = env;
         _librarianClient = serviceProvider.GetService(typeof(ILibrarianClient)) as ILibrarianClient;
         _logger = logger;
-        _llmSettings = llmSettings;
-        _cfg = cfg ?? throw new ArgumentNullException(nameof(cfg));
     }
 
-
-    [HttpGet("llm-settings")]
-    public IActionResult GetLlmSettings()
-    {
-        string? activeModelName = null;
-        if (_llmSettings.UseLocalLlm)
-        {
-            activeModelName = _cfg.GetValue<string?>("LlamaServer:Local:ChatModel")
-                              ?? _cfg.GetValue<string?>("LlamaServer:Local:Model")
-                              ?? "Unknown";
-        }
-        else
-        {
-            activeModelName = _cfg.GetValue<string?>("LlamaServer:Archivist:LibrarianModel")
-                              ?? "Unknown";
-        }
-
-        return Ok(new
-        {
-            UseLocalLlm = _llmSettings.UseLocalLlm,
-            ActiveModelName = activeModelName ?? "Unknown"
-        });
-    }
 
     [HttpGet("llm-diagnostics")]
     public IActionResult GetLlmDiagnostics()
@@ -77,7 +48,6 @@ public class DiagnosticsController : ControllerBase
         return Ok(new
         {
             AdapterType = adapterType,
-            UseLocalLlm = _llmSettings.UseLocalLlm
         });
     }
 
