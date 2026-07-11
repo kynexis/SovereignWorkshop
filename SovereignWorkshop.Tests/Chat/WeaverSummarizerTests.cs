@@ -7,13 +7,10 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Moq;
-using Mscc.GenerativeAI;
-using SovereignWorkshop.Adapters.Interfaces;
 using SovereignWorkshop.Core;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.LLM;
-using SovereignWorkshop.Librarian.Services;
 using SovereignWorkshop.Weaver.Api.Services;
 using Xunit;
 
@@ -21,7 +18,6 @@ namespace SovereignWorkshop.Tests.Chat
 {
     public class WeaverSummarizerTests : IDisposable
     {
-        private readonly Mock<ITokenCountingClient> _mockTokenCountingClient;
         private readonly Mock<ILLMClient> _mockLlmClient;
         private readonly Mock<ILogger<WeaverSummarizer>> _mockLogger;
         private readonly Mock<ISlotQueueManager> _slotQueueMock;
@@ -32,12 +28,10 @@ namespace SovereignWorkshop.Tests.Chat
 
         public WeaverSummarizerTests()
         {
-            _mockTokenCountingClient = new Mock<ITokenCountingClient>();
             _mockLlmClient = new Mock<ILLMClient>();
             _mockLogger = new Mock<ILogger<WeaverSummarizer>>();
             _slotQueueMock = new Mock<ISlotQueueManager>();
 
-            // Execute queued scoped work inline so tests exercise summarizer path synchronously.
             _slotQueueMock
                 .Setup(q => q.EnqueueScopedAsync(It.IsAny<int>(),
                     It.IsAny<Func<IServiceProvider, CancellationToken, Task>>(), It.IsAny<SlotQueuePriority>(),
@@ -51,21 +45,19 @@ namespace SovereignWorkshop.Tests.Chat
                 {"Weaver:DefaultTopP", "0.9"},
                 {"Weaver:DefaultMaxTokens", "40000"},
                 {"Weaver:DefaultTopK", "20"},
-                {"Weaver:PromptPath", null}, // Default to null for base config
-                {"Weaver:GrammarPath", null}  // Default to null for base config
+                {"Weaver:PromptPath", null},
+                {"Weaver:GrammarPath", null}
             };
             _defaultConfiguration = new ConfigurationBuilder()
                 .AddInMemoryCollection(inMemorySettings)
                 .Build();
 
             _defaultSummarizer = new WeaverSummarizer(
-                _mockTokenCountingClient.Object,
                 _mockLlmClient.Object,
                 _slotQueueMock.Object,
                 _mockLogger.Object,
                 _defaultConfiguration);
 
-            // Create temporary files for prompt/grammar tests
             _tempFilePath = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
             _tempGrammarPath = Path.Combine(Path.GetTempPath(), Path.GetRandomFileName());
         }
@@ -76,7 +68,6 @@ namespace SovereignWorkshop.Tests.Chat
                 File.Delete(_tempFilePath);
             if (File.Exists(_tempGrammarPath))
                 File.Delete(_tempGrammarPath);
-            // Clean up any Docs directory created by tests
             var docsPath = Path.Combine(AppContext.BaseDirectory, "Docs");
             if (Directory.Exists(docsPath))
             {
@@ -84,14 +75,12 @@ namespace SovereignWorkshop.Tests.Chat
             }
         }
 
-        // Helper to create a new WeaverSummarizer instance with specific config settings for individual tests
         private WeaverSummarizer CreateSummarizerWithConfig(Dictionary<string, string?> settings)
         {
             var config = new ConfigurationBuilder()
                 .AddInMemoryCollection(settings)
                 .Build();
             return new WeaverSummarizer(
-                _mockTokenCountingClient.Object,
                 _mockLlmClient.Object, 
                 _slotQueueMock.Object,
                 _mockLogger.Object,
@@ -104,7 +93,6 @@ namespace SovereignWorkshop.Tests.Chat
         public void Constructor_ThrowsArgumentNullException_ForNullLlmClient()
         {
             Assert.Throws<ArgumentNullException>(() => new WeaverSummarizer(
-                _mockTokenCountingClient.Object,
                 null, 
                 _slotQueueMock.Object,
                 _mockLogger.Object,
@@ -115,7 +103,6 @@ namespace SovereignWorkshop.Tests.Chat
         public void Constructor_ThrowsArgumentNullException_ForNullLogger()
         {
             Assert.Throws<ArgumentNullException>(() => new WeaverSummarizer(
-                _mockTokenCountingClient.Object,
                 _mockLlmClient.Object, 
                 _slotQueueMock.Object,
                 null,
@@ -126,7 +113,6 @@ namespace SovereignWorkshop.Tests.Chat
         public void Constructor_ThrowsArgumentNullException_ForNullConfiguration()
         {
             Assert.Throws<ArgumentNullException>(() => new WeaverSummarizer(
-                _mockTokenCountingClient.Object,
                 _mockLlmClient.Object,
                 _slotQueueMock.Object,
                 _mockLogger.Object,
@@ -150,90 +136,29 @@ namespace SovereignWorkshop.Tests.Chat
         }
 
         [Fact]
-        public async Task CountTokensForMessagesAsync_UsesTokenCountingClientWhenAvailable()
+        public async Task CountTokensForMessagesAsync_UsesLlmClientWhenAvailable()
         {
-            _mockTokenCountingClient.Setup(x => x.CountTokensAsync(It.IsAny<GenerateContentRequest>(), It.IsAny<CancellationToken>()))
+            _mockLlmClient.Setup(x => x.CountTokensForMessagesAsync(It.IsAny<IEnumerable<ServerMessage>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(100);
 
             var messages = new List<ServerMessage> { new ServerMessage { Contents = new List<ServerMessageContentPart> { new ServerMessageContentPart { Text = "hello" } } } };
             var result = await _defaultSummarizer.CountTokensForMessagesAsync(messages, "convId");
 
             Assert.Equal(100, result);
-            _mockTokenCountingClient.Verify(x => x.CountTokensAsync(It.IsAny<GenerateContentRequest>(), It.IsAny<CancellationToken>()), Times.Once);
-            _mockLlmClient.Verify(x => x.CountTokensForMessagesAsync(It.IsAny<IEnumerable<ServerMessage>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Never);
-        }
-
-        [Fact]
-        public async Task CountTokensForMessagesAsync_FallsBackToLlmClient_WhenTokenCountingClientFails()
-        {
-            _mockTokenCountingClient.Setup(x => x.CountTokensAsync(It.IsAny<GenerateContentRequest>(), It.IsAny<CancellationToken>()))
-                .ThrowsAsync(new Exception("Token counting client failed"));
-            _mockLlmClient.Setup(x => x.CountTokensForMessagesAsync(It.IsAny<IEnumerable<ServerMessage>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(50);
-
-            var messages = new List<ServerMessage> { new ServerMessage { Contents = new List<ServerMessageContentPart> { new ServerMessageContentPart { Text = "hello" } } } };
-            var result = await _defaultSummarizer.CountTokensForMessagesAsync(messages, "convId");
-
-            Assert.Equal(50, result);
-            _mockTokenCountingClient.Verify(x => x.CountTokensAsync(It.IsAny<GenerateContentRequest>(), It.IsAny<CancellationToken>()), Times.Once);
             _mockLlmClient.Verify(x => x.CountTokensForMessagesAsync(It.IsAny<IEnumerable<ServerMessage>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
-        public async Task CountTokensForMessagesAsync_FallsBackToHeuristic_WhenAllClientsFail()
+        public async Task CountTokensForMessagesAsync_FallsBackToHeuristic_WhenLlmClientFails()
         {
-            _mockTokenCountingClient.Setup(x => x.CountTokensAsync(It.IsAny<GenerateContentRequest>(), It.IsAny<CancellationToken>()))
-                .ThrowsAsync(new Exception("Token counting client failed"));
             _mockLlmClient.Setup(x => x.CountTokensForMessagesAsync(It.IsAny<IEnumerable<ServerMessage>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ThrowsAsync(new Exception("LLM client failed"));
 
             var messages = new List<ServerMessage> { new ServerMessage { Contents = new List<ServerMessageContentPart> { new ServerMessageContentPart { Text = "this is a test message" } } } };
             var result = await _defaultSummarizer.CountTokensForMessagesAsync(messages, "convId");
 
-            // Heuristic is length / 4, so "this is a test message" (22 chars) / 4 = 5.5, Math.Max(1, 5.5) = 5
-            Assert.InRange(result, 5, 6); // Allow for rounding
-            _mockTokenCountingClient.Verify(x => x.CountTokensAsync(It.IsAny<GenerateContentRequest>(), It.IsAny<CancellationToken>()), Times.Once);
+            Assert.InRange(result, 5, 6);
             _mockLlmClient.Verify(x => x.CountTokensForMessagesAsync(It.IsAny<IEnumerable<ServerMessage>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()), Times.Once);
-        }
-
-        [Fact]
-        public async Task CountTokensForMessagesAsync_HandlesAttachmentPlaceholders()
-        {
-            _mockTokenCountingClient.Setup(x => x.CountTokensAsync(It.IsAny<GenerateContentRequest>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(10); // Expect a count based on placeholder
-
-            var messages = new List<ServerMessage>
-            {
-                new ServerMessage { Contents = new List<ServerMessageContentPart> { new ServerMessageContentPart { Text = "text" } } },
-                new ServerMessage { Contents = new List<ServerMessageContentPart> { new ServerMessageContentPart { AttachmentId = "att1", MediaType = "image/png" } } }
-            };
-            var result = await _defaultSummarizer.CountTokensForMessagesAsync(messages, "convId");
-            
-            Assert.Equal(10, result);
-            _mockTokenCountingClient.Verify(x => x.CountTokensAsync(
-                It.Is<GenerateContentRequest>(req => 
-                    req.Contents.Any(c => c.Parts != null && c.Parts.OfType<TextData>().Any(td => td.Text != null && td.Text.Contains("[attachment:att1]")))),
-                It.IsAny<CancellationToken>()), Times.Once);
-        }
-
-        [Fact]
-        public async Task CountTokensForMessagesAsync_HandlesMessagesWithNoContentPartsGracefully()
-        {
-            _mockTokenCountingClient.Setup(x => x.CountTokensAsync(It.IsAny<GenerateContentRequest>(), It.IsAny<CancellationToken>()))
-                .ReturnsAsync(2); 
-
-            var messages = new List<ServerMessage>
-            {
-                new ServerMessage { SemanticRole = "user" }, // No Contents
-                new ServerMessage { SemanticRole = "model", Contents = new List<ServerMessageContentPart>() } // Empty Contents list
-            };
-            var result = await _defaultSummarizer.CountTokensForMessagesAsync(messages, "convId");
-            
-            Assert.Equal(2, result);
-            _mockTokenCountingClient.Verify(x => x.CountTokensAsync(
-                It.Is<GenerateContentRequest>(req => 
-                    req.Contents.All(c => c.Parts != null && c.Parts.OfType<TextData>().Any(td => td.Text == string.Empty))), // All parts are empty strings
-                It.IsAny<CancellationToken>()), Times.Once);
         }
         
         // --- SummarizeBatchAsync Tests ---
@@ -272,7 +197,7 @@ namespace SovereignWorkshop.Tests.Chat
         {
             _mockLlmClient.Setup(x => x.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new LLMResponse { Content = "This is a summary." });
-            _mockTokenCountingClient.Setup(x => x.CountTokensAsync(It.IsAny<GenerateContentRequest>(), It.IsAny<CancellationToken>()))
+            _mockLlmClient.Setup(x => x.CountTokensForMessagesAsync(It.IsAny<IEnumerable<ServerMessage>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(50);
 
             var batch = new List<ServerMessage> { new ServerMessage { Contents = new List<ServerMessageContentPart> { new ServerMessageContentPart { Text = "message text" } } } };
@@ -281,7 +206,6 @@ namespace SovereignWorkshop.Tests.Chat
             Assert.Equal("This is a summary.", summary);
             Assert.Equal(50, tokens);
             _mockLlmClient.Verify(x => x.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()), Times.Once);
-            _mockTokenCountingClient.Verify(x => x.CountTokensAsync(It.IsAny<GenerateContentRequest>(), It.IsAny<CancellationToken>()), Times.Once);
         }
 
         [Fact]
@@ -292,7 +216,7 @@ namespace SovereignWorkshop.Tests.Chat
 
             _mockLlmClient.Setup(x => x.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new LLMResponse { Content = "Summary" });
-            _mockTokenCountingClient.Setup(x => x.CountTokensAsync(It.IsAny<GenerateContentRequest>(), It.IsAny<CancellationToken>()))
+            _mockLlmClient.Setup(x => x.CountTokensForMessagesAsync(It.IsAny<IEnumerable<ServerMessage>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(10);
 
             var batch = new List<ServerMessage> { new ServerMessage { Contents = new List<ServerMessageContentPart> { new ServerMessageContentPart { Text = "message text" } } } };
@@ -308,17 +232,16 @@ namespace SovereignWorkshop.Tests.Chat
         [Fact]
         public async Task SummarizeBatchAsync_FallsBackToDocsPromptPath()
         {
-            // Simulate AppContext.BaseDirectory/Docs/WeaverPrompt.md
             var docsPath = Path.Combine(AppContext.BaseDirectory, "Docs");
             Directory.CreateDirectory(docsPath);
             var promptFilePath = Path.Combine(docsPath, "WeaverPrompt.md");
             await File.WriteAllTextAsync(promptFilePath, "Docs prompt content");
 
-            var summarizerWithConfig = CreateSummarizerWithConfig(new Dictionary<string, string?>()); // No prompt path in config
+            var summarizerWithConfig = CreateSummarizerWithConfig(new Dictionary<string, string?>());
 
             _mockLlmClient.Setup(x => x.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new LLMResponse { Content = "Summary" });
-            _mockTokenCountingClient.Setup(x => x.CountTokensAsync(It.IsAny<GenerateContentRequest>(), It.IsAny<CancellationToken>()))
+            _mockLlmClient.Setup(x => x.CountTokensForMessagesAsync(It.IsAny<IEnumerable<ServerMessage>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(10);
 
             var batch = new List<ServerMessage> { new ServerMessage { Contents = new List<ServerMessageContentPart> { new ServerMessageContentPart { Text = "message text" } } } };
@@ -334,12 +257,11 @@ namespace SovereignWorkshop.Tests.Chat
         [Fact]
         public async Task SummarizeBatchAsync_FallsBackToInlinePrompt_WhenNoFilesFound()
         {
-            // Re-initialize summarizer with a config that explicitly sets a non-existent prompt path
             var summarizerWithConfig = CreateSummarizerWithConfig(new Dictionary<string, string?> { { "Weaver:PromptPath", "nonexistent-path.md" } });
 
             _mockLlmClient.Setup(x => x.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new LLMResponse { Content = "Summary" });
-            _mockTokenCountingClient.Setup(x => x.CountTokensAsync(It.IsAny<GenerateContentRequest>(), It.IsAny<CancellationToken>()))
+            _mockLlmClient.Setup(x => x.CountTokensForMessagesAsync(It.IsAny<IEnumerable<ServerMessage>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(10);
 
             var batch = new List<ServerMessage> { new ServerMessage { Contents = new List<ServerMessageContentPart> { new ServerMessageContentPart { Text = "message text" } } } };
@@ -360,7 +282,7 @@ namespace SovereignWorkshop.Tests.Chat
 
             _mockLlmClient.Setup(x => x.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new LLMResponse { Content = "Summary" });
-            _mockTokenCountingClient.Setup(x => x.CountTokensAsync(It.IsAny<GenerateContentRequest>(), It.IsAny<CancellationToken>()))
+            _mockLlmClient.Setup(x => x.CountTokensForMessagesAsync(It.IsAny<IEnumerable<ServerMessage>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(10);
 
             var batch = new List<ServerMessage> { new ServerMessage { Contents = new List<ServerMessageContentPart> { new ServerMessageContentPart { Text = "message text" } } } };
@@ -393,20 +315,18 @@ namespace SovereignWorkshop.Tests.Chat
         }
         
         [Fact]
-        public async Task SummarizeBatchAsync_HandlesTokenCountingClientFailureWithinSummarize()
+        public async Task SummarizeBatchAsync_HandlesTokenCountingFailureWithinSummarize()
         {
             _mockLlmClient.Setup(x => x.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
                 .ReturnsAsync(new LLMResponse { Content = "Summary" });
-            _mockTokenCountingClient.Setup(x => x.CountTokensAsync(It.IsAny<GenerateContentRequest>(), It.IsAny<CancellationToken>()))
-                .ThrowsAsync(new Exception("Token counting failed during summarization"));
             _mockLlmClient.Setup(x => x.CountTokensForMessagesAsync(It.IsAny<IEnumerable<ServerMessage>>(), It.IsAny<string>(), It.IsAny<CancellationToken>()))
-                .ThrowsAsync(new Exception("LLM client token counting also failed"));
+                .ThrowsAsync(new Exception("LLM client token counting failed"));
 
             var batch = new List<ServerMessage> { new() { Contents = new List<ServerMessageContentPart> { new() { Text = "message text" } } } };
             var (summary, tokens) = await _defaultSummarizer.SummarizeBatchAsync(batch, "convId");
 
-            Assert.Equal("Summary", summary); // Summary should still be returned
-            Assert.Equal(3, tokens); // Tokens should be heuristic value due to failure and fallback
+            Assert.Equal("Summary", summary);
+            Assert.Equal(3, tokens);
         }
     }
 }
