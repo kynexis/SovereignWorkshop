@@ -9,7 +9,6 @@ using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.LLM;
 using SovereignWorkshop.Server.Services;
 using SovereignWorkshop.Server.Services.Agentic;
-using SovereignWorkshop.Server.Services.MCP;
 using Xunit;
 
 namespace SovereignWorkshop.Tests.Server.Services;
@@ -18,7 +17,6 @@ public class AgenticExecutorTests
 {
     readonly Mock<ILLMClient> _mockLlm;
     readonly Mock<IMcpService> _mockMcp;
-    readonly Mock<IToolRegistryService> _mockRegistry;
     readonly Mock<ILogger<AgenticExecutor>> _mockLogger;
 
     // Helper to create <tool_call>...</tool_call> tool call markers
@@ -40,7 +38,6 @@ public class AgenticExecutorTests
     {
         _mockLlm = new Mock<ILLMClient>();
         _mockMcp = new Mock<IMcpService>();
-        _mockRegistry = new Mock<IToolRegistryService>();
         _mockLogger = new Mock<ILogger<AgenticExecutor>>();
     }
 
@@ -49,7 +46,6 @@ public class AgenticExecutorTests
         return new AgenticExecutor(
             _mockLlm.Object,
             _mockMcp.Object,
-            _mockRegistry.Object,
             _mockLogger.Object);
     }
 

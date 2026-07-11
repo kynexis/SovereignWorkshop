@@ -89,7 +89,6 @@ public class ChatHandlerFactory
         var agenticExecutorFinal = agenticExecutor ?? new AgenticExecutor(
             llm,
             mcpService,
-            toolRegistry,
             new NullLogger<AgenticExecutor>());
 
         return new ChatRequestHandler(
@@ -106,7 +105,8 @@ public class ChatHandlerFactory
             toolRegistry,
             focusChainFinal,
             commandRouterFinal,
-            agenticExecutorFinal
+            agenticExecutorFinal,
+            Mock.Of<IConfiguration>()
         );
     }
 }

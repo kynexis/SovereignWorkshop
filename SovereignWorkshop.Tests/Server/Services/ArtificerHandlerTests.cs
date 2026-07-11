@@ -42,7 +42,6 @@ public class ArtificerHandlerTests : IDisposable
         _mockExecutor = new Mock<AgenticExecutor>(
             Mock.Of<ILLMClient>(),
             Mock.Of<IMcpService>(),
-            Mock.Of<IToolRegistryService>(),
             Mock.Of<ILogger<AgenticExecutor>>());
         _mockSlotState = new Mock<ISlotStateManager>();
         _mockCheckpoint = new Mock<ISessionStateTracker>();
@@ -82,7 +81,8 @@ public class ArtificerHandlerTests : IDisposable
         _planManager,
         _mockHub.Object,
         _logger,
-        _config);
+        _config,
+        Mock.Of<IToolRegistryService>());
 
     async Task WriteBlueprintAsync(ActiveBlueprintState blueprint)
     {
@@ -341,7 +341,7 @@ public class ArtificerHandlerTests : IDisposable
 
         // Setup executor to return success with a successful build
         _mockExecutor.Setup(e => e.ExecuteAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<IEnumerable<string>>(), It.IsAny<string[]>(), It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<Dictionary<string, Func<string, CancellationToken, Task<string>>>>(), It.IsAny<List<LLMMessage>>()))
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<string[]>(), It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<Dictionary<string, Func<string, CancellationToken, Task<string>>>>(), It.IsAny<List<LLMMessage>>()))
             .ReturnsAsync(new AgenticResult(
                 "{\"success\": true, \"notes\": \"done\"}",
                 1,
@@ -371,7 +371,7 @@ public class ArtificerHandlerTests : IDisposable
             .Returns(Task.CompletedTask);
 
         _mockExecutor.Setup(e => e.ExecuteAsync(
-                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<IEnumerable<string>>(), It.IsAny<string[]>(), It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<Dictionary<string, Func<string, CancellationToken, Task<string>>>>(), It.IsAny<List<LLMMessage>>()))
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<string[]>(), It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<Dictionary<string, Func<string, CancellationToken, Task<string>>>>(), It.IsAny<List<LLMMessage>>()))
             .ReturnsAsync(new AgenticResult(
                 "{\"success\": true, \"notes\": \"done\"}",
                 1,
@@ -435,7 +435,7 @@ public class ArtificerHandlerTests : IDisposable
         // Verify executor was never called
         _mockExecutor.Verify(e => e.ExecuteAsync(
             It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(),
-            It.IsAny<IEnumerable<string>>(), It.IsAny<string[]>(), It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<Dictionary<string, Func<string, CancellationToken, Task<string>>>>(), It.IsAny<List<LLMMessage>>()),
+            It.IsAny<string[]>(), It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<Dictionary<string, Func<string, CancellationToken, Task<string>>>>(), It.IsAny<List<LLMMessage>>()),
             Times.Never);
 
         await CleanupBlueprintAsync();
@@ -541,7 +541,6 @@ public class ArtificerHandlerTests : IDisposable
         var mockExecutor = new Mock<AgenticExecutor>(
             Mock.Of<ILLMClient>(),
             Mock.Of<IMcpService>(),
-            Mock.Of<IToolRegistryService>(),
             Mock.Of<ILogger<AgenticExecutor>>());
         var planDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(planDir);
@@ -560,7 +559,8 @@ public class ArtificerHandlerTests : IDisposable
                 planManager,
                 Mock.Of<IHubContext<ChatHub>>(),
                 Mock.Of<ILogger<ArtificerHandler>>(),
-                SharedMocks.CreateConfiguration()
+                SharedMocks.CreateConfiguration(),
+                Mock.Of<IToolRegistryService>()
             },
             null);
 
