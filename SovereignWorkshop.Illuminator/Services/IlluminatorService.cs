@@ -153,7 +153,7 @@ public class IlluminatorService : IIlluminatorService
                 }
             };
 
-            var response = await _llmClient.GetResponseAsync(request);
+            var response = await _llmClient!.GetResponseAsync(request);
 
             if (string.IsNullOrWhiteSpace(response.Content))
             {
