@@ -22,6 +22,7 @@ namespace SovereignWorkshop.Tests.Weaver
         [Fact]
         public async Task ContextWeaver_SummarizerOutput_IsSentToLibrarianIntake()
         {
+            await Task.CompletedTask;
             // Arrange
             var summarizerMock = new Mock<ISummarizer>(MockBehavior.Strict);
             summarizerMock

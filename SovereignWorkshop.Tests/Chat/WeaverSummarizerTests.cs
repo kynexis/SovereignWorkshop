@@ -298,9 +298,11 @@ namespace SovereignWorkshop.Tests.Chat
             var batch = new List<ServerMessage> { new ServerMessage { Contents = new List<ServerMessageContentPart> { new ServerMessageContentPart { Text = "message text" } } } };
             await summarizerWithConfig.SummarizeBatchAsync(batch, "convId");
 
-            _mockLlmClient.Verify(x => x.GetResponseAsync(It.Is<LLMRequest>(req => 
-                req.History.Any(msg => msg.Role == "system" && msg.Content.ToString().Contains("Configured prompt content") == true)), 
+#pragma warning disable CS8602
+            _mockLlmClient.Verify(x => x.GetResponseAsync(It.Is<LLMRequest>(req =>
+                req.History.Any(msg => msg.Role == "system" && msg.Content.ToString().Contains("Configured prompt content") == true)),
                 It.IsAny<CancellationToken>()), Times.Once);
+#pragma warning restore CS8602
         }
         
         [Fact]
@@ -322,9 +324,11 @@ namespace SovereignWorkshop.Tests.Chat
             var batch = new List<ServerMessage> { new ServerMessage { Contents = new List<ServerMessageContentPart> { new ServerMessageContentPart { Text = "message text" } } } };
             await summarizerWithConfig.SummarizeBatchAsync(batch, "convId");
 
-            _mockLlmClient.Verify(x => x.GetResponseAsync(It.Is<LLMRequest>(req => 
-                req.History.Any(msg => msg.Role == "system" && msg.Content.ToString().Contains("Docs prompt content") == true)), 
+#pragma warning disable CS8602
+            _mockLlmClient.Verify(x => x.GetResponseAsync(It.Is<LLMRequest>(req =>
+                req.History.Any(msg => msg.Role == "system" && msg.Content.ToString().Contains("Docs prompt content") == true)),
                 It.IsAny<CancellationToken>()), Times.Once);
+#pragma warning restore CS8602
         }
 
         [Fact]
@@ -341,9 +345,11 @@ namespace SovereignWorkshop.Tests.Chat
             var batch = new List<ServerMessage> { new ServerMessage { Contents = new List<ServerMessageContentPart> { new ServerMessageContentPart { Text = "message text" } } } };
             await summarizerWithConfig.SummarizeBatchAsync(batch, "convId");
 
-            _mockLlmClient.Verify(x => x.GetResponseAsync(It.Is<LLMRequest>(req => 
-                req.History.Any(msg => msg.Role == "system" && msg.Content.ToString().Contains("You are The Weaver, the Royal Historian of the Sovereign Workshop.") == true)), 
+#pragma warning disable CS8602
+            _mockLlmClient.Verify(x => x.GetResponseAsync(It.Is<LLMRequest>(req =>
+                req.History.Any(msg => msg.Role == "system" && msg.Content.ToString().Contains("You are The Weaver, the Royal Historian of the Sovereign Workshop.") == true)),
                 It.IsAny<CancellationToken>()), Times.Once);
+#pragma warning restore CS8602
         }
 
         [Fact]

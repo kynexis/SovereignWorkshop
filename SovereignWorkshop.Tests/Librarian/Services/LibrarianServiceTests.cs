@@ -160,7 +160,7 @@ namespace SovereignWorkshop.Tests.Librarian.Services
             var service = CreateService(db, logger, intakeQueue: intakeQueue);
 
             // Enqueue a null request
-            await intakeQueue.Writer.WriteAsync(null);
+            await intakeQueue.Writer.WriteAsync(default!);
 
             // Act
             // Start the processing, but cancel after a short delay to prevent indefinite waiting

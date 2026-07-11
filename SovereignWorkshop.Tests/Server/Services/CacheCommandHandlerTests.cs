@@ -136,7 +136,7 @@ llamacpp_kv_cache_tokens_total 5000
     public async Task ExecuteAsync_NoClient_ReturnsFailure()
     {
         var factoryMock = new Mock<IHttpClientFactory>();
-        factoryMock.Setup(f => f.CreateClient("LlamaServer.Local")).Returns((HttpClient?)null);
+        factoryMock.Setup(f => f.CreateClient("LlamaServer.Local")).Returns((HttpClient)null!);
 
         var config = new ConfigurationBuilder().Build();
 
