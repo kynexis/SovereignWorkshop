@@ -35,33 +35,45 @@ public static class WorkspaceContextLoader
     }
 
     public static string ComposeSystemPrompt(
-        string workspaceRoot,
         string rolePrompt,
+        string workspaceRoot,
         string agentsMd,
+        string toolsXml,
         string agenticInstructions)
     {
-        var header = $"You have access to the workspace at: {workspaceRoot}\nWhen using tools, prefer absolute paths or paths relative to the workspace root.\n";
-
         var sb = new System.Text.StringBuilder();
-        sb.Append(header);
+
+        // 1. Role-specific prompt
+        if (!string.IsNullOrEmpty(rolePrompt))
+        {
+            sb.AppendLine(rolePrompt.Trim());
+        }
+
+        // 2. Workspace context
+        sb.AppendLine($"You have access to the workspace at: {workspaceRoot}");
+        sb.AppendLine("When using tools, prefer absolute paths or paths relative to the workspace root.");
 
         if (!string.IsNullOrEmpty(agentsMd))
         {
             sb.AppendLine("<workspace_context>");
             sb.AppendLine(agentsMd);
             sb.AppendLine("</workspace_context>");
-            sb.AppendLine();
         }
 
+        // 3. Tool schemas
+        if (!string.IsNullOrEmpty(toolsXml))
+        {
+            sb.AppendLine(toolsXml.Trim());
+        }
+
+        // 4. Agentic instructions
         if (!string.IsNullOrEmpty(agenticInstructions))
         {
             sb.AppendLine("<agentic_instructions>");
             sb.AppendLine(agenticInstructions);
             sb.AppendLine("</agentic_instructions>");
-            sb.AppendLine();
         }
 
-        sb.Append(rolePrompt);
-        return sb.ToString();
+        return sb.ToString().Trim();
     }
 }

@@ -17,6 +17,7 @@ public static class LLMRequestBuilder
         IEnumerable<ServerMessage> sessionMessages,
         IEnumerable<string>? injectedContextChunks = null,
         string? toolsXml = null,
+        string? agenticInstructions = null,
         ModelSettings? overrides = null,
         Dictionary<string, (string MediaType, string Base64)>? imageBase64Map = null)
     {
@@ -27,14 +28,21 @@ public static class LLMRequestBuilder
             ModelSettings = derivedSettings,
         };
 
-        // 1) System prompt initialization
+        // 1) System prompt initialization — order: systemInstructions, toolsXml, agenticInstructions
         var unifiedSystemPrompt = new StringBuilder();
+
+        if (!string.IsNullOrWhiteSpace(incomingClient.systemInstructions))
+            unifiedSystemPrompt.AppendLine(incomingClient.systemInstructions);
 
         if (!string.IsNullOrWhiteSpace(toolsXml))
             unifiedSystemPrompt.AppendLine(toolsXml);
 
-        if (!string.IsNullOrWhiteSpace(incomingClient.systemInstructions))
-            unifiedSystemPrompt.AppendLine(incomingClient.systemInstructions);
+        if (!string.IsNullOrWhiteSpace(agenticInstructions))
+        {
+            unifiedSystemPrompt.AppendLine("<agentic_instructions>");
+            unifiedSystemPrompt.AppendLine(agenticInstructions);
+            unifiedSystemPrompt.AppendLine("</agentic_instructions>");
+        }
 
         if (unifiedSystemPrompt.Length > 0)
         {
