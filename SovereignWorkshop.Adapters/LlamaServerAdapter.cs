@@ -107,6 +107,36 @@ namespace SovereignWorkshop.Adapters
 
             ApplyReasoningBudget(requestBody, p);
 
+            // reasoning_format — "deepseek" template matches Qwen's thinking tag format
+            if (p?.Metadata != null && p.Metadata.TryGetValue("reasoning_format", out var fmt))
+            {
+                requestBody["reasoning_format"] = fmt;
+            }
+            else
+            {
+                requestBody["reasoning_format"] = "deepseek";
+            }
+
+            // reasoning_effort — maps from Thinking boolean or explicit setting
+            if (!string.IsNullOrWhiteSpace(p?.ReasoningEffort))
+            {
+                requestBody["reasoning_effort"] = p.ReasoningEffort;
+            }
+            else if (p?.Thinking != null)
+            {
+                requestBody["reasoning_effort"] = p.Thinking.Value ? "high" : "low";
+            }
+
+            // thinking flag
+            requestBody["thinking"] = p?.Thinking;
+
+            _logger.LogDebug(
+                "StreamWithToolExtractionAsync: request keys={Keys}, thinking={Thinking}, reasoningFormat={Format}, reasoningEffort={Effort}",
+                string.Join(",", requestBody.Keys),
+                p?.Thinking,
+                requestBody["reasoning_format"],
+                requestBody.TryGetValue("reasoning_effort", out var effort) ? effort : "(not set)");
+
             using var httpRequest = new HttpRequestMessage(HttpMethod.Post, endpoint)
             {
                 Content = JsonContent.Create(requestBody)
@@ -390,10 +420,22 @@ namespace SovereignWorkshop.Adapters
                     displayContentSb, reasoningContentSb, onToken, onThinkingToken);
             }
 
+            var fullContentStr = fullContentSb.ToString();
+            var displayContentStr = displayContentSb.ToString().Trim();
+            var reasoningContentStr = reasoningContentSb.ToString().Trim();
+
+            _logger.LogInformation(
+                "StreamWithToolExtractionAsync complete: fullLen={FullLen}, displayLen={DisplayLen}, reasoningLen={ReasoningLen}, toolCalls={ToolCalls}, fullPreview={Preview}",
+                fullContentStr.Length,
+                displayContentStr.Length,
+                reasoningContentStr.Length,
+                toolCalls.Count,
+                fullContentStr.Length > 500 ? fullContentStr.Substring(0, 500) : fullContentStr);
+
             return new StreamingResponse(
-                FullContent: fullContentSb.ToString(),
-                DisplayContent: displayContentSb.ToString().Trim(),
-                ReasoningContent: reasoningContentSb.ToString().Trim(),
+                FullContent: fullContentStr,
+                DisplayContent: displayContentStr,
+                ReasoningContent: reasoningContentStr,
                 ToolCalls: toolCalls,
                 StopRequested: stopRequested);
         }
@@ -419,111 +461,6 @@ namespace SovereignWorkshop.Adapters
             Action<string> onToken, Action<string> onThinkingToken)
         {
             RouteText(text, state, displaySb, reasoningSb, onToken, onThinkingToken);
-        }
-
-        public async IAsyncEnumerable<string> StreamChatAsync(LLMRequest request,
-            [EnumeratorCancellation] CancellationToken ct = default)
-        {
-            var client = _httpFactory.CreateClient(_clientName);
-            var endpoint = $"{client.BaseAddress?.ToString().TrimEnd('/')}/v1/chat/completions";
-
-            // Establish settings overrides
-            request.ModelSettings ??= new ModelSettings { Prompt = new PromptSettings() };
-            request.ModelSettings = request.ModelSettings with
-            {
-                Prompt = (request.ModelSettings.Prompt ?? new PromptSettings()) with { Stream = true }
-            };
-
-            var p = request.ModelSettings?.Prompt;
-            var responseFormat = p?.ResponseFormat?.ToLowerInvariant() == "json"
-                ? new { type = "json_object" }
-                : null;
-
-            var requestBody = new Dictionary<string, object?>();
-
-            requestBody["messages"] = MapMessages(request.History, p);
-
-            requestBody["temperature"] = p?.Temperature ?? 0.6;
-            requestBody["top_p"] = p?.TopP ?? 0.95;
-            requestBody["top_k"] = p?.TopK ?? 20;
-            requestBody["presence_penalty"] = p?.PresencePenalty ?? 1f;
-            requestBody["frequency_penalty"] = p?.FrequencyPenalty ?? 1f;
-            requestBody["max_tokens"] = p?.MaxTokens ?? -1;
-            requestBody["stream"] = true;
-            requestBody["stop"] = p?.Stop ?? Array.Empty<string>();
-            requestBody["grammar"] = !string.IsNullOrWhiteSpace(p?.Grammar) ? p.Grammar : null;
-            requestBody["response_format"] = responseFormat;
-
-            // Map and add chat template parameters
-            var templateKwargs = BuildChatTemplateKwargs(p);
-            if (templateKwargs.Count > 0)
-            {
-                requestBody["chat_template_kwargs"] = templateKwargs;
-            }
-
-            // Map and enforce sampler budget
-            ApplyReasoningBudget(requestBody, p);
-
-            using var httpRequest = new HttpRequestMessage(HttpMethod.Post, endpoint)
-            {
-                Content = JsonContent.Create(requestBody)
-            };
-
-            using var response = await client.SendAsync(httpRequest, HttpCompletionOption.ResponseHeadersRead, ct)
-                .ConfigureAwait(false);
-
-            if (!response.IsSuccessStatusCode)
-            {
-                var errorContent = await response.Content.ReadAsStringAsync(ct).ConfigureAwait(false);
-                _logger.LogError("Llama-server streaming interface error body: {Error}", errorContent);
-                yield break;
-            }
-
-            await using var networkStream = await response.Content.ReadAsStreamAsync(ct).ConfigureAwait(false);
-            using var streamReader = new StreamReader(networkStream, System.Text.Encoding.UTF8, true, 4096, true);
-
-            while (!streamReader.EndOfStream)
-            {
-                ct.ThrowIfCancellationRequested();
-                var line = await streamReader.ReadLineAsync(ct).ConfigureAwait(false);
-
-                if (string.IsNullOrWhiteSpace(line)) continue;
-                if (line.StartsWith("data: [DONE]", StringComparison.OrdinalIgnoreCase)) break;
-
-                if (line.StartsWith("data: ", StringComparison.OrdinalIgnoreCase))
-                {
-                    var jsonPayload = line.Substring(6).Trim();
-                    string? targetContentToken = null;
-
-                    try
-                    {
-                        using var jsonDocument = JsonDocument.Parse(jsonPayload);
-                        var rootElement = jsonDocument.RootElement;
-
-                        if (rootElement.TryGetProperty("choices", out var choicesArray) &&
-                            choicesArray.ValueKind == JsonValueKind.Array &&
-                            choicesArray.GetArrayLength() > 0)
-                        {
-                            var deltaElement = choicesArray[0].GetProperty("delta");
-
-                            if (deltaElement.TryGetProperty("content", out var contentProperty) &&
-                                contentProperty.ValueKind == JsonValueKind.String)
-                            {
-                                targetContentToken = contentProperty.GetString();
-                            }
-                        }
-                    }
-                    catch (JsonException)
-                    {
-                        _logger.LogWarning("Failed parsing target data token frame line payload: {Line}", line);
-                    }
-
-                    if (!string.IsNullOrEmpty(targetContentToken))
-                    {
-                        yield return targetContentToken;
-                    }
-                }
-            }
         }
 
         #region Private Helpers

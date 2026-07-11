@@ -287,92 +287,90 @@ namespace SovereignWorkshop.Tests.Adapters
         public async Task StreamChatAsync_ReturnsTokens_ForValidStream()
         {
             var sseContent = """
-                             data: {"choices":[{"delta":{"content":"Hello"}}]}
+                              data: {"choices":[{"delta":{"content":"Hello"}}]}
 
-                             data: {"choices":[{"delta":{"content":" world"}}]}
+                              data: {"choices":[{"delta":{"content":" world"}}]}
 
-                             data: [DONE]
+                              data: [DONE]
 
-                             """;
+                              """;
             SetupHttpClient(sseContent);
             var adapter = CreateAdapter();
             var request = new LLMRequest { History = new List<LLMMessage>() };
 
             var tokens = new List<string>();
-            await foreach (var token in adapter.StreamChatAsync(request))
-            {
-                tokens.Add(token);
-            }
+            var response = await adapter.StreamWithToolExtractionAsync(request,
+                onToken: t => tokens.Add(t),
+                onThinkingToken: _ => { });
 
             Assert.Collection(tokens,
                 t => Assert.Equal("Hello", t),
                 t => Assert.Equal(" world", t));
+            Assert.Equal("Hello world", response.DisplayContent);
         }
 
         [Fact]
-        public async Task StreamChatAsync_HandlesMissingContentDelta()
+        public async Task StreamWithToolExtractionAsync_HandlesMissingContentDelta()
         {
             var sseContent = """
-                             data: {"choices":[{"delta":{"role":"assistant"}}]}
-                             data: {"choices":[{"delta":{"content":"Content after role"}}]}
-                             data: [DONE]
-                             """;
+                              data: {"choices":[{"delta":{"role":"assistant"}}]}
+                              data: {"choices":[{"delta":{"content":"Content after role"}}]}
+                              data: [DONE]
+                              """;
             SetupHttpClient(sseContent);
             var adapter = CreateAdapter();
             var request = new LLMRequest { History = new List<LLMMessage>() };
 
             var tokens = new List<string>();
-            await foreach (var token in adapter.StreamChatAsync(request))
-            {
-                tokens.Add(token);
-            }
+            await adapter.StreamWithToolExtractionAsync(request,
+                onToken: t => tokens.Add(t),
+                onThinkingToken: _ => { });
 
             Assert.Single(tokens);
             Assert.Equal("Content after role", tokens[0]);
         }
 
         [Fact]
-        public async Task StreamChatAsync_StopsAtDoneSignal()
+        public async Task StreamWithToolExtractionAsync_StopsAtDoneSignal()
         {
             var sseContent = """
-                             data: {"choices":[{"delta":{"content":"Part 1"}}]}
-                             data: [DONE]
-                             data: {"choices":[{"delta":{"content":"Part 2"}}]}
-                             """;
+                              data: {"choices":[{"delta":{"content":"Part 1"}}]}
+                              data: [DONE]
+                              data: {"choices":[{"delta":{"content":"Part 2"}}]}
+                              """;
             SetupHttpClient(sseContent);
             var adapter = CreateAdapter();
             var request = new LLMRequest { History = new List<LLMMessage>() };
 
             var tokens = new List<string>();
-            await foreach (var token in adapter.StreamChatAsync(request))
-            {
-                tokens.Add(token);
-            }
+            await adapter.StreamWithToolExtractionAsync(request,
+                onToken: t => tokens.Add(t),
+                onThinkingToken: _ => { });
 
             Assert.Single(tokens);
             Assert.Equal("Part 1", tokens[0]);
         }
 
         [Fact]
-        public async Task StreamChatAsync_LogsErrorAndYieldsBreak_OnNonSuccessStatusCode()
+        public async Task StreamWithToolExtractionAsync_LogsErrorOnNonSuccessStatusCode()
         {
             SetupHttpClient("Internal Server Error", HttpStatusCode.InternalServerError);
             var adapter = CreateAdapter();
             var request = new LLMRequest { History = new List<LLMMessage>() };
 
             var tokens = new List<string>();
-            await foreach (var token in adapter.StreamChatAsync(request))
-            {
-                tokens.Add(token);
-            }
+            var response = await adapter.StreamWithToolExtractionAsync(request,
+                onToken: t => tokens.Add(t),
+                onThinkingToken: _ => { });
 
             Assert.Empty(tokens);
+            Assert.Empty(response.DisplayContent);
             _mockLogger.Verify(
                 x => x.Log(
                     LogLevel.Error,
                     It.IsAny<EventId>(),
                     It.Is<It.IsAnyType>((v, t) =>
-                        v.ToString()!.Contains("Llama-server streaming interface error body")),
+                        v.ToString()!.Contains("Llama-server streaming tool extraction error")),
                     It.IsAny<Exception>(),
                     It.IsAny<Func<It.IsAnyType, Exception?, string>>()),
                 Times.Once);

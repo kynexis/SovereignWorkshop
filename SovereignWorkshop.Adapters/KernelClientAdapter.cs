@@ -83,11 +83,6 @@ public class KernelClientAdapter : ILLMClient, IEmbeddingProvider
         return new LLMResponse { Content = result.Content };
     }
 
-    public IAsyncEnumerable<string> StreamChatAsync(LLMRequest request, CancellationToken ct = default)
-    {
-        throw new NotImplementedException();
-    }
-
     public Task<StreamingResponse> StreamWithToolExtractionAsync(LLMRequest request, Action<string> onToken, Action<string> onThinkingToken, CancellationToken ct = default)
     {
         throw new NotImplementedException();

@@ -144,11 +144,6 @@ public class OllamaChatAdapter : ILLMClient
         _logger.LogError(ex, "OllamaChatAdapter: request failed");
         throw;
     }
-}
-
-    public IAsyncEnumerable<string> StreamChatAsync(LLMRequest request, CancellationToken ct = default)
-    {
-        throw new NotImplementedException();
     }
 
     public Task<StreamingResponse> StreamWithToolExtractionAsync(LLMRequest request, Action<string> onToken, Action<string> onThinkingToken, CancellationToken ct = default)
