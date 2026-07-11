@@ -34,8 +34,6 @@ type SettingsState = {
     // Local Actions
     set: <K extends keyof SettingsState>(key: K, value: SettingsState[K]) => void
     toggleDeveloperMode: () => void
-    isGeminiEnabled: boolean // legacy flag; remove in future
-    isVertexAiEnabled: boolean // legacy flag; remove in future
 }
 
 const defaultGhosts = [
@@ -78,8 +76,6 @@ export const useSettingsStore = create<SettingsState>()(
             settingsLoaded: false,
             streamingMode: false,
             ttsEnabled: false,
-            isGeminiEnabled: false,
-            isVertexAiEnabled: false,
 
             // defaults for thinking settings
             enableThinking: false,

@@ -42,25 +42,12 @@ export interface ClientPromptSettings {
 }
 
 export interface ClientToolSettings {
-    useGoogleSearch?: boolean;
-    useCodeExecution?: boolean;
-    useGrounding?: boolean;
-    useUrlContext?: boolean;
-    useComputerUse?: boolean;
-    useFileSearch?: boolean;
     enabledCategories?: string[];
-}
-
-export interface ClientProviderOverrides {
-    openAI?: { maxCompletionTokens?: number; /*...*/ };
-    gemini?: { useFunctionCalling?: boolean; /*...*/ };
-    // keep provider overrides minimal
 }
 
 export interface ClientModelSettings {
     prompt?: ClientPromptSettings;
     tools?: ClientToolSettings;
-    provider?: ClientProviderOverrides;
     contextSynthesis?: ClientContextSynthesisSettings;
 }
 

@@ -1,7 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react'
 import { useChatStore } from '../store/chatStore'
 import { useSettingsStore } from '../store/settingsStore'
-import { useGeminiStore } from '../store/geminiStore'
 import * as api from '../services/api'
 import { SessionList } from './SessionList'
 import { SessionSummary } from '../types/chat'
@@ -31,23 +30,7 @@ export const ControlPanel: React.FC = () => {
         set,
         enableThinking,
         reasoningBudgetTokens,
-        isGeminiEnabled: legacyFlag,
-        isVertexAiEnabled: legacyFlag2
     } = useSettingsStore()
-
-    // Use gemini store for vendor/tool flags
-    const {
-        isVertexAiEnabled,
-        isGeminiEnabled,
-        useGoogleSearch,
-        useCodeExecution,
-        useGrounding,
-        useRealtime,
-        useUrlContext,
-        useComputerUse,
-        useFileSearch,
-        set: setGemini
-    } = useGeminiStore()
 
     // Local state for UI elements
     // const [systemInstructions, setSystemInstructions] = useState<string>('')
@@ -88,7 +71,6 @@ export const ControlPanel: React.FC = () => {
 
                 const llmSettingsRes = await api.getLlmSettings();
                 set('activeModelName', llmSettingsRes.ActiveModelName);
-                set('isGeminiEnabled', llmSettingsRes.UseGemini);
                 set('settingsLoaded', true);
 
                 // Load tool categories
@@ -188,13 +170,6 @@ export const ControlPanel: React.FC = () => {
             <hr/>
 
             <div className="section">
-                <div>
-                    <label><strong>Active Model:</strong></label>
-                    <div style={{display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8}}>
-                        <span>{activeModelName}</span>
-                    </div>
-                </div>
-
                 <div>
                     <label>Max Reply Tokens:</label>
                     <input
@@ -315,19 +290,6 @@ export const ControlPanel: React.FC = () => {
                     </select>
                 </div>
             </div>
-
-            {(isGeminiEnabled || isVertexAiEnabled) && (
-                <div className="section">
-                    <h4>Gemini / Tooling</h4>
-                    <label><input type="checkbox" checked={useGoogleSearch} onChange={(e) => setGemini('useGoogleSearch', e.target.checked)} /> Enable Google Search</label><br/>
-                    <label><input type="checkbox" checked={useCodeExecution} onChange={(e) => setGemini('useCodeExecution', e.target.checked)} /> Enable Code Execution</label><br/>
-                    <label><input type="checkbox" checked={useGrounding} onChange={(e) => setGemini('useGrounding', e.target.checked)} /> Use Grounding (retrieval)</label><br/>
-                    <label><input type="checkbox" checked={useRealtime} onChange={(e) => setGemini('useRealtime', e.target.checked)} /> Use Realtime / Streaming</label><br/>
-                    <label><input type="checkbox" checked={useUrlContext} onChange={(e) => setGemini('useUrlContext', e.target.checked)} /> Use URL Context</label><br/>
-                    <label><input type="checkbox" checked={useComputerUse} onChange={(e) => setGemini('useComputerUse', e.target.checked)} /> Use Computer Use</label><br/>
-                    <label><input type="checkbox" checked={useFileSearch} onChange={(e) => setGemini('useFileSearch', e.target.checked)} /> Use File Search</label>
-                </div>
-            )}
 
             <div className="section">
                 <h4>Ghost Identity</h4>

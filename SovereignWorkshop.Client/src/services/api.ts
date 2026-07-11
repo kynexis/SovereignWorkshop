@@ -10,7 +10,6 @@ import type {
     SessionResponse
 } from '../types/chat'
 import {useSettingsStore} from '../store/settingsStore'
-import {useGeminiStore} from '../store/geminiStore'
 import {sendChatViaHub, streamChatViaHub} from "./hub";
 
 const baseURL = import.meta.env.VITE_API_BASE_URL || ''
@@ -60,7 +59,6 @@ export async function buildCreateMessageRequest(
 
     // Gather settings from stores
     const s = useSettingsStore.getState();
-    const g = useGeminiStore.getState();
 
     const modelSettings: ClientModelSettings = {
         prompt: {
@@ -76,12 +74,6 @@ export async function buildCreateMessageRequest(
             reasoningEffort: (s as any).reasoningEffort ?? undefined, // Legacy: Retained for fallback
         },
         tools: {
-            useGoogleSearch: g.useGoogleSearch,
-            useCodeExecution: g.useCodeExecution,
-            useGrounding: g.useGrounding,
-            useUrlContext: g.useUrlContext,
-            useComputerUse: g.useComputerUse,
-            useFileSearch: g.useFileSearch,
             enabledCategories: s.enabledCategories
         },
         contextSynthesis: {
@@ -275,7 +267,7 @@ export async function uploadToLibrarianSeed(file: File, collectionName: string, 
 }
 
 // --- Diagnostics API ---
-export async function getLlmSettings(): Promise<{ UseLocalLLM: boolean; UseGemini: boolean; GeminiModelName?: string; ActiveModelName: string }> {
+export async function getLlmSettings(): Promise<{ UseLocalLLM: boolean; ActiveModelName: string }> {
     const res = await api.get('/api/diagnostics/llm-settings');
     return res.data;
 }
