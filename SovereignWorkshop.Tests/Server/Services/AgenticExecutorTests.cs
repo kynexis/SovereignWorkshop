@@ -224,29 +224,26 @@ public class AgenticExecutorTests
     }
 
     [Fact]
-    public async Task ExecuteAsync_FeedsParseErrorForMalformedJson()
+    public async Task ExecuteAsync_SkipsMalformedJson()
     {
         var open = new string(new[] { '\u2591', '{' });
         var close = new string(new[] { '}', '\u2591' });
         var malformed = $"{open}not valid json{close}";
 
-        _mockLlm.SetupSequence(l => l.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
+        _mockLlm.Setup(l => l.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
             .ReturnsAsync(new LLMResponse
             {
                 Content = $"Trying: {malformed}"
-            })
-            .ReturnsAsync(new LLMResponse
-            {
-                Content = "Retry without tool."
             });
 
         var executor = CreateExecutor();
         var result = await executor.ExecuteAsync("test", null, 1);
 
-        Assert.Equal("Retry without tool.", result.Content);
-        Assert.Equal(2, result.Iterations);
-        Assert.Single(result.ToolResults);
-        Assert.Contains("Failed to parse tool call arguments", result.ToolResults[0].Result);
+        // Malformed JSON is skipped (no "unknown" tool created), so the response
+        // is treated as having 0 tool calls and returned as final answer.
+        Assert.Equal("Trying: " + malformed, result.Content);
+        Assert.Equal(1, result.Iterations);
+        Assert.Empty(result.ToolResults);
     }
 
     [Fact]

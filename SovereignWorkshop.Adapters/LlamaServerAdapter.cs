@@ -312,12 +312,11 @@ namespace SovereignWorkshop.Adapters
                             }
                             catch (JsonException ex)
                             {
-                                _logger.LogWarning(ex, "Failed to parse tool call JSON: {Json}", toolJsonSb.ToString());
-                                // Add as malformed — LLM will retry with error
-                                toolCalls.Add(new ToolCall(
-                                    $"call_{Guid.NewGuid():N}",
-                                    "unknown",
-                                    "{}"));
+                                // Skip malformed JSON — treat as prose, not a tool call.
+                                // Prevents cascade of "unknown" tool errors that force LLM retries.
+                                var raw = toolJsonSb.ToString();
+                                var preview = raw.Length > 80 ? raw.Substring(0, 80) + "..." : raw;
+                                _logger.LogWarning(ex, "Failed to parse tool call JSON, skipping: {Preview}", preview);
                             }
 
                             toolJsonSb.Clear();

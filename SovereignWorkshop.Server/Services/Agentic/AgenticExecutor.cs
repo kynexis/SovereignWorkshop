@@ -60,14 +60,31 @@ public class AgenticExecutor
         if (string.IsNullOrWhiteSpace(prompt))
             throw new ArgumentException("Prompt cannot be empty.", nameof(prompt));
 
+        // Inject structured tool definitions into the system prompt when categories are provided
+        var effectiveSystem = systemInstruction;
+        if (categories != null)
+        {
+            var catList = categories.ToList();
+            if (catList.Count > 0)
+            {
+                var toolDefs = _toolRegistry.GetToolDefinitionsForHermesPrompt(catList);
+                if (!string.IsNullOrWhiteSpace(toolDefs))
+                {
+                    effectiveSystem = string.IsNullOrWhiteSpace(systemInstruction)
+                        ? toolDefs.Trim()
+                        : toolDefs.Trim() + "\n\n" + systemInstruction.Trim();
+                }
+            }
+        }
+
         var history = new List<LLMMessage>();
 
-        if (!string.IsNullOrWhiteSpace(systemInstruction))
+        if (!string.IsNullOrWhiteSpace(effectiveSystem))
         {
             history.Add(new LLMMessage
             {
                 Role = "system",
-                Content = systemInstruction.Trim()
+                Content = effectiveSystem.Trim()
             });
         }
 
@@ -135,9 +152,8 @@ public class AgenticExecutor
                 return new AgenticResult(finalContent, i + 1, allToolResults, false);
             }
 
-            // Execute tool calls sequentially for terminal path
-            var iterationResults = new List<ToolCallResult>();
-            foreach (var tc in toolCalls)
+            // Execute all tool calls in parallel
+            var executionTasks = toolCalls.Select(async tc =>
             {
                 string result;
                 try
@@ -161,10 +177,11 @@ public class AgenticExecutor
                     _logger.LogWarning(ex, "AgenticExecutor: tool {ToolName} failed", tc.FunctionName);
                     result = $"Error executing tool '{tc.FunctionName}': {ex.Message}";
                 }
+                return new ToolCallResult(tc.Id, tc.FunctionName, tc.ArgumentsJson, result ?? string.Empty);
+            });
 
-                iterationResults.Add(new ToolCallResult(tc.Id, tc.FunctionName, tc.ArgumentsJson, result ?? string.Empty));
-                allToolResults.Add(iterationResults[^1]);
-            }
+            var iterationResults = (await Task.WhenAll(executionTasks)).ToList();
+            allToolResults.AddRange(iterationResults);
 
             // Add assistant message with raw content (preserves tool call markers for model context)
             history.Add(new LLMMessage
@@ -375,12 +392,10 @@ public class AgenticExecutor
                 }
             }
             catch (JsonException)
-            {
-                toolCalls.Add(new ToolCall(
-                    $"call_{Guid.NewGuid():N}",
-                    "unknown",
-                    "{}"));
-            }
+                {
+                    // Skip malformed JSON — treat as prose, not a tool call.
+                    // Prevents cascade of "unknown" tool errors that force LLM retries.
+                }
         }
 
         return toolCalls;
