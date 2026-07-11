@@ -80,16 +80,22 @@ export default function Chat() {
 
                     // Capture local thinking content from the placeholder before removing it
                     const streamMsg = state.messages.find(m => m.isTransient && m.id.startsWith('stream-active-'));
-                    const savedThinking = (streamMsg as any)?.thinkingContent;
+                    const savedThinking = streamMsg?.thinkingContent;
 
                     // Assistant/Error messages: finalize the streaming placeholder
                     useChatStore.setState((s) => ({
                         messages: s.messages.filter((m) => !m.id.startsWith('stream-active-'))
                     }));
 
-                    const finalDto = { ...dto };
+                    // Merge accumulated thinking content into the final DTO's content parts
+                    const finalDto: MessageDto = { ...dto };
                     if (savedThinking) {
-                        (finalDto as any).thinkingContent = savedThinking;
+                        finalDto.contents = (dto.contents ?? []).map((c, i) =>
+                            i === 0 ? { ...c, thinkingText: savedThinking } : c
+                        );
+                        if (finalDto.contents.length === 0) {
+                            finalDto.contents = [{ thinkingText: savedThinking }];
+                        }
                     }
 
                     useChatStore.getState().addDtoMessage(finalDto);
@@ -339,7 +345,7 @@ export default function Chat() {
                         else if ((itemType === 'assistantmessageadded' || itemType === 'message') && item.message) {
                             // Capture accumulated text and thinking content from streaming placeholder
                             const streamMsg = store.messages.find(m => m.isTransient && m.id.startsWith('stream-active-'));
-                            const savedThinking = (streamMsg as any)?.thinkingContent;
+                            const savedThinking = streamMsg?.thinkingContent;
                             const savedText = streamMsg?.text;
 
                             // Cleanup placeholder BEFORE adding final DTO to avoid flicker
@@ -349,13 +355,19 @@ export default function Chat() {
 
                             // Merge accumulated content onto the final assistant message
                             const finalDto: MessageDto = { ...item.message };
+                            // Merge accumulated thinking content into content parts
                             if (savedThinking) {
-                                (finalDto as any).thinkingContent = savedThinking;
+                                finalDto.contents = (item.message.contents ?? []).map((c: any, i: number) =>
+                                    i === 0 ? { ...c, thinkingText: savedThinking } : c
+                                );
+                                if (finalDto.contents.length === 0) {
+                                    finalDto.contents = [{ thinkingText: savedThinking }];
+                                }
                             }
                             // If server's final text is shorter than what was streamed (e.g. buffering gap),
                             // use the accumulated text to avoid content disappearing
                             if (savedText && savedText.length > (item.message.contents?.[0]?.text?.length ?? 0)) {
-                                finalDto.contents = [{ ...finalDto.contents?.[0], text: savedText }];
+                                finalDto.contents = [{ ...finalDto.contents?.[0], text: savedText, thinkingText: finalDto.contents?.[0]?.thinkingText }];
                             }
                             store.addDtoMessage(finalDto);
                         }

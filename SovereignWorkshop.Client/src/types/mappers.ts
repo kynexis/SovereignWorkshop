@@ -8,6 +8,9 @@ export function mapDtoToUi(m: MessageDto): UiMessage {
 
   const combinedText = textParts.join(' ').trim();
 
+  // Extract thinking text from the first content part
+  const thinkingContent = m.contents?.[0]?.thinkingText || undefined;
+
   const semantic = (m.semanticRole || '').toLowerCase()
   const role: UiMessage['role'] =
       semantic === 'user' ? 'user' :
@@ -28,7 +31,7 @@ export function mapDtoToUi(m: MessageDto): UiMessage {
     isTransient: m.isTransient,
     raw: m,
     ghostIdentity: m.ghostIdentity ?? null,
-    thinkingContent: (m as any).thinkingContent,
+    thinkingContent,
     // displayName: for UI label (use ghostIdentity for assistant, friendly label otherwise)
     displayName: role === 'assistant'
         ? (m.ghostIdentity ?? 'Assistant')

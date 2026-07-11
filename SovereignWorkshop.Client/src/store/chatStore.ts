@@ -141,11 +141,6 @@ export const useChatStore = create<ChatStore>((set, get) => ({
         try {
             const mapped = mapDtoToUi(dto);
 
-            // Explicitly preserve thinkingContent from the DTO across the mapping boundary
-            if ((dto as any).thinkingContent) {
-                (mapped as any).thinkingContent = (dto as any).thinkingContent;
-            }
-
             const mappedNum = parseTime(mapped.createdAt);
             const working = state.messages.slice() as any[];
 
@@ -162,9 +157,6 @@ export const useChatStore = create<ChatStore>((set, get) => ({
             return { messages: working };
         } catch (err) {
             const mapped = mapDtoToUi(dto);
-            if ((dto as any).thinkingContent) {
-                (mapped as any).thinkingContent = (dto as any).thinkingContent;
-            }
             const merged = [...state.messages, mapped];
             merged.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
             return { messages: merged };
@@ -199,12 +191,9 @@ export const useChatStore = create<ChatStore>((set, get) => ({
             const mapped = mapDtoToUi(dto);
             const oldMsg = state.messages.find(m => m.id === messageId);
 
-            // Carry over existing thinking content if it was present locally or on the incoming DTO
-            if (oldMsg && (oldMsg as any).thinkingContent) {
-                (mapped as any).thinkingContent = (oldMsg as any).thinkingContent;
-            }
-            if ((dto as any).thinkingContent) {
-                (mapped as any).thinkingContent = (dto as any).thinkingContent;
+            // Carry over existing thinking content if it was present locally
+            if (oldMsg?.thinkingContent && !mapped.thinkingContent) {
+                mapped.thinkingContent = oldMsg.thinkingContent;
             }
 
             const updated = state.messages.map((m) => (m.id === messageId ? mapped : m));
@@ -218,11 +207,8 @@ export const useChatStore = create<ChatStore>((set, get) => ({
             const oldMsg = state.messages.find(m => m.id === dto.clientMessageId);
 
             // Carry over thinking content during optimistic resolution
-            if (oldMsg && (oldMsg as any).thinkingContent) {
-                (mapped as any).thinkingContent = (oldMsg as any).thinkingContent;
-            }
-            if ((dto as any).thinkingContent) {
-                (mapped as any).thinkingContent = (dto as any).thinkingContent;
+            if (oldMsg?.thinkingContent && !mapped.thinkingContent) {
+                mapped.thinkingContent = oldMsg.thinkingContent;
             }
 
             const updated = state.messages.map((m) =>

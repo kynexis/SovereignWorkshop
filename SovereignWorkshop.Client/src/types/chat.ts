@@ -1,5 +1,6 @@
 export interface MessageContentPartDto {
     text?: string
+    thinkingText?: string | null
     dataUri?: string | null
     mediaType?: string | null
     attachmentId?: string | null
