@@ -23,7 +23,6 @@ export const ControlPanel: React.FC = () => {
         minRelevanceScore,
         currentGhostIdentity,
         availableGhostIdentities,
-        activeModelName,
         developerMode,
         toggleDeveloperMode,
         systemInstructions,
@@ -69,8 +68,6 @@ export const ControlPanel: React.FC = () => {
                 const sessionsRes = await api.listSessions()
                 setSessions(sessionsRes || [])
 
-                const llmSettingsRes = await api.getLlmSettings();
-                set('activeModelName', llmSettingsRes.ActiveModelName);
                 set('settingsLoaded', true);
 
                 // Load tool categories

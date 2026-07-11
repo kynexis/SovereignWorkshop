@@ -87,7 +87,7 @@ export const SessionList: React.FC<SessionListProps> = ({ onClose }) => {
         const newName = prompt('Enter a new name for the session:', currentName);
         if (newName && newName !== currentName) {
             try {
-                const { currentGhostIdentity, activeModelName } = useSettingsStore.getState();
+                const { currentGhostIdentity } = useSettingsStore.getState();
                 await updateSessionMetadata(sessionId, newName, currentGhostIdentity);
                 await fetchSessions(); // Refresh the list to show the new name
                 // If the renamed session is the current one, update the name in the chat store

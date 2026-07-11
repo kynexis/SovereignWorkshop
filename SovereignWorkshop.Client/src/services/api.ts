@@ -136,7 +136,7 @@ export async function streamChat(
 
 // --- Sessions API ---
 export async function createSession(name?: string): Promise<SessionResponse> {
-  const { currentGhostIdentity, activeModelName, settingsLoaded, availableGhostIdentities } = useSettingsStore.getState();
+  const { currentGhostIdentity, settingsLoaded, availableGhostIdentities } = useSettingsStore.getState();
 
   const defaultGhost = availableGhostIdentities[0] || 'The Ghost';
 
@@ -264,12 +264,6 @@ export async function uploadToLibrarianSeed(file: File, collectionName: string, 
             'Content-Type': 'multipart/form-data'
         }
     });
-}
-
-// --- Diagnostics API ---
-export async function getLlmSettings(): Promise<{ UseLocalLLM: boolean; ActiveModelName: string }> {
-    const res = await api.get('/api/diagnostics/llm-settings');
-    return res.data;
 }
 
 // --- Tools API ---

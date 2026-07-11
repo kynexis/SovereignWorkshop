@@ -9,7 +9,6 @@ type SettingsState = {
     presencePenalty: number
     frequencyPenalty: number;
     currentGhostIdentity: string;
-    activeModelName: string;
     availableGhostIdentities: string[]
     systemInstructions: string
     developerMode: boolean
@@ -69,7 +68,6 @@ export const useSettingsStore = create<SettingsState>()(
             frequencyPenalty: 0.0,
             minRelevanceScore: 0.25,
             currentGhostIdentity: defaultGhosts[0],
-            activeModelName: '',
             availableGhostIdentities: defaultGhosts,
             systemInstructions: '',
             developerMode: false,
