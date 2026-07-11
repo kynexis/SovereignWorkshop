@@ -178,13 +178,13 @@ async Task HandleMessageAsync(string jsonLine, StreamWriter writer, Cancellation
             case "tools/call":
                 if (paramsElem == null)
                 {
-                    await WriteErrorResponseAsync(writer, requestId.Value, "Missing params", -32600, ct);
+                    await WriteErrorResponseAsync(writer, requestId!.Value, "Missing params", -32600, ct);
                     return;
                 }
 
                 if (!paramsElem.Value.TryGetProperty("name", out var toolNameElem))
                 {
-                    await WriteErrorResponseAsync(writer, requestId.Value, "Missing tool name", -32600, ct);
+                    await WriteErrorResponseAsync(writer, requestId!.Value, "Missing tool name", -32600, ct);
                     return;
                 }
 
@@ -193,7 +193,7 @@ async Task HandleMessageAsync(string jsonLine, StreamWriter writer, Cancellation
 
                 if (tool == null)
                 {
-                    await WriteMcpErrorContentAsync(writer, requestId.Value, $"Tool '{toolName}' not found.", ct);
+                    await WriteMcpErrorContentAsync(writer, requestId!.Value, $"Tool '{toolName}' not found.", ct);
                     return;
                 }
 
@@ -205,17 +205,17 @@ async Task HandleMessageAsync(string jsonLine, StreamWriter writer, Cancellation
                     object? deserializedArgs = JsonSerializer.Deserialize(rawArgs, tool.ArgType, jsonOptions);
                     if (deserializedArgs == null)
                     {
-                        await WriteMcpErrorContentAsync(writer, requestId.Value, $"Failed to parse arguments for tool '{toolName}'.", ct);
+                        await WriteMcpErrorContentAsync(writer, requestId!.Value, $"Failed to parse arguments for tool '{toolName}'.", ct);
                         return;
                     }
 
                     var result = await tool.ExecuteAsync(deserializedArgs);
-                    await WriteMcpContentResultAsync(writer, requestId.Value, result, ct);
+                    await WriteMcpContentResultAsync(writer, requestId!.Value, result, ct);
                 }
                 catch (Exception ex)
                 {
                     logger.LogError(ex, "Tool '{ToolName}' execution failed.", toolName);
-                    await WriteMcpErrorContentAsync(writer, requestId.Value, $"Tool execution error: {ex.Message}", ct);
+                    await WriteMcpErrorContentAsync(writer, requestId!.Value, $"Tool execution error: {ex.Message}", ct);
                 }
                 break;
 
@@ -224,7 +224,7 @@ async Task HandleMessageAsync(string jsonLine, StreamWriter writer, Cancellation
                 break;
 
             default:
-                await WriteErrorResponseAsync(writer, requestId.Value, $"Method not found: {method}", -32601, ct);
+                await WriteErrorResponseAsync(writer, requestId!.Value, $"Method not found: {method}", -32601, ct);
                 break;
         }
     }

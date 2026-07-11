@@ -103,14 +103,14 @@ public class GrepFile : IMcpTool
                         lineText = lineText[..240] + "...";
 
                     matches.Add(new GrepMatch(
-                        Path: currentPath,
+                        Path: currentPath!,
                         Line: lineNumber,
                         LineText: lineText
                     ));
                 }
-                catch (Exception ex)
+                catch
                 {
-                    // Debugging tip: If things still fail, log `ex.Message` here temporary. 
+                    // Debugging tip: If things still fail, log `ex.Message` here temporary.
                     // Otherwise, skip unparseable global metadata blocks like "summary".
                 }
             }
