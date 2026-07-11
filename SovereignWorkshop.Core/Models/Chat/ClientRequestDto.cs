@@ -12,14 +12,14 @@ public sealed record ClientRequestDto
 {
     public List<ServerMessageContentPart>? contents { get; init; } = new();
     public string? ghostIdentity { get; init; }
-    public string semanticRole { get; init; }
+    public string semanticRole { get; init; } = string.Empty;
     public string? systemInstructions { get; init; }
     public List<string>? attachmentBookmarks { get; init; }
     public bool isTransient { get; init; }
     public bool isForModel { get; init; }
     public bool doNotSummarize { get; init; }
-    public string createdUtc { get; init; }
-    public string sessionId { get; init; }
+    public string createdUtc { get; init; } = string.Empty;
+    public string sessionId { get; init; } = string.Empty;
     public string? clientMessageId { get; init; }
 
     // Model settings block (mirrors ClientModelSettings)
