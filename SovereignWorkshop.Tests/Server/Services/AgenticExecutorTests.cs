@@ -239,11 +239,12 @@ public class AgenticExecutorTests
         var executor = CreateExecutor();
         var result = await executor.ExecuteAsync("test", null, 1);
 
-        // Malformed JSON is skipped (no "unknown" tool created), so the response
-        // is treated as having 0 tool calls and returned as final answer.
-        Assert.Equal("Trying: " + malformed, result.Content);
-        Assert.Equal(1, result.Iterations);
-        Assert.Empty(result.ToolResults);
+        // Malformed JSON now yields _format_error tool call. Since the mock always
+        // returns the same malformed response, the circuit breaker trips after 3 consecutive errors.
+        Assert.Contains("consecutive formatting errors", result.Content);
+        Assert.Equal(3, result.Iterations);
+        Assert.Equal(3, result.ToolResults.Count);
+        Assert.All(result.ToolResults, tr => Assert.Equal("_format_error", tr.ToolName));
     }
 
     [Fact]

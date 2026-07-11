@@ -312,11 +312,15 @@ namespace SovereignWorkshop.Adapters
                             }
                             catch (JsonException ex)
                             {
-                                // Skip malformed JSON — treat as prose, not a tool call.
-                                // Prevents cascade of "unknown" tool errors that force LLM retries.
+                                // Yield a _format_error tool call so AgenticExecutor can feed back
+                                // a constructive error message and let the LLM retry.
                                 var raw = toolJsonSb.ToString();
                                 var preview = raw.Length > 80 ? raw.Substring(0, 80) + "..." : raw;
-                                _logger.LogWarning(ex, "Failed to parse tool call JSON, skipping: {Preview}", preview);
+                                _logger.LogWarning(ex, "Malformed tool call JSON, yielding _format_error: {Preview}", preview);
+                                toolCalls.Add(new ToolCall(
+                                    $"call_{Guid.NewGuid():N}",
+                                    "_format_error",
+                                    raw));
                             }
 
                             toolJsonSb.Clear();

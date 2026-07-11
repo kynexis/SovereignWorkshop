@@ -34,6 +34,13 @@ public class AgenticExecutor
         @"(?:[\u2581\u2591]\{(.*?)\}[\u2581\u2591]|<tool_call>(.*?)</tool_call>)",
         RegexOptions.Singleline | RegexOptions.Compiled);
 
+    const string FormatErrorTool = "_format_error";
+    const int MaxConsecutiveErrors = 3;
+
+    static readonly string ReasoningHiddenNudge =
+        "[System Automated Message]: It appears you attempted to make a tool call inside your reasoning/thinking block. " +
+        "Tool calls must be placed in the standard output block. Please output your tool call again properly.";
+
     public AgenticExecutor(
         ILLMClient llmClient,
         IMcpService mcpService,
@@ -101,6 +108,7 @@ public class AgenticExecutor
 
         var allToolResults = new List<ToolCallResult>();
         string finalContent = string.Empty;
+        int consecutiveErrors = 0;
 
         for (int i = 0; i < maxIterations; i++)
         {
@@ -143,11 +151,31 @@ public class AgenticExecutor
 
             finalContent = response.Content ?? string.Empty;
 
+            // Detect tool call hidden in reasoning block
+            if (string.IsNullOrWhiteSpace(finalContent) && !string.IsNullOrWhiteSpace(response.ReasoningContent))
+            {
+                consecutiveErrors++;
+                if (consecutiveErrors >= MaxConsecutiveErrors)
+                {
+                    _logger.LogWarning("AgenticExecutor: circuit breaker tripped after {Count} consecutive errors for slot {SlotId}", consecutiveErrors, slotId);
+                    return new AgenticResult(
+                        "The agent encountered consecutive formatting errors and paused. Please try rephrasing your request.",
+                        i + 1,
+                        allToolResults,
+                        false);
+                }
+                _logger.LogInformation("AgenticExecutor: tool call hidden in reasoning on iteration {Iteration}, nudging model", i + 1);
+                history.Add(new LLMMessage { Role = "assistant", Content = response.ReasoningContent });
+                history.Add(new LLMMessage { Role = "user", Content = ReasoningHiddenNudge });
+                continue;
+            }
+
             // Post-hoc tool call extraction from content
             var toolCalls = ExtractToolCalls(finalContent);
 
             if (toolCalls.Count == 0)
             {
+                consecutiveErrors = 0;
                 _logger.LogInformation("AgenticExecutor: no tool calls on iteration {Iteration}, returning final answer", i + 1);
                 return new AgenticResult(finalContent, i + 1, allToolResults, false);
             }
@@ -158,7 +186,11 @@ public class AgenticExecutor
                 string result;
                 try
                 {
-                    if (tc.FunctionName == "unknown")
+                    if (tc.FunctionName == FormatErrorTool)
+                    {
+                        result = BuildFormatErrorMessage(tc.ArgumentsJson);
+                    }
+                    else if (tc.FunctionName == "unknown")
                     {
                         result = "{\"error\":\"Failed to parse tool call arguments. Ensure your JSON is valid and all backslashes/quotes are correctly escaped.\"}";
                     }
@@ -182,6 +214,26 @@ public class AgenticExecutor
 
             var iterationResults = (await Task.WhenAll(executionTasks)).ToList();
             allToolResults.AddRange(iterationResults);
+
+            // Check for format errors to update circuit breaker
+            bool hasFormatError = iterationResults.Any(tr => tr.ToolName == FormatErrorTool);
+            if (hasFormatError)
+            {
+                consecutiveErrors++;
+                if (consecutiveErrors >= MaxConsecutiveErrors)
+                {
+                    _logger.LogWarning("AgenticExecutor: circuit breaker tripped after {Count} consecutive errors for slot {SlotId}", consecutiveErrors, slotId);
+                    return new AgenticResult(
+                        "The agent encountered consecutive formatting errors and paused. Please try rephrasing your request.",
+                        i + 1,
+                        allToolResults,
+                        false);
+                }
+            }
+            else
+            {
+                consecutiveErrors = 0;
+            }
 
             // Add assistant message with raw content (preserves tool call markers for model context)
             history.Add(new LLMMessage
@@ -224,6 +276,7 @@ public class AgenticExecutor
         var history = new List<LLMMessage>(request.History);
         var allToolResults = new List<ToolCallResult>();
         var finalContentBuilder = new StringBuilder();
+        int consecutiveErrors = 0;
 
         for (int i = 0; i < maxIterations; i++)
         {
@@ -282,8 +335,30 @@ public class AgenticExecutor
                 await onAssistantResponseReady(currentAssistantMessageId, displayContent).ConfigureAwait(false);
             }
 
+            // Detect tool call hidden in reasoning block
+            if (response.ToolCalls.Count == 0 &&
+                string.IsNullOrWhiteSpace(displayContent) &&
+                !string.IsNullOrWhiteSpace(response.ReasoningContent))
+            {
+                consecutiveErrors++;
+                if (consecutiveErrors >= MaxConsecutiveErrors)
+                {
+                    _logger.LogWarning("AgenticExecutor.ExecuteWithHistoryAsync: circuit breaker tripped after {Count} consecutive errors for slot {SlotId}", consecutiveErrors, slotId);
+                    return new AgenticResult(
+                        "The agent encountered consecutive formatting errors and paused. Please try rephrasing your request.",
+                        i + 1,
+                        allToolResults,
+                        false);
+                }
+                _logger.LogInformation("AgenticExecutor.ExecuteWithHistoryAsync: tool call hidden in reasoning on iteration {Iteration}, nudging model", i + 1);
+                history.Add(new LLMMessage { Role = "assistant", Content = response.ReasoningContent });
+                history.Add(new LLMMessage { Role = "user", Content = ReasoningHiddenNudge });
+                continue;
+            }
+
             if (response.ToolCalls.Count == 0)
             {
+                consecutiveErrors = 0;
                 _logger.LogInformation("AgenticExecutor.ExecuteWithHistoryAsync: no tool calls on iteration {Iteration}, returning final answer", i + 1);
                 return new AgenticResult(finalContentBuilder.ToString(), i + 1, allToolResults, false);
             }
@@ -294,7 +369,11 @@ public class AgenticExecutor
                 string result;
                 try
                 {
-                    if (tc.FunctionName == "unknown")
+                    if (tc.FunctionName == FormatErrorTool)
+                    {
+                        result = BuildFormatErrorMessage(tc.ArgumentsJson);
+                    }
+                    else if (tc.FunctionName == "unknown")
                     {
                         result = "{\"error\":\"Failed to parse tool call arguments. Ensure your JSON is valid and all backslashes/quotes are correctly escaped.\"}";
                     }
@@ -315,6 +394,26 @@ public class AgenticExecutor
             });
 
             var iterationResults = (await Task.WhenAll(executionTasks)).ToList();
+
+            // Check for format errors to update circuit breaker
+            bool hasFormatError = iterationResults.Any(tr => tr.ToolName == FormatErrorTool);
+            if (hasFormatError)
+            {
+                consecutiveErrors++;
+                if (consecutiveErrors >= MaxConsecutiveErrors)
+                {
+                    _logger.LogWarning("AgenticExecutor.ExecuteWithHistoryAsync: circuit breaker tripped after {Count} consecutive errors for slot {SlotId}", consecutiveErrors, slotId);
+                    return new AgenticResult(
+                        "The agent encountered consecutive formatting errors and paused. Please try rephrasing your request.",
+                        i + 1,
+                        allToolResults,
+                        false);
+                }
+            }
+            else
+            {
+                consecutiveErrors = 0;
+            }
 
             // Add assistant message with raw content (preserves tool call markers for model context)
             history.Add(new LLMMessage
@@ -393,8 +492,11 @@ public class AgenticExecutor
             }
             catch (JsonException)
                 {
-                    // Skip malformed JSON — treat as prose, not a tool call.
-                    // Prevents cascade of "unknown" tool errors that force LLM retries.
+                    // Yield _format_error so the LLM gets a constructive retry message.
+                    toolCalls.Add(new ToolCall(
+                        $"call_{Guid.NewGuid():N}",
+                        FormatErrorTool,
+                        jsonStr));
                 }
         }
 
@@ -435,5 +537,19 @@ public class AgenticExecutor
         }
 
         return "";
+    }
+
+    static string BuildFormatErrorMessage(string rawJson)
+    {
+        try
+        {
+            JsonDocument.Parse(rawJson);
+        }
+        catch (JsonException ex)
+        {
+            var detail = ex.Message.Length > 200 ? ex.Message.Substring(0, 200) + "..." : ex.Message;
+            return $"{{\"error\":\"Invalid JSON in tool call. {detail}. Please check your escaping and quotes and try again.\"}}";
+        }
+        return "{\"error\":\"Invalid JSON in tool call. Please check your escaping and quotes and try again.\"}";
     }
 }
