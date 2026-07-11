@@ -51,9 +51,14 @@ public sealed record ClientPromptSettings
 public sealed record ClientModelSettings
 {
     public ClientPromptSettings? prompt { get; init; }
-    public string[]? enabledCategories { get; init; }
+    public ClientToolSettings? tools { get; init; }
     public double? minRelevanceScore { get; init; }
     public ClientContextSynthesisSettings? contextSynthesis { get; init; }
+}
+
+public sealed record ClientToolSettings
+{
+    public string[]? enabledCategories { get; init; }
 }
 
 public sealed record ClientContextSynthesisSettings
