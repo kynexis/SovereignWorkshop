@@ -96,6 +96,7 @@ export interface SessionRequest {
     name?: string;
     currentGhostIdentity?: string;
     systemInstructions?: string | null;
+    customInstructions?: string | null;
 }
 
 export interface SessionCollectionLinkDto {
@@ -119,6 +120,7 @@ export interface SessionResponse {
     temperature?: number;
     topP?: number;
     systemInstructions?: string | null;
+    customInstructions?: string | null;
     attachments?: AttachmentMetadata[];
 }
 

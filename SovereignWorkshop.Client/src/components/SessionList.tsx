@@ -53,6 +53,7 @@ export const SessionList: React.FC<SessionListProps> = ({ onClose }) => {
                 store.setIsSessionSaved(true)
                 store.setSessionName(session.name || `Session ${session.id.substring(0, 8)}`)
                 setSettings('systemInstructions', session.systemInstructions ?? '');
+                setSettings('customInstructions', session.customInstructions ?? '');
 
                 store.setLastSavedMessageCount(session.messages.length)
 

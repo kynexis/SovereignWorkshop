@@ -35,6 +35,7 @@ type SettingsState = {
     frequencyPenalty: number;
     selectedAgentRole: string
     systemInstructions: string
+    customInstructions: string
     developerMode: boolean
     settingsLoaded: boolean;
     streamingMode: boolean
@@ -70,6 +71,7 @@ export const useSettingsStore = create<SettingsState>()(
             minRelevanceScore: 0.25,
             selectedAgentRole: 'base-model-chat',
             systemInstructions: '',
+            customInstructions: '',
             developerMode: false,
             settingsLoaded: false,
             streamingMode: false,

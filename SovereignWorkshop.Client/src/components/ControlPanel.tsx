@@ -5,13 +5,15 @@ import * as api from '../services/api'
 import { SessionList } from './SessionList'
 import { SessionSummary } from '../types/chat'
 import { CollectionManagerModal } from './CollectionManagerModal';
+import { SystemInstructionsModal } from './SystemInstructionsModal';
 import type { ToolCategoryDto } from '../services/api';
 
 export const ControlPanel: React.FC = () => {
     // Hooks for chat and session state
-    const { messages, lastSavedMessageCount, isSessionSaved, currentSessionId, collectionContent, setCollectionContent, updateSessionSystemInstructions } = useChatStore()
+    const { messages, lastSavedMessageCount, isSessionSaved, currentSessionId, collectionContent, setCollectionContent } = useChatStore()
     const [showSessionList, setShowSessionList] = useState(false)
     const [showCollectionManager, setShowCollectionManager] = useState(false);
+    const [showSystemInstructions, setShowSystemInstructions] = useState(false);
     const [sessions, setSessions] = useState<SessionSummary[]>([]);
     const [agentChanging, setAgentChanging] = useState(false);
 
@@ -25,7 +27,6 @@ export const ControlPanel: React.FC = () => {
         selectedAgentRole,
         developerMode,
         toggleDeveloperMode,
-        systemInstructions,
         set,
         enableThinking,
         reasoningBudgetTokens,
@@ -101,6 +102,9 @@ export const ControlPanel: React.FC = () => {
                 if (session?.systemInstructions !== undefined) {
                     set('systemInstructions', session.systemInstructions ?? '');
                 }
+                if (session?.customInstructions !== undefined) {
+                    set('customInstructions', session.customInstructions ?? '');
+                }
                 // Restore agent role from session's ghost identity
                 if (session?.currentGhostIdentity) {
                     const matched = AGENT_CONFIGS.find(a => a.role === session.currentGhostIdentity);
@@ -130,16 +134,17 @@ export const ControlPanel: React.FC = () => {
         // Persist to session if we have an active session
         if (currentSessionId) {
             try {
-                const customInstructions = systemInstructions
-                    ? systemInstructions
-                    : undefined;
+                const custom = useSettingsStore.getState().customInstructions;
                 const result = await api.changeSessionAgent(
                     currentSessionId,
                     agentConfig.role,
-                    customInstructions
+                    custom || undefined
                 );
                 if (result.systemInstructions) {
                     set('systemInstructions', result.systemInstructions);
+                }
+                if (result.customInstructions !== undefined) {
+                    set('customInstructions', result.customInstructions ?? '');
                 }
             } catch (err) {
                 console.warn('Failed to persist agent change to session', err);
@@ -356,10 +361,12 @@ export const ControlPanel: React.FC = () => {
             </div>
 
             <div className="section">
-                <h4>System Instructions (Mission Briefing)</h4>
-                <textarea value={systemInstructions} onChange={(e) => set('systemInstructions', e.target.value)} rows={6} style={{ width: '100%' }} />
+                <h4>System Instructions</h4>
+                <button onClick={() => setShowSystemInstructions(true)}>
+                    Edit System Instructions
+                </button>
                 <div style={{ fontSize: 12, color: 'gray', marginTop: 6 }}>
-                    Instructions provided here will be sent with the next message and saved to the session automatically.
+                    Opens a modal showing the composed prompt (agent + custom + context) and lets you edit custom instructions.
                 </div>
             </div>
 
@@ -367,6 +374,10 @@ export const ControlPanel: React.FC = () => {
                 show={showCollectionManager}
                 onClose={() => setShowCollectionManager(false)}
                 currentSessionId={currentSessionId}
+            />
+            <SystemInstructionsModal
+                show={showSystemInstructions}
+                onClose={() => setShowSystemInstructions(false)}
             />
         </div>
     )

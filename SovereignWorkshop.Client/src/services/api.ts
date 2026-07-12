@@ -138,13 +138,14 @@ export async function streamChat(
 
 // --- Sessions API ---
 export async function createSession(name?: string): Promise<SessionResponse> {
-  const { selectedAgentRole } = useSettingsStore.getState();
+  const { selectedAgentRole, customInstructions } = useSettingsStore.getState();
   const agentConfig = getAgentConfigByKey(selectedAgentRole)
   const role = agentConfig?.role ?? 'Assistant'
 
   const requestBody: SessionRequest = {
     name: name,
     currentGhostIdentity: role,
+    customInstructions: customInstructions || null,
   };
   const res = await api.post('/api/Sessions', requestBody);
   return res.data as SessionResponse;
@@ -185,8 +186,36 @@ export async function changeSessionAgent(
     id: string,
     agentRole: string,
     customInstructions?: string
-): Promise<{ agentRole: string; systemInstructions: string | null }> {
+): Promise<{ agentRole: string; customInstructions: string | null; systemInstructions: string | null }> {
     const res = await api.patch(`/api/Sessions/${id}/agent`, {
+        agentRole,
+        customInstructions: customInstructions || null
+    });
+    return res.data;
+}
+
+/**
+ * Update custom instructions for a session. Recomposes the full system prompt
+ * with the current agent role and persists both.
+ */
+export async function updateSessionCustomInstructions(
+    id: string,
+    customInstructions: string | null
+): Promise<{ customInstructions: string | null; systemInstructions: string | null }> {
+    const res = await api.patch(`/api/Sessions/${id}/custom-instructions`, {
+        customInstructions
+    });
+    return res.data;
+}
+
+/**
+ * Compose system prompt without persisting. Used for preview in the UI when no session exists.
+ */
+export async function composePrompt(
+    agentRole: string,
+    customInstructions?: string
+): Promise<{ agentRole: string; customInstructions: string | null; systemInstructions: string | null }> {
+    const res = await api.post('/api/Prompts/Compose', {
         agentRole,
         customInstructions: customInstructions || null
     });
