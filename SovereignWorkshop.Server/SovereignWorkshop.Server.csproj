@@ -79,5 +79,11 @@
         <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
     </None>
     </ItemGroup>
+
+    <ItemGroup>
+        <None Update="Prompts\*.md">
+            <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        </None>
+    </ItemGroup>
     
 </Project>

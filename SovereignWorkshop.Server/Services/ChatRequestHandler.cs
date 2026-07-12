@@ -150,6 +150,12 @@ namespace SovereignWorkshop.Server.Services
             var toolDefsHermes = _toolRegistryService.GetToolDefinitionsForHermesPrompt(strategistCategories);
             var hasTools = !string.IsNullOrWhiteSpace(toolDefsHermes);
 
+            // 9.3. Agent role logging
+            var agentRole = clientDto.agentRole ?? sessionDataDto.CurrentGhostIdentity ?? "Assistant";
+            _logger.LogDebug(
+                "ChatRequestHandler: agentRole={AgentRole}, toolCategories={Categories}, hasTools={HasTools}",
+                agentRole, string.Join(",", strategistCategories), hasTools);
+
             _logger.LogDebug(
                 "ChatRequestHandler: tool categories={Categories}, hasTools={HasTools}, toolDefsHermes length={HermesLen}",
                 string.Join(",", strategistCategories), hasTools, toolDefsHermes?.Length ?? 0);
@@ -172,12 +178,17 @@ namespace SovereignWorkshop.Server.Services
             }
 
             // 10. Build the LLM Request payload
+            // When an agent role is active, the stored systemInstructions already contains the composed prompt
+            // (role prompt + workspace context + agentic instructions), so skip re-injecting agenticInstructions.
+            var hasAgentRole = !string.IsNullOrWhiteSpace(clientDto.agentRole) ||
+                               (!string.IsNullOrWhiteSpace(sessionDataDto.CurrentGhostIdentity) &&
+                                !string.Equals(sessionDataDto.CurrentGhostIdentity, "Assistant", StringComparison.OrdinalIgnoreCase));
             var llmRequest = LLMRequestBuilder.BuildFromClientDto(
                 clientDto with { systemInstructions = effectiveSystemInstruction },
                 sessionDataDto.Messages,
                 injectedContextChunks: turnContextChunks,
                 toolsXml: hasTools ? toolDefsHermes : null,
-                agenticInstructions: _agenticInstructions,
+                agenticInstructions: hasAgentRole ? null : _agenticInstructions,
                 imageBase64Map: imageBase64Map
             );
 

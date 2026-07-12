@@ -10,6 +10,7 @@ using SovereignWorkshop.Server.Hubs;
 using SovereignWorkshop.Server.Models;
 using SovereignWorkshop.Server.Repositories;
 using SovereignWorkshop.Server.Storage;
+using SovereignWorkshop.Utils;
 
 namespace SovereignWorkshop.Server.Controllers;
 
@@ -22,14 +23,18 @@ public class SessionsController : ControllerBase
     private readonly ApplicationDbContext _db;
     private readonly ILogger<SessionsController> _logger;
     private readonly IHubContext<ChatHub> _hub;
+    private readonly string _workspaceRoot;
+    private readonly string _promptsDirectory;
 
-    public SessionsController(ISessionRepository repo, ILibrarianClient librarianClient, ApplicationDbContext db, ILogger<SessionsController> logger, IHubContext<ChatHub> hub)
+    public SessionsController(ISessionRepository repo, ILibrarianClient librarianClient, ApplicationDbContext db, ILogger<SessionsController> logger, IHubContext<ChatHub> hub, IConfiguration config)
     {
         _repo = repo;
         _librarianClient = librarianClient;
         _db = db;
         _logger = logger;
         _hub = hub;
+        _workspaceRoot = config["WorkspaceRoot"] ?? Environment.CurrentDirectory;
+        _promptsDirectory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Prompts");
     }
 
     // endpoint for creating a session
@@ -95,6 +100,33 @@ public class SessionsController : ControllerBase
         var ok = await _repo.UpdateSystemInstructionsAsync(id, newSystem);
         if (!ok) return NotFound($"Session with ID {id} not found for update.");
         return NoContent();
+    }
+
+    // Update agent role and compose full system prompt.
+    // Request body: { "agentRole": "Observer", "customInstructions": "..." }
+    [HttpPatch("{id:guid}/agent")]
+    public async Task<IActionResult> UpdateAgent(Guid id, [FromBody] JsonElement body)
+    {
+        if (!body.TryGetProperty("agentRole", out var roleProp))
+            return BadRequest("agentRole required in body.");
+        var agentRole = roleProp.GetString();
+        if (string.IsNullOrWhiteSpace(agentRole))
+            return BadRequest("agentRole must not be empty.");
+
+        string? customInstructions = null;
+        if (body.TryGetProperty("customInstructions", out var customProp) && customProp.ValueKind != JsonValueKind.Null)
+        {
+            customInstructions = customProp.GetString()?.Trim();
+        }
+
+        // Compose full system prompt from agent role + custom instructions + workspace context
+        var composedPrompt = WorkspaceContextLoader.ComposeChatSystemPrompt(
+            agentRole, customInstructions, _workspaceRoot, _promptsDirectory);
+
+        var ok = await _repo.UpdateAgentRoleAsync(id, agentRole, composedPrompt);
+        if (!ok) return NotFound($"Session with ID {id} not found for update.");
+
+        return Ok(new { agentRole, systemInstructions = composedPrompt });
     }
 
     [HttpGet]

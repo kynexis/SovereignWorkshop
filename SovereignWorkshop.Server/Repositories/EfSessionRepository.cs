@@ -160,6 +160,17 @@ public class EfSessionRepository : ISessionRepository
         return true;
     }
 
+    public async Task<bool> UpdateAgentRoleAsync(Guid id, string agentRole, string? newSystemInstructions)
+    {
+        var e = await _db.Sessions.FindAsync(id);
+        if (e == null) return false;
+        e.CurrentGhostIdentity = agentRole;
+        e.SystemInstructions = string.IsNullOrWhiteSpace(newSystemInstructions) ? null : newSystemInstructions;
+        e.UpdatedUtc = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        return true;
+    }
+
     public async Task<bool> DeleteAsync(Guid id)
     {
         var session = await _db.Sessions.FindAsync(id);
