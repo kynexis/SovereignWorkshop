@@ -60,20 +60,8 @@ export const SystemInstructionsModal: React.FC<SystemInstructionsModalProps> = (
         }
     }, [show]);
 
-    // Recompose preview when custom text changes
     const handleCustomChange = (value: string) => {
         setCustomText(value);
-
-        // Debounced re-compose for live preview
-        const agentConfig = getAgentConfigByKey(selectedAgentRole);
-        const agentRole = agentConfig?.role ?? 'Assistant';
-
-        clearTimeout((window as any)._composeTimeout);
-        (window as any)._composeTimeout = setTimeout(() => {
-            api.composePrompt(agentRole, value || undefined)
-                .then(result => setComposedPrompt(result.systemInstructions ?? ''))
-                .catch(() => { /* ignore preview errors */ });
-        }, 400);
     };
 
     const handleSave = async () => {
