@@ -14,6 +14,7 @@ public sealed record ClientRequestDto
     public string? ghostIdentity { get; init; }
     public string semanticRole { get; init; } = string.Empty;
     public string? systemInstructions { get; init; }
+    public string? agentRole { get; init; }
     public List<string>? attachmentBookmarks { get; init; }
     public bool isTransient { get; init; }
     public bool isForModel { get; init; }
