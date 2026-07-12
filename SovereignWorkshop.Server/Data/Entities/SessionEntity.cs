@@ -15,6 +15,7 @@ public class SessionEntity
     public double Temperature { get; set; }
     public double TopP { get; set; }
     public string? SystemInstructions { get; set; }
+    public string? CustomInstructions { get; set; }
 
     public virtual ICollection<AttachmentEntity> Attachments { get; set; } = new List<AttachmentEntity>();
     public virtual ICollection<SessionCollectionLink> CollectionLinks { get; set; } = new List<SessionCollectionLink>();

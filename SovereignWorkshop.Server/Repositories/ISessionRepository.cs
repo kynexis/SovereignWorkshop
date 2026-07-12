@@ -13,9 +13,11 @@ public interface ISessionRepository
     // Update only the session-level system instructions (single source of truth for system prompts)
     Task<bool> UpdateSystemInstructionsAsync(Guid id, string? newSystemInstructions);
 
-    // Update agent role (ghost identity) and composed system prompt atomically
-    Task<bool> UpdateAgentRoleAsync(Guid id, string agentRole, string? newSystemInstructions);
+    // Update agent role (ghost identity), custom instructions, and composed system prompt atomically
+    Task<bool> UpdateAgentRoleAsync(Guid id, string agentRole, string? customInstructions, string? newSystemInstructions);
 
+    // Update custom instructions and composed system prompt atomically
+    Task<bool> UpdateCustomInstructionsAsync(Guid id, string? customInstructions, string? composedPrompt);
 
     // Append a single message to the session in an append-only way.
     // Returns true if the append succeeded.

@@ -43,6 +43,14 @@ public class SessionsController : ControllerBase
     {
         if (request == null) return BadRequest("Request body required.");
 
+        var agentRole = request.CurrentGhostIdentity ?? "Assistant";
+        string? composedPrompt = null;
+        if (!string.IsNullOrEmpty(request.CustomInstructions))
+        {
+            composedPrompt = WorkspaceContextLoader.ComposeChatSystemPrompt(
+                agentRole, request.CustomInstructions, _workspaceRoot, _promptsDirectory);
+        }
+
         var dto = new SessionInternalDto // Use SessionInternalDto for internal operations
         {
             Id = Guid.NewGuid(),
@@ -51,7 +59,9 @@ public class SessionsController : ControllerBase
             UpdatedUtc = DateTime.UtcNow,
             Messages = new List<ServerMessage>(), // New sessions start with no messages
             Attachments = new List<AttachmentMetadata>(), // New sessions start with no attachments
-            CurrentGhostIdentity = request.CurrentGhostIdentity, // Map CurrentGhostIdentity
+            CurrentGhostIdentity = agentRole,
+            CustomInstructions = request.CustomInstructions,
+            SystemInstructions = composedPrompt,
         };
 
         var created = await _repo.CreateAsync(dto);
@@ -123,10 +133,40 @@ public class SessionsController : ControllerBase
         var composedPrompt = WorkspaceContextLoader.ComposeChatSystemPrompt(
             agentRole, customInstructions, _workspaceRoot, _promptsDirectory);
 
-        var ok = await _repo.UpdateAgentRoleAsync(id, agentRole, composedPrompt);
+        var ok = await _repo.UpdateAgentRoleAsync(id, agentRole, customInstructions, composedPrompt);
         if (!ok) return NotFound($"Session with ID {id} not found for update.");
 
-        return Ok(new { agentRole, systemInstructions = composedPrompt });
+        return Ok(new { agentRole, customInstructions, systemInstructions = composedPrompt });
+    }
+
+    // Update custom instructions and recompose the full system prompt with current agent role.
+    // Request body: { "customInstructions": "..." }
+    [HttpPatch("{id:guid}/custom-instructions")]
+    public async Task<IActionResult> UpdateCustomInstructions(Guid id, [FromBody] JsonElement body)
+    {
+        if (!body.TryGetProperty("customInstructions", out var customProp))
+            return BadRequest("customInstructions required in body.");
+
+        string? customInstructions = null;
+        if (customProp.ValueKind != JsonValueKind.Null)
+        {
+            customInstructions = customProp.GetString()?.Trim();
+        }
+
+        // Get current agent role from session
+        var session = await _repo.GetByIdAsync(id);
+        if (session == null) return NotFound($"Session with ID {id} not found.");
+
+        var agentRole = session.SessionData.CurrentGhostIdentity ?? "Assistant";
+
+        // Recompose full system prompt with current agent role + updated custom instructions
+        var composedPrompt = WorkspaceContextLoader.ComposeChatSystemPrompt(
+            agentRole, customInstructions, _workspaceRoot, _promptsDirectory);
+
+        var ok = await _repo.UpdateCustomInstructionsAsync(id, customInstructions, composedPrompt);
+        if (!ok) return NotFound($"Session with ID {id} not found for update.");
+
+        return Ok(new { customInstructions, systemInstructions = composedPrompt });
     }
 
     [HttpGet]

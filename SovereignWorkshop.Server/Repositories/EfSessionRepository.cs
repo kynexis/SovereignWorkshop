@@ -38,7 +38,8 @@ public class EfSessionRepository : ISessionRepository
             CurrentGhostIdentity = dto.CurrentGhostIdentity,
             Temperature = dto.Temperature,
             TopP = dto.TopP,
-            SystemInstructions = dto.SystemInstructions
+            SystemInstructions = dto.SystemInstructions,
+            CustomInstructions = dto.CustomInstructions
         };
 
         _db.Sessions.Add(entity);
@@ -128,6 +129,7 @@ public class EfSessionRepository : ISessionRepository
             TopP = e.TopP,
             Attachments = attachments,
             SystemInstructions = e.SystemInstructions,
+            CustomInstructions = e.CustomInstructions,
             CollectionLinks = links,
         };
         return new SessionEntityDto(e.Id, e.Name, e.CreatedUtc, e.UpdatedUtc, sessionData);
@@ -144,7 +146,8 @@ public class EfSessionRepository : ISessionRepository
                 CurrentGhostIdentity = e.CurrentGhostIdentity,
                 Temperature = e.Temperature,
                 TopP = e.TopP,
-                SystemInstructions = e.SystemInstructions
+                SystemInstructions = e.SystemInstructions,
+                CustomInstructions = e.CustomInstructions
             };
             return new SessionEntityDto(e.Id, e.Name, e.CreatedUtc, e.UpdatedUtc, sessionData);
         });
@@ -160,12 +163,24 @@ public class EfSessionRepository : ISessionRepository
         return true;
     }
 
-    public async Task<bool> UpdateAgentRoleAsync(Guid id, string agentRole, string? newSystemInstructions)
+    public async Task<bool> UpdateAgentRoleAsync(Guid id, string agentRole, string? customInstructions, string? newSystemInstructions)
     {
         var e = await _db.Sessions.FindAsync(id);
         if (e == null) return false;
         e.CurrentGhostIdentity = agentRole;
+        e.CustomInstructions = string.IsNullOrWhiteSpace(customInstructions) ? null : customInstructions;
         e.SystemInstructions = string.IsNullOrWhiteSpace(newSystemInstructions) ? null : newSystemInstructions;
+        e.UpdatedUtc = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        return true;
+    }
+
+    public async Task<bool> UpdateCustomInstructionsAsync(Guid id, string? customInstructions, string? composedPrompt)
+    {
+        var e = await _db.Sessions.FindAsync(id);
+        if (e == null) return false;
+        e.CustomInstructions = string.IsNullOrWhiteSpace(customInstructions) ? null : customInstructions;
+        e.SystemInstructions = string.IsNullOrWhiteSpace(composedPrompt) ? null : composedPrompt;
         e.UpdatedUtc = DateTime.UtcNow;
         await _db.SaveChangesAsync();
         return true;

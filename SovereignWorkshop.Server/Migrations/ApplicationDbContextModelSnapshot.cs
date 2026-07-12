@@ -174,6 +174,9 @@ namespace SovereignWorkshop.Server.Migrations
                     b.Property<string>("CurrentGhostIdentity")
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("CustomInstructions")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("Name")
                         .HasMaxLength(200)
                         .HasColumnType("TEXT");

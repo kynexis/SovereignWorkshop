@@ -17,6 +17,7 @@ public sealed record SessionResponse
      public double Temperature { get; init; }
     public double TopP { get; init; }
     public string? SystemInstructions { get; init; }
+    public string? CustomInstructions { get; init; }
     public List<AttachmentMetadata>? Attachments { get; init; }
 
     // Linked collections (multi-collection support)
@@ -38,6 +39,7 @@ public sealed record SessionResponse
             Temperature = entityDto.SessionData.Temperature,
             TopP = entityDto.SessionData.TopP,
             SystemInstructions = entityDto.SessionData.SystemInstructions,
+            CustomInstructions = entityDto.SessionData.CustomInstructions,
             Attachments = entityDto.SessionData.Attachments,
             CollectionLinks = entityDto.SessionData.CollectionLinks,
         };

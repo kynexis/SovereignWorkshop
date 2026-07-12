@@ -14,6 +14,7 @@ public sealed record SessionInternalDto
     public string? GenesisBlockFileName { get; init; }
     public string? CurrentGhostIdentity { get; init; }
     public string? SystemInstructions { get; set; }
+    public string? CustomInstructions { get; set; }
     public double Temperature { get; init; } = 0.7;
     public double TopP { get; init; } = 0.8;
     public List<AttachmentMetadata>? Attachments { get; init; }
