@@ -127,9 +127,9 @@ export const SystemInstructionsModal: React.FC<SystemInstructionsModalProps> = (
                                     rows={12}
                                     style={{
                                         width: '100%',
-                                        backgroundColor: '#f5f5f5',
-                                        color: '#333',
-                                        border: '1px solid #ddd',
+                                        backgroundColor: '#1e1e1e',
+                                        color: '#c8c8c8',
+                                        border: '1px solid #444',
                                         borderRadius: 4,
                                         padding: 8,
                                         fontSize: 12,
