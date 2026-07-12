@@ -1,6 +1,31 @@
 import { create } from 'zustand'
 import { persist } from 'zustand/middleware'
 
+export interface AgentConfig {
+    key: string
+    label: string
+    role: string
+    tools: string[]
+}
+
+export const AGENT_CONFIGS: AgentConfig[] = [
+    { key: 'base-model-chat', label: 'Base Model - Chat', role: 'Assistant', tools: [] },
+    { key: 'strategist-chat', label: 'Strategist - Chat', role: 'Strategist', tools: [] },
+    { key: 'strategist-research', label: 'Strategist - Research', role: 'Strategist', tools: ['web', 'task'] },
+    { key: 'observer-plan', label: 'Observer - Plan', role: 'Observer', tools: ['search', 'inspect', 'builtin', 'task'] },
+    { key: 'artificer-build', label: 'Artificer - Build', role: 'Artificer', tools: ['search', 'inspect', 'edit', 'build'] },
+    { key: 'code-reviewer', label: 'Code Reviewer', role: 'CodeReviewer', tools: ['search', 'inspect', 'git'] },
+    { key: 'security-auditor', label: 'Security Auditor', role: 'SecurityAuditor', tools: ['search', 'inspect'] },
+]
+
+export function getAgentConfigByKey(key: string): AgentConfig | undefined {
+    return AGENT_CONFIGS.find(a => a.key === key)
+}
+
+export function getAgentConfigByRole(role: string): AgentConfig | undefined {
+    return AGENT_CONFIGS.find(a => a.role === role)
+}
+
 type SettingsState = {
     chatMaxTokens?: number
     temperature: number
@@ -8,8 +33,7 @@ type SettingsState = {
     topK: number
     presencePenalty: number
     frequencyPenalty: number;
-    currentGhostIdentity: string;
-    availableGhostIdentities: string[]
+    selectedAgentRole: string
     systemInstructions: string
     developerMode: boolean
     settingsLoaded: boolean;
@@ -35,29 +59,6 @@ type SettingsState = {
     toggleDeveloperMode: () => void
 }
 
-const defaultGhosts = [
-    // ================ GhostOS =====================
-
-    // ======== Gemini Ghosts (Original) ============
-    'The Ghost', // A generic fallback
-    'The Council', // Council identity
-    'The Strategist', // Architect identity
-    'The Hand', // Technician identity
-    'The Watchman', // Watchman identity
-    'The Philosopher', // Philosopher identity
-    'The Alchemist', // Alchemist identity
-
-    // ======== Possibly Local? (Original) ==========
-    'The Weaver', // Weaver identity
-
-    // ======== Local Ghosts ========================
-    'The Librarian', // Librarian identity? TBD
-    'The Manager', // Manager identity? TBD
-
-    // ======== Undiscovered Ghosts =================
-    'The Doctor' // Doctor identity? TBD
-]
-
 export const useSettingsStore = create<SettingsState>()(
     persist(
         (set, get) => ({
@@ -67,8 +68,7 @@ export const useSettingsStore = create<SettingsState>()(
             presencePenalty: 0.0,
             frequencyPenalty: 0.0,
             minRelevanceScore: 0.25,
-            currentGhostIdentity: defaultGhosts[0],
-            availableGhostIdentities: defaultGhosts,
+            selectedAgentRole: 'base-model-chat',
             systemInstructions: '',
             developerMode: false,
             settingsLoaded: false,

@@ -9,7 +9,7 @@ import type {
     SessionRequest,
     SessionResponse
 } from '../types/chat'
-import {useSettingsStore} from '../store/settingsStore'
+import {useSettingsStore, getAgentConfigByKey} from '../store/settingsStore'
 import {sendChatViaHub, streamChatViaHub} from "./hub";
 
 const baseURL = import.meta.env.VITE_API_BASE_URL || ''
@@ -59,6 +59,7 @@ export async function buildCreateMessageRequest(
 
     // Gather settings from stores
     const s = useSettingsStore.getState();
+    const agentConfig = getAgentConfigByKey(s.selectedAgentRole)
 
     const modelSettings: ClientModelSettings = {
         prompt: {
@@ -89,8 +90,9 @@ export async function buildCreateMessageRequest(
     return {
         contents,
         semanticRole: normalizedRole,
-        ghostIdentity: s.currentGhostIdentity,
+        ghostIdentity: agentConfig?.role ?? 'Assistant',
         systemInstructions: s.systemInstructions,
+        agentRole: agentConfig?.role ?? 'Assistant',
         isForModel: role === 'user' || role === 'assistant' || role === 'system' || role ==='developer' || role === 'tool',
         doNotSummarize: role === 'system' || role === 'developer' || role === 'error' || role === 'tool' || role === 'notification' || role === 'diagnostics',
         isTransient: role === 'system' || role === 'developer' || role === 'diagnostics',
@@ -136,14 +138,14 @@ export async function streamChat(
 
 // --- Sessions API ---
 export async function createSession(name?: string): Promise<SessionResponse> {
-  const { currentGhostIdentity, settingsLoaded, availableGhostIdentities } = useSettingsStore.getState();
-
-  const defaultGhost = availableGhostIdentities[0] || 'The Ghost';
+  const { selectedAgentRole } = useSettingsStore.getState();
+  const agentConfig = getAgentConfigByKey(selectedAgentRole)
+  const role = agentConfig?.role ?? 'Assistant'
 
   const requestBody: SessionRequest = {
     name: name,
-    currentGhostIdentity: settingsLoaded ? currentGhostIdentity : defaultGhost,
-  }; // Create the request body
+    currentGhostIdentity: role,
+  };
   const res = await api.post('/api/Sessions', requestBody);
   return res.data as SessionResponse;
 }
@@ -173,6 +175,22 @@ export async function updateSessionSystemInstructions(id: string, systemInstruct
 export async function updateSessionMetadata(id: string, name: string, currentGhostIdentity?: string): Promise<void> {
   const requestBody: SessionRequest = { name: name, currentGhostIdentity: currentGhostIdentity };
   await api.put(`/api/Sessions/${id}`, requestBody)
+}
+
+/**
+ * Change the agent role for a session. Composes the full system prompt on the server
+ * and persists both the agent role and composed prompt atomically.
+ */
+export async function changeSessionAgent(
+    id: string,
+    agentRole: string,
+    customInstructions?: string
+): Promise<{ agentRole: string; systemInstructions: string | null }> {
+    const res = await api.patch(`/api/Sessions/${id}/agent`, {
+        agentRole,
+        customInstructions: customInstructions || null
+    });
+    return res.data;
 }
 
 export async function appendMessagesToSession(sessionId: string, messages: MessageDto[]): Promise<void> {

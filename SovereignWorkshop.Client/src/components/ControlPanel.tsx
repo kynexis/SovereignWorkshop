@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react'
 import { useChatStore } from '../store/chatStore'
-import { useSettingsStore } from '../store/settingsStore'
+import { useSettingsStore, AGENT_CONFIGS, getAgentConfigByKey } from '../store/settingsStore'
 import * as api from '../services/api'
 import { SessionList } from './SessionList'
 import { SessionSummary } from '../types/chat'
@@ -13,6 +13,7 @@ export const ControlPanel: React.FC = () => {
     const [showSessionList, setShowSessionList] = useState(false)
     const [showCollectionManager, setShowCollectionManager] = useState(false);
     const [sessions, setSessions] = useState<SessionSummary[]>([]);
+    const [agentChanging, setAgentChanging] = useState(false);
 
     // 1. Destructure the properties from useSettingsStore:
     const {
@@ -21,8 +22,7 @@ export const ControlPanel: React.FC = () => {
         presencePenalty,
         frequencyPenalty,
         minRelevanceScore,
-        currentGhostIdentity,
-        availableGhostIdentities,
+        selectedAgentRole,
         developerMode,
         toggleDeveloperMode,
         systemInstructions,
@@ -30,9 +30,6 @@ export const ControlPanel: React.FC = () => {
         enableThinking,
         reasoningBudgetTokens,
     } = useSettingsStore()
-
-    // Local state for UI elements
-    // const [systemInstructions, setSystemInstructions] = useState<string>('')
 
     // Tool categories — fetched from server on mount
     const [toolCategories, setToolCategories] = useState<ToolCategoryDto[]>([]);
@@ -51,7 +48,7 @@ export const ControlPanel: React.FC = () => {
     const [synthMaxTokens, setSynthMaxTokens] = useState<number>((useSettingsStore.getState() as any).contextSynthesisMaxOutputTokens ?? 1500);
     const [synthInjectedBudget, setSynthInjectedBudget] = useState<number | undefined>((useSettingsStore.getState() as any).contextSynthesisInjectedBudget ?? undefined);
     const [synthStyle, setSynthStyle] = useState<string>((useSettingsStore.getState() as any).contextSynthesisStyle ?? 'concise');
-    
+
     // Persist synthesis settings to store whenever changed so api builder can read them
     useEffect(() => {
         // store arbitrary keys via generic setter
@@ -104,6 +101,14 @@ export const ControlPanel: React.FC = () => {
                 if (session?.systemInstructions !== undefined) {
                     set('systemInstructions', session.systemInstructions ?? '');
                 }
+                // Restore agent role from session's ghost identity
+                if (session?.currentGhostIdentity) {
+                    const matched = AGENT_CONFIGS.find(a => a.role === session.currentGhostIdentity);
+                    if (matched) {
+                        set('selectedAgentRole', matched.key);
+                        set('enabledCategories', matched.tools);
+                    }
+                }
                 // Fetch linked collections for the session
                 await useChatStore.getState().fetchLinkedCollections(currentSessionId);
             } catch (err) {
@@ -112,6 +117,36 @@ export const ControlPanel: React.FC = () => {
         }
         loadSessionLevelSettings();
     }, [currentSessionId, set]);
+
+    // Agent selection handler
+    const handleAgentChange = async (newAgentKey: string) => {
+        const agentConfig = getAgentConfigByKey(newAgentKey);
+        if (!agentConfig) return;
+
+        setAgentChanging(true);
+        set('selectedAgentRole', newAgentKey);
+        set('enabledCategories', agentConfig.tools);
+
+        // Persist to session if we have an active session
+        if (currentSessionId) {
+            try {
+                const customInstructions = systemInstructions
+                    ? systemInstructions
+                    : undefined;
+                const result = await api.changeSessionAgent(
+                    currentSessionId,
+                    agentConfig.role,
+                    customInstructions
+                );
+                if (result.systemInstructions) {
+                    set('systemInstructions', result.systemInstructions);
+                }
+            } catch (err) {
+                console.warn('Failed to persist agent change to session', err);
+            }
+        }
+        setAgentChanging(false);
+    };
 
     return (
         <div className="control-panel p-3">
@@ -133,7 +168,39 @@ export const ControlPanel: React.FC = () => {
             {showSessionList && <SessionList onClose={() => setShowSessionList(false)} />}
 
             <hr />
-            
+
+            <div className="section">
+                <h4>Agent</h4>
+                <select
+                    value={selectedAgentRole}
+                    onChange={(e) => handleAgentChange(e.target.value)}
+                    disabled={agentChanging}
+                    style={{ width: '100%' }}
+                >
+                    {AGENT_CONFIGS.map((agent) => (
+                        <option key={agent.key} value={agent.key}>{agent.label}</option>
+                    ))}
+                </select>
+                {agentChanging && (
+                    <div style={{ fontSize: 11, color: 'gray', marginTop: 4 }}>
+                        Composing prompt...
+                    </div>
+                )}
+                {(() => {
+                    const cfg = getAgentConfigByKey(selectedAgentRole);
+                    if (cfg && cfg.tools.length > 0) {
+                        return (
+                            <div style={{ fontSize: 11, color: 'gray', marginTop: 4 }}>
+                                Tools: {cfg.tools.join(', ')}
+                            </div>
+                        );
+                    }
+                    return null;
+                })()}
+            </div>
+
+            <hr />
+
             <div className="section">
                 <h4>Tool Categories</h4>
                 {toolCategories.length === 0 ? (
@@ -227,7 +294,7 @@ export const ControlPanel: React.FC = () => {
                         </label>
                     </div>
                 )}
-                
+
                 <div>
                     <label>Temperature: {temperature.toFixed(2)}</label>
                     <input type="range" min="0" max="2" step="0.01" value={temperature}
@@ -251,7 +318,7 @@ export const ControlPanel: React.FC = () => {
                     <input type="range" min="0" max="2" step="0.01" value={frequencyPenalty}
                            onChange={(e) => set('frequencyPenalty', Number(e.target.value))}/>
                 </div>
-                
+
             </div>
 
             <div className="section">
@@ -289,34 +356,18 @@ export const ControlPanel: React.FC = () => {
             </div>
 
             <div className="section">
-                <h4>Ghost Identity</h4>
-                <select value={currentGhostIdentity} onChange={(e) => set('currentGhostIdentity', e.target.value)}>
-                    {availableGhostIdentities.map((g) => <option key={g} value={g}>{g}</option>)}
-                </select>
+                <h4>System Instructions (Mission Briefing)</h4>
+                <textarea value={systemInstructions} onChange={(e) => set('systemInstructions', e.target.value)} rows={6} style={{ width: '100%' }} />
+                <div style={{ fontSize: 12, color: 'gray', marginTop: 6 }}>
+                    Instructions provided here will be sent with the next message and saved to the session automatically.
+                </div>
             </div>
 
-                        <div className="section">
-
-                            <h4>System Instructions (Mission Briefing)</h4>
-
-                            <textarea value={systemInstructions} onChange={(e) => set('systemInstructions', e.target.value)} rows={6} style={{ width: '100%' }} />
-
-                            <div style={{ fontSize: 12, color: 'gray', marginTop: 6 }}>
-
-                                Instructions provided here will be sent with the next message and saved to the session automatically.
-
-                            </div>
-
-                        </div>
-
-            
-
-            <CollectionManagerModal 
-                show={showCollectionManager} 
-                onClose={() => setShowCollectionManager(false)} 
+            <CollectionManagerModal
+                show={showCollectionManager}
+                onClose={() => setShowCollectionManager(false)}
                 currentSessionId={currentSessionId}
             />
-
-                    </div>
+        </div>
     )
 }

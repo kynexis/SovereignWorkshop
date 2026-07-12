@@ -64,6 +64,7 @@ export interface ClientRequestDto {
     ghostIdentity?: string | null;
     semanticRole?: string;
     systemInstructions?: string;
+    agentRole?: string;
     attachmentBookmarks?: string[] | null;
     isTransient?: boolean;
     isForModel?: boolean;
@@ -114,6 +115,7 @@ export interface SessionResponse {
     collectionName?: string;
     collectionLinks?: SessionCollectionLinkDto[];
     currentGhostIdentity?: string;
+    agentRole?: string;
     temperature?: number;
     topP?: number;
     systemInstructions?: string | null;

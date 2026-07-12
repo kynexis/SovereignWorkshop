@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef } from 'react'
 import { useChatStore } from '../store/chatStore'
-import { useSettingsStore } from '../store/settingsStore'
+import { useSettingsStore, AGENT_CONFIGS, getAgentConfigByKey, getAgentConfigByRole } from '../store/settingsStore'
 import { listSessions, getSession, deleteSession, updateSessionMetadata } from '../services/api'
 import { mapDtoToUi } from '../types/mappers'
 import { SessionSummary } from '../types/chat'
@@ -53,11 +53,17 @@ export const SessionList: React.FC<SessionListProps> = ({ onClose }) => {
                 store.setIsSessionSaved(true)
                 store.setSessionName(session.name || `Session ${session.id.substring(0, 8)}`)
                 setSettings('systemInstructions', session.systemInstructions ?? '');
-                
+
                 store.setLastSavedMessageCount(session.messages.length)
 
-                // Update settings store with loaded session's ghost identity and model
-                setSettings('currentGhostIdentity', session.currentGhostIdentity || useSettingsStore.getState().availableGhostIdentities[0]);
+                // Restore agent role from session's ghost identity
+                if (session.currentGhostIdentity) {
+                    const matched = getAgentConfigByRole(session.currentGhostIdentity);
+                    if (matched) {
+                        setSettings('selectedAgentRole', matched.key);
+                        setSettings('enabledCategories', matched.tools);
+                    }
+                }
 
                 onClose() // Close the session list after loading
             }
@@ -87,8 +93,9 @@ export const SessionList: React.FC<SessionListProps> = ({ onClose }) => {
         const newName = prompt('Enter a new name for the session:', currentName);
         if (newName && newName !== currentName) {
             try {
-                const { currentGhostIdentity } = useSettingsStore.getState();
-                await updateSessionMetadata(sessionId, newName, currentGhostIdentity);
+                const { selectedAgentRole } = useSettingsStore.getState();
+                const agentConfig = getAgentConfigByKey(selectedAgentRole);
+                await updateSessionMetadata(sessionId, newName, agentConfig?.role ?? 'Assistant');
                 await fetchSessions(); // Refresh the list to show the new name
                 // If the renamed session is the current one, update the name in the chat store
                 if (useChatStore.getState().currentSessionId === sessionId) {
