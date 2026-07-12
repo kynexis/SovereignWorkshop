@@ -44,11 +44,22 @@ export const ControlPanel: React.FC = () => {
         setSettings('enabledCategories', next);
     };
 
-    // Collapsible section state
-    const [modelSettingsOpen, setModelSettingsOpen] = useState(true);
-    const [advancedSettingsOpen, setAdvancedSettingsOpen] = useState(false);
-    const [toolCategoriesOpen, setToolCategoriesOpen] = useState(false);
-    const [contextSynthesisOpen, setContextSynthesisOpen] = useState(false);
+    // Collapsible section state — persisted to localStorage
+    const lsGet = (key: string, fallback: boolean) => {
+        try {
+            const v = localStorage.getItem(key);
+            return v !== null ? JSON.parse(v) : fallback;
+        } catch { return fallback; }
+    };
+    const [modelSettingsOpen, setModelSettingsOpen] = useState(() => lsGet('cp_modelSettingsOpen', true));
+    const [advancedSettingsOpen, setAdvancedSettingsOpen] = useState(() => lsGet('cp_advancedSettingsOpen', false));
+    const [toolCategoriesOpen, setToolCategoriesOpen] = useState(() => lsGet('cp_toolCategoriesOpen', false));
+    const [contextSynthesisOpen, setContextSynthesisOpen] = useState(() => lsGet('cp_contextSynthesisOpen', false));
+
+    useEffect(() => { localStorage.setItem('cp_modelSettingsOpen', JSON.stringify(modelSettingsOpen)); }, [modelSettingsOpen]);
+    useEffect(() => { localStorage.setItem('cp_advancedSettingsOpen', JSON.stringify(advancedSettingsOpen)); }, [advancedSettingsOpen]);
+    useEffect(() => { localStorage.setItem('cp_toolCategoriesOpen', JSON.stringify(toolCategoriesOpen)); }, [toolCategoriesOpen]);
+    useEffect(() => { localStorage.setItem('cp_contextSynthesisOpen', JSON.stringify(contextSynthesisOpen)); }, [contextSynthesisOpen]);
 
     // Local state for context synthesis UI (persist briefly into settings store)
     const [synthTemp, setSynthTemp] = useState<number>((useSettingsStore.getState() as any).contextSynthesisTemperature ?? 0.15);
