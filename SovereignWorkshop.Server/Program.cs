@@ -298,7 +298,6 @@ builder.Services.AddScoped<ICommandHandler, StatusCommandHandler>();
 builder.Services.AddScoped<ICommandHandler, RedoCommandHandler>();
 builder.Services.AddScoped<ICommandHandler, ClearCommandHandler>();
 builder.Services.AddScoped<ICommandHandler, SkipCommandHandler>();
-builder.Services.AddScoped<ICommandHandler, ObserverCommandHandler>();
 builder.Services.AddScoped<ICommandRouter, CommandRouter>();
 
 // Terminal services
