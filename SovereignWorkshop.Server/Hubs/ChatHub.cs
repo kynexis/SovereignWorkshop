@@ -146,7 +146,7 @@ public class ChatHub : Hub
             GhostIdentity = null,
             IsTransient = false,
             DoNotSummarize = false,
-            IsForModel = false,
+            IsForModel = true,
             AttachmentBookmarks = null,
             CreatedUtc = DateTime.UtcNow
         };

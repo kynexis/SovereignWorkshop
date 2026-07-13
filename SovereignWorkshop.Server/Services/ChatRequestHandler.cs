@@ -322,7 +322,7 @@ namespace SovereignWorkshop.Server.Services
                                         },
                                         GhostIdentity = sessionDataDto.CurrentGhostIdentity,
                                         CreatedUtc = DateTime.UtcNow,
-                                        IsForModel = false,
+                                        IsForModel = !(clientDto.modelSettings?.disableToolPersistence ?? false),
                                         DoNotSummarize = true,
                                         ClientMessageId = clientMessageId
                                     };
