@@ -55,6 +55,9 @@ type SettingsState = {
     // Tool categories — empty array means "no tools"
     enabledCategories: string[]
 
+    // Tool persistence — when true, tool results are excluded from LLM context
+    disableToolPersistence: boolean
+
     // Local Actions
     set: <K extends keyof SettingsState>(key: K, value: SettingsState[K]) => void
     toggleDeveloperMode: () => void
@@ -92,6 +95,9 @@ export const useSettingsStore = create<SettingsState>()(
 
             // Tool categories — empty = no tools (opt-in)
             enabledCategories: [],
+
+            // Tool persistence — false means tool results ARE included in context (default)
+            disableToolPersistence: false,
 
             set: (key, value) => set({ [key as string]: value } as any),
 

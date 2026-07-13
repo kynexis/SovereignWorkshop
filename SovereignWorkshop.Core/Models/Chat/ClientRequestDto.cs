@@ -54,6 +54,7 @@ public sealed record ClientModelSettings
     public ClientPromptSettings? prompt { get; init; }
     public ClientToolSettings? tools { get; init; }
     public double? minRelevanceScore { get; init; }
+    public bool? disableToolPersistence { get; init; }
     public ClientContextSynthesisSettings? contextSynthesis { get; init; }
 }
 

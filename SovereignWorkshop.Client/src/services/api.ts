@@ -77,6 +77,7 @@ export async function buildCreateMessageRequest(
         tools: {
             enabledCategories: s.enabledCategories
         },
+        disableToolPersistence: s.disableToolPersistence,
         contextSynthesis: {
             minRelevanceScore: s.minRelevanceScore,
             temperature: s.contextSynthesisTemperature ?? undefined,

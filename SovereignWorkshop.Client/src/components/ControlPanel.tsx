@@ -359,6 +359,18 @@ export const ControlPanel: React.FC = () => {
                             </label>
                         </div>
 
+                        {/* Disable Tool Persistence */}
+                        <div style={{ marginBottom: 8 }}>
+                            <label>
+                                <input type="checkbox" checked={useSettingsStore.getState().disableToolPersistence ?? false}
+                                    onChange={(e) => set('disableToolPersistence' as any, e.target.checked as any)} />
+                                Disable Tool Persistence
+                            </label>
+                            <div style={{ fontSize: 11, color: 'gray', marginTop: 2, paddingLeft: 18 }}>
+                                When checked, tool call results won't be included in the model's context for follow-up turns.
+                            </div>
+                        </div>
+
                         {/* Tool Categories — nested collapsible, closed by default */}
                         <div>
                             <div style={nestedCollapsibleHeaderStyle} onClick={() => setToolCategoriesOpen(!toolCategoriesOpen)}>

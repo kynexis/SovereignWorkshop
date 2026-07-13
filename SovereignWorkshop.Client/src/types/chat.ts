@@ -48,6 +48,7 @@ export interface ClientToolSettings {
 export interface ClientModelSettings {
     prompt?: ClientPromptSettings;
     tools?: ClientToolSettings;
+    disableToolPersistence?: boolean;
     contextSynthesis?: ClientContextSynthesisSettings;
 }
 
