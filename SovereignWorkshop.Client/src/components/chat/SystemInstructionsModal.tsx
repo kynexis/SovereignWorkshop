@@ -1,7 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { useChatStore } from '../store/chatStore';
-import { useSettingsStore, getAgentConfigByKey } from '../store/settingsStore';
-import * as api from '../services/api';
+import { useChatStore } from '../../store/chatStore';
+import { useSettingsStore, getAgentConfigByKey } from '../../store/settingsStore';
+import * as api from '../../services/api';
 
 interface SystemInstructionsModalProps {
     show: boolean;

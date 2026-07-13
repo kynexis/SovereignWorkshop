@@ -3,9 +3,9 @@ import { MonacoEditorReactComp } from '@typefox/monaco-editor-react';
 import type { EditorAppConfig } from 'monaco-languageclient/editorApp';
 import type { EditorApp } from 'monaco-languageclient/editorApp';
 import { X, Check } from 'lucide-react';
-import { useEditorStore } from '../store/editorStore';
-import { getGitConflicts, resolveConflict, type GitConflictEntry } from '../services/gitApi';
-import { lspManager } from '../services/lspManager';
+import { useEditorStore } from '../../store/editorStore';
+import { getGitConflicts, resolveConflict, type GitConflictEntry } from '../../services/gitApi';
+import { lspManager } from '../../services/lspManager';
 
 function detectLanguage(path: string): string {
     const ext = path.split('.').pop()?.toLowerCase() || '';

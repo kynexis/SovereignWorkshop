@@ -1,5 +1,5 @@
 import React from 'react';
-import { useEditorStore } from '../store/editorStore';
+import { useEditorStore } from '../../store/editorStore';
 import { TabBar } from './TabBar';
 import { MonacoEditor } from './MonacoEditor';
 import { MonacoDiffEditor } from './MonacoDiffEditor';

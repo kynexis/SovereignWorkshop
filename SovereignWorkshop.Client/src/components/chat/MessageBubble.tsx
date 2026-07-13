@@ -1,5 +1,5 @@
 import React, { useState } from 'react'
-import type { UiMessage } from '../types/chat'
+import type { UiMessage } from '../../types/chat'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'

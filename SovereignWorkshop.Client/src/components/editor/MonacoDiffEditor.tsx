@@ -4,9 +4,9 @@ import type { EditorAppConfig } from 'monaco-languageclient/editorApp';
 import type { EditorApp } from 'monaco-languageclient/editorApp';
 import * as monaco from 'monaco-editor';
 import { X } from 'lucide-react';
-import { useEditorStore } from '../store/editorStore';
-import { getGitDiff, type GitDiffResponse } from '../services/gitApi';
-import { lspManager } from '../services/lspManager';
+import { useEditorStore } from '../../store/editorStore';
+import { getGitDiff, type GitDiffResponse } from '../../services/gitApi';
+import { lspManager } from '../../services/lspManager';
 
 const EMPTY_ORIGINAL = '// (empty file)\n';
 const DELETED_MODIFIED = '// (deleted)\n';

@@ -1,6 +1,6 @@
 import React from 'react';
-import type { Task } from '../types/task';
-import { PRIORITY_COLORS } from '../types/task';
+import type { Task } from '../../types/task';
+import { PRIORITY_COLORS } from '../../types/task';
 
 interface TaskCardProps {
     task: Task;

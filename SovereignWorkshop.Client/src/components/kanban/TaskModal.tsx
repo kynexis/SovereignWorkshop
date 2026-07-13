@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react';
-import type { Task, TaskCreate, TaskUpdate } from '../types/task';
+import type { Task, TaskCreate, TaskUpdate } from '../../types/task';
 
 interface TaskModalProps {
     task?: Task | null;

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { GitBranch, GitCommit, Plus, Trash2, ChevronDown, Check, GitMerge, GitPullRequest } from 'lucide-react';
-import { getGitBranches, checkoutBranch, createBranch, deleteBranch, gitMerge, gitRebase, type GitBranchEntry } from '../services/gitApi';
+import { getGitBranches, checkoutBranch, createBranch, deleteBranch, gitMerge, gitRebase, type GitBranchEntry } from '../../services/gitApi';
 
 interface BranchSelectorProps {
     onBranchChange: () => void;

@@ -4,9 +4,9 @@ import type { EditorAppConfig } from 'monaco-languageclient/editorApp';
 import type { EditorApp } from 'monaco-languageclient/editorApp';
 import * as monaco from 'monaco-editor';
 import { KeyMod, KeyCode } from 'monaco-editor';
-import { useEditorStore } from '../store/editorStore';
-import { lspManager } from '../services/lspManager';
-import { modelCache } from '../services/modelCache';
+import { useEditorStore } from '../../store/editorStore';
+import { lspManager } from '../../services/lspManager';
+import { modelCache } from '../../services/modelCache';
 
 export const MonacoEditor: React.FC = () => {
     const activeTabPath = useEditorStore(state => state.activeTabPath);

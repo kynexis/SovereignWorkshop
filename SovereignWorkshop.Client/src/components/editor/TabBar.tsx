@@ -1,6 +1,6 @@
 import React, { useCallback, useState } from 'react';
 import { X } from 'lucide-react';
-import { useEditorStore } from '../store/editorStore';
+import { useEditorStore } from '../../store/editorStore';
 
 const TabBar: React.FC = () => {
     const openTabs = useEditorStore(state => state.openTabs);

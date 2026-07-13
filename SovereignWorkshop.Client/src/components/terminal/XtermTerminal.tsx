@@ -10,9 +10,9 @@ import {
     stopTerminalHub,
     terminalJoinSession,
     getTerminalHub
-} from '../services/terminalHub'
-import { useTerminalStore } from '../store/terminalStore'
-import { useChatStore } from '../store/chatStore'
+} from '../../services/terminalHub'
+import { useTerminalStore } from '../../store/terminalStore'
+import { useChatStore } from '../../store/chatStore'
 
 const TERMINAL_THEME = {
     background: '#0b0f13',

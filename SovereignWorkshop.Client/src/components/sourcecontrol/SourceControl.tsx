@@ -15,8 +15,8 @@ import {
     Upload,
     Download,
 } from 'lucide-react';
-import { getGitStatus, gitCommit, getGitRepoState, gitMergeAbort, gitRebaseAbort, gitRebaseContinue, generateCommitMessage, gitPush, gitPull, getGitRemotes, getGitBranches, type GitFileStatus } from '../services/gitApi';
-import { useEditorStore } from '../store/editorStore';
+import { getGitStatus, gitCommit, getGitRepoState, gitMergeAbort, gitRebaseAbort, gitRebaseContinue, generateCommitMessage, gitPush, gitPull, getGitRemotes, getGitBranches, type GitFileStatus } from '../../services/gitApi';
+import { useEditorStore } from '../../store/editorStore';
 import { BranchSelector } from './BranchSelector';
 
 const codeExtensions = new Set([

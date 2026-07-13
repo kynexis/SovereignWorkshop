@@ -1,6 +1,5 @@
-
 import React, { useEffect, useRef, useState, useCallback } from 'react'
-import { ClientAttachment } from '../types/chat'
+import { ClientAttachment } from '../../types/chat'
 import EmojiPicker, { EmojiClickData } from 'emoji-picker-react'
 
 type Props = {

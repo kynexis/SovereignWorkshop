@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { GitCommit, RefreshCw, ChevronRight, ChevronDown } from 'lucide-react';
-import { getGitLog, type GitCommitEntry } from '../services/gitApi';
+import { getGitLog, type GitCommitEntry } from '../../services/gitApi';
 import { BranchSelector } from './BranchSelector';
 
 interface CommitHistoryProps {

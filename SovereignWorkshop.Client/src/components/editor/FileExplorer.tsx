@@ -16,9 +16,9 @@ import {
     GitCommit,
     History,
 } from 'lucide-react';
-import { useEditorStore, type FileNode } from '../store/editorStore';
-import { SourceControl } from './SourceControl';
-import { CommitHistory } from './CommitHistory';
+import { useEditorStore, type FileNode } from '../../store/editorStore';
+import { SourceControl } from '../sourcecontrol/SourceControl';
+import { CommitHistory } from '../sourcecontrol/CommitHistory';
 
 const codeExtensions = new Set([
     '.cs', '.ts', '.tsx', '.js', '.jsx', '.py', '.rb', '.go', '.rs',

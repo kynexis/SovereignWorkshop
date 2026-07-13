@@ -1,5 +1,5 @@
 import React, { useRef, useState, useEffect, useCallback } from 'react'
-import { useTerminalStore } from '../store/terminalStore'
+import { useTerminalStore } from '../../store/terminalStore'
 import { XtermTerminal } from './XtermTerminal'
 import './TerminalPanel.css'
 

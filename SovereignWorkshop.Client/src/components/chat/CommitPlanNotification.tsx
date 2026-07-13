@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react'
-import { useCommitPlanStore, CommitPlanResult } from '../store/notificationStore'
+import { useCommitPlanStore, CommitPlanResult } from '../../store/notificationStore'
 
 const SUCCESS_TIMEOUT = 10000
 

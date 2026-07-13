@@ -1,6 +1,6 @@
 import React, { useState, useEffect } from 'react';
-import * as api from '../services/api';
-import type { SessionCollectionLinkDto } from '../types/chat';
+import * as api from '../../services/api';
+import type { SessionCollectionLinkDto } from '../../types/chat';
 
 interface CollectionManagerModalProps {
     show: boolean;

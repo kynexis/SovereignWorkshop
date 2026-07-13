@@ -15,10 +15,10 @@ import {
 } from '@dnd-kit/core';
 import { SortableContext, verticalListSortingStrategy, useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
-import { KANBAN_COLUMNS, type Task } from '../types/task';
+import { KANBAN_COLUMNS, type Task } from '../../types/task';
 import { TaskCard } from './TaskCard';
 import { TaskModal } from './TaskModal';
-import { useTaskStore } from '../store/taskStore';
+import { useTaskStore } from '../../store/taskStore';
 import { Plus } from 'lucide-react';
 
 const SHOULDERS = 15;

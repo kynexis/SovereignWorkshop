@@ -1,9 +1,9 @@
 import React, { useEffect, useState, useRef } from 'react'
-import { useChatStore } from '../store/chatStore'
-import { useSettingsStore, AGENT_CONFIGS, getAgentConfigByKey, getAgentConfigByRole } from '../store/settingsStore'
-import { listSessions, getSession, deleteSession, updateSessionMetadata } from '../services/api'
-import { mapDtoToUi } from '../types/mappers'
-import { SessionSummary } from '../types/chat'
+import { useChatStore } from '../../store/chatStore'
+import { useSettingsStore, AGENT_CONFIGS, getAgentConfigByKey, getAgentConfigByRole } from '../../store/settingsStore'
+import { listSessions, getSession, deleteSession, updateSessionMetadata } from '../../services/api'
+import { mapDtoToUi } from '../../types/mappers'
+import { SessionSummary } from '../../types/chat'
 
 interface SessionListProps {
   onClose: () => void;
