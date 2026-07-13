@@ -1,7 +1,7 @@
 import React, { useEffect, useRef } from 'react'
 import { MessageBubble } from './MessageBubble'
-import { useSettingsStore } from '../store/settingsStore'
-import { UiMessage } from '../types/chat'
+import { useSettingsStore } from '../../store/settingsStore'
+import { UiMessage } from '../../types/chat'
 
 interface ChatWindowProps {
     messages: UiMessage[];

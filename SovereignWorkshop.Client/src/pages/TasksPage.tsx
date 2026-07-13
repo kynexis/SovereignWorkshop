@@ -1,5 +1,5 @@
 import React, { useEffect } from 'react';
-import { KanbanBoard } from '../components/KanbanBoard';
+import { KanbanBoard } from '../components/kanban/KanbanBoard';
 import { useTaskStore } from '../store/taskStore';
 
 export const TasksPage: React.FC = () => {

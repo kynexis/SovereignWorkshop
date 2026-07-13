@@ -2,10 +2,10 @@ import React, { useEffect, useState, useRef } from 'react'
 import { useChatStore } from '../store/chatStore'
 import { useSettingsStore, AGENT_CONFIGS, getAgentConfigByKey } from '../store/settingsStore'
 import * as api from '../services/api'
-import { SessionList } from './SessionList'
+import { SessionList } from './chat/SessionList'
 import { SessionSummary } from '../types/chat'
-import { CollectionManagerModal } from './CollectionManagerModal';
-import { SystemInstructionsModal } from './SystemInstructionsModal';
+import { CollectionManagerModal } from './chat/CollectionManagerModal';
+import { SystemInstructionsModal } from './chat/SystemInstructionsModal';
 import type { ToolCategoryDto } from '../services/api';
 
 export const ControlPanel: React.FC = () => {
