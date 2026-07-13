@@ -91,6 +91,7 @@ public class AgenticExecutor
         var allToolResults = new List<ToolCallResult>();
         string finalContent = string.Empty;
         int consecutiveErrors = 0;
+        bool lastResponseHadToolCalls = false;
 
         for (int i = 0; i < maxIterations; i++)
         {
@@ -158,9 +159,12 @@ public class AgenticExecutor
             if (toolCalls.Count == 0)
             {
                 consecutiveErrors = 0;
+                lastResponseHadToolCalls = false;
                 _logger.LogInformation("AgenticExecutor: no tool calls on iteration {Iteration}, returning final answer", i + 1);
                 return new AgenticResult(finalContent, i + 1, allToolResults, false);
             }
+
+            lastResponseHadToolCalls = true;
 
             // Execute all tool calls in parallel
             var executionTasks = toolCalls.Select(async tc =>
@@ -239,6 +243,48 @@ public class AgenticExecutor
         }
 
         _logger.LogWarning("AgenticExecutor: hit max iterations ({Max}) for slot {SlotId}", maxIterations, slotId);
+
+        // If last response had tool calls, force a synthesis pass so we return actual findings
+        if (lastResponseHadToolCalls)
+        {
+            _logger.LogInformation("AgenticExecutor: last response had tool calls, forcing synthesis pass for slot {SlotId}", slotId);
+            history.Add(new LLMMessage
+            {
+                Role = "user",
+                Content = "[System Automated Message]: Maximum tool call iterations reached. Synthesize your findings from the tool results above into a concise summary. Do NOT make any further tool calls."
+            });
+
+            var synthesisRequest = new LLMRequest
+            {
+                History = history,
+                ModelSettings = new ModelSettings
+                {
+                    Prompt = new PromptSettings
+                    {
+                        SlotId = slotId,
+                        Temperature = 0.6f,
+                        TopP = 0.95f,
+                        TopK = 20,
+                        PresencePenalty = 0.0f,
+                        FrequencyPenalty = 0.0f,
+                        Thinking = true,
+                        ReasoningBudgetTokens = 4096,
+                        MaxTokens = 4096
+                    }
+                }
+            };
+
+            try
+            {
+                var synthesisResponse = await _llmClient.GetResponseAsync(synthesisRequest, ct).ConfigureAwait(false);
+                finalContent = synthesisResponse.Content ?? finalContent;
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "AgenticExecutor: synthesis pass failed for slot {SlotId}, returning last content", slotId);
+            }
+        }
+
         return new AgenticResult(finalContent, maxIterations, allToolResults, true);
     }
 
@@ -260,6 +306,7 @@ public class AgenticExecutor
         var allToolResults = new List<ToolCallResult>();
         var finalContentBuilder = new StringBuilder();
         int consecutiveErrors = 0;
+        bool lastResponseHadToolCalls = false;
 
         for (int i = 0; i < maxIterations; i++)
         {
@@ -342,9 +389,12 @@ public class AgenticExecutor
             if (response.ToolCalls.Count == 0)
             {
                 consecutiveErrors = 0;
+                lastResponseHadToolCalls = false;
                 _logger.LogInformation("AgenticExecutor.ExecuteWithHistoryAsync: no tool calls on iteration {Iteration}, returning final answer", i + 1);
                 return new AgenticResult(finalContentBuilder.ToString(), i + 1, allToolResults, false);
             }
+
+            lastResponseHadToolCalls = true;
 
             // Execute all tool calls in parallel
             var executionTasks = response.ToolCalls.Select(async tc =>
@@ -427,6 +477,52 @@ public class AgenticExecutor
         }
 
         _logger.LogWarning("AgenticExecutor.ExecuteWithHistoryAsync: hit max iterations ({Max}) for slot {SlotId}", maxIterations, slotId);
+
+        // If last response had tool calls, force a synthesis pass so we return actual findings
+        if (lastResponseHadToolCalls)
+        {
+            _logger.LogInformation("AgenticExecutor.ExecuteWithHistoryAsync: last response had tool calls, forcing synthesis pass for slot {SlotId}", slotId);
+            history.Add(new LLMMessage
+            {
+                Role = "user",
+                Content = "[System Automated Message]: Maximum tool call iterations reached. Synthesize your findings from the tool results above into a concise summary. Do NOT make any further tool calls."
+            });
+
+            var synthesisRequest = new LLMRequest
+            {
+                History = history,
+                ModelSettings = request.ModelSettings != null
+                    ? request.ModelSettings with {
+                        Prompt = (request.ModelSettings.Prompt ?? new PromptSettings()) with {
+                            SlotId = request.ModelSettings.Prompt?.SlotId ?? slotId
+                        }
+                      }
+                    : new ModelSettings
+                    {
+                        Prompt = new PromptSettings
+                        {
+                            SlotId = slotId,
+                            Temperature = 0.6f,
+                            TopP = 0.95f,
+                            TopK = 20,
+                            Thinking = true,
+                            ReasoningBudgetTokens = 4096,
+                            MaxTokens = 4096
+                        }
+                    }
+            };
+
+            try
+            {
+                var synthesisResponse = await _llmClient.GetResponseAsync(synthesisRequest, ct).ConfigureAwait(false);
+                finalContentBuilder.Append(synthesisResponse.Content ?? string.Empty);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogWarning(ex, "AgenticExecutor.ExecuteWithHistoryAsync: synthesis pass failed for slot {SlotId}, returning accumulated content", slotId);
+            }
+        }
+
         return new AgenticResult(finalContentBuilder.ToString(), maxIterations, allToolResults, true);
     }
 

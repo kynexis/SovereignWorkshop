@@ -210,7 +210,7 @@ Ground this plan against the actual codebase. Use glob, grep, and read_file for 
                 prompt: query,
                 systemInstruction: WithWorkspaceContext(explorerSystemPrompt, ToolProfiles.Explorer),
                 slotId: ExplorerSlotId,
-                maxIterations: 15,
+                maxIterations: 25,
                 ct: ct).ConfigureAwait(false);
 
             if (result.HitMaxIterations)
