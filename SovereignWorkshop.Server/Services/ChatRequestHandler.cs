@@ -54,6 +54,8 @@ namespace SovereignWorkshop.Server.Services
         private readonly TtsOptions _ttsOptions;
         private readonly AgenticExecutor _agenticExecutor;
         private readonly string _agenticInstructions;
+        private readonly IObserverHandler? _observerHandler;
+        private readonly MarkdownPlanManager? _planManager;
 
         public ChatRequestHandler(
             ILLMClient chatClient,
@@ -83,6 +85,8 @@ namespace SovereignWorkshop.Server.Services
             _bgQueue = bgQueue;
             _db = db;
             _librarianClient = serviceProvider.GetService(typeof(ILibrarianClient)) as ILibrarianClient;
+            _observerHandler = serviceProvider.GetService(typeof(IObserverHandler)) as IObserverHandler;
+            _planManager = serviceProvider.GetService(typeof(MarkdownPlanManager)) as MarkdownPlanManager;
             _diagnosticsService = diagnosticsService;
             _toolRegistryService = toolRegistryService;
             _focusChainEngine = focusChainEngine;
@@ -232,6 +236,9 @@ namespace SovereignWorkshop.Server.Services
                 // Accumulate thinking/reasoning content per iteration
                 var reasoningSb = new StringBuilder();
 
+                // Build built-in tool handlers for chat path
+                var chatBuiltInTools = BuildChatBuiltInTools();
+
                 var executorTask = Task.Run(async () =>
                 {
                     try
@@ -327,7 +334,8 @@ namespace SovereignWorkshop.Server.Services
                                 }
                             },
                             maxIterations: 25,
-                            ct: ct
+                            ct: ct,
+                            builtInTools: chatBuiltInTools
                         ).ConfigureAwait(false);
 
                         fullContent = agenticResult.Content;
@@ -1068,6 +1076,78 @@ namespace SovereignWorkshop.Server.Services
             {
                 _logger.LogWarning(ex, "TTS chunk generation/dispatch failed for index {Index}.", index);
             }
+        }
+
+        private Dictionary<string, Func<string, CancellationToken, Task<string>>>? BuildChatBuiltInTools()
+        {
+            if (_observerHandler == null || _planManager == null)
+                return null;
+
+            return new Dictionary<string, Func<string, CancellationToken, Task<string>>>
+            {
+                ["explore_codebase"] = async (argsJson, toolCt) =>
+                {
+                    var query = AgenticExecutor.ExtractExploreQueryFromArgs(argsJson);
+                    var exploreResult = await _observerHandler.ExploreCodebaseAsync(query, toolCt).ConfigureAwait(false);
+                    _logger.LogInformation("explore_codebase (chat path) returned findings (length {Len})", exploreResult.Findings?.Length ?? 0);
+                    return exploreResult.Findings ?? string.Empty;
+                },
+                ["update_todo"] = async (args, token) =>
+                {
+                    string markdownContent = "";
+                    try
+                    {
+                        using var doc = System.Text.Json.JsonDocument.Parse(args);
+                        if (doc.RootElement.TryGetProperty("content", out var contentProp))
+                        {
+                            markdownContent = contentProp.GetString() ?? "";
+                        }
+                        else if (doc.RootElement.TryGetProperty("markdown", out var mdProp))
+                        {
+                            markdownContent = mdProp.GetString() ?? "";
+                        }
+                        else
+                        {
+                            markdownContent = args.Trim('"');
+                        }
+                    }
+                    catch
+                    {
+                        markdownContent = args.Trim('"');
+                    }
+
+                    if (string.IsNullOrWhiteSpace(markdownContent))
+                    {
+                        return "Error: markdown content is empty.";
+                    }
+
+                    await File.WriteAllTextAsync(_planManager.TodoPath, markdownContent, token).ConfigureAwait(false);
+
+                    var parsed = MarkdownPlanParser.ParsePlan(markdownContent);
+                    if (parsed.Count == 0)
+                    {
+                        return "Error: failed to parse any milestones from markdown. Ensure format matches: ## Milestone N: description, followed by - [ ] steps.";
+                    }
+
+                    var lines = markdownContent.Split('\n');
+                    var masterObjective = lines.FirstOrDefault(l => l.StartsWith("# ") && !l.StartsWith("## "))?.Replace("# ", "").Trim() ?? "No objective";
+                    var targetProject = lines.FirstOrDefault(l => l.StartsWith("Target Project:"))?.Replace("Target Project:", "").Trim() ?? "";
+
+                    var metadata = new ExecutionMetadata
+                    {
+                        BlueprintId = Guid.NewGuid(),
+                        MasterObjective = masterObjective,
+                        TargetProject = targetProject,
+                        IsGrounded = true
+                    };
+                    await _planManager.WriteMetadataAsync(metadata, token).ConfigureAwait(false);
+
+                    _logger.LogInformation("update_todo (chat path). {MilestoneCount} milestones, {StepCount} steps. Blueprint {BlueprintId}.",
+                        parsed.Count, parsed.Sum(m => m.Steps.Count), metadata.BlueprintId);
+
+                    return $"TODO.md updated successfully. {parsed.Count} milestones, {parsed.Sum(m => m.Steps.Count)} steps. Blueprint ID: {metadata.BlueprintId}";
+                }
+            };
         }
 
         #endregion

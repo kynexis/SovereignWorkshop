@@ -29,7 +29,8 @@ public class McpController : ControllerBase
             ["inspect"] = "Read file contents and analyze code structure (AST)",
             ["edit"] = "Create and modify files",
             ["build"] = "Run project builds and check compilation",
-            ["builtin"] = "Built-in agent tools (ask_question, explore_codebase)",
+            ["builtin_terminal"] = "Terminal-only built-in tools (ask_question)",
+            ["builtin_chat"] = "Chat-safe built-in agent tools (explore_codebase, update_todo)",
             ["web"] = "Web search and browsing",
             ["github"] = "GitHub API operations",
             ["task"] = "Kanban board task management (list, get, create, update)"

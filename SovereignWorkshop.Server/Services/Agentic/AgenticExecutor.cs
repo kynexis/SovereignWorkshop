@@ -249,7 +249,8 @@ public class AgenticExecutor
         Func<Guid, string, Task> onAssistantResponseReady,
         Action<int, List<ToolCallResult>> onIteration,
         int maxIterations = 10,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        Dictionary<string, Func<string, CancellationToken, Task<string>>>? builtInTools = null)
     {
         if (request.History == null || request.History.Count == 0)
             throw new ArgumentException("Request history cannot be empty.", nameof(request));
@@ -358,6 +359,10 @@ public class AgenticExecutor
                     else if (tc.FunctionName == "unknown")
                     {
                         result = "{\"error\":\"Failed to parse tool call arguments. Ensure your JSON is valid and all backslashes/quotes are correctly escaped.\"}";
+                    }
+                    else if (builtInTools != null && builtInTools.TryGetValue(tc.FunctionName, out var handler))
+                    {
+                        result = await handler(tc.ArgumentsJson, ct).ConfigureAwait(false);
                     }
                     else
                     {

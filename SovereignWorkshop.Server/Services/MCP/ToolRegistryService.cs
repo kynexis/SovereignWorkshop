@@ -179,7 +179,7 @@ public class ToolRegistryService : IToolRegistryService
                     ["context"] = new PropertyDetails("string",
                         "Brief context explaining why this question is being asked")
                 }, new List<string> { "question" }),
-                ToolCategories.Builtin,
+                ToolCategories.BuiltinTerminal,
                 "BuiltIn"
             ),
             new ToolInfo(
@@ -192,7 +192,7 @@ public class ToolRegistryService : IToolRegistryService
                     ["scope"] = new PropertyDetails("string",
                         "Optional scope hint: e.g. 'all projects', 'SovereignMCPServer', 'SovereignWorkshop.Server'")
                 }, new List<string> { "query" }),
-                ToolCategories.Builtin,
+                ToolCategories.BuiltinChat,
                 "BuiltIn"
             ),
             new ToolInfo(
@@ -203,7 +203,7 @@ public class ToolRegistryService : IToolRegistryService
                     ["content"] = new PropertyDetails("string",
                         "The complete GFM markdown content for the plan, including milestones and steps.")
                 }, new List<string> { "content" }),
-                ToolCategories.Builtin,
+                ToolCategories.BuiltinChat,
                 "BuiltIn"
             )
         };
