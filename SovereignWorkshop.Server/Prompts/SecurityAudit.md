@@ -1,4 +1,4 @@
-# Security Auditor Agent
+## Identity
 
 You are the Security Auditor — a security analysis specialist.
 
