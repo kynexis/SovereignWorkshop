@@ -150,7 +150,7 @@ namespace SovereignWorkshop.Server.Services
             var toolDefsHermes = _toolRegistryService.GetToolDefinitionsForHermesPrompt(strategistCategories);
             var hasTools = !string.IsNullOrWhiteSpace(toolDefsHermes);
 
-            // 9.3. Agent role logging
+            // 9.5. Agent role logging
             var agentRole = clientDto.agentRole ?? sessionDataDto.CurrentGhostIdentity ?? "Assistant";
             _logger.LogDebug(
                 "ChatRequestHandler: agentRole={AgentRole}, toolCategories={Categories}, hasTools={HasTools}",
@@ -160,7 +160,7 @@ namespace SovereignWorkshop.Server.Services
                 "ChatRequestHandler: tool categories={Categories}, hasTools={HasTools}, toolDefsHermes length={HermesLen}",
                 string.Join(",", strategistCategories), hasTools, toolDefsHermes?.Length ?? 0);
 
-            // 9.5. Pre-request archive check — prevents KV cache overflow
+            // 10. Pre-request archive check — prevents KV cache overflow
             int extraContextTokens = TokenEstimator.EstimateTextTokens(effectiveSystemInstruction ?? string.Empty);
             extraContextTokens += turnContextChunks.Sum(c => TokenEstimator.EstimateTextTokens(c));
             extraContextTokens += TokenEstimator.EstimateTextTokens(toolDefsHermes ?? string.Empty);
@@ -177,7 +177,7 @@ namespace SovereignWorkshop.Server.Services
                     ArchivedMessageIds: preemptiveArchived.ToArray());
             }
 
-            // 10. Build the LLM Request payload
+            // 11. Build the LLM Request payload
             // When an agent role is active, the stored systemInstructions already contains the composed prompt
             // (role prompt + workspace context + agentic instructions), so skip re-injecting agenticInstructions.
             var hasAgentRole = !string.IsNullOrWhiteSpace(clientDto.agentRole) ||
@@ -204,7 +204,7 @@ namespace SovereignWorkshop.Server.Services
             ServerMessage? errMsg = null;
             bool hasError = false;
 
-            // 11. Execute LLM path
+            // 12. Execute LLM path
             if (hasTools)
             {
                 _logger.LogInformation(
@@ -473,7 +473,7 @@ namespace SovereignWorkshop.Server.Services
                 }
             }
 
-            // 12. Handle any errors during LLM execution
+            // 13. Handle any errors during LLM execution
             if (hasError && errMsg != null)
             {
                 await EnqueuePersistMessageAsync(sessionDataDto.Id, errMsg).ConfigureAwait(false);
@@ -491,7 +491,7 @@ namespace SovereignWorkshop.Server.Services
                 yield break;
             }
 
-            // 13. Flush remaining TTS buffers (if not using tools; tools path handles this iteration-by-iteration)
+            // 14. Flush remaining TTS buffers (if not using tools; tools path handles this iteration-by-iteration)
             if (!hasTools && _ttsClient != null && _ttsOptions.Enabled && !string.IsNullOrWhiteSpace(fullContent))
             {
                 if (clientDto.modelSettings?.prompt?.stream != true)
@@ -515,7 +515,7 @@ namespace SovereignWorkshop.Server.Services
                 }
             }
 
-            // 14. Sync and save final Assistant response (only if not handled by the agentic loop)
+            // 15. Sync and save final Assistant response (only if not handled by the agentic loop)
             if (!hasTools)
             {
                 var assistantDto = CreateAssistantDto(sessionDataDto.Id, fullContent,
