@@ -2,7 +2,6 @@
 using System.Text.RegularExpressions;
 using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Interfaces;
-using SovereignWorkshop.Core.Models.LLM;
 using SovereignWorkshop.Core.Services;
 using SovereignWorkshop.Server.Services.MCP;
 using SovereignWorkshop.Utils;
@@ -20,7 +19,9 @@ public class ObserverHandler : IObserverHandler
     private readonly string _workspaceRoot;
     private readonly string _workspaceContext;
     private readonly string _agenticInstructions;
+    private readonly string _agenticPromptsDir;
     private readonly IToolRegistryService _toolRegistry;
+    private readonly Dictionary<string, string> _promptCache = new();
     private const int ExplorerSlotId = 0;
 
     // Grep fallback patterns for dirty files (compiled + multiline)
@@ -55,6 +56,7 @@ public class ObserverHandler : IObserverHandler
         _workspaceRoot = config["WorkspaceRoot"] ?? Environment.CurrentDirectory;
         _workspaceContext = WorkspaceContextLoader.LoadAgentsMd(_workspaceRoot);
         _agenticInstructions = WorkspaceContextLoader.LoadAgenticInstructions(_workspaceRoot);
+        _agenticPromptsDir = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Services", "Agentic", "Prompts", "Observer");
         _toolRegistry = toolRegistry;
     }
 
@@ -67,6 +69,28 @@ public class ObserverHandler : IObserverHandler
             rolePrompt, _workspaceRoot, _workspaceContext, toolsXml, _agenticInstructions);
     }
 
+    string LoadPrompt(string fileName)
+    {
+        if (_promptCache.TryGetValue(fileName, out var cached))
+            return cached;
+
+        try
+        {
+            var path = Path.Combine(_agenticPromptsDir, fileName);
+            if (File.Exists(path))
+            {
+                var content = File.ReadAllText(path).Trim();
+                _promptCache[fileName] = content;
+                return content;
+            }
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "ObserverHandler: failed to load prompt file {FileName}", fileName);
+        }
+        return string.Empty;
+    }
+
     public async Task<FinalizePlanResult> FinalizePlanAsync(
         string draftMarkdown,
         Dictionary<string, Func<string, CancellationToken, Task<string>>> builtInTools,
@@ -77,41 +101,11 @@ public class ObserverHandler : IObserverHandler
             return new FinalizePlanResult(false, "Draft markdown is empty.", null);
         }
 
-        try
-        {
-            _logger.LogInformation("ObserverHandler: starting plan finalization");
+            try
+            {
+                _logger.LogInformation("ObserverHandler: starting plan finalization");
 
-            var markdownFormat = @"
-# Blueprint: <One sentence describing what we're building>
-Target Project: <Project name or path>
-
-## Milestone 1: <What this milestone accomplishes>
-- [ ] <Atomic action> (targets: path/to/file1.cs, path/to/file2.cs) [verification: how to verify]
-- [ ] <Next atomic action> (targets: path/to/file3.cs)
-
-## Milestone 2: <Next milestone>
-- [ ] <Atomic action> (targets: path/to/file.cs) [verification: compile and test]
-";
-
-            var systemPrompt = $@"You are the Observer. You have been given a draft architectural plan in markdown. Your job is to ground this plan against the actual codebase and produce a structured execution plan in GFM task-list format.
-
-Tool usage guidelines:
-- For quick lookups (1-3 tool calls), use glob, grep, and read_file directly.
-- For complex investigations requiring extensive codebase exploration across many files or understanding complex flows, use explore_codebase with a descriptive query. The explorer will return synthesized findings without polluting your context.
-- Ask the user clarifying questions using ask_question when the plan has ambiguities or requires a decision.
-- Do not stop until you have grounded all milestones in the blueprint against actual file paths and structures.
-
-When you have grounded the plan, use the update_todo tool to write the final plan as GFM markdown. Follow this format exactly:
-
-{markdownFormat}
-
-Rules:
-- Decompose each milestone into the smallest possible atomic steps
-- Each step should target 1-3 specific files (use ""targets: path/to/file.cs"" notation)
-- Each step should have a clear verification constraint (use [verification: ...] notation)
-- Use ""- [ ]"" for all pending steps
-- Order milestones and steps sequentially as they should be executed
-- Call update_todo with the complete markdown when done";
+                var systemPrompt = LoadPrompt("FinalizePlan.md");
 
             var userPrompt = $@"Here is the draft plan to ground:
 
@@ -210,15 +204,7 @@ Ground this plan against the actual codebase. Use glob, grep, and read_file for 
             await _slotStateManager.ResetSlotAsync(ExplorerSlotId, ct).ConfigureAwait(false);
 
             // 3. Run exploration via AgenticExecutor with natural-language findings prompt
-            var explorerSystemPrompt = @"You are a precise codebase explorer. Your job is to investigate the given query thoroughly and return concise, structured findings.
-
-Use your tools to search, read, and analyze the codebase. Focus on:
-- File locations and paths
-- Class/method signatures and relationships
-- Architecture patterns and dependencies
-- Current implementation details relevant to the query
-
-Return your findings as concise natural-language bullet points. Include specific file paths and relevant code references. Do NOT output JSON - provide readable findings.";
+            var explorerSystemPrompt = LoadPrompt("Explorer.md");
 
             var result = await _agenticExecutor.ExecuteAsync(
                 prompt: query,
@@ -326,9 +312,7 @@ Output ONLY valid JSON:
   ""suggestedFixes"": [""fix 1"", ""fix 2""]
 }}";
 
-            var systemPrompt = @"You are the Observer conducting a post-milestone code review.
-Be strict but fair. Approve if the code is correct and clean. Reject if there are substantive issues.
-Output ONLY valid JSON. No prose, no markdown fences.";
+            var systemPrompt = LoadPrompt("MilestoneReview.md");
 
             var agenticResult = await _agenticExecutor.ExecuteAsync(
                 prompt: reviewPrompt,
@@ -466,12 +450,7 @@ Output ONLY valid JSON:
   ""strictReject"": true or false (true only for blocking logical issues, major omissions, or clear blueprint deviations)
 }}";
 
-            var systemPrompt = @"You are the Observer conducting a post-execution holistic code review.
-Review the entire set of changes against the original blueprint. Be thorough but fair.
-- Use ""approved"": true with advisory notes for style deviations, missing comments, or minor suggestions.
-- Use ""strictReject"": true only for blocking issues: logical errors, major omissions, or clear deviations from the blueprint.
-- The milestoneNotes field should contain a brief observation for each milestone.
-Output ONLY valid JSON. No prose, no markdown fences.";
+            var systemPrompt = LoadPrompt("ExecutionReview.md");
 
             var agenticResult = await _agenticExecutor.ExecuteAsync(
                 prompt: reviewPrompt,
@@ -623,11 +602,7 @@ Output ONLY valid JSON. No prose, no markdown fences.";
             // Save primary context before grounding
             await SavePrimaryContextAsync(blueprint.BlueprintId, ct).ConfigureAwait(false);
 
-            var systemPrompt = @"You are the Loop Inspector. You have been given a proposed architectural change strategy
-and a list of target files. Use your Roslyn AST tools to inspect these files on disk.
-Identify any immediate compiler risks, breaking interface changes, or logical contradictions
-between the proposed plan and the live code. Decompose each milestone into atomic technical
-steps. Output a structured JSON with frictionNotes, suggestedAdjustments, and refinedSteps.";
+            var systemPrompt = LoadPrompt("PreFlightGrounding.md");
 
             var agenticResult = await _agenticExecutor.ExecuteAsync(
                 prompt: groundingPrompt,
@@ -775,9 +750,7 @@ Output ONLY valid JSON:
   ""llmNotes"": ""Any additional context about the error pattern""
 }}";
 
-            var systemPrompt = @"You are the Error Analyst. Analyze compiler errors and classify them precisely.
-Use AST tools to inspect files if the error requires structural context. 
-Output ONLY valid JSON matching the schema. No prose, no markdown fences.";
+            var systemPrompt = LoadPrompt("ErrorAnalysis.md");
 
             var agenticResult = await _agenticExecutor.ExecuteAsync(
                 prompt: analysisPrompt,
@@ -811,82 +784,6 @@ Output ONLY valid JSON matching the schema. No prose, no markdown fences.";
                 // Best-effort
             }
             return heuristicFallback;
-        }
-    }
-
-    // --- Observer Chat (terminal-local conversational mode) ---
-
-    public async Task<ObserverChatResult> ChatWithObserverAsync(
-        string userMessage,
-        List<string>? conversationHistory,
-        CancellationToken ct = default)
-    {
-        if (string.IsNullOrWhiteSpace(userMessage))
-        {
-            return new ObserverChatResult("Please provide a message.", 0, false);
-        }
-
-        try
-        {
-            _logger.LogInformation("ObserverHandler: direct chat query. History turns: {Count}", conversationHistory?.Count ?? 0);
-
-            var systemPrompt = @"You are the Observer — a senior technical advisor with deep knowledge of this codebase.
-You help the user reason through architectural decisions, investigate issues, and plan changes.
-
-Tool usage guidelines:
-- For quick lookups (1-3 tool calls), use glob, grep, and read_file directly.
-- For complex investigations requiring extensive codebase exploration across many files or understanding complex flows, use explore_codebase with a descriptive query.
-- Be concise but thorough. Reference specific file paths and code when relevant.
-- If the user asks a follow-up, use the conversation context to provide a coherent response.";
-
-            // Convert string-based conversation history into structured LLM messages
-            List<LLMMessage>? previousMessages = null;
-            if (conversationHistory != null && conversationHistory.Count > 0)
-            {
-                previousMessages = new List<LLMMessage>();
-                foreach (var line in conversationHistory)
-                {
-                    if (line.StartsWith("User: ", StringComparison.Ordinal))
-                    {
-                        previousMessages.Add(new LLMMessage
-                        {
-                            Role = "user",
-                            Content = line.Substring(6)
-                        });
-                    }
-                    else if (line.StartsWith("Observer: ", StringComparison.Ordinal))
-                    {
-                        previousMessages.Add(new LLMMessage
-                        {
-                            Role = "assistant",
-                            Content = line.Substring(10)
-                        });
-                    }
-                }
-            }
-
-            var agenticResult = await _agenticExecutor.ExecuteAsync(
-                prompt: userMessage,
-                systemInstruction: WithWorkspaceContext(systemPrompt, ToolProfiles.Planner),
-                slotId: ExplorerSlotId,
-                maxIterations: 15,
-                ct: ct,
-                previousMessages: previousMessages).ConfigureAwait(false);
-
-            if (agenticResult.HitMaxIterations)
-            {
-                _logger.LogWarning("ObserverHandler: direct chat hit max iterations");
-            }
-
-            return new ObserverChatResult(
-                Response: agenticResult.Content ?? "No response.",
-                Iterations: agenticResult.Iterations,
-                HitMaxIterations: agenticResult.HitMaxIterations);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "ObserverHandler: direct chat failed");
-            return new ObserverChatResult($"Chat failed: {ex.Message}", 0, false);
         }
     }
 
