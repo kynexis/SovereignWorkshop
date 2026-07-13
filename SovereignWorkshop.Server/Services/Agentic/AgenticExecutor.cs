@@ -536,7 +536,10 @@ public class AgenticExecutor
         if (string.IsNullOrWhiteSpace(content))
             return toolCalls;
 
-        foreach (Match match in ToolCallRegex.Matches(content))
+        // Strip fenced code blocks to prevent matching tool-call syntax in quoted/example code
+        var cleaned = StripCodeFences(content);
+
+        foreach (Match match in ToolCallRegex.Matches(cleaned))
         {
             // Group 1 = Unicode block markers, Group 2 = XML-style [] markers
             var jsonStr = (match.Groups[1].Success ? match.Groups[1].Value : match.Groups[2].Value).Trim();
@@ -584,6 +587,15 @@ public class AgenticExecutor
         }
 
         return toolCalls;
+    }
+
+    /// <summary>
+    /// Strips markdown fenced code blocks (``` ... ```) from content.
+    /// Replaces with spaces to prevent false-positive tool-call matches on quoted code.
+    /// </summary>
+    static string StripCodeFences(string content)
+    {
+        return Regex.Replace(content, @"```[\s\S]*?```", m => new string(' ', m.Value.Length));
     }
 
     internal static string ExtractQuestionFromArgs(string? argsJson)
