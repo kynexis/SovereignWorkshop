@@ -12,7 +12,7 @@ export const AGENT_CONFIGS: AgentConfig[] = [
     { key: 'base-model-chat', label: 'Base Model - Chat', role: 'Assistant', tools: [] },
     { key: 'strategist-chat', label: 'Strategist - Chat', role: 'Strategist', tools: [] },
     { key: 'strategist-research', label: 'Strategist - Research', role: 'Strategist', tools: ['web', 'task'] },
-    { key: 'observer-plan', label: 'Observer - Plan', role: 'Observer', tools: ['search', 'inspect', 'builtin', 'task'] },
+    { key: 'observer-plan', label: 'Observer - Plan', role: 'Observer', tools: ['search', 'inspect', 'builtin_chat', 'task'] },
     { key: 'artificer-build', label: 'Artificer - Build', role: 'Artificer', tools: ['search', 'inspect', 'edit', 'build'] },
     { key: 'code-reviewer', label: 'Code Reviewer', role: 'CodeReviewer', tools: ['search', 'inspect', 'git'] },
     { key: 'security-auditor', label: 'Security Auditor', role: 'SecurityAuditor', tools: ['search', 'inspect'] },
