@@ -42,7 +42,9 @@ public class ArtificerHandlerTests : IDisposable
         _mockExecutor = new Mock<AgenticExecutor>(
             Mock.Of<ILLMClient>(),
             Mock.Of<IMcpService>(),
-            Mock.Of<ILogger<AgenticExecutor>>());
+            Mock.Of<ILogger<AgenticExecutor>>(),
+            null,
+            null);
         _mockSlotState = new Mock<ISlotStateManager>();
         _mockCheckpoint = new Mock<ISessionStateTracker>();
         var planDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
@@ -541,7 +543,9 @@ public class ArtificerHandlerTests : IDisposable
         var mockExecutor = new Mock<AgenticExecutor>(
             Mock.Of<ILLMClient>(),
             Mock.Of<IMcpService>(),
-            Mock.Of<ILogger<AgenticExecutor>>());
+            Mock.Of<ILogger<AgenticExecutor>>(),
+            null,
+            null);
         var planDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(planDir);
         var planManager = new MarkdownPlanManager(Mock.Of<ILogger<MarkdownPlanManager>>(), planDir);

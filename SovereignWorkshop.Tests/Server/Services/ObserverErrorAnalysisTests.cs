@@ -38,7 +38,9 @@ public class ObserverErrorAnalysisTests
         _mockExecutor = new Mock<AgenticExecutor>(
             Mock.Of<SovereignWorkshop.Core.Interfaces.ILLMClient>(),
             Mock.Of<SovereignWorkshop.Core.Interfaces.IMcpService>(),
-            NullLogger<AgenticExecutor>.Instance);
+            NullLogger<AgenticExecutor>.Instance,
+            null,
+            null);
 
         _classifier = new CompilerErrorClassifier();
         _config = new ConfigurationBuilder().Build();

@@ -410,4 +410,73 @@ public class AgenticExecutorTests
         Assert.Contains("tool_a_start", executionOrder);
         Assert.Contains("tool_b_start", executionOrder);
     }
+
+    [Fact]
+    public async Task ExecuteAsync_TriggerPruning_WhenContextExceedsThreshold()
+    {
+        var largeOutput = new string('x', 5_000);
+        var toolCallJson = "{}";
+
+        _mockLlm.Setup(l => l.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LLMResponse
+            {
+                Content = $"Working... {ToolCallBlock("big_tool", toolCallJson)}"
+            });
+
+        _mockMcp.Setup(m => m.ExecuteToolAsync("big_tool", toolCallJson, It.IsAny<CancellationToken>()))
+            .ReturnsAsync(largeOutput);
+
+        var mockPruner = new Mock<IContextPruner>();
+        var prunedHistory = new List<bool>();
+        mockPruner.Setup(p => p.EstimateTokens(It.IsAny<List<LLMMessage>>()))
+            .Returns((List<LLMMessage> h) =>
+            {
+                var total = h.Sum(m => m.Content?.ToString()?.Length ?? 0);
+                return total / 4;
+            });
+        mockPruner.Setup(p => p.Prune(It.IsAny<List<LLMMessage>>(), It.IsAny<int>()))
+            .Returns((List<LLMMessage> h, int maxChars) =>
+            {
+                prunedHistory.Add(true);
+                return 1;
+            });
+
+        var options = Microsoft.Extensions.Options.Options.Create(new SelectivePrunerOptions
+        {
+            CompactionThresholdTokens = 100,  // Very low threshold to trigger pruning
+            MaxOutputChars = 3_000
+        });
+
+        var executor = new AgenticExecutor(
+            _mockLlm.Object,
+            _mockMcp.Object,
+            _mockLogger.Object,
+            mockPruner.Object,
+            options);
+
+        var result = await executor.ExecuteAsync("Test pruning", null, 1, maxIterations: 3);
+
+        Assert.True(prunedHistory.Count > 0, "Pruner should have been called during execution");
+        mockPruner.Verify(p => p.EstimateTokens(It.IsAny<List<LLMMessage>>()), Times.AtLeastOnce);
+    }
+
+    [Fact]
+    public async Task ExecuteAsync_DoesNotPrune_WhenPrunerIsNull()
+    {
+        _mockLlm.Setup(l => l.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new LLMResponse
+            {
+                Content = "Simple response."
+            });
+
+        // Create executor without pruner (default constructor)
+        var executor = new AgenticExecutor(
+            _mockLlm.Object,
+            _mockMcp.Object,
+            _mockLogger.Object);
+
+        var result = await executor.ExecuteAsync("Test no pruning", null, 1);
+
+        Assert.Equal("Simple response.", result.Content);
+    }
 }
