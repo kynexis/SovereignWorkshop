@@ -68,30 +68,30 @@ export const useSettingsStore = create<SettingsState>()(
         (set, get) => ({
             temperature: 0.7,
             topP: 0.9,
-            topK: 25,
+            topK: 20,
             presencePenalty: 0.0,
             frequencyPenalty: 0.0,
-            minRelevanceScore: 0.25,
+            minRelevanceScore: 0.70,
             selectedAgentRole: 'base-model-chat',
             systemInstructions: '',
             customInstructions: '',
             developerMode: false,
             settingsLoaded: false,
-            streamingMode: false,
+            streamingMode: true,
             ttsEnabled: false,
 
             // defaults for thinking settings
             enableThinking: false,
-            reasoningBudgetTokens: 1024,
+            reasoningBudgetTokens: 4096,
 
             // defaults for synthesis settings
-            contextSynthesisTemperature: 0.45,
-            contextSynthesisMaxOutputTokens: 1500,
+            contextSynthesisTemperature: 0.5,
+            contextSynthesisMaxOutputTokens: 2048,
             contextSynthesisInjectedBudget: undefined,
             contextSynthesisStyle: 'concise',
 
             // default for final output max tokens (optional)
-            chatMaxTokens: 2480,
+            chatMaxTokens: 2048,
 
             // Tool categories — empty = no tools (opt-in)
             enabledCategories: [],
