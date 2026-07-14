@@ -165,20 +165,25 @@ namespace SovereignWorkshop.Server.Services
                 string.Join(",", strategistCategories), hasTools, toolDefsHermes?.Length ?? 0);
 
             // 10. Pre-request archive check — prevents KV cache overflow
-            int extraContextTokens = TokenEstimator.EstimateTextTokens(effectiveSystemInstruction ?? string.Empty);
-            extraContextTokens += turnContextChunks.Sum(c => TokenEstimator.EstimateTextTokens(c));
-            extraContextTokens += TokenEstimator.EstimateTextTokens(toolDefsHermes ?? string.Empty);
-
-            var preemptiveArchived = await CheckAndTriggerArchiveAsync(sessionDataDto, extraContextTokens, ct)
-                .ConfigureAwait(false);
-            if (preemptiveArchived.Count > 0)
+            // Skipped for tools path: in-loop selective pruning manages context instead.
+            // Pre-loop archival is detrimental for agentic loops (drops early planning/decisions).
+            if (!hasTools)
             {
-                _logger.LogInformation(
-                    "Preemptively archived {Count} messages for session {SessionId} before LLM request.",
-                    preemptiveArchived.Count, sessionDataDto.Id);
-                yield return new ChatStreamItem("Status",
-                    Token: $"Archived {preemptiveArchived.Count} older messages to free context.",
-                    ArchivedMessageIds: preemptiveArchived.ToArray());
+                int extraContextTokens = TokenEstimator.EstimateTextTokens(effectiveSystemInstruction ?? string.Empty);
+                extraContextTokens += turnContextChunks.Sum(c => TokenEstimator.EstimateTextTokens(c));
+                extraContextTokens += TokenEstimator.EstimateTextTokens(toolDefsHermes ?? string.Empty);
+
+                var preemptiveArchived = await CheckAndTriggerArchiveAsync(sessionDataDto, extraContextTokens, ct)
+                    .ConfigureAwait(false);
+                if (preemptiveArchived.Count > 0)
+                {
+                    _logger.LogInformation(
+                        "Preemptively archived {Count} messages for session {SessionId} before LLM request.",
+                        preemptiveArchived.Count, sessionDataDto.Id);
+                    yield return new ChatStreamItem("Status",
+                        Token: $"Archived {preemptiveArchived.Count} older messages to free context.",
+                        ArchivedMessageIds: preemptiveArchived.ToArray());
+                }
             }
 
             // 11. Build the LLM Request payload

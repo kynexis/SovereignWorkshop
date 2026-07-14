@@ -276,8 +276,21 @@ builder.Services.AddToolExecutionPolicies(opts =>
     opts.CircuitDuration = TimeSpan.FromSeconds(30);
 });
 
-builder.Services.AddSingleton<IMcpService, McpService>(); 
-builder.Services.AddScoped<AgenticExecutor>();
+builder.Services.AddSingleton<IMcpService, McpService>();
+
+// Context pruning for in-loop compaction during agentic execution
+builder.Services.Configure<SelectivePrunerOptions>(builder.Configuration.GetSection("ContextPruner"));
+builder.Services.AddScoped<IContextPruner, SelectivePruner>();
+
+builder.Services.AddScoped<AgenticExecutor>(sp =>
+{
+    var llmClient = sp.GetRequiredService<ILLMClient>();
+    var mcpService = sp.GetRequiredService<IMcpService>();
+    var logger = sp.GetRequiredService<ILogger<AgenticExecutor>>();
+    var contextPruner = sp.GetService<IContextPruner>();
+    var prunerOptions = sp.GetRequiredService<IOptions<SelectivePrunerOptions>>();
+    return new AgenticExecutor(llmClient, mcpService, logger, contextPruner, prunerOptions);
+});
 builder.Services.AddScoped<MarkdownPlanManager>();
 builder.Services.AddScoped<FocusChainEngine>();
 builder.Services.AddScoped<ICommitPlanHandler, CommitPlanHandler>();

@@ -1,6 +1,7 @@
 using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using Microsoft.Extensions.Options;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.LLM;
 using SovereignWorkshop.Server.Services.MCP;
@@ -25,6 +26,9 @@ public class AgenticExecutor
     readonly ILLMClient _llmClient;
     readonly IMcpService _mcpService;
     readonly ILogger<AgenticExecutor> _logger;
+    readonly IContextPruner? _contextPruner;
+    readonly int _compactionThresholdTokens;
+    readonly int _maxOutputChars;
 
     // Hermes-format tool call markers — support both Unicode block and XML-style [] brackets
     static readonly string ToolOpen = new(new[] { '\u2591', '{' });
@@ -43,11 +47,16 @@ public class AgenticExecutor
     public AgenticExecutor(
         ILLMClient llmClient,
         IMcpService mcpService,
-        ILogger<AgenticExecutor> logger)
+        ILogger<AgenticExecutor> logger,
+        IContextPruner? contextPruner = null,
+        IOptions<SelectivePrunerOptions>? prunerOptions = null)
     {
         _llmClient = llmClient;
         _mcpService = mcpService;
         _logger = logger;
+        _contextPruner = contextPruner;
+        _compactionThresholdTokens = prunerOptions?.Value.CompactionThresholdTokens ?? 85_000;
+        _maxOutputChars = prunerOptions?.Value.MaxOutputChars ?? 3_000;
     }
 
     public virtual async Task<AgenticResult> ExecuteAsync(
@@ -231,11 +240,27 @@ public class AgenticExecutor
             // Append tool results as separate tool messages for proper role alternation
             foreach (var tr in iterationResults)
             {
+                var argsPreview = tr.Arguments.Length > 200 ? tr.Arguments[..200] : tr.Arguments;
                 history.Add(new LLMMessage
                 {
                     Role = "tool",
-                    Content = tr.Result
+                    Content = $"[tool:{tr.ToolName}|args:{argsPreview}]\n{tr.Result}"
                 });
+            }
+
+            // In-loop context pruning check
+            if (_contextPruner != null)
+            {
+                var estimatedTokens = _contextPruner.EstimateTokens(history);
+                if (estimatedTokens >= _compactionThresholdTokens)
+                {
+                    var pruned = _contextPruner.Prune(history, _maxOutputChars);
+                    if (pruned > 0)
+                    {
+                        _logger.LogInformation("AgenticExecutor: pruned {Pruned} tool output(s) at iteration {Iteration} (estimated tokens: {Tokens})",
+                            pruned, i + 1, estimatedTokens);
+                    }
+                }
             }
 
             _logger.LogInformation("AgenticExecutor: received {ToolCallCount} tool call(s) on iteration {Iteration}: {ToolNames}",
@@ -462,11 +487,27 @@ public class AgenticExecutor
             // Append tool results as separate tool messages for proper role alternation
             foreach (var tr in iterationResults)
             {
+                var argsPreview = tr.Arguments.Length > 200 ? tr.Arguments[..200] : tr.Arguments;
                 history.Add(new LLMMessage
                 {
                     Role = "tool",
-                    Content = tr.Result
+                    Content = $"[tool:{tr.ToolName}|args:{argsPreview}]\n{tr.Result}"
                 });
+            }
+
+            // In-loop context pruning check
+            if (_contextPruner != null)
+            {
+                var estimatedTokens = _contextPruner.EstimateTokens(history);
+                if (estimatedTokens >= _compactionThresholdTokens)
+                {
+                    var pruned = _contextPruner.Prune(history, _maxOutputChars);
+                    if (pruned > 0)
+                    {
+                        _logger.LogInformation("AgenticExecutor.ExecuteWithHistoryAsync: pruned {Pruned} tool output(s) at iteration {Iteration} (estimated tokens: {Tokens})",
+                            pruned, i + 1, estimatedTokens);
+                    }
+                }
             }
 
             _logger.LogInformation("AgenticExecutor.ExecuteWithHistoryAsync: received {ToolCallCount} tool call(s) on iteration {Iteration}: {ToolNames}",
