@@ -233,8 +233,14 @@ export default function Live2DAvatar() {
         loadModelAndApp();
 
         return () => {
-            if (app) {
-                app.destroy(true, { children: true });
+            if (app && app.renderer) {
+                try {
+                    app.destroy(true, { children: true });
+                } catch (e) {
+                    if (!String(e).includes('_cancelResize')) {
+                        throw e;
+                    }
+                }
             }
             appRef.current = null;
             modelRef.current = null;
