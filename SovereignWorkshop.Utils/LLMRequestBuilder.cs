@@ -1,3 +1,4 @@
+using System;
 using System.Text;
 using System.Text.RegularExpressions;
 using SovereignWorkshop.Core.Models.Chat;
@@ -19,7 +20,8 @@ public static class LLMRequestBuilder
         string? toolsXml = null,
         string? agenticInstructions = null,
         ModelSettings? overrides = null,
-        Dictionary<string, (string MediaType, string Base64)>? imageBase64Map = null)
+        Dictionary<string, (string MediaType, string Base64)>? imageBase64Map = null,
+        DateTime? now = null)
     {
         var derivedSettings = overrides ?? BuildModelSettingsFromClientDto(incomingClient);
 
@@ -147,38 +149,131 @@ public static class LLMRequestBuilder
             }
         }
 
-        // 3) Append ephemeral context to the last user message
-        if (injectedContextChunks != null && injectedContextChunks.Any() && lastUserMessageIndex.HasValue)
+        // 3) Inject telemetry + context header onto the last user message
+        // Final structure: <environment_telemetry> + <retrieved_context> + [USER UTTERANCE START] + user text
+        if (lastUserMessageIndex.HasValue)
         {
-            var effectiveChunks = injectedContextChunks
-                .Where(c => !string.IsNullOrWhiteSpace(c))
-                .Select(c => c.Trim())
-                .ToList();
+            var effectiveNow = now ?? DateTime.UtcNow;
+            var sessionMsgList = sessionMessages.ToList();
+            var targetMessage = llm.History[lastUserMessageIndex.Value];
+            var lastUserMsg = FindLastUserMessage(sessionMsgList);
+            var lastAssistantBeforeUser = FindLastAssistantBeforeUser(sessionMsgList, lastUserMsg);
+            var telemetryBlock = BuildEnvironmentTelemetryBlock(
+                effectiveNow, lastUserMsg, sessionMsgList.Count, lastAssistantBeforeUser);
 
-            if (effectiveChunks.Any())
+            var contextBlock = injectedContextChunks != null && injectedContextChunks.Any()
+                ? BuildContextBlock(injectedContextChunks.Where(c => !string.IsNullOrWhiteSpace(c)).Select(c => c.Trim()).ToList())
+                : null;
+
+            var headerParts = new List<string> { telemetryBlock };
+            if (contextBlock != null)
             {
-                var contextBlock = BuildContextBlock(effectiveChunks);
-                var targetMessage = llm.History[lastUserMessageIndex.Value];
+                headerParts.Add(contextBlock);
+            }
+            headerParts.Add("[USER UTTERANCE START]");
+            var header = string.Join("\n\n", headerParts);
 
-                if (targetMessage.Content is string existingText)
-                {
-                    targetMessage.Content = existingText + "\n\n" + contextBlock;
-                }
-                else if (targetMessage.Content is IList<object> contentParts)
-                {
-                    contentParts.Add(new { type = "text", text = contextBlock });
-                }
+            if (targetMessage.Content is string existingText)
+            {
+                targetMessage.Content = header + "\n\n" + existingText;
+            }
+            else if (targetMessage.Content is IList<object> contentParts)
+            {
+                contentParts.Insert(0, new { type = "text", text = header });
             }
         }
 
         return llm;
     }
 
+    private static string BuildEnvironmentTelemetryBlock(
+        DateTime now,
+        ServerMessage lastUserMsg,
+        int totalMessages,
+        DateTime? lastAssistantTimestamp)
+    {
+        var sb = new StringBuilder();
+        sb.AppendLine("<environment_telemetry>");
+        sb.AppendLine($"Current time: {now:yyyy-MM-ddTHH:mm:ss}Z");
+        sb.AppendLine($"Time since last turn: {FormatElapsedTime(lastUserMsg.CreatedUtc, lastAssistantTimestamp, totalMessages)}");
+        sb.AppendLine($"Session message count: {totalMessages}");
+        sb.AppendLine("</environment_telemetry>");
+        return sb.ToString().TrimEnd();
+    }
+
+    private static string FormatElapsedTime(
+        DateTime userMessageTime,
+        DateTime? lastAssistantTimestamp,
+        int totalMessages)
+    {
+        if (!lastAssistantTimestamp.HasValue || totalMessages <= 1)
+            return "Session start";
+
+        var elapsed = userMessageTime - lastAssistantTimestamp.Value;
+        if (elapsed.TotalMinutes < 1)
+            return $"{(int)elapsed.TotalSeconds} seconds ago";
+
+        var parts = new List<string>();
+        if (elapsed.TotalHours >= 1)
+            parts.Add($"{(int)elapsed.TotalHours} {((int)elapsed.TotalHours == 1 ? "hour" : "hours")}");
+        var remainingMinutes = (int)elapsed.TotalMinutes % 60;
+        if (remainingMinutes > 0)
+            parts.Add($"{remainingMinutes} {(remainingMinutes == 1 ? "minute" : "minutes")}");
+        else if (parts.Count == 0)
+            parts.Add("0 minutes");
+
+        return string.Join(" ", parts) + " ago";
+    }
+
+    private static ServerMessage FindLastUserMessage(IEnumerable<ServerMessage> messages)
+    {
+        ServerMessage? lastUser = null;
+        foreach (var msg in messages)
+        {
+            if (!msg.IsArchived && msg.IsForModel)
+            {
+                var mapped = MessageMapper.ToLlmRole(msg.SemanticRole);
+                if (string.Equals(mapped, "user", StringComparison.OrdinalIgnoreCase))
+                    lastUser = msg;
+            }
+        }
+        return lastUser!;
+    }
+
+    private static DateTime? FindLastAssistantBeforeUser(
+        IEnumerable<ServerMessage> messages,
+        ServerMessage lastUserMsg)
+    {
+        bool pastUser = false;
+        DateTime? lastAssistant = null;
+
+        foreach (var msg in messages)
+        {
+            if (msg.IsArchived || !msg.IsForModel)
+                continue;
+
+            if (ReferenceEquals(msg, lastUserMsg))
+            {
+                pastUser = true;
+                continue;
+            }
+
+            if (pastUser)
+                continue;
+
+            var mapped = MessageMapper.ToLlmRole(msg.SemanticRole);
+            if (string.Equals(mapped, "assistant", StringComparison.OrdinalIgnoreCase))
+                lastAssistant = msg.CreatedUtc;
+        }
+
+        return lastAssistant;
+    }
+
     private static string BuildContextBlock(List<string> chunks)
     {
         var contextContent = string.Join("\n\n---\n\n", chunks);
         contextContent = Base64ImageRegex.Replace(contextContent, "[REDACTED BASE64 IMAGE DATA]");
-        return $"<context>\n{contextContent}\n</context>";
+        return $"<retrieved_context>\n{contextContent}\n</retrieved_context>";
     }
 
     private static ModelSettings BuildModelSettingsFromClientDto(ClientRequestDto dto)
