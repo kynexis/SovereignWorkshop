@@ -3,6 +3,7 @@ import type { UiMessage } from '../../types/chat'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
+import 'highlight.js/styles/atom-one-dark.css'
 import { Pencil, Trash2, RefreshCw } from 'lucide-react'
 import styles from './MessageBubble.module.css'
 import { ThinkBubble } from './ThinkBubble'
@@ -151,7 +152,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({ msg, on
             {msg.thinkingContent && (
                 <ThinkBubble text={msg.thinkingContent} />
             )}
-            <div style={{ marginTop: 8, whiteSpace: 'pre-wrap', lineHeight: 1.45 }}>
+            <div className={styles.markdownContent} style={{ marginTop: 8, lineHeight: 1.45 }}>
                 {isThinking ? (
                     <div className={styles.loadingDots}>Generating response...</div>
                 ) : isEditing ? (
@@ -218,7 +219,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({ msg, on
         return (
             <ReactMarkdown
                 remarkPlugins={[remarkGfm]}
-                rehypePlugins={[rehypeHighlight]}
+                rehypePlugins={[[rehypeHighlight, { autoDetect: true }]]}
                 skipHtml={true}
             >
                 {contentStr}
