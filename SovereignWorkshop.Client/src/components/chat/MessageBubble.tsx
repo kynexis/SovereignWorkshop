@@ -113,9 +113,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({ msg, on
         <div
             className={[
                 styles.messageBubble,
-                'mb-3',
-                'p-3',
-                'rounded',
+                'p-2',
                 isUser ? styles.fromUser : isSystem ? styles.fromSystem : styles.fromGhost,
                 isThinking ? styles.thinking : '',
                 roleClass

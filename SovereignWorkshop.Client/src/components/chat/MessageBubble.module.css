@@ -4,15 +4,15 @@
 .messageBubble {
     background: linear-gradient(180deg, rgba(255,255,255,0.02), rgba(255,255,255,0.01));
     border: 1px solid rgba(255,255,255,0.03);
-    padding: 12px;
-    border-radius: 10px;
-    box-shadow: 0 6px 18px rgba(2,6,23,0.5);
+    margin-bottom: 4px;
+    border-radius: 8px;
+    box-shadow: 0 2px 8px rgba(2,6,23,0.5);
     transition: transform 120ms ease, box-shadow 120ms ease;
 }
 
 /* Utility variants */
 .fromUser { align-self: flex-end; }
-.fromSystem { align-self: center; } /* small tweak - system centered */
+.fromSystem { align-self: center; }
 .fromGhost { align-self: flex-start; }
 
 .thinking {
@@ -30,7 +30,7 @@
 }
 
 .headerLabel {
-    font-size: 12px;
+    font-size: 13px;
     color: rgba(255,255,255,0.65);
 }
 
@@ -169,8 +169,6 @@
 
 /* Hover / interaction */
 .messageBubble:hover {
-    transform: translateY(-2px);
-    box-shadow: 0 14px 30px rgba(2,6,23,0.55);
 }
 
 /* Dots animation reused from global index.css; keeping selector generic */
@@ -200,35 +198,37 @@
     animation: pulse 1s infinite ease-in-out;
 }
 
-.thinkWrapper {
-    border-radius: 6px;
-    background: rgba(255,255,255,0.03); /* subtle lighter tint on dark bg */
-    padding: 6px;
-    box-shadow: 0 4px 10px rgba(0,0,0,0.35);
-    border: 1px solid rgba(255,255,255,0.03);
-}
-
 .thinkToggle {
     background: transparent;
     border: none;
-    color: #cbd5e1;
+    color: rgb(75 110 165 / 0.8);
     cursor: pointer;
-    font-weight: 600;
-    margin-bottom: 6px;
-    padding: 4px 6px;
-    border-radius: 4px;
+    font-size: 12px;
+    font-weight: 400;
+    margin-top: 2px;
+    padding: 0;
+    transition: color 100ms ease;
 }
 
 .thinkToggle:hover {
-    background: rgba(255,255,255,0.02);
+    color: rgb(87 129 197 / 0.9);
+}
+
+.thinkStreaming {
+    margin-left: 8px;
+    color: rgba(255,255,255,0.5);
+    font-size: 12px;
 }
 
 .thinkContent {
-    margin-top: 4px;
-    padding: 6px;
-    background: rgba(0,0,0,0.25);
+    padding-left: 8px;
+    padding-bottom: 6px;
+    background: rgb(26 30 36 / 0.6);
+    border: 1px solid rgb(26 30 36 / 0.8);
     border-radius: 4px;
-    color: #e6eef8;
+    color: rgb(188 196 205 / 0.8);
+    font-size: 12px;
+    line-height: 1.45;
 }
 
 /* Tool message collapsible */
@@ -236,7 +236,7 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
+    gap: 4px;
 }
 
 .toolName {
@@ -309,8 +309,9 @@
 
 .markdownContent pre {
     background: #1a1e24;
-    color: #abb2bf;
+    color: #bcc4cd;
     border: 1px solid rgba(255,255,255,0.06);
+    box-shadow: 0 2px 8px rgba(0, 0, 0, 0.25);
     border-radius: 6px;
     padding: 10px 12px;
     overflow-x: auto;
@@ -341,7 +342,7 @@
 
 .markdownContent ul,
 .markdownContent ol {
-    margin: 8px 0;
+    margin: 4px 0;
     padding-left: 1.5em;
 }
 
@@ -351,7 +352,7 @@
 
 .markdownContent strong,
 .markdownContent b {
-    color: #cdd1d6;
+    color: #d0d4da;
     font-weight: 600;
 }
 
@@ -378,4 +379,20 @@
 .markdownContent th {
     background: rgba(255,255,255,0.04);
     font-weight: 600;
+}
+
+.markdownContent h1,
+.markdownContent h2,
+.markdownContent h3,
+.markdownContent h4,
+.markdownContent h5,
+.markdownContent h6 {
+    color: #d0d4da;
+    font-weight: 600;
+    line-height: 1.25;
+}
+
+/* Ensure headers directly at the top of the message don't have extra spacing */
+.markdownContent > *:first-child {
+    margin-top: 0;
 }

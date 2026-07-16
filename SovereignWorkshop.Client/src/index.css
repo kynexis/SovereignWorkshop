@@ -6,14 +6,14 @@ html, body, #root { height: 100%; margin: 0; padding: 0; }
 body {
     font-family: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial;
     background: #0b0f13;
-    color: #c6c9cf;
+    color: #cccdd6;
     -webkit-font-smoothing: antialiased;
     -moz-osx-font-smoothing: grayscale;
 }
 
 select option {
     background-color: #1a1d23;
-    color: #c6c9cf;
+    color: #cccdd6;
 }
 
 /* Utility classes (light-weight replacements for small app) */
@@ -39,7 +39,7 @@ select option {
 
 /* Button colors */
 .bg-blue-600 { background-color: #2563eb; color: #fff; }
-.bg-gray-200 { background-color: rgba(255,255,255,0.04); color: #c6c9cf; }
+.bg-gray-200 { background-color: rgba(255,255,255,0.04); color: #cccdd6; }
 .text-white { color: #fff; }
 .text-gray-900 { color: #0b0f13; }
 .border-gray-700 { border-color: rgba(255,255,255,0.1); }
@@ -122,7 +122,7 @@ select option {
     position: relative;
     overflow-y: auto;
     background: linear-gradient(180deg,#06070a 0%,#0b0f13 100%);
-    color: #c6c9cf;
+    color: #cccdd6;
     border-right: 1px solid rgba(255,255,255,0.04);
     transition: width 200ms cubic-bezier(.2,.9,.2,1);
     /* Hide scrollbar for Firefox */
@@ -156,7 +156,7 @@ select option {
     overflow: hidden;
     position: relative;
     background: linear-gradient(180deg,#0f1113 0%,#121417 100%);
-    color: #c6c9cf;
+    color: #cccdd6;
 }
 
 /* Stub pages */
@@ -199,7 +199,7 @@ select option {
 }
 
 .control-panel label, .control-panel select, .control-panel textarea, .control-panel input {
-    color: #c6c9cf;
+    color: #cccdd6;
 }
 
 .control-panel button {
@@ -249,7 +249,7 @@ select option {
 .control-panel input[type="text"] {
     background: rgba(255,255,255,0.02);
     border: 1px solid rgba(255,255,255,0.04);
-    color: #c6c9cf;
+    color: #cccdd6;
     padding: 8px 10px;
     border-radius: 8px;
     transition: box-shadow 120ms ease, transform 120ms ease, border-color 120ms ease;
@@ -349,7 +349,7 @@ select option {
 .control-panel .btn-ghost {
     background: rgba(255,255,255,0.03);
     border: 1px solid rgba(255,255,255,0.03);
-    color: #c6c9cf;
+    color: #cccdd6;
 }
 .control-panel .btn-ghost:hover {
     background: rgba(255,255,255,0.055);
@@ -364,7 +364,7 @@ select option {
 }
 
 /* Message area and small components */
-.chat-area { color: #c6c9cf; }
+.chat-area { color: #cccdd6; }
 
 /* Message input polish (complements MessageInput.tsx) */
 .message-input textarea {
@@ -423,7 +423,7 @@ small { color: rgba(255,255,255,0.55); }
 
 .session-drawer button, .absolute.inset-0.bg-white button {
     background: rgba(255,255,255,0.03);
-    color: #c6c9cf;
+    color: #cccdd6;
     border: 1px solid rgba(255,255,255,0.03);
 }
 
@@ -808,7 +808,7 @@ small { color: rgba(255,255,255,0.55); }
 .task-form-field textarea {
     background: rgba(255,255,255,0.02);
     border: 1px solid rgba(255,255,255,0.06);
-    color: #c6c9cf;
+    color: #cccdd6;
     padding: 8px 10px;
     border-radius: 8px;
     font-size: 0.85rem;

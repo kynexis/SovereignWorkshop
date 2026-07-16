@@ -5,25 +5,23 @@ export const ThinkBubble: React.FC<{ text: string, isStreaming?: boolean }> = ({
     const [open, setOpen] = useState(false)
 
     return (
-        <div className={styles.thinkWrapper} style={{ marginBottom: 8 }}>
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between' }}>
+        <div>
+            <div style={{ display: 'flex', alignItems: 'center' }}>
                 <button
                     type="button"
                     aria-expanded={open}
                     className={styles.thinkToggle}
                     onClick={() => setOpen(o => !o)}
                 >
-                    {open ? 'Hide reasoning' : 'Show reasoning'}
+                    {open ? 'Hide Thinking' : 'Thinking'}
                 </button>
                 {isStreaming && (
-                    <div style={{ marginLeft: 8, color: '#cbd5e1', fontSize: 12 }}>
+                    <span className={styles.thinkStreaming}>
                         Thinking<span className="dots" aria-hidden>…</span>
-                    </div>
+                    </span>
                 )}
             </div>
-
             <div
-                className={styles.thinkContent}
                 style={{
                     maxHeight: open ? 400 : 0,
                     overflow: 'hidden',
@@ -31,9 +29,11 @@ export const ThinkBubble: React.FC<{ text: string, isStreaming?: boolean }> = ({
                 }}
                 aria-hidden={!open}
             >
-                <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'monospace', fontSize: 13, margin: 0, paddingTop: 8 }}>
-                    {text}
-                </pre>
+                <div className={styles.thinkContent}>
+                    <pre style={{ whiteSpace: 'pre-wrap', fontFamily: 'inherit', fontSize: 'inherit', margin: 0, paddingTop: 6 }}>
+                        {text}
+                    </pre>
+                </div>
             </div>
         </div>
     )
