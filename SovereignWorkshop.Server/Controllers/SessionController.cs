@@ -44,12 +44,8 @@ public class SessionsController : ControllerBase
         if (request == null) return BadRequest("Request body required.");
 
         var agentRole = request.CurrentGhostIdentity ?? "Assistant";
-        string? composedPrompt = null;
-        if (!string.IsNullOrEmpty(request.CustomInstructions))
-        {
-            composedPrompt = WorkspaceContextLoader.ComposeChatSystemPrompt(
-                agentRole, request.CustomInstructions, _workspaceRoot, _promptsDirectory);
-        }
+        var composedPrompt = WorkspaceContextLoader.ComposeChatSystemPrompt(
+            agentRole, request.CustomInstructions, _workspaceRoot, _promptsDirectory);
 
         var dto = new SessionInternalDto // Use SessionInternalDto for internal operations
         {

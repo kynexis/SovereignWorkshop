@@ -80,7 +80,12 @@ builder.Services.AddControllers().AddJsonOptions(options =>
 builder.Services.AddEndpointsApiExplorer();
 builder.Services.AddSwaggerGen();
 builder.Services.AddDbContext<ApplicationDbContext>(opts =>
-    opts.UseSqlite(builder.Configuration.GetConnectionString("DefaultConnection")));
+{
+    var connStr = builder.Configuration.GetConnectionString("DefaultConnection") ?? "Data Source=SovereignWorkshop.db";
+    // Default Timeout prevents instant "database is locked" failures; WAL mode is set via PRAGMA on startup.
+    var effectiveConnStr = connStr + (connStr.Contains("Default Timeout") ? "" : ";Default Timeout=5");
+    opts.UseSqlite(effectiveConnStr);
+});
 
 // Infrastructure: CORS, SignalR, background services, repos, stores
 builder.Services.AddCors(options =>
@@ -359,6 +364,10 @@ using (var scope = app.Services.CreateScope())
 {
     var toolRegistry = scope.ServiceProvider.GetRequiredService<IToolRegistryService>();
     await toolRegistry.InitializeAsync();
+
+    // Enable WAL journal mode for concurrent read/write support
+    var db = scope.ServiceProvider.GetRequiredService<ApplicationDbContext>();
+    await db.Database.ExecuteSqlRawAsync("PRAGMA journal_mode=WAL;");
 }
 
 // Short redirect endpoints

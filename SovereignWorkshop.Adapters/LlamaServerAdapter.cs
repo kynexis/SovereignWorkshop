@@ -107,35 +107,40 @@ namespace SovereignWorkshop.Adapters
 
             ApplyReasoningBudget(requestBody, p);
 
-            // reasoning_format — "deepseek" template matches Qwen's thinking tag format
-            if (p?.Metadata != null && p.Metadata.TryGetValue("reasoning_format", out var fmt))
-            {
-                requestBody["reasoning_format"] = fmt;
-            }
-            else
-            {
-                requestBody["reasoning_format"] = "deepseek";
-            }
-
-            // reasoning_effort — maps from Thinking boolean or explicit setting
-            if (!string.IsNullOrWhiteSpace(p?.ReasoningEffort))
-            {
-                requestBody["reasoning_effort"] = p.ReasoningEffort;
-            }
-            else if (p?.Thinking != null)
-            {
-                requestBody["reasoning_effort"] = p.Thinking.Value ? "high" : "low";
-            }
-
             // thinking flag
             requestBody["thinking"] = p?.Thinking;
+
+            // reasoning_format and reasoning_effort — omit entirely when thinking is disabled
+            // to avoid sending contradictory signals (budget=0 + format=deepseek + effort=low)
+            if (p?.Thinking != false)
+            {
+                // reasoning_format — "deepseek" template matches Qwen's thinking tag format
+                if (p?.Metadata != null && p.Metadata.TryGetValue("reasoning_format", out var fmt))
+                {
+                    requestBody["reasoning_format"] = fmt;
+                }
+                else
+                {
+                    requestBody["reasoning_format"] = "deepseek";
+                }
+
+                // reasoning_effort — maps from Thinking boolean or explicit setting
+                if (!string.IsNullOrWhiteSpace(p?.ReasoningEffort))
+                {
+                    requestBody["reasoning_effort"] = p.ReasoningEffort;
+                }
+                else if (p?.Thinking != null)
+                {
+                    requestBody["reasoning_effort"] = p.Thinking.Value ? "high" : "low";
+                }
+            }
 
             _logger.LogDebug(
                 "StreamWithToolExtractionAsync: request keys={Keys}, thinking={Thinking}, reasoningFormat={Format}, reasoningEffort={Effort}",
                 string.Join(",", requestBody.Keys),
                 p?.Thinking,
-                requestBody["reasoning_format"],
-                requestBody.TryGetValue("reasoning_effort", out var effort) ? effort : "(not set)");
+                requestBody.TryGetValue("reasoning_format", out var logFmt) ? logFmt : "(not set)",
+                requestBody.TryGetValue("reasoning_effort", out var logEffort) ? logEffort : "(not set)");
 
             using var httpRequest = new HttpRequestMessage(HttpMethod.Post, endpoint)
             {
@@ -503,25 +508,30 @@ namespace SovereignWorkshop.Adapters
             // Map and enforce sampler budget
             ApplyReasoningBudget(body, p);
 
-            // Map reasoning_format
-            if (p?.Metadata != null && p.Metadata.TryGetValue("reasoning_format", out var format))
+            // reasoning_format and reasoning_effort — omit entirely when thinking is disabled
+            // to avoid sending contradictory signals (budget=0 + format=deepseek + effort=low)
+            if (p?.Thinking != false)
             {
-                body["reasoning_format"] = format;
-            }
-            else
-            {
-                // "deepseek" template matches Qwen's thinking tag format and causes llama-server
-                // to split reasoning into a separate `reasoning_content` field in the response.
-                body["reasoning_format"] = "deepseek";
-            }
+                // Map reasoning_format
+                if (p?.Metadata != null && p.Metadata.TryGetValue("reasoning_format", out var format))
+                {
+                    body["reasoning_format"] = format;
+                }
+                else
+                {
+                    // "deepseek" template matches Qwen's thinking tag format and causes llama-server
+                    // to split reasoning into a separate `reasoning_content` field in the response.
+                    body["reasoning_format"] = "deepseek";
+                }
 
-            if (!string.IsNullOrWhiteSpace(p?.ReasoningEffort))
-            {
-                body["reasoning_effort"] = p!.ReasoningEffort;
-            }
-            else if (p?.Thinking != null)
-            {
-                body["reasoning_effort"] = p!.Thinking.Value ? "high" : "low";
+                if (!string.IsNullOrWhiteSpace(p?.ReasoningEffort))
+                {
+                    body["reasoning_effort"] = p!.ReasoningEffort;
+                }
+                else if (p?.Thinking != null)
+                {
+                    body["reasoning_effort"] = p!.Thinking.Value ? "high" : "low";
+                }
             }
 
             // Standard generation parameters

@@ -148,24 +148,24 @@ export const ControlPanel: React.FC = () => {
         set('selectedAgentRole', newAgentKey);
         set('enabledCategories', agentConfig.tools);
 
-        // Persist to session if we have an active session
-        if (currentSessionId) {
-            try {
-                const custom = useSettingsStore.getState().customInstructions;
-                const result = await api.changeSessionAgent(
+        // Always compose the system prompt for the new agent role
+        try {
+            const custom = useSettingsStore.getState().customInstructions;
+            const result = await api.composePrompt(agentConfig.role, custom || undefined);
+            if (result.systemInstructions) {
+                set('systemInstructions', result.systemInstructions);
+            }
+
+            // Also persist to session if we have an active session
+            if (currentSessionId) {
+                await api.changeSessionAgent(
                     currentSessionId,
                     agentConfig.role,
                     custom || undefined
                 );
-                if (result.systemInstructions) {
-                    set('systemInstructions', result.systemInstructions);
-                }
-                if (result.customInstructions !== undefined) {
-                    set('customInstructions', result.customInstructions ?? '');
-                }
-            } catch (err) {
-                console.warn('Failed to persist agent change to session', err);
             }
+        } catch (err) {
+            console.warn('Failed to compose agent prompt', err);
         }
         setAgentChanging(false);
     };
