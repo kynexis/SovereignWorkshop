@@ -14,6 +14,23 @@ interface ParsedToolMessage {
     result?: string
 }
 
+/**
+ * Fix LLM-generated code fences where the language identifier and code content
+ * are on the same line (no newline between them).
+ * e.g. "```css.messageBubble { ... }" → "```css\n.messageBubble { ... }"
+ */
+function normalizeCodeFences(markdown: string): string {
+    return markdown.replace(
+        /(`{3,})([a-zA-Z0-9_+\-]*)(([^a-zA-Z0-9_+\-`\n].*))/g,
+        (_match, ticks, lang, content) => {
+            if (!content.trim()) {
+                return _match;
+            }
+            return ticks + lang + '\n' + content;
+        }
+    );
+}
+
 function parseToolMessage(text: string): ParsedToolMessage | null {
     const lines = text.split('\n').map(l => l.trim()).filter(Boolean)
     let toolName = ''
@@ -222,7 +239,7 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({ msg, on
                 rehypePlugins={[[rehypeHighlight, { autoDetect: true }]]}
                 skipHtml={true}
             >
-                {contentStr}
+                {normalizeCodeFences(contentStr)}
             </ReactMarkdown>
         )
     }
