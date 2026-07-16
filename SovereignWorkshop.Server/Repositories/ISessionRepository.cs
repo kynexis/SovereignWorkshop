@@ -25,6 +25,9 @@ public interface ISessionRepository
 
     // Soft-delete messages by marking them as archived (excluded from session loads).
     Task<int> ArchiveMessagesAsync(Guid sessionId, IEnumerable<Guid> messageIds);
+
+    // Update the text of the first content part of a message.
+    Task<bool> UpdateMessageTextAsync(Guid sessionId, Guid messageId, string newText);
 }
 
 // Small DTO used between controller and repo to avoid exposing EF types externally.

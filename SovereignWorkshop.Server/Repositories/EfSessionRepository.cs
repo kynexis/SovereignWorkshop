@@ -344,4 +344,36 @@ public class EfSessionRepository : ISessionRepository
         await _db.SaveChangesAsync();
         return messages.Count;
     }
+
+    public async Task<bool> UpdateMessageTextAsync(Guid sessionId, Guid messageId, string newText)
+    {
+        var msg = await _db.Messages
+            .FirstOrDefaultAsync(m => m.Id == messageId && m.SessionId == sessionId);
+
+        if (msg == null) return false;
+
+        var firstPart = await _db.MessageParts
+            .OrderBy(p => p.Ordinal)
+            .FirstOrDefaultAsync(p => p.MessageId == messageId);
+
+        if (firstPart != null)
+        {
+            firstPart.Text = newText;
+        }
+        else
+        {
+            firstPart = new MessagePartEntity
+            {
+                Id = Guid.NewGuid(),
+                MessageId = messageId,
+                Text = newText,
+                Ordinal = 0
+            };
+            _db.MessageParts.Add(firstPart);
+        }
+
+        msg.UpdatedUtc = DateTime.UtcNow;
+        await _db.SaveChangesAsync();
+        return true;
+    }
 }

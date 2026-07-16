@@ -258,4 +258,27 @@ public class SessionsController : ControllerBase
         await _hub.Clients.All.SendAsync("MessageDeleted", messageId);
         return NoContent();
     }
+
+    [HttpPatch("{id:guid}/messages/{messageId:guid}")]
+    public async Task<IActionResult> UpdateMessage(Guid id, Guid messageId, [FromBody] JsonElement body)
+    {
+        if (!body.TryGetProperty("text", out var textProp))
+            return BadRequest("text required in body.");
+        var newText = textProp.GetString();
+        if (string.IsNullOrWhiteSpace(newText))
+            return BadRequest("text must not be empty.");
+
+        var ok = await _repo.UpdateMessageTextAsync(id, messageId, newText);
+        if (!ok) return NotFound($"Message with ID {messageId} not found in session {id}.");
+
+        // Load the updated message and broadcast via SignalR
+        var session = await _repo.GetByIdAsync(id);
+        var updatedMsg = session?.SessionData.Messages.FirstOrDefault(m => m.Id == messageId);
+        if (updatedMsg != null)
+        {
+            await _hub.Clients.All.SendAsync("MessageUpdated", updatedMsg, id.ToString());
+        }
+
+        return NoContent();
+    }
 }
