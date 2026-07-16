@@ -3,6 +3,7 @@ import type { UiMessage } from '../../types/chat'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import rehypeHighlight from 'rehype-highlight'
+import { Pencil, Trash2, RefreshCw } from 'lucide-react'
 import styles from './MessageBubble.module.css'
 import { ThinkBubble } from './ThinkBubble'
 
@@ -35,9 +36,10 @@ interface MessageBubbleProps {
     msg: UiMessage
     onEdit?: (msgId: string, newText: string) => void
     onDelete?: (msgId: string) => void
+    onRegenerate?: (msgId: string) => void
 }
 
-export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({ msg, onEdit, onDelete }) => {
+export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({ msg, onEdit, onDelete, onRegenerate }) => {
     const [isEditing, setIsEditing] = useState(false)
     const [editText, setEditText] = useState(msg.text ?? '')
     const [toolExpanded, setToolExpanded] = useState(false)
@@ -115,22 +117,33 @@ export const MessageBubble: React.FC<MessageBubbleProps> = React.memo(({ msg, on
                                                 isNotification ? 'Notification' :
                                                     isTool ? 'Tool' : 'Unknown'))}
                 </div>
-                {isUser && !isThinking && (onDelete || onEdit) && (
+                {(isUser || isAssistant) && !isThinking && (onDelete || onEdit) && (
                     <div className={styles.actionButtons}>
                         <button
                             className={styles.actionBtn}
                             title="Edit message"
                             onClick={() => { setEditText(msg.text ?? ''); setIsEditing(true) }}
                         >
-                            &#9998;
+                            <Pencil size={13} />
                         </button>
-                        <button
-                            className={[styles.actionBtn, styles.deleteBtn].join(' ')}
-                            title="Delete message and response"
-                            onClick={handleDelete}
-                        >
-                            &#128465;
-                        </button>
+                        {isUser && (
+                            <button
+                                className={[styles.actionBtn, styles.deleteBtn].join(' ')}
+                                title="Delete message and response"
+                                onClick={handleDelete}
+                            >
+                                <Trash2 size={13} />
+                            </button>
+                        )}
+                        {isAssistant && onRegenerate && (
+                            <button
+                                className={styles.actionBtn}
+                                title="Regenerate response"
+                                onClick={() => onRegenerate?.(msg.id)}
+                            >
+                                <RefreshCw size={13} />
+                            </button>
+                        )}
                     </div>
                 )}
             </div>

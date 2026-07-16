@@ -233,6 +233,10 @@ export async function deleteMessage(sessionId: string, messageId: string): Promi
   await api.delete(`/api/Sessions/${sessionId}/messages/${messageId}`)
 }
 
+export async function updateMessage(sessionId: string, messageId: string, text: string): Promise<void> {
+  await api.patch(`/api/Sessions/${sessionId}/messages/${messageId}`, { text })
+}
+
 // --- Librarian API ---
 
 // DTO returned from Librarian GET /collections

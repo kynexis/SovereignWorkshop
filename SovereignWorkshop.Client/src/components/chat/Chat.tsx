@@ -7,7 +7,7 @@ import { MessageInput } from './MessageInput'
 import { CommitPlanNotification } from './CommitPlanNotification'
 import Live2DAvatar from './Live2DAvatar'
 import {getHub, startHub, stopHub} from '../../services/hub'
-import { sendChat, streamChat, buildCreateMessageRequest, deleteMessage } from '../../services/api'
+import { sendChat, streamChat, buildCreateMessageRequest, deleteMessage, updateMessage } from '../../services/api'
 import { useSettingsStore } from '../../store/settingsStore'
 import { useCommitPlanStore } from '../../store/notificationStore'
 import { speakAvatarBase64 } from './Live2DAvatar'
@@ -175,33 +175,73 @@ export default function Chat() {
 
     async function handleEditMessage(msgId: string, newText: string) {
         const store = useChatStore.getState();
+        const msg = store.messages.find(m => m.id === msgId);
+        if (!msg) return;
 
-        // Remove the old user message and its paired assistant response from local state
-        const { removedUser, removedAssistant } = store.removeMessagePair(msgId);
-        if (!removedUser) return;
+        // Update the message text in local state
+        const updatedMsg: UiMessage = { ...msg, text: newText };
+        store.replaceMessageWithDto(msgId, {
+            ...msg.raw!,
+            contents: msg.raw?.contents?.map((c, i) => i === 0 ? { ...c, text: newText } : c) ?? [{ text: newText }],
+            updatedUtc: new Date().toISOString(),
+        });
 
+        // Persist to backend
+        const sessionId = store.currentSessionId;
+        if (sessionId) {
+            const serverMsgId = msg.raw?.id || msgId;
+            try {
+                await updateMessage(sessionId, serverMsgId, newText);
+            } catch (err) {
+                console.error('Failed to persist message edit:', err);
+            }
+        }
+    }
+
+    async function handleRegenerateMessage(assistantMsgId: string) {
+        const store = useChatStore.getState();
         const sessionId = store.currentSessionId;
         if (!sessionId) return;
 
-        // Delete both from backend (assistant first, then user)
-        const assistantDeleted = removedAssistant?.raw?.id
-            ? await tryDelete(sessionId, removedAssistant.raw.id)
-            : true;
-        const userDeleted = await tryDelete(sessionId, removedUser.raw?.id || removedUser.id);
+        // Find the assistant message
+        const assistantIdx = store.messages.findIndex(m => m.id === assistantMsgId);
+        if (assistantIdx === -1) return;
 
-        if (!userDeleted || !assistantDeleted) {
-            // Re-add messages to UI in reverse order if deletion failed
-            if (removedAssistant && !assistantDeleted) {
-                store.addDtoMessage(removedAssistant.raw!);
+        // Find the preceding user message
+        let precedingUserIdx = -1;
+        for (let i = assistantIdx - 1; i >= 0; i--) {
+            if (store.messages[i].role === 'user') {
+                precedingUserIdx = i;
+                break;
             }
-            if (!userDeleted) {
-                store.addDtoMessage(removedUser.raw!);
+        }
+        if (precedingUserIdx === -1) return;
+
+        const precedingUser = store.messages[precedingUserIdx];
+        const userText = precedingUser.text;
+
+        // Collect all messages from the preceding user onward that need to be removed
+        const messagesToRemove = store.messages.slice(precedingUserIdx);
+
+        // Remove from backend (skip transient messages)
+        for (const m of messagesToRemove) {
+            const serverMsgId = m.raw?.id || m.id;
+            if (serverMsgId && !m.isTransient) {
+                try {
+                    await tryDelete(sessionId, serverMsgId);
+                } catch {
+                    // ignore individual deletion failures
+                }
             }
-            return;
         }
 
-        // Re-send the edited text as a new message to get a fresh AI response
-        handleSend(newText, []);
+        // Remove from local state
+        for (const m of messagesToRemove) {
+            store.removeMessage(m.id);
+        }
+
+        // Re-send the preceding user message to trigger regeneration with full history
+        handleSend(userText, []);
     }
 
     async function handleDeleteMessage(msgId: string) {
@@ -416,7 +456,7 @@ export default function Chat() {
     return (
         <div className="flex flex-col h-screen" style={{ position: 'relative' }}>
             <ChatHeader />
-            <ChatWindow messages={messages} onEditMessage={handleEditMessage} onDeleteMessage={handleDeleteMessage} />
+            <ChatWindow messages={messages} onEditMessage={handleEditMessage} onDeleteMessage={handleDeleteMessage} onRegenerateMessage={handleRegenerateMessage} />
             <MessageInput onSend={handleSend} disabled={isSending} />
             <CommitPlanNotification />
             {ttsEnabled && <Live2DAvatar />}
