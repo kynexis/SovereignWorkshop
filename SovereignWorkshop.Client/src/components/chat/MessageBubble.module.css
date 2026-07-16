@@ -341,12 +341,18 @@
 
 .markdownContent ul,
 .markdownContent ol {
-    margin: 4px 0;
+    margin: 8px 0;
     padding-left: 1.5em;
 }
 
 .markdownContent li {
-    margin: 2px 0;
+    margin: 4px 0;
+}
+
+.markdownContent strong,
+.markdownContent b {
+    color: #cdd1d6;
+    font-weight: 600;
 }
 
 .markdownContent blockquote {
