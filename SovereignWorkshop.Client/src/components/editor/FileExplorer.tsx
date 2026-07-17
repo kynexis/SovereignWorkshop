@@ -15,6 +15,8 @@ import {
     Pencil,
     GitCommit,
     History,
+    Search,
+    X,
 } from 'lucide-react';
 import { useEditorStore, type FileNode } from '../../store/editorStore';
 import { SourceControl } from '../sourcecontrol/SourceControl';
@@ -69,7 +71,23 @@ const FileExplorer: React.FC = () => {
     const [renaming, setRenaming] = useState<RenamingState | null>(null);
     const [showSourceControl, setShowSourceControl] = useState(false);
     const [showCommitHistory, setShowCommitHistory] = useState(false);
+    const [filterActive, setFilterActive] = useState(false);
+    const [filterText, setFilterText] = useState('');
     const menuRef = useRef<HTMLDivElement>(null);
+    const filterInputRef = useRef<HTMLInputElement>(null);
+    const rootRef = useRef<HTMLDivElement>(null);
+
+    const effectiveExpanded = filterText
+        ? (() => {
+            const auto = new Set<string>();
+            for (const node of fileTree) {
+                collectExpandedFolders(node, filterText, [], auto);
+            }
+            const merged = new Set(expandedFolders);
+            for (const p of auto) merged.add(p);
+            return merged;
+        })()
+        : expandedFolders;
 
     useEffect(() => {
         const handleClick = (e: MouseEvent) => {
@@ -86,6 +104,31 @@ const FileExplorer: React.FC = () => {
             document.removeEventListener('mousedown', handleClick);
             document.removeEventListener('keydown', handleKey);
         };
+    }, []);
+
+    const handleFilterKeyDown = useCallback((e: React.KeyboardEvent) => {
+        if ((e.ctrlKey || e.metaKey) && e.key === 'f') {
+            e.preventDefault();
+            e.stopPropagation();
+            setFilterActive(true);
+            setTimeout(() => filterInputRef.current?.focus(), 0);
+        }
+        if (e.key === 'Escape' && filterActive) {
+            e.preventDefault();
+            e.stopPropagation();
+            setFilterActive(false);
+            setFilterText('');
+        }
+    }, [filterActive]);
+
+    const handleFilterInputKeyDown = useCallback((e: React.KeyboardEvent<HTMLInputElement>) => {
+        if (e.key === 'Escape') {
+            e.preventDefault();
+            e.stopPropagation();
+            setFilterActive(false);
+            setFilterText('');
+            rootRef.current?.focus();
+        }
     }, []);
 
     const handleContextMenu = useCallback((e: React.MouseEvent, path: string, kind: 'file' | 'folder') => {
@@ -193,13 +236,31 @@ const FileExplorer: React.FC = () => {
     }, [loadFileTree, loadFolderChildren]);
 
     return (
-        <div className="control-panel" style={{ display: 'flex', flexDirection: 'column', height: '100%', position: 'relative' }}>
+        <div
+            ref={rootRef}
+            className="control-panel"
+            style={{ display: 'flex', flexDirection: 'column', height: '100%', position: 'relative', outline: 'none' }}
+            onKeyDown={handleFilterKeyDown}
+            tabIndex={-1}
+        >
             <div style={{
                 display: 'flex', alignItems: 'center', justifyContent: 'space-between',
                 padding: '8px 12px', borderBottom: '1px solid #333',
+                gap: 8,
             }}>
                 <h4 style={{ margin: 0, fontSize: 13, fontWeight: 600 }}>Explorer</h4>
-                <div style={{ display: 'flex', gap: 4 }}>
+                <div style={{ display: 'flex', gap: 4, alignItems: 'center' }}>
+                    <button
+                        className="btn-ghost"
+                        onClick={() => {
+                            setFilterActive(true);
+                            setTimeout(() => filterInputRef.current?.focus(), 0);
+                        }}
+                        title="Search files (Ctrl+F)"
+                        style={{ padding: '2px 4px', display: 'flex', alignItems: 'center' }}
+                    >
+                        <Search size={14} />
+                    </button>
                     <button
                         className="btn-ghost"
                         onClick={() => setShowSourceControl(true)}
@@ -235,6 +296,37 @@ const FileExplorer: React.FC = () => {
                     </button>
                 </div>
             </div>
+            {filterActive && (
+                <div style={{
+                    display: 'flex', alignItems: 'center', padding: '4px 8px', gap: 4,
+                    borderBottom: '1px solid #333',
+                }}>
+                    <Search size={12} style={{ opacity: 0.5, flexShrink: 0 }} />
+                    <input
+                        ref={filterInputRef}
+                        value={filterText}
+                        onChange={e => setFilterText(e.target.value)}
+                        onKeyDown={handleFilterInputKeyDown}
+                        placeholder="Filter files..."
+                        style={{
+                            flex: 1, backgroundColor: '#3c3c3c', border: '1px solid #555',
+                            borderRadius: 2, color: '#e0e0e0', fontSize: 12, padding: '2px 6px',
+                            outline: 'none', minWidth: 0,
+                        }}
+                    />
+                    {filterText && (
+                        <button
+                            onClick={() => { setFilterText(''); setFilterActive(false); }}
+                            style={{
+                                background: 'none', border: 'none', cursor: 'pointer',
+                                color: '#888', display: 'flex', padding: '1px 2px', flexShrink: 0,
+                            }}
+                        >
+                            <X size={12} />
+                        </button>
+                    )}
+                </div>
+            )}
             <div
                 style={{ flex: 1, overflow: 'auto', padding: '4px 0' }}
                 onContextMenu={(e) => {
@@ -247,8 +339,9 @@ const FileExplorer: React.FC = () => {
                         key={node.path}
                         node={node}
                         depth={0}
-                        expandedFolders={expandedFolders}
+                        expandedFolders={effectiveExpanded}
                         activePath={activeTabPath || null}
+                        filterText={filterText || null}
                         onToggleFolder={toggleFolder}
                         onOpenFile={openTab}
                         onContextMenu={handleContextMenu}
@@ -328,6 +421,7 @@ interface TreeNodeProps {
     depth: number;
     expandedFolders: Set<string>;
     activePath: string | null;
+    filterText: string | null;
     onToggleFolder: (path: string) => void;
     onOpenFile: (path: string) => void;
     onContextMenu: (e: React.MouseEvent, path: string, kind: 'file' | 'folder') => void;
@@ -342,6 +436,7 @@ const TreeNode: React.FC<TreeNodeProps> = ({
     depth,
     expandedFolders,
     activePath,
+    filterText,
     onToggleFolder,
     onOpenFile,
     onContextMenu,
@@ -356,6 +451,11 @@ const TreeNode: React.FC<TreeNodeProps> = ({
 
     const isCreatingHere = node.kind === 'folder' && creating?.parentPath === node.path;
     const isRenaming = renaming?.oldPath === node.path;
+
+    if (filterText) {
+        const matchResult = nodeMatchesFilter(node, filterText);
+        if (!matchResult) return null;
+    }
 
     const handleClick = useCallback(() => {
         if (node.kind === 'folder') {
@@ -449,6 +549,7 @@ const TreeNode: React.FC<TreeNodeProps> = ({
                             depth={depth + 1}
                             expandedFolders={expandedFolders}
                             activePath={activePath}
+                            filterText={filterText}
                             onToggleFolder={onToggleFolder}
                             onOpenFile={onOpenFile}
                             onContextMenu={onContextMenu}
@@ -615,6 +716,31 @@ const MenuItem: React.FC<MenuItemProps> = ({ icon, label, onClick, danger }) => 
 function getExtension(name: string): string {
     const idx = name.lastIndexOf('.');
     return idx >= 0 ? name.slice(idx) : '';
+}
+
+function nodeMatchesFilter(node: FileNode, filterText: string): boolean {
+    const query = filterText.toLowerCase();
+    if (node.kind === 'file') {
+        return node.name.toLowerCase().includes(query);
+    }
+    if (!node.children || node.children.length === 0) return false;
+    return node.children.some(child => nodeMatchesFilter(child, filterText));
+}
+
+function collectExpandedFolders(node: FileNode, filterText: string, ancestors: string[], result: Set<string>): void {
+    const query = filterText.toLowerCase();
+    const selfMatches = node.kind === 'file' && node.name.toLowerCase().includes(query);
+
+    if (selfMatches) {
+        for (const a of ancestors) result.add(a);
+        return;
+    }
+
+    if (node.kind === 'folder' && node.children) {
+        for (const child of node.children) {
+            collectExpandedFolders(child, filterText, [...ancestors, node.path], result);
+        }
+    }
 }
 
 interface RenameInputProps {

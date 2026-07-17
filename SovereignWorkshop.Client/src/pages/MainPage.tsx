@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import { ControlPanel } from '../components/ControlPanel'
 import { ActivityBar } from '../components/ActivityBar'
 import { ThreeColumnLayout } from '../components/ThreeColumnLayout'
@@ -13,6 +13,7 @@ import { TasksPage } from './TasksPage'
 import { DiagnosticsPage } from './DiagnosticsPage'
 import { EditorLayout } from '../components/editor/EditorLayout'
 import { FileExplorer } from '../components/editor/FileExplorer'
+import { QuickOpen } from '../components/editor/QuickOpen'
 import { startEditorHub } from '../services/editorHub'
 import { startLspServices } from '../services/lspManager';
 
@@ -105,7 +106,9 @@ export default function MainPage() {
     const openTabs = useEditorStore(state => state.openTabs)
     const saveFile = useEditorStore(state => state.saveFile)
     const saveAllDirtyFiles = useEditorStore(state => state.saveAllDirtyFiles)
+    const openTab = useEditorStore(state => state.openTab)
     const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+    const [quickOpenVisible, setQuickOpenVisible] = useState(false)
 
     useEffect(() => {
         initWorkspace().then(() => loadFileTree());
@@ -130,6 +133,12 @@ export default function MainPage() {
                 e.preventDefault()
                 e.stopPropagation()
                 saveAllDirtyFiles()
+            }
+
+            if ((e.ctrlKey || e.metaKey) && e.key === 'p') {
+                e.preventDefault()
+                e.stopPropagation()
+                setQuickOpenVisible(v => !v)
             }
         }
         window.addEventListener('keydown', handleKeyDown)
@@ -189,6 +198,11 @@ export default function MainPage() {
                 sidebar={sidebarContent[activeView] ?? sidebarContent.chat}
                 main={mainContent[activeView] ?? mainContent.chat}
                 overlay={<TerminalPanel />}
+            />
+            <QuickOpen
+                show={quickOpenVisible}
+                onClose={() => setQuickOpenVisible(false)}
+                onSelect={openTab}
             />
         </div>
     )

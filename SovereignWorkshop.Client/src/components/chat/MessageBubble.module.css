@@ -169,6 +169,8 @@
 
 /* Hover / interaction */
 .messageBubble:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 4px 12px rgba(2,6,23,0.5);
 }
 
 /* Dots animation reused from global index.css; keeping selector generic */
