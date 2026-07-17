@@ -406,6 +406,96 @@ public class FilesController : ControllerBase
         }
     }
 
+    [HttpGet("search")]
+    public IActionResult Search([FromQuery] string query, [FromQuery] bool excludeHidden = true)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(query))
+            {
+                return Ok(Array.Empty<FileNodeDto>());
+            }
+
+            var targetPath = _workspaceRoot;
+            if (!Directory.Exists(targetPath))
+            {
+                return NotFound(new { error = $"Directory not found: {targetPath}" });
+            }
+
+            var results = new List<FileNodeDto>();
+            const int maxResults = 500;
+            var queryLower = query.ToLowerInvariant();
+
+            try
+            {
+                foreach (var dirInfo in Directory.EnumerateDirectories(targetPath, "*", SearchOption.AllDirectories))
+                {
+                    if (results.Count >= maxResults) break;
+
+                    var dirName = Path.GetFileName(dirInfo);
+                    if (string.IsNullOrEmpty(dirName)) continue;
+                    if (excludeHidden && IsHidden(dirName, false)) continue;
+
+                    if (dirName.ToLowerInvariant().Contains(queryLower))
+                    {
+                        var relativePath = GetRelativePath(dirInfo);
+                        var lastWrite = System.IO.File.GetLastWriteTimeUtc(dirInfo);
+                        results.Add(new FileNodeDto
+                        {
+                            Name = dirName,
+                            Path = relativePath,
+                            Kind = "folder",
+                            LastModified = lastWrite
+                        });
+                    }
+                }
+
+                foreach (var fileInfo in Directory.EnumerateFiles(targetPath, "*", SearchOption.AllDirectories))
+                {
+                    if (results.Count >= maxResults) break;
+
+                    var fileName = Path.GetFileName(fileInfo);
+                    if (string.IsNullOrEmpty(fileName)) continue;
+                    if (excludeHidden && IsHidden(fileName, true)) continue;
+
+                    var ext = Path.GetExtension(fileInfo).ToLowerInvariant();
+                    if (BinaryExtensions.Contains(ext)) continue;
+
+                    if (fileName.ToLowerInvariant().Contains(queryLower))
+                    {
+                        var relativePath = GetRelativePath(fileInfo);
+                        var fi = new FileInfo(fileInfo);
+                        results.Add(new FileNodeDto
+                        {
+                            Name = fileName,
+                            Path = relativePath,
+                            Kind = "file",
+                            LastModified = fi.LastWriteTimeUtc,
+                            Size = fi.Length
+                        });
+                    }
+                }
+            }
+            catch (UnauthorizedAccessException ex)
+            {
+                _logger.LogWarning(ex, "Access denied during search: {Query}", query);
+            }
+
+            results.Sort((a, b) =>
+            {
+                if (a.Kind != b.Kind) return a.Kind == "folder" ? -1 : 1;
+                return string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+            });
+
+            return Ok(results);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error searching files: {Query}", query);
+            return StatusCode(500, new { error = "Failed to search files" });
+        }
+    }
+
     [HttpGet("workspace")]
     public IActionResult GetWorkspaceRoot()
     {
