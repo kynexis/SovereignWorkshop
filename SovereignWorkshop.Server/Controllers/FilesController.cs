@@ -39,6 +39,50 @@ public class FilesController : ControllerBase
         ".cache", ".tmp", ".temp", ".swp", ".swo"
     };
 
+    private static readonly HashSet<string> CodeExtensions = new(StringComparer.OrdinalIgnoreCase)
+    {
+        ".cs", ".ts", ".tsx", ".js", ".jsx", ".py", ".rb", ".go", ".rs",
+        ".java", ".kt", ".swift", ".vue", ".svelte", ".html", ".css",
+        ".scss", ".less", ".sql", ".graphql", ".gql", ".proto", ".sh",
+        ".ps1", ".bat", ".cmd", ".r", ".m", ".pl", ".php",
+        ".h", ".hpp", ".cpp", ".cc", ".cxx",
+    };
+
+    /// <summary>
+    /// Score a file/folder match for relevance. Higher is better.
+    /// Components (all multiplied by 1000 for integer arithmetic):
+    ///   - Match quality: exact=4, starts-with (case-sensitive)=3, starts-with (case-insensitive)=2, contains=1
+    ///   - Extension bonus: code file = +0.5, doc = +0.2, other = 0
+    ///   - Length penalty: shorter name = higher score (divided by name length + 1)
+    /// </summary>
+    private static double CalculateRelevanceScore(string name, string query, bool isFile)
+    {
+        var nameLower = name.ToLowerInvariant();
+        var queryLower = query.ToLowerInvariant();
+
+        // Match quality
+        double matchScore = name.Equals(query, StringComparison.OrdinalIgnoreCase)
+            ? 4.0
+            : name.StartsWith(query, StringComparison.Ordinal)
+                ? 3.0
+                : nameLower.StartsWith(queryLower)
+                    ? 2.0
+                    : 1.0;
+
+        // Extension bonus
+        double extBonus = 0;
+        if (isFile)
+        {
+            var ext = Path.GetExtension(name).ToLowerInvariant();
+            extBonus = CodeExtensions.Contains(ext) ? 0.5 : 0.2;
+        }
+
+        // Length penalty (shorter is better)
+        var lengthPenalty = 1.0 / (name.Length + 1);
+
+        return (matchScore + extBonus) * (1.0 + lengthPenalty);
+    }
+
     private const long MaxReadFileSize = 2 * 1024 * 1024; // 2 MB
     private const long MaxWriteFileSize = 5 * 1024 * 1024; // 5 MB
 
@@ -422,15 +466,14 @@ public class FilesController : ControllerBase
                 return NotFound(new { error = $"Directory not found: {targetPath}" });
             }
 
-            var results = new List<FileNodeDto>();
-            const int maxResults = 500;
+            var results = new List<(FileNodeDto Node, double Score)>();
             var queryLower = query.ToLowerInvariant();
 
             try
             {
                 var dirsToSearch = new Stack<string>(new[] { targetPath });
 
-                while (dirsToSearch.Count > 0 && results.Count < maxResults)
+                while (dirsToSearch.Count > 0)
                 {
                     var dir = dirsToSearch.Pop();
 
@@ -438,8 +481,6 @@ public class FilesController : ControllerBase
                     {
                         foreach (var subDir in Directory.EnumerateDirectories(dir))
                         {
-                            if (results.Count >= maxResults) break;
-
                             var subDirName = Path.GetFileName(subDir);
                             if (string.IsNullOrEmpty(subDirName)) continue;
                             if (excludeHidden && IsHidden(subDirName, false)) continue;
@@ -448,18 +489,16 @@ public class FilesController : ControllerBase
                             {
                                 var relativePath = GetRelativePath(subDir);
                                 var lastWrite = System.IO.File.GetLastWriteTimeUtc(subDir);
-                                results.Add(new FileNodeDto
+                                var score = CalculateRelevanceScore(subDirName, query, false);
+                                results.Add((new FileNodeDto
                                 {
                                     Name = subDirName,
                                     Path = relativePath,
                                     Kind = "folder",
                                     LastModified = lastWrite
-                                });
+                                }, score));
                             }
-                            else
-                            {
-                                dirsToSearch.Push(subDir);
-                            }
+                            dirsToSearch.Push(subDir);
                         }
                     }
                     catch (UnauthorizedAccessException) { }
@@ -468,8 +507,6 @@ public class FilesController : ControllerBase
                     {
                         foreach (var filePath in Directory.EnumerateFiles(dir))
                         {
-                            if (results.Count >= maxResults) break;
-
                             var fileName = Path.GetFileName(filePath);
                             if (string.IsNullOrEmpty(fileName)) continue;
                             if (excludeHidden && IsHidden(fileName, true)) continue;
@@ -481,14 +518,15 @@ public class FilesController : ControllerBase
                             {
                                 var relativePath = GetRelativePath(filePath);
                                 var fi = new FileInfo(filePath);
-                                results.Add(new FileNodeDto
+                                var score = CalculateRelevanceScore(fileName, query, true);
+                                results.Add((new FileNodeDto
                                 {
                                     Name = fileName,
                                     Path = relativePath,
                                     Kind = "file",
                                     LastModified = fi.LastWriteTimeUtc,
                                     Size = fi.Length
-                                });
+                                }, score));
                             }
                         }
                     }
@@ -500,13 +538,18 @@ public class FilesController : ControllerBase
                 _logger.LogWarning(ex, "Error during search: {Query}", query);
             }
 
-            results.Sort((a, b) =>
-            {
-                if (a.Kind != b.Kind) return a.Kind == "folder" ? -1 : 1;
-                return string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
-            });
+            var sorted = results.OrderByDescending(x => x.Score)
+                .ThenBy(x => x.Node.Name, StringComparer.OrdinalIgnoreCase)
+                .Select(x => x.Node)
+                .ToList();
 
-            return Ok(results);
+            const int maxResults = 500;
+            if (sorted.Count > maxResults)
+            {
+                sorted = sorted.Take(maxResults).ToList();
+            }
+
+            return Ok(sorted);
         }
         catch (Exception ex)
         {
@@ -542,8 +585,7 @@ public class FilesController : ControllerBase
             }
 
             var sw = System.Diagnostics.Stopwatch.StartNew();
-            var results = new List<SearchContentResultDto>();
-            const int maxResults = 2000;
+            var results = new List<(SearchContentResultDto Result, double Score)>();
 
             Regex? compiledRegex = null;
             if (regex)
@@ -565,7 +607,7 @@ public class FilesController : ControllerBase
             {
                 var dirsToSearch = new Stack<string>(new[] { targetPath });
 
-                while (dirsToSearch.Count > 0 && results.Count < maxResults)
+                while (dirsToSearch.Count > 0)
                 {
                     var dir = dirsToSearch.Pop();
 
@@ -584,8 +626,6 @@ public class FilesController : ControllerBase
                     {
                         foreach (var filePath in Directory.EnumerateFiles(dir))
                         {
-                            if (results.Count >= maxResults) break;
-
                             var fileName = Path.GetFileName(filePath);
                             if (excludeHidden && IsHidden(fileName, true)) continue;
 
@@ -597,13 +637,15 @@ public class FilesController : ControllerBase
                                 if (!MatchFilePattern(fileName, filePattern)) continue;
                             }
 
+                            // Calculate file-level relevance bonus
+                            var fileRelevance = CalculateContentFileRelevance(fileName, query, caseSensitive);
+
                             try
                             {
                                 int lineNumber = 0;
                                 foreach (var line in System.IO.File.ReadLines(filePath))
                                 {
                                     lineNumber++;
-                                    if (results.Count >= maxResults) break;
 
                                     int matchIdx = -1;
                                     int matchLen = 0;
@@ -644,14 +686,15 @@ public class FilesController : ControllerBase
                                     if (matchIdx >= 0)
                                     {
                                         var relativePath = GetRelativePath(filePath);
-                                        results.Add(new SearchContentResultDto
+                                        var score = CalculateLineRelevance(line, matchIdx, matchLen, fileRelevance);
+                                        results.Add((new SearchContentResultDto
                                         {
                                             Path = relativePath,
                                             Line = lineNumber,
                                             Text = line,
                                             MatchIndex = matchIdx,
                                             MatchLength = matchLen
-                                        });
+                                        }, score));
                                     }
                                 }
                             }
@@ -667,14 +710,48 @@ public class FilesController : ControllerBase
                 _logger.LogWarning(ex, "Error during content search");
             }
 
+            var sorted = results.OrderByDescending(x => x.Score)
+                .ThenBy(x => x.Result.Path, StringComparer.OrdinalIgnoreCase)
+                .ThenBy(x => x.Result.Line)
+                .Select(x => x.Result)
+                .ToList();
+
+            const int maxResults = 2000;
+            if (sorted.Count > maxResults)
+            {
+                sorted = sorted.Take(maxResults).ToList();
+            }
+
             sw.Stop();
-            return Ok(new { results, elapsedMs = sw.ElapsedMilliseconds });
+            return Ok(new { results = sorted, elapsedMs = sw.ElapsedMilliseconds });
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error searching file content: {Query}", query);
             return StatusCode(500, new { error = "Failed to search file content" });
         }
+    }
+
+    private static double CalculateContentFileRelevance(string fileName, string query, bool caseSensitive)
+    {
+        var nameLower = fileName.ToLowerInvariant();
+        var queryLower = query.ToLowerInvariant();
+
+        if (nameLower.Equals(queryLower)) return 4.0;
+        if (nameLower.StartsWith(queryLower)) return 3.0;
+        if (nameLower.Contains(queryLower)) return 2.0;
+        return 1.0;
+    }
+
+    private static double CalculateLineRelevance(string line, int matchIndex, int matchLength, double fileRelevance)
+    {
+        // Position bonus: match at start of line is more relevant
+        var positionBonus = matchIndex == 0 ? 1.0 : 1.0 / (matchIndex + 1);
+
+        // Line length bonus: shorter lines are more focused
+        var lengthBonus = 1.0 / (line.Length + 1);
+
+        return (fileRelevance + positionBonus) * (1.0 + lengthBonus);
     }
 
     [HttpGet("workspace")]
