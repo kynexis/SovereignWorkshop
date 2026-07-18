@@ -188,45 +188,57 @@ public class SessionsController : ControllerBase
         var session = await _db.Sessions.Include(s => s.CollectionLinks).FirstOrDefaultAsync(s => s.Id == id, cancellationToken);
         if (session == null) return NotFound();
 
-        // Extract collection names from links before deleting the session.
-        // Cascade will wipe SessionCollectionLink rows once the session is removed,
-        // so we must capture names first and attempt ChromaDB cleanup.
-        var collectionNames = session.CollectionLinks
-            .Where(l => !string.IsNullOrWhiteSpace(l.CollectionName))
-            .Select(l => l.CollectionName)
-            .ToList();
-
-        // Delete ChromaDB collections via Librarian BEFORE removing the session from DB.
-        // If deletion fails, the link rows remain — OrphanCollectionCleanupWorker will handle them on next startup.
-        var chromaDeleteFailed = false;
+        // Attempt ChromaDB deletion for session_* collections only.
+        // Manually-linked collections (e.g. Genesis-Memory-Core) are never deleted from ChromaDB.
+        // Track links whose ChromaDB deletion failed so they can be re-inserted as orphans after cascade.
+        var orphanLinks = new List<Data.Entities.SessionCollectionLink>();
 
         if (_librarianClient != null)
         {
-            foreach (var collectionName in collectionNames)
+            foreach (var link in session.CollectionLinks)
             {
+                if (string.IsNullOrWhiteSpace(link.CollectionName)) continue;
+
+                if (!link.CollectionName.StartsWith("session_", StringComparison.OrdinalIgnoreCase))
+                {
+                    // Manually-linked collection — never delete from ChromaDB.
+                    continue;
+                }
+
                 try
                 {
-                    await _librarianClient.DeleteSessionCollectionAsync(collectionName, cancellationToken);
+                    await _librarianClient.DeleteSessionCollectionAsync(link.CollectionName, cancellationToken);
                 }
                 catch (Exception ex)
                 {
-                    _logger.LogWarning(ex, "Failed to delete ChromaDB collection {CollectionName} for session {SessionId}.", collectionName, id);
-                    chromaDeleteFailed = true;
+                    _logger.LogWarning(ex, "Failed to delete ChromaDB collection {CollectionName} for session {SessionId}. Orphan link will be re-inserted for cleanup worker.", link.CollectionName, id);
+                    orphanLinks.Add(link);
                 }
             }
         }
 
-        if (chromaDeleteFailed)
-        {
-            // At least one ChromaDB deletion failed — leave DB rows intact so OrphanCollectionCleanupWorker can retry.
-            _logger.LogWarning(
-                "One or more ChromaDB collections failed to delete for session {SessionId}. Leaving SessionCollectionLink rows for cleanup worker.", id);
-            return StatusCode(502, new { error = "ChromaDB collection deletion partially failed. Orphan cleanup will retry on next startup." });
-        }
-
-        // All ChromaDB collections removed — safe to delete the session (cascade removes link rows).
+        // Delete the session — cascade removes all SessionCollectionLink rows.
         var ok = await _repo.DeleteAsync(id);
         if (!ok) return NotFound();
+
+        // Re-insert orphan link rows for collections whose ChromaDB deletion failed.
+        // These rows reference a now-deleted session, making them discoverable by OrphanCollectionCleanupWorker.
+        if (orphanLinks.Count > 0)
+        {
+            foreach (var link in orphanLinks)
+            {
+                _db.SessionCollectionLinks.Add(new Data.Entities.SessionCollectionLink
+                {
+                    SessionId = link.SessionId,
+                    CollectionId = link.CollectionId,
+                    CollectionName = link.CollectionName,
+                    IsWarm = link.IsWarm
+                });
+            }
+
+            await _db.SaveChangesAsync(cancellationToken);
+            _logger.LogInformation("Re-inserted {Count} orphaned collection link(s) for session {SessionId} — cleanup worker will retry on next startup.", orphanLinks.Count, id);
+        }
 
         return NoContent();
     }

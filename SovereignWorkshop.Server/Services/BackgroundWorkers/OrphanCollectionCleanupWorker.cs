@@ -50,26 +50,41 @@ public class OrphanCollectionCleanupWorker : IHostedService
 
             foreach (var orphan in orphans)
             {
-                // Delete ChromaDB collection via Librarian
+                bool shouldRemoveLink = true;
+
                 if (!string.IsNullOrWhiteSpace(orphan.CollectionName))
                 {
-                    try
+                    if (orphan.CollectionName.StartsWith("session_", StringComparison.OrdinalIgnoreCase))
                     {
-                        await librarianClient.DeleteSessionCollectionAsync(orphan.CollectionName, cancellationToken);
-                        _logger.LogInformation(
-                            "OrphanCollectionCleanupWorker: deleted ChromaDB collection {CollectionName} for orphaned link.",
-                            orphan.CollectionName);
+                        // Implicit session collection — safe to delete from ChromaDB.
+                        try
+                        {
+                            await librarianClient.DeleteSessionCollectionAsync(orphan.CollectionName, cancellationToken);
+                            _logger.LogInformation(
+                                "OrphanCollectionCleanupWorker: deleted ChromaDB collection {CollectionName} for orphaned link.",
+                                orphan.CollectionName);
+                        }
+                        catch (Exception ex)
+                        {
+                            _logger.LogWarning(ex,
+                                "OrphanCollectionCleanupWorker: failed to delete ChromaDB collection {CollectionName}. Leaving link for retry on next startup.",
+                                orphan.CollectionName);
+                            shouldRemoveLink = false;
+                        }
                     }
-                    catch (Exception ex)
+                    else
                     {
-                        _logger.LogWarning(ex,
-                            "OrphanCollectionCleanupWorker: failed to delete ChromaDB collection {CollectionName}. Collection may already be gone.",
+                        // Manually-linked collection — never delete from ChromaDB, just clean up the stale link row.
+                        _logger.LogDebug(
+                            "OrphanCollectionCleanupWorker: skipping ChromaDB deletion for manually-linked collection {CollectionName}.",
                             orphan.CollectionName);
                     }
                 }
 
-                // Remove the orphaned link row
-                db.SessionCollectionLinks.Remove(orphan);
+                if (shouldRemoveLink)
+                {
+                    db.SessionCollectionLinks.Remove(orphan);
+                }
             }
 
             await db.SaveChangesAsync(cancellationToken);
