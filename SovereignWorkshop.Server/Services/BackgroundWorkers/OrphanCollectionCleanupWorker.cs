@@ -7,6 +7,14 @@ using SovereignWorkshop.Server.Data;
 
 namespace SovereignWorkshop.Server.Services.BackgroundWorkers;
 
+/* TODO: Consider changing behavior to Approach B (Better long term architecture)
+   Approach B: Change to Restrict + manual link management (migration needed)
+   1. Change OnDelete(DeleteBehavior.Cascade) → OnDelete(DeleteBehavior.Restrict)
+   2. In delete endpoint: manually delete link rows whose ChromaDB deletion succeeded (or non-session_* links), leave the rest
+   3. Delete the session → DB FK constraint blocks this because orphan links still reference it
+   Problem with B: the DB FK constraint will prevent deleting the session while orphan links exist. We'd need to either drop the FK constraint entirely or add the IsOrphaned column with a nullable SessionId (which requires restructuring the composite PK).
+ */
+
 // Runs once at startup: finds SessionCollectionLink rows whose SessionId no longer exists
 // in the Sessions table, deletes the corresponding ChromaDB collection via Librarian,
 // then removes the orphaned link row.
