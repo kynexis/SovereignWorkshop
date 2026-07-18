@@ -85,6 +85,10 @@ interface EditorState {
     targetLine: number | null;
     openTabAtLine: (path: string, line: number) => Promise<void>;
     clearTargetLine: () => void;
+
+    // File tree updates from SignalR
+    onFileDeleted: (path: string) => void;
+    onFileRenamed: (oldPath: string, newPath: string) => void;
 }
 
 const apiBase = import.meta.env.VITE_API_BASE_URL || '/api';
@@ -542,6 +546,20 @@ export const useEditorStore = create<EditorState>()(
         },
 
         clearTargetLine: () => set({ targetLine: null }),
+
+        onFileDeleted: (path: string) => {
+            set(state => {
+                const updated = removeNodeFromTree(state.fileTree, path);
+                return { fileTree: updated };
+            });
+        },
+
+        onFileRenamed: (oldPath: string, newPath: string) => {
+            set(state => {
+                const updated = renameNodeInTree(state.fileTree, oldPath, newPath);
+                return { fileTree: updated };
+            });
+        },
     }))
 );
 
@@ -554,4 +572,27 @@ function findFolderNode(nodes: FileNode[], path: string): FileNode | null {
         }
     }
     return null;
+}
+
+function removeNodeFromTree(nodes: FileNode[], path: string): FileNode[] {
+    return nodes.reduce<FileNode[]>((acc, node) => {
+        if (node.path === path) return acc;
+        if (node.kind === 'folder' && node.children) {
+            node.children = removeNodeFromTree(node.children, path);
+        }
+        acc.push(node);
+        return acc;
+    }, []);
+}
+
+function renameNodeInTree(nodes: FileNode[], oldPath: string, newPath: string): FileNode[] {
+    return nodes.map(node => {
+        if (node.path === oldPath) {
+            return { ...node, path: newPath, name: newPath.split('/').pop() || newPath };
+        }
+        if (node.kind === 'folder' && node.children) {
+            node.children = renameNodeInTree(node.children, oldPath, newPath);
+        }
+        return node;
+    });
 }

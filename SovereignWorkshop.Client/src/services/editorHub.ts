@@ -28,6 +28,7 @@ export function getEditorHub() {
                 modelCache.dispose(uri);
                 store.closeTab(path);
             }
+            store.onFileDeleted(path);
         });
 
         connection.on('FileRenamed', (oldPath: string, newPath: string) => {
@@ -46,6 +47,7 @@ export function getEditorHub() {
 
             // Update store — MonacoEditor will create new model for new path
             store.renameTab(oldPath, newPath);
+            store.onFileRenamed(oldPath, newPath);
         });
 
         connection.onreconnecting(() => {
