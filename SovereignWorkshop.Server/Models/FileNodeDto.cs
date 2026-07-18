@@ -7,6 +7,8 @@ public class FileNodeDto
     public string Kind { get; set; } = string.Empty; // "file" or "folder"
     public DateTimeOffset? LastModified { get; set; }
     public long? Size { get; set; }
+    public List<FileNodeDto>? Children { get; set; }
+    public bool IsLoaded { get; set; }
 }
 
 public class FileContentResponse

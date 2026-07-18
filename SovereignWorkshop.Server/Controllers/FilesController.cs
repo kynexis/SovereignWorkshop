@@ -94,7 +94,7 @@ public class FilesController : ControllerBase
     }
 
     [HttpGet("tree")]
-    public IActionResult GetTree([FromQuery] string? path = null, [FromQuery] bool excludeHidden = true)
+    public IActionResult GetTree([FromQuery] string? path = null, [FromQuery] bool excludeHidden = true, [FromQuery] bool deep = false)
     {
         try
         {
@@ -104,7 +104,13 @@ public class FilesController : ControllerBase
                 return NotFound(new { error = $"Directory not found: {targetPath}" });
             }
 
-            var nodes = new List<FileNodeDto>();
+            if (deep)
+            {
+                var deepNodes = BuildDeepTree(targetPath, excludeHidden);
+                return Ok(deepNodes);
+            }
+
+            var shallowNodes = new List<FileNodeDto>();
 
             try
             {
@@ -116,7 +122,7 @@ public class FilesController : ControllerBase
                     var relativePath = GetRelativePath(dirInfo);
                     var lastWrite = System.IO.File.GetLastWriteTimeUtc(dirInfo);
 
-                    nodes.Add(new FileNodeDto
+                    shallowNodes.Add(new FileNodeDto
                     {
                         Name = dirName,
                         Path = relativePath,
@@ -133,7 +139,7 @@ public class FilesController : ControllerBase
                     var relativePath = GetRelativePath(fileInfo);
                     var fi = new FileInfo(fileInfo);
 
-                    nodes.Add(new FileNodeDto
+                    shallowNodes.Add(new FileNodeDto
                     {
                         Name = fileName,
                         Path = relativePath,
@@ -148,20 +154,90 @@ public class FilesController : ControllerBase
                 _logger.LogWarning(ex, "Access denied to directory: {Path}", targetPath);
             }
 
-            nodes.Sort((a, b) =>
+            shallowNodes.Sort((a, b) =>
             {
                 // Folders first, then files, alphabetical within each group
                 if (a.Kind != b.Kind) return a.Kind == "folder" ? -1 : 1;
                 return string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
             });
 
-            return Ok(nodes);
+            return Ok(shallowNodes);
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Error listing directory: {Path}", path);
             return StatusCode(500, new { error = "Failed to list directory" });
         }
+    }
+
+    private List<FileNodeDto> BuildDeepTree(string dirPath, bool excludeHidden)
+    {
+        var nodes = new List<FileNodeDto>();
+
+        try
+        {
+            foreach (var dirInfo in Directory.EnumerateDirectories(dirPath))
+            {
+                var dirName = Path.GetFileName(dirInfo);
+                if (string.IsNullOrEmpty(dirName)) continue;
+                var isHidden = IsHidden(dirName, false);
+                if (excludeHidden && isHidden) continue;
+
+                var relativePath = GetRelativePath(dirInfo);
+                var lastWrite = System.IO.File.GetLastWriteTimeUtc(dirInfo);
+
+                var folderNode = new FileNodeDto
+                {
+                    Name = dirName,
+                    Path = relativePath,
+                    Kind = "folder",
+                    LastModified = lastWrite,
+                    IsLoaded = !isHidden
+                };
+
+                // Only deep-load non-hidden directories. Hidden dirs stay shallow (lazy-loaded on expand).
+                if (!isHidden)
+                {
+                    folderNode.Children = BuildDeepTree(dirInfo, excludeHidden);
+                }
+
+                nodes.Add(folderNode);
+            }
+
+            foreach (var fileInfo in Directory.EnumerateFiles(dirPath))
+            {
+                var fileName = Path.GetFileName(fileInfo);
+                if (string.IsNullOrEmpty(fileName)) continue;
+                if (excludeHidden && IsHidden(fileName, true)) continue;
+
+                var ext = Path.GetExtension(fileName).ToLowerInvariant();
+                if (BinaryExtensions.Contains(ext)) continue;
+
+                var relativePath = GetRelativePath(fileInfo);
+                var fi = new FileInfo(fileInfo);
+
+                nodes.Add(new FileNodeDto
+                {
+                    Name = fileName,
+                    Path = relativePath,
+                    Kind = "file",
+                    LastModified = fi.LastWriteTimeUtc,
+                    Size = fi.Length
+                });
+            }
+        }
+        catch (UnauthorizedAccessException ex)
+        {
+            _logger.LogWarning(ex, "Access denied to directory: {Path}", dirPath);
+        }
+
+        nodes.Sort((a, b) =>
+        {
+            if (a.Kind != b.Kind) return a.Kind == "folder" ? -1 : 1;
+            return string.Compare(a.Name, b.Name, StringComparison.OrdinalIgnoreCase);
+        });
+
+        return nodes;
     }
 
     [HttpGet("content")]
