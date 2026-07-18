@@ -17,6 +17,8 @@ export const MonacoEditor: React.FC = () => {
     const activeFile = useEditorStore(state => state.activeFile);
     const saveFile = useEditorStore(state => state.saveFile);
     const saveAllDirtyFiles = useEditorStore(state => state.saveAllDirtyFiles);
+    const targetLine = useEditorStore(state => state.targetLine);
+    const clearTargetLine = useEditorStore(state => state.clearTargetLine);
 
     const editorAppRef = useRef<EditorApp | null>(null);
     const welcomeModelRef = useRef<monaco.editor.ITextModel | null>(null);
@@ -187,6 +189,23 @@ export const MonacoEditor: React.FC = () => {
         };
 
     }, [isApiReady, activeTabPath, getFullUri, markDirty]);
+
+    // Scroll to target line after tab switch
+    useEffect(() => {
+        if (!targetLine || !editorAppRef.current) return;
+        const editor = editorAppRef.current.getEditor();
+        if (!editor) return;
+
+        const model = editor.getModel();
+        if (!model) return;
+
+        const clampedLine = Math.max(1, Math.min(targetLine, model.getLineCount()));
+        editor.revealLineInCenter(clampedLine);
+        const selection = new monaco.Selection(clampedLine, 1, clampedLine, 1);
+        editor.setSelection(selection);
+        editor.focus();
+        clearTargetLine();
+    }, [targetLine, clearTargetLine]);
 
     // Disk reload — only if tab is NOT dirty (protects unsaved edits)
     useEffect(() => {

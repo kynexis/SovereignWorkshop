@@ -78,6 +78,11 @@ interface EditorState {
     conflictPath: string | null;
     openConflict: (path: string) => void;
     closeConflict: () => void;
+
+    // Search navigation
+    targetLine: number | null;
+    openTabAtLine: (path: string, line: number) => Promise<void>;
+    clearTargetLine: () => void;
 }
 
 const apiBase = import.meta.env.VITE_API_BASE_URL || '/api';
@@ -156,6 +161,7 @@ export const useEditorStore = create<EditorState>()(
         loading: false,
         diffPath: null,
         conflictPath: null,
+        targetLine: null,
 
         setWorkspaceRoot: (root: string) => set({ workspaceRoot: root }),
 
@@ -504,6 +510,13 @@ export const useEditorStore = create<EditorState>()(
         openConflict: (path: string) => set({ conflictPath: path }),
 
         closeConflict: () => set({ conflictPath: null }),
+
+        openTabAtLine: async (path: string, line: number) => {
+            await get().openTab(path);
+            set({ targetLine: line });
+        },
+
+        clearTargetLine: () => set({ targetLine: null }),
     }))
 );
 

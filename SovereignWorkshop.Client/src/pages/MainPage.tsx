@@ -14,6 +14,7 @@ import { DiagnosticsPage } from './DiagnosticsPage'
 import { EditorLayout } from '../components/editor/EditorLayout'
 import { FileExplorer } from '../components/editor/FileExplorer'
 import { QuickOpen } from '../components/editor/QuickOpen'
+import { SearchInFiles } from '../components/editor/SearchInFiles'
 import { startEditorHub } from '../services/editorHub'
 import { startLspServices } from '../services/lspManager';
 
@@ -107,8 +108,10 @@ export default function MainPage() {
     const saveFile = useEditorStore(state => state.saveFile)
     const saveAllDirtyFiles = useEditorStore(state => state.saveAllDirtyFiles)
     const openTab = useEditorStore(state => state.openTab)
+    const openTabAtLine = useEditorStore(state => state.openTabAtLine)
     const saveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
     const [quickOpenVisible, setQuickOpenVisible] = useState(false)
+    const [searchInFilesVisible, setSearchInFilesVisible] = useState(false)
 
     useEffect(() => {
         initWorkspace().then(() => loadFileTree());
@@ -139,6 +142,12 @@ export default function MainPage() {
                 e.preventDefault()
                 e.stopPropagation()
                 setQuickOpenVisible(v => !v)
+            }
+
+            if ((e.ctrlKey || e.metaKey) && e.shiftKey && (e.key === 'F' || e.key === 'f')) {
+                e.preventDefault()
+                e.stopPropagation()
+                setSearchInFilesVisible(v => !v)
             }
         }
         window.addEventListener('keydown', handleKeyDown)
@@ -203,6 +212,11 @@ export default function MainPage() {
                 show={quickOpenVisible}
                 onClose={() => setQuickOpenVisible(false)}
                 onSelect={openTab}
+            />
+            <SearchInFiles
+                show={searchInFilesVisible}
+                onClose={() => setSearchInFilesVisible(false)}
+                onSelect={openTabAtLine}
             />
         </div>
     )
