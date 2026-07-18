@@ -41,11 +41,13 @@ interface EditorState {
     diskChangedFiles: Set<string>;
     showHidden: boolean;
     loading: boolean;
+    treeLoaded: boolean;
 
     // Legacy actions
     setWorkspaceRoot: (root: string) => void;
     initWorkspace: () => Promise<void>;
     loadFileTree: () => Promise<void>;
+    loadDeepTree: () => Promise<void>;
     getFullUri: (relativePath: string) => string;
     loadFolderChildren: (folderPath: string) => Promise<void>;
     toggleFolder: (path: string) => void;
@@ -159,6 +161,7 @@ export const useEditorStore = create<EditorState>()(
         diskChangedFiles: new Set<string>(),
         showHidden: false,
         loading: false,
+        treeLoaded: false,
         diffPath: null,
         conflictPath: null,
         targetLine: null,
@@ -187,13 +190,30 @@ export const useEditorStore = create<EditorState>()(
         loadFileTree: async () => {
             set({ loading: true });
             try {
-                const showHidden = get().showHidden;
+                const { expandedFolders, showHidden } = get();
+                const savedExpanded = new Set(expandedFolders);
                 const res = await fetch(`${apiBase}/v1/files/tree?excludeHidden=${!showHidden}`);
                 if (!res.ok) throw new Error('Failed to load file tree');
                 const nodes: FileNode[] = await res.json();
-                set({ fileTree: nodes });
+                set({ fileTree: nodes, expandedFolders: savedExpanded });
             } catch (err) {
                 console.error('[EditorStore] Failed to load file tree:', err);
+            } finally {
+                set({ loading: false });
+            }
+        },
+
+        loadDeepTree: async () => {
+            set({ loading: true });
+            try {
+                const { expandedFolders, showHidden } = get();
+                const savedExpanded = new Set(expandedFolders);
+                const res = await fetch(`${apiBase}/v1/files/tree?excludeHidden=${!showHidden}&deep=true`);
+                if (!res.ok) throw new Error('Failed to load deep file tree');
+                const nodes: FileNode[] = await res.json();
+                set({ fileTree: nodes, expandedFolders: savedExpanded, treeLoaded: true });
+            } catch (err) {
+                console.error('[EditorStore] Failed to load deep file tree:', err);
             } finally {
                 set({ loading: false });
             }
@@ -422,8 +442,13 @@ export const useEditorStore = create<EditorState>()(
         },
 
         setShowHidden: (show: boolean) => {
+            const { treeLoaded } = get();
             set({ showHidden: show });
-            get().loadFileTree();
+            if (treeLoaded) {
+                get().loadDeepTree();
+            } else {
+                get().loadFileTree();
+            }
         },
 
         overwriteLocal: async (path: string) => {

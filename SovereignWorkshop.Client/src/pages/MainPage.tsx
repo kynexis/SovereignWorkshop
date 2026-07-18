@@ -100,7 +100,8 @@ function TaskFilters() {
 export default function MainPage() {
     const toggle = useTerminalStore(state => state.toggle)
     const activeView = useUIStore(state => state.activeView)
-    const loadFileTree = useEditorStore(state => state.loadFileTree)
+    const loadDeepTree = useEditorStore(state => state.loadDeepTree)
+    const treeLoaded = useEditorStore(state => state.treeLoaded)
     const initWorkspace = useEditorStore(state => state.initWorkspace)
     const workspaceRoot = useEditorStore(state => state.workspaceRoot)
     const activeTabPath = useEditorStore(state => state.activeTabPath)
@@ -114,8 +115,14 @@ export default function MainPage() {
     const [searchInFilesVisible, setSearchInFilesVisible] = useState(false)
 
     useEffect(() => {
-        initWorkspace().then(() => loadFileTree());
+        initWorkspace();
     }, [])
+
+    useEffect(() => {
+        if (activeView === 'editor' && !treeLoaded) {
+            loadDeepTree();
+        }
+    }, [activeView, treeLoaded])
 
     useEffect(() => {
         const handleKeyDown = (e: KeyboardEvent) => {

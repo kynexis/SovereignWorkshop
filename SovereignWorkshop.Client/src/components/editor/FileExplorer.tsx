@@ -59,6 +59,7 @@ const FileExplorer: React.FC = () => {
     const activeTabPath = useEditorStore(state => state.activeTabPath);
     const showHidden = useEditorStore(state => state.showHidden);
     const loading = useEditorStore(state => state.loading);
+    const treeLoaded = useEditorStore(state => state.treeLoaded);
     const toggleFolder = useEditorStore(state => state.toggleFolder);
     const openTab = useEditorStore(state => state.openTab);
     const setShowHidden = useEditorStore(state => state.setShowHidden);
@@ -351,6 +352,11 @@ const FileExplorer: React.FC = () => {
                         onRenameSubmit={handleRename}
                     />
                 ))}
+                {fileTree.length === 0 && loading && !treeLoaded && (
+                    <div style={{ padding: '12px', color: '#888', fontSize: 12 }}>
+                        Loading file tree...
+                    </div>
+                )}
                 {fileTree.length === 0 && !loading && (
                     <div style={{ padding: '12px', color: '#888', fontSize: 12 }}>
                         No files loaded.
