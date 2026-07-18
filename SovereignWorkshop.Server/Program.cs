@@ -116,16 +116,23 @@ builder.Services.AddSingleton<ISlotQueueManager, SlotQueueManager>();
 
 builder.Services.AddSingleton<IDiagnosticsService, DiagnosticsService>();
     builder.Services.AddHostedService<SessionPersistenceWorker>();
+
+// RAG feature toggle
+var ragEnabled = builder.Configuration.GetValue<bool?>("RAG:Enabled") ?? true;
+
+if (ragEnabled)
+{
     builder.Services.AddHostedService<OrphanCollectionCleanupWorker>();
 
-// Register retrieval-focused client
-var librarianBase = builder.Configuration["Librarian:BaseUrl"] ?? "http://archivist:5000";
-builder.Services.AddHttpClient("Librarian.Retrieve", client => { client.BaseAddress = new Uri(librarianBase); })
-    .AddPolicyHandler((sp, _) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
+    // Register retrieval-focused client
+    var librarianBase = builder.Configuration["Librarian:BaseUrl"] ?? "http://archivist:5000";
+    builder.Services.AddHttpClient("Librarian.Retrieve", client => { client.BaseAddress = new Uri(librarianBase); })
+        .AddPolicyHandler((sp, _) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
 
-// Register intake-focused client
-builder.Services.AddHttpClient("Librarian.Intake", client => { client.BaseAddress = new Uri(librarianBase); })
-    .AddPolicyHandler((sp, _) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
+    // Register intake-focused client
+    builder.Services.AddHttpClient("Librarian.Intake", client => { client.BaseAddress = new Uri(librarianBase); })
+        .AddPolicyHandler((sp, _) => sp.GetRequiredService<IAsyncPolicy<HttpResponseMessage>>());
+}
 
 // Register Illuminator client
 var illuminatorBaseUrl = builder.Configuration["Illuminator:BaseUrl"] ?? "http://localhost:5293";
@@ -233,7 +240,10 @@ builder.Services.AddScoped<IArtificerHandler, ArtificerHandler>();
 builder.Services.AddSingleton<CompilerErrorClassifier>();
 
 // Execution archiver (post-mortem packaging to Librarian)
-builder.Services.AddScoped<IExecutionArchiver, ExecutionArchiver>();
+if (ragEnabled)
+{
+    builder.Services.AddScoped<IExecutionArchiver, ExecutionArchiver>();
+}
 
 // register IEmbeddingProvider
 builder.Services.AddScoped<IEmbeddingProvider>(sp =>
@@ -269,7 +279,10 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
 
 builder.Services.AddScoped<IAttachmentProcessor, AttachmentProcessor>();
 
-builder.Services.AddScoped<ILibrarianClient, LibrarianClient>();
+if (ragEnabled)
+{
+    builder.Services.AddScoped<ILibrarianClient, LibrarianClient>();
+}
 
 builder.Services.AddToolExecutionPolicies(opts =>
 {

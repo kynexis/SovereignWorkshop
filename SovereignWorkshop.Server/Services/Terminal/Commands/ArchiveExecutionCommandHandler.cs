@@ -5,7 +5,7 @@ namespace SovereignWorkshop.Server.Services.Terminal.Commands;
 
 public class ArchiveExecutionCommandHandler : ICommandHandler
 {
-    private readonly IExecutionArchiver _executionArchiver;
+    private readonly IExecutionArchiver? _executionArchiver;
     private readonly IHubContext<ChatHub> _hub;
     private readonly ILogger<ArchiveExecutionCommandHandler> _logger;
 
@@ -24,6 +24,11 @@ public class ArchiveExecutionCommandHandler : ICommandHandler
 
     public async Task<CommandResult?> ExecuteAsync(CommandContext context, CancellationToken ct = default)
     {
+        if (_executionArchiver == null)
+        {
+            return new CommandResult(false, "Archival is unavailable — RAG is disabled.", null, null);
+        }
+
         var blueprint = context.Blueprint;
         if (blueprint == null)
         {

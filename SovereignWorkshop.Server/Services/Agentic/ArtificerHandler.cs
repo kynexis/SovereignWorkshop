@@ -16,7 +16,7 @@ public class ArtificerHandler : IArtificerHandler
     readonly ISessionStateTracker _checkpointManager;
     readonly FocusChainEngine _focusChainEngine;
     readonly IObserverHandler _observerHandler;
-    readonly IExecutionArchiver _executionArchiver;
+    readonly IExecutionArchiver? _executionArchiver;
     readonly MarkdownPlanManager _planManager;
     readonly IHubContext<ChatHub> _hub;
     readonly ILogger<ArtificerHandler> _logger;
@@ -55,7 +55,7 @@ public class ArtificerHandler : IArtificerHandler
         _checkpointManager = checkpointManager ?? throw new ArgumentNullException(nameof(checkpointManager));
         _focusChainEngine = focusChainEngine ?? throw new ArgumentNullException(nameof(focusChainEngine));
         _observerHandler = observerHandler ?? throw new ArgumentNullException(nameof(observerHandler));
-        _executionArchiver = executionArchiver ?? throw new ArgumentNullException(nameof(executionArchiver));
+        _executionArchiver = executionArchiver;
         _planManager = planManager ?? throw new ArgumentNullException(nameof(planManager));
         _hub = hub ?? throw new ArgumentNullException(nameof(hub));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
@@ -326,37 +326,44 @@ Apply these fixes. Then run run_build to verify.";
         // Auto-archive on success if configured
         if (_autoArchiveOnSuccess)
         {
-            _ = Task.Run(async () =>
+            if (_executionArchiver == null)
             {
-                try
+                _logger.LogWarning("ArtificerHandler: AutoArchiveOnSuccess is true but RAG is disabled — skipping archival for blueprint {BlueprintId}.", blueprintId);
+            }
+            else
+            {
+                _ = Task.Run(async () =>
                 {
-                    await BroadcastEvent(sessionId, "ArchivingStarted", new
+                    try
                     {
-                        blueprintId,
-                        bookTitle = blueprint.MasterObjective
-                    }).ConfigureAwait(false);
+                        await BroadcastEvent(sessionId, "ArchivingStarted", new
+                        {
+                            blueprintId,
+                            bookTitle = blueprint.MasterObjective
+                        }).ConfigureAwait(false);
 
-                    var archivalResult = await _executionArchiver.ArchiveExecutionAsync(blueprint).ConfigureAwait(false);
+                        var archivalResult = await _executionArchiver.ArchiveExecutionAsync(blueprint).ConfigureAwait(false);
 
-                    await BroadcastEvent(sessionId, archivalResult.Success ? "ArchivingComplete" : "ArchivingFailed", new
+                        await BroadcastEvent(sessionId, archivalResult.Success ? "ArchivingComplete" : "ArchivingFailed", new
+                        {
+                            blueprintId,
+                            success = archivalResult.Success,
+                            bookTitle = archivalResult.BookTitle,
+                            sectionsArchived = archivalResult.SectionsArchived,
+                            error = archivalResult.Error
+                        }).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
                     {
-                        blueprintId,
-                        success = archivalResult.Success,
-                        bookTitle = archivalResult.BookTitle,
-                        sectionsArchived = archivalResult.SectionsArchived,
-                        error = archivalResult.Error
-                    }).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    _logger.LogError(ex, "ArtificerHandler: auto-archiving failed for blueprint {BlueprintId}", blueprintId);
-                    await BroadcastEvent(sessionId, "ArchivingFailed", new
-                    {
-                        blueprintId,
-                        error = ex.Message
-                    }).ConfigureAwait(false);
-                }
-            }, CancellationToken.None);
+                        _logger.LogError(ex, "ArtificerHandler: auto-archiving failed for blueprint {BlueprintId}", blueprintId);
+                        await BroadcastEvent(sessionId, "ArchivingFailed", new
+                        {
+                            blueprintId,
+                            error = ex.Message
+                        }).ConfigureAwait(false);
+                    }
+                }, CancellationToken.None);
+            }
         }
 
         return new ExecutionResult(

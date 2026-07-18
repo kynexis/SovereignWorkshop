@@ -19,14 +19,14 @@ namespace SovereignWorkshop.Server.Controllers;
 public class SessionsController : ControllerBase
 {
     private readonly ISessionRepository _repo;
-    private readonly ILibrarianClient _librarianClient;
+    private readonly ILibrarianClient? _librarianClient;
     private readonly ApplicationDbContext _db;
     private readonly ILogger<SessionsController> _logger;
     private readonly IHubContext<ChatHub> _hub;
     private readonly string _workspaceRoot;
     private readonly string _promptsDirectory;
 
-    public SessionsController(ISessionRepository repo, ILibrarianClient librarianClient, ApplicationDbContext db, ILogger<SessionsController> logger, IHubContext<ChatHub> hub, IConfiguration config)
+    public SessionsController(ISessionRepository repo, ILibrarianClient? librarianClient, ApplicationDbContext db, ILogger<SessionsController> logger, IHubContext<ChatHub> hub, IConfiguration config)
     {
         _repo = repo;
         _librarianClient = librarianClient;
@@ -200,16 +200,19 @@ public class SessionsController : ControllerBase
         // If deletion fails, the link rows remain — OrphanCollectionCleanupWorker will handle them on next startup.
         var chromaDeleteFailed = false;
 
-        foreach (var collectionName in collectionNames)
+        if (_librarianClient != null)
         {
-            try
+            foreach (var collectionName in collectionNames)
             {
-                await _librarianClient.DeleteSessionCollectionAsync(collectionName, cancellationToken);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "Failed to delete ChromaDB collection {CollectionName} for session {SessionId}.", collectionName, id);
-                chromaDeleteFailed = true;
+                try
+                {
+                    await _librarianClient.DeleteSessionCollectionAsync(collectionName, cancellationToken);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "Failed to delete ChromaDB collection {CollectionName} for session {SessionId}.", collectionName, id);
+                    chromaDeleteFailed = true;
+                }
             }
         }
 

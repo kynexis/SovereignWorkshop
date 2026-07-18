@@ -17,13 +17,13 @@ public class
     LibrarianBridgeController : ControllerBase
 {
     private readonly ILogger<LibrarianBridgeController> _logger;
-    private readonly ILibrarianClient _librarian;
+    private readonly ILibrarianClient? _librarian;
     private readonly IHttpClientFactory _httpFactory;
     private readonly IConfiguration _cfg;
     private readonly ApplicationDbContext _db;
 
     public LibrarianBridgeController(ILogger<LibrarianBridgeController> logger,
-        ILibrarianClient librarian, IHttpClientFactory httpFactory, IConfiguration cfg, ApplicationDbContext db)
+        ILibrarianClient? librarian, IHttpClientFactory httpFactory, IConfiguration cfg, ApplicationDbContext db)
     {
         _logger = logger;
         _librarian = librarian;
@@ -37,7 +37,7 @@ public class
     [HttpGet("collections")]
     public async Task<IActionResult> ListCollections(CancellationToken ct)
     {
-        // Use ILibrarianClient to list collections and return them directly.
+        if (_librarian == null) return StatusCode(503, "RAG is disabled.");
         try
         {
             var cols = await _librarian.ListCollectionsAsync(ct).ConfigureAwait(false);
@@ -85,6 +85,7 @@ public class
     [HttpPost("sessions/{sessionId:guid}/collections")]
     public async Task<IActionResult> LinkMultipleCollections([FromRoute] Guid sessionId, [FromBody] LinkCollectionsRequest request, CancellationToken ct)
     {
+        if (_librarian == null) return StatusCode(503, "RAG is disabled.");
         if (request?.Collections == null || !request.Collections.Any())
         {
             return BadRequest("Request body must contain a list of collections to link.");
@@ -170,6 +171,7 @@ public class
     [HttpPost("intake/session-summary")]
     public async Task<IActionResult> IntakeSessionSummary([FromBody] SessionSummaryIntakeRequest request, CancellationToken ct)
     {
+        if (_librarian == null) return StatusCode(503, "RAG is disabled.");
         try
         {
             var response = await _librarian.IntakeSessionSummaryAsync(request, ct);
@@ -194,6 +196,7 @@ public class
     public async Task<IActionResult> LinkSessionToCollection([FromRoute] Guid sessionId,
         [FromBody] LinkCollectionByIdDto dto, CancellationToken ct)
     {
+        if (_librarian == null) return StatusCode(503, "RAG is disabled.");
         if (dto == null) return BadRequest("request body required");
 
         var collections = await _librarian.ListCollectionsAsync(ct).ConfigureAwait(false);

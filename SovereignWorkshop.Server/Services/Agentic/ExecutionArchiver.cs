@@ -9,18 +9,18 @@ namespace SovereignWorkshop.Server.Services.Agentic;
 
 public class ExecutionArchiver : IExecutionArchiver
 {
-    readonly ILibrarianClient _librarianClient;
+    readonly ILibrarianClient? _librarianClient;
     readonly IHubContext<ChatHub> _hub;
     readonly ILogger<ExecutionArchiver> _logger;
     readonly string _collectionName;
 
     public ExecutionArchiver(
-        ILibrarianClient librarianClient,
+        ILibrarianClient? librarianClient,
         IHubContext<ChatHub> hub,
         ILogger<ExecutionArchiver> logger,
         IConfiguration config)
     {
-        _librarianClient = librarianClient ?? throw new ArgumentNullException(nameof(librarianClient));
+        _librarianClient = librarianClient;
         _hub = hub ?? throw new ArgumentNullException(nameof(hub));
         _logger = logger ?? throw new ArgumentNullException(nameof(logger));
         _collectionName = config.GetValue<string>("ExecutionArchiver:CollectionName")
@@ -32,6 +32,17 @@ public class ExecutionArchiver : IExecutionArchiver
         CancellationToken ct = default)
     {
         if (blueprint == null) throw new ArgumentNullException(nameof(blueprint));
+        if (_librarianClient == null)
+        {
+            _logger.LogWarning("ExecutionArchiver: RAG is disabled — cannot archive execution for blueprint {BlueprintId}.", blueprint.BlueprintId);
+            return new ArchivalResult
+            {
+                Success = false,
+                Error = "RAG is disabled",
+                BookTitle = blueprint.MasterObjective,
+                SectionsArchived = 0
+            };
+        }
 
         _logger.LogInformation("ExecutionArchiver: archiving execution for blueprint {BlueprintId}: {Objective}",
             blueprint.BlueprintId, blueprint.MasterObjective);
