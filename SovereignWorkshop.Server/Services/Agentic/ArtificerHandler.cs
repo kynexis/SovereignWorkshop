@@ -43,12 +43,12 @@ public class ArtificerHandler : IArtificerHandler
         ISessionStateTracker checkpointManager,
         FocusChainEngine focusChainEngine,
         IObserverHandler observerHandler,
-        IExecutionArchiver executionArchiver,
         MarkdownPlanManager planManager,
         IHubContext<ChatHub> hub,
         ILogger<ArtificerHandler> logger,
         IConfiguration config,
-        IToolRegistryService toolRegistry)
+        IToolRegistryService toolRegistry,
+        IExecutionArchiver? executionArchiver = null)
     {
         _agenticExecutor = agenticExecutor ?? throw new ArgumentNullException(nameof(agenticExecutor));
         _slotStateManager = slotStateManager ?? throw new ArgumentNullException(nameof(slotStateManager));

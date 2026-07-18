@@ -13,9 +13,9 @@ public class ArchiveExecutionCommandHandler : ICommandHandler
     public string Description => "Archive execution results into the Librarian knowledge base.";
 
     public ArchiveExecutionCommandHandler(
-        IExecutionArchiver executionArchiver,
         IHubContext<ChatHub> hub,
-        ILogger<ArchiveExecutionCommandHandler> logger)
+        ILogger<ArchiveExecutionCommandHandler> logger,
+        IExecutionArchiver? executionArchiver = null)
     {
         _executionArchiver = executionArchiver;
         _hub = hub;

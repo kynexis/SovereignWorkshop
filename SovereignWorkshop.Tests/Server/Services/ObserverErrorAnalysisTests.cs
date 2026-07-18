@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
+using Microsoft.Extensions.Options;
 using Moq;
 using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Interfaces;
@@ -39,8 +40,8 @@ public class ObserverErrorAnalysisTests
             Mock.Of<SovereignWorkshop.Core.Interfaces.ILLMClient>(),
             Mock.Of<SovereignWorkshop.Core.Interfaces.IMcpService>(),
             NullLogger<AgenticExecutor>.Instance,
-            null,
-            null);
+            default(IContextPruner?),
+            default(IOptions<SelectivePrunerOptions>?));
 
         _classifier = new CompilerErrorClassifier();
         _config = new ConfigurationBuilder().Build();

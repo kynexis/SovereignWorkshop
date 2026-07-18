@@ -7,6 +7,7 @@ using System.Threading.Tasks;
 using Microsoft.AspNetCore.SignalR;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using Moq;
 using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Interfaces;
@@ -43,8 +44,8 @@ public class ArtificerHandlerTests : IDisposable
             Mock.Of<ILLMClient>(),
             Mock.Of<IMcpService>(),
             Mock.Of<ILogger<AgenticExecutor>>(),
-            null,
-            null);
+            default(IContextPruner?),
+            default(IOptions<SelectivePrunerOptions>?));
         _mockSlotState = new Mock<ISlotStateManager>();
         _mockCheckpoint = new Mock<ISessionStateTracker>();
         var planDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
@@ -79,12 +80,12 @@ public class ArtificerHandlerTests : IDisposable
         _mockCheckpoint.Object,
         _focusChain,
         _mockObserver.Object,
-        Mock.Of<IExecutionArchiver>(),
         _planManager,
         _mockHub.Object,
         _logger,
         _config,
-        Mock.Of<IToolRegistryService>());
+        Mock.Of<IToolRegistryService>(),
+        Mock.Of<IExecutionArchiver>());
 
     async Task WriteBlueprintAsync(ActiveBlueprintState blueprint)
     {
@@ -544,8 +545,8 @@ public class ArtificerHandlerTests : IDisposable
             Mock.Of<ILLMClient>(),
             Mock.Of<IMcpService>(),
             Mock.Of<ILogger<AgenticExecutor>>(),
-            null,
-            null);
+            default(IContextPruner?),
+            default(IOptions<SelectivePrunerOptions>?));
         var planDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(planDir);
         var planManager = new MarkdownPlanManager(Mock.Of<ILogger<MarkdownPlanManager>>(), planDir);
@@ -559,12 +560,12 @@ public class ArtificerHandlerTests : IDisposable
                 Mock.Of<ISessionStateTracker>(),
                 focusChain,
                 Mock.Of<IObserverHandler>(),
-                Mock.Of<IExecutionArchiver>(),
                 planManager,
                 Mock.Of<IHubContext<ChatHub>>(),
                 Mock.Of<ILogger<ArtificerHandler>>(),
                 SharedMocks.CreateConfiguration(),
-                Mock.Of<IToolRegistryService>()
+                Mock.Of<IToolRegistryService>(),
+                Mock.Of<IExecutionArchiver>()
             },
             null);
 
