@@ -36,7 +36,9 @@ public class GrepFile : IMcpTool
 
         string searchPath = string.IsNullOrEmpty(grepArgs.Path)
             ? _workspaceRoot
-            : Path.GetFullPath(grepArgs.Path);
+            : Path.IsPathRooted(grepArgs.Path)
+                ? Path.GetFullPath(grepArgs.Path)
+                : Path.GetFullPath(Path.Combine(_workspaceRoot, grepArgs.Path));
 
         if (!McpToolManager.IsWithinWorkspace(searchPath, _workspaceRoot))
             return Task.FromResult<object>(new ToolResponse { Error = $"Path is outside workspace root: {_workspaceRoot}" });

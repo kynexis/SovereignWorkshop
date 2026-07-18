@@ -31,7 +31,9 @@ public class ReadFile : IMcpTool
 
         try
         {
-            string fullPath = Path.GetFullPath(readArgs.Path);
+            string fullPath = Path.IsPathRooted(readArgs.Path)
+                ? Path.GetFullPath(readArgs.Path)
+                : Path.GetFullPath(Path.Combine(_workspaceRoot, readArgs.Path));
 
             if (!McpToolManager.IsWithinWorkspace(fullPath, _workspaceRoot))
                 return new ToolResponse { Error = $"Path is outside workspace root: {_workspaceRoot}" };

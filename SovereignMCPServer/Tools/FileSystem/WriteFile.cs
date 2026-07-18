@@ -34,7 +34,9 @@ public class WriteFile : IMcpTool
 
         try
         {
-            string fullPath = Path.GetFullPath(writeArgs.Path);
+            string fullPath = Path.IsPathRooted(writeArgs.Path)
+                ? Path.GetFullPath(writeArgs.Path)
+                : Path.GetFullPath(Path.Combine(_workspaceRoot, writeArgs.Path));
 
             if (!McpToolManager.IsWithinWorkspace(fullPath, _workspaceRoot))
                 return new ToolResponse { Error = $"Path is outside workspace root: {_workspaceRoot}" };

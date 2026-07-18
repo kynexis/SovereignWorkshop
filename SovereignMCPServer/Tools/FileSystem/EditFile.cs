@@ -35,7 +35,9 @@ public class EditFile : IMcpTool
 
         try
         {
-            string fullPath = Path.GetFullPath(editArgs.Path!);
+            string fullPath = Path.IsPathRooted(editArgs.Path!)
+                ? Path.GetFullPath(editArgs.Path!)
+                : Path.GetFullPath(Path.Combine(_workspaceRoot, editArgs.Path!));
 
             if (!McpToolManager.IsWithinWorkspace(fullPath, _workspaceRoot))
                 return new ToolResponse { Error = $"Path is outside workspace root: {_workspaceRoot}" };

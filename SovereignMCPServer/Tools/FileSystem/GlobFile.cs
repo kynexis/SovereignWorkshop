@@ -36,7 +36,9 @@ public class GlobFile : IMcpTool
 
         string searchPath = string.IsNullOrEmpty(globArgs.Path)
             ? _workspaceRoot
-            : Path.GetFullPath(globArgs.Path);
+            : Path.IsPathRooted(globArgs.Path)
+                ? Path.GetFullPath(globArgs.Path)
+                : Path.GetFullPath(Path.Combine(_workspaceRoot, globArgs.Path));
 
         if (!McpToolManager.IsWithinWorkspace(searchPath, _workspaceRoot))
             return Task.FromResult<object>(new ToolResponse { Error = $"Path is outside workspace root: {_workspaceRoot}" });

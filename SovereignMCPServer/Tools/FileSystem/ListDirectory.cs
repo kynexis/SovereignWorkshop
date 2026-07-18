@@ -31,7 +31,9 @@ public class ListDirectory : IMcpTool
 
         try
         {
-            string fullPath = Path.GetFullPath(listArgs.Path);
+            string fullPath = Path.IsPathRooted(listArgs.Path)
+                ? Path.GetFullPath(listArgs.Path)
+                : Path.GetFullPath(Path.Combine(_workspaceRoot, listArgs.Path));
 
             if (!McpToolManager.IsWithinWorkspace(fullPath, _workspaceRoot))
                 return Task.FromResult<object>(new ToolResponse { Error = $"Path is outside workspace root: {_workspaceRoot}" });
