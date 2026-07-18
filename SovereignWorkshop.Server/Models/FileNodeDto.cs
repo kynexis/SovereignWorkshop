@@ -33,3 +33,12 @@ public class RenameFileRequest
     public string OldPath { get; set; } = string.Empty;
     public string NewPath { get; set; } = string.Empty;
 }
+
+public class SearchContentResultDto
+{
+    public string Path { get; set; } = string.Empty;
+    public int Line { get; set; }
+    public string Text { get; set; } = string.Empty;
+    public int MatchIndex { get; set; }
+    public int MatchLength { get; set; }
+}

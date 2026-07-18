@@ -15,14 +15,14 @@ public class FilesController : ControllerBase
 
     private static readonly HashSet<string> HiddenNames = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".git", "node_modules", "bin", "obj", ".vs", ".vscode",
+        ".git", "node_modules", "bin", "obj", ".vs", ".vscode", ".idea", "dist",
         "package-lock.json", "yarn.lock", "pnpm-lock.yaml",
         ".DS_Store", "Thumbs.db"
     };
 
     private static readonly HashSet<string> HiddenPrefixes = new(StringComparer.OrdinalIgnoreCase)
     {
-        ".lock", ".suo", ".user"
+        ".lock", ".suo", ".user", ".bin"
     };
 
     private static readonly HashSet<string> BinaryExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -428,57 +428,76 @@ public class FilesController : ControllerBase
 
             try
             {
-                foreach (var dirInfo in Directory.EnumerateDirectories(targetPath, "*", SearchOption.AllDirectories))
+                var dirsToSearch = new Stack<string>(new[] { targetPath });
+
+                while (dirsToSearch.Count > 0 && results.Count < maxResults)
                 {
-                    if (results.Count >= maxResults) break;
+                    var dir = dirsToSearch.Pop();
 
-                    var dirName = Path.GetFileName(dirInfo);
-                    if (string.IsNullOrEmpty(dirName)) continue;
-                    if (excludeHidden && IsHidden(dirName, false)) continue;
-
-                    if (dirName.ToLowerInvariant().Contains(queryLower))
+                    try
                     {
-                        var relativePath = GetRelativePath(dirInfo);
-                        var lastWrite = System.IO.File.GetLastWriteTimeUtc(dirInfo);
-                        results.Add(new FileNodeDto
+                        foreach (var subDir in Directory.EnumerateDirectories(dir))
                         {
-                            Name = dirName,
-                            Path = relativePath,
-                            Kind = "folder",
-                            LastModified = lastWrite
-                        });
+                            if (results.Count >= maxResults) break;
+
+                            var subDirName = Path.GetFileName(subDir);
+                            if (string.IsNullOrEmpty(subDirName)) continue;
+                            if (excludeHidden && IsHidden(subDirName, false)) continue;
+
+                            if (subDirName.ToLowerInvariant().Contains(queryLower))
+                            {
+                                var relativePath = GetRelativePath(subDir);
+                                var lastWrite = System.IO.File.GetLastWriteTimeUtc(subDir);
+                                results.Add(new FileNodeDto
+                                {
+                                    Name = subDirName,
+                                    Path = relativePath,
+                                    Kind = "folder",
+                                    LastModified = lastWrite
+                                });
+                            }
+                            else
+                            {
+                                dirsToSearch.Push(subDir);
+                            }
+                        }
                     }
-                }
+                    catch (UnauthorizedAccessException) { }
 
-                foreach (var fileInfo in Directory.EnumerateFiles(targetPath, "*", SearchOption.AllDirectories))
-                {
-                    if (results.Count >= maxResults) break;
-
-                    var fileName = Path.GetFileName(fileInfo);
-                    if (string.IsNullOrEmpty(fileName)) continue;
-                    if (excludeHidden && IsHidden(fileName, true)) continue;
-
-                    var ext = Path.GetExtension(fileInfo).ToLowerInvariant();
-                    if (BinaryExtensions.Contains(ext)) continue;
-
-                    if (fileName.ToLowerInvariant().Contains(queryLower))
+                    try
                     {
-                        var relativePath = GetRelativePath(fileInfo);
-                        var fi = new FileInfo(fileInfo);
-                        results.Add(new FileNodeDto
+                        foreach (var filePath in Directory.EnumerateFiles(dir))
                         {
-                            Name = fileName,
-                            Path = relativePath,
-                            Kind = "file",
-                            LastModified = fi.LastWriteTimeUtc,
-                            Size = fi.Length
-                        });
+                            if (results.Count >= maxResults) break;
+
+                            var fileName = Path.GetFileName(filePath);
+                            if (string.IsNullOrEmpty(fileName)) continue;
+                            if (excludeHidden && IsHidden(fileName, true)) continue;
+
+                            var ext = Path.GetExtension(filePath).ToLowerInvariant();
+                            if (BinaryExtensions.Contains(ext)) continue;
+
+                            if (fileName.ToLowerInvariant().Contains(queryLower))
+                            {
+                                var relativePath = GetRelativePath(filePath);
+                                var fi = new FileInfo(filePath);
+                                results.Add(new FileNodeDto
+                                {
+                                    Name = fileName,
+                                    Path = relativePath,
+                                    Kind = "file",
+                                    LastModified = fi.LastWriteTimeUtc,
+                                    Size = fi.Length
+                                });
+                            }
+                        }
                     }
+                    catch (UnauthorizedAccessException) { }
                 }
             }
-            catch (UnauthorizedAccessException ex)
+            catch (Exception ex) when (ex is not UnauthorizedAccessException)
             {
-                _logger.LogWarning(ex, "Access denied during search: {Query}", query);
+                _logger.LogWarning(ex, "Error during search: {Query}", query);
             }
 
             results.Sort((a, b) =>
@@ -493,6 +512,168 @@ public class FilesController : ControllerBase
         {
             _logger.LogError(ex, "Error searching files: {Query}", query);
             return StatusCode(500, new { error = "Failed to search files" });
+        }
+    }
+
+    [HttpGet("search-content")]
+    public IActionResult SearchContent(
+        [FromQuery] string query,
+        [FromQuery] bool regex = false,
+        [FromQuery] bool caseSensitive = false,
+        [FromQuery] bool wholeWord = false,
+        [FromQuery] string? filePattern = null,
+        [FromQuery] bool excludeHidden = true,
+        [FromQuery] string? scopePath = null)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(query))
+            {
+                return Ok(new { results = Array.Empty<SearchContentResultDto>(), elapsedMs = 0 });
+            }
+
+            var targetPath = string.IsNullOrWhiteSpace(scopePath)
+                ? _workspaceRoot
+                : ResolveAndValidatePath(scopePath);
+
+            if (!Directory.Exists(targetPath))
+            {
+                return NotFound(new { error = $"Directory not found: {targetPath}" });
+            }
+
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            var results = new List<SearchContentResultDto>();
+            const int maxResults = 2000;
+
+            Regex? compiledRegex = null;
+            if (regex)
+            {
+                try
+                {
+                    var options = caseSensitive
+                        ? RegexOptions.None
+                        : RegexOptions.IgnoreCase;
+                    compiledRegex = new Regex(query, options, TimeSpan.FromSeconds(2));
+                }
+                catch (Exception ex)
+                {
+                    return BadRequest(new { error = $"Invalid regex: {ex.Message}" });
+                }
+            }
+
+            try
+            {
+                var dirsToSearch = new Stack<string>(new[] { targetPath });
+
+                while (dirsToSearch.Count > 0 && results.Count < maxResults)
+                {
+                    var dir = dirsToSearch.Pop();
+
+                    try
+                    {
+                        foreach (var subDir in Directory.EnumerateDirectories(dir))
+                        {
+                            var subDirName = Path.GetFileName(subDir);
+                            if (excludeHidden && IsHidden(subDirName, false)) continue;
+                            dirsToSearch.Push(subDir);
+                        }
+                    }
+                    catch (UnauthorizedAccessException) { }
+
+                    try
+                    {
+                        foreach (var filePath in Directory.EnumerateFiles(dir))
+                        {
+                            if (results.Count >= maxResults) break;
+
+                            var fileName = Path.GetFileName(filePath);
+                            if (excludeHidden && IsHidden(fileName, true)) continue;
+
+                            var ext = Path.GetExtension(filePath).ToLowerInvariant();
+                            if (BinaryExtensions.Contains(ext)) continue;
+
+                            if (!string.IsNullOrWhiteSpace(filePattern))
+                            {
+                                if (!MatchFilePattern(fileName, filePattern)) continue;
+                            }
+
+                            try
+                            {
+                                int lineNumber = 0;
+                                foreach (var line in System.IO.File.ReadLines(filePath))
+                                {
+                                    lineNumber++;
+                                    if (results.Count >= maxResults) break;
+
+                                    int matchIdx = -1;
+                                    int matchLen = 0;
+
+                                    if (compiledRegex != null)
+                                    {
+                                        var m = compiledRegex.Match(line);
+                                        if (m.Success)
+                                        {
+                                            if (wholeWord && !IsWholeWordMatch(line, m.Index, m.Length)) continue;
+                                            matchIdx = m.Index;
+                                            matchLen = m.Length;
+                                        }
+                                    }
+                                    else if (wholeWord)
+                                    {
+                                        var searchStr = caseSensitive ? line : line.ToLowerInvariant();
+                                        var searchQuery = caseSensitive ? query : query.ToLowerInvariant();
+                                        var idx = searchStr.IndexOf(searchQuery, StringComparison.Ordinal);
+                                        if (idx >= 0 && IsWholeWordMatch(line, idx, query.Length))
+                                        {
+                                            matchIdx = idx;
+                                            matchLen = query.Length;
+                                        }
+                                    }
+                                    else
+                                    {
+                                        var idx = caseSensitive
+                                            ? line.IndexOf(query, StringComparison.Ordinal)
+                                            : line.IndexOf(query, StringComparison.OrdinalIgnoreCase);
+                                        if (idx >= 0)
+                                        {
+                                            matchIdx = idx;
+                                            matchLen = query.Length;
+                                        }
+                                    }
+
+                                    if (matchIdx >= 0)
+                                    {
+                                        var relativePath = GetRelativePath(filePath);
+                                        results.Add(new SearchContentResultDto
+                                        {
+                                            Path = relativePath,
+                                            Line = lineNumber,
+                                            Text = line,
+                                            MatchIndex = matchIdx,
+                                            MatchLength = matchLen
+                                        });
+                                    }
+                                }
+                            }
+                            catch (UnauthorizedAccessException) { }
+                            catch (System.IO.IOException) { }
+                        }
+                    }
+                    catch (UnauthorizedAccessException) { }
+                }
+            }
+            catch (Exception ex) when (ex is not UnauthorizedAccessException)
+            {
+                _logger.LogWarning(ex, "Error during content search");
+            }
+
+            sw.Stop();
+            return Ok(new { results, elapsedMs = sw.ElapsedMilliseconds });
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Error searching file content: {Query}", query);
+            return StatusCode(500, new { error = "Failed to search file content" });
         }
     }
 
@@ -535,5 +716,31 @@ public class FilesController : ControllerBase
         }
 
         return false;
+    }
+
+    private bool MatchFilePattern(string fileName, string pattern)
+    {
+        var patterns = pattern.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+        foreach (var p in patterns)
+        {
+            if (p.StartsWith("*."))
+            {
+                var ext = p.Substring(1);
+                if (fileName.EndsWith(ext, StringComparison.OrdinalIgnoreCase)) return true;
+            }
+            else if (fileName.Equals(p, StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static bool IsWholeWordMatch(string line, int index, int length)
+    {
+        if (index > 0 && char.IsLetterOrDigit(line[index - 1])) return false;
+        var end = index + length;
+        if (end < line.Length && char.IsLetterOrDigit(line[end])) return false;
+        return true;
     }
 }

@@ -66,9 +66,9 @@ public class GenerateCommitMessageService
 Rules:
 - Subject line: max 140 chars, imperative mood, no period at end
 - Use conventional commit style when appropriate (feat:, fix:, chore:, docs:, refactor:, test:, etc.)
-- If the change is complex, add a blank line then a bullet list body explaining what and why
-- Reference the branch name if it provides meaningful context
-- Match the style of recent commits in the repository";
+- Unless the changes are truly simple, be comprehensive in relation to the scope. Add a blank line then a bullet list body explaining what and why.
+- Match the style of recent commits in the repository
+- Reference the branch name if it provides meaningful context";
 
         var userPrompt = $"""
             Branch: {branchName}
