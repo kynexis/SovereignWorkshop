@@ -619,14 +619,36 @@ namespace SovereignWorkshop.Server.Services
                 .ConfigureAwait(false);
             if (cmdResult != null)
             {
-                if (cmdResult.Success && !string.IsNullOrEmpty(cmdResult.Output))
+                var sessionIdStr = sessionDataDto.Id.ToString();
+
+                // /help from chat: trigger modal instead of notification bubble
+                if (userMessageTextEarly.Trim().Equals("/help", StringComparison.OrdinalIgnoreCase))
                 {
-                    return (true, new ChatStreamItem("Token", Token: cmdResult.Output));
+                    await _hub.Clients.Group(sessionIdStr).SendAsync("ShowHelpModal").ConfigureAwait(false);
+                    return (true, null);
                 }
-                else if (!cmdResult.Success && !string.IsNullOrEmpty(cmdResult.Error))
+
+                var displayText = cmdResult.Success && !string.IsNullOrEmpty(cmdResult.Output)
+                    ? cmdResult.Output
+                    : (!cmdResult.Success && !string.IsNullOrEmpty(cmdResult.Error)
+                        ? cmdResult.Error
+                        : "Command executed.");
+
+                var cmdNotification = new ServerMessage
                 {
-                    return (true, new ChatStreamItem("Token", Token: cmdResult.Error));
-                }
+                    Id = Guid.NewGuid(),
+                    SemanticRole = "Notification",
+                    Contents = new List<ServerMessageContentPart> { new(displayText) },
+                    GhostIdentity = null,
+                    IsTransient = true,
+                    DoNotSummarize = true,
+                    IsForModel = false,
+                    AttachmentBookmarks = null,
+                    CreatedUtc = DateTime.UtcNow
+                };
+
+                sessionDataDto.Messages.Add(cmdNotification);
+                await _hub.Clients.Group(sessionIdStr).SendAsync("MessageAdded", cmdNotification, sessionIdStr).ConfigureAwait(false);
 
                 return (true, null);
             }

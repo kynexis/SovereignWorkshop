@@ -27,10 +27,11 @@ public class ChatHub : Hub
     private readonly ChatRequestHandler _chatRequestHandler;
     private readonly IArtificerHandler _artificerHandler;
     private readonly MarkdownPlanManager _planManager;
+    private readonly IQuestionService _questionService;
 
     public ChatHub(ILogger<ChatHub> logger, IMcpService mcpService, ISessionRepository sessionRepository,
         ToolExecutionPolicyProvider policyProvider, ChatRequestHandler chatRequestHandler, IServiceScopeFactory scopeFactory,
-        IArtificerHandler artificerHandler, MarkdownPlanManager planManager)
+        IArtificerHandler artificerHandler, MarkdownPlanManager planManager, IQuestionService questionService)
     {
         _logger = logger;
         _mcpService = mcpService;
@@ -40,6 +41,7 @@ public class ChatHub : Hub
         _scopeFactory = scopeFactory;
         _artificerHandler = artificerHandler;
         _planManager = planManager;
+        _questionService = questionService;
     }
     
     public async Task JoinSessionGroup(string sessionId)
@@ -285,6 +287,41 @@ public class ChatHub : Hub
         {
             blueprintId,
             message = "Execution started in background. Progress events will be streamed."
+        }).ConfigureAwait(false);
+    }
+
+    public async Task SendObserverAnswer(string sessionId, string answer)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId))
+        {
+            await Clients.Caller.SendAsync("ObserverError", new { error = "sessionId is required" }).ConfigureAwait(false);
+            return;
+        }
+
+        _logger.LogInformation("Observer answer received for session {SessionId}: {Answer}", sessionId, answer);
+        await _questionService.CompleteQuestionAsync(sessionId, answer).ConfigureAwait(false);
+
+        // Notify the session group that the question has been answered
+        await Clients.Group(sessionId).SendAsync("ObserverAnswered", new
+        {
+            sessionId
+        }).ConfigureAwait(false);
+    }
+
+    public async Task DismissObserverQuestion(string sessionId)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId))
+        {
+            await Clients.Caller.SendAsync("ObserverError", new { error = "sessionId is required" }).ConfigureAwait(false);
+            return;
+        }
+
+        _logger.LogInformation("Observer question dismissed for session {SessionId}", sessionId);
+        await _questionService.ClearQuestionAsync(sessionId).ConfigureAwait(false);
+
+        await Clients.Group(sessionId).SendAsync("ObserverDismissed", new
+        {
+            sessionId
         }).ConfigureAwait(false);
     }
 }

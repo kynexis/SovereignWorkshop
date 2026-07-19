@@ -11,7 +11,6 @@ public class CommitPlanCommandHandler : ICommandHandler
     private readonly IObserverHandler _observerHandler;
     private readonly IQuestionService _questionService;
     private readonly IHubContext<ChatHub> _chatHub;
-    private readonly IHubContext<TerminalHub> _terminalHub;
     private readonly ILogger<CommitPlanCommandHandler> _logger;
     private readonly MarkdownPlanManager _planManager;
 
@@ -23,7 +22,6 @@ public class CommitPlanCommandHandler : ICommandHandler
         IObserverHandler observerHandler,
         IQuestionService questionService,
         IHubContext<ChatHub> chatHub,
-        IHubContext<TerminalHub> terminalHub,
         ILogger<CommitPlanCommandHandler> logger,
         MarkdownPlanManager planManager)
     {
@@ -31,7 +29,6 @@ public class CommitPlanCommandHandler : ICommandHandler
         _observerHandler = observerHandler;
         _questionService = questionService;
         _chatHub = chatHub;
-        _terminalHub = terminalHub;
         _logger = logger;
         _planManager = planManager;
     }
@@ -65,7 +62,6 @@ public class CommitPlanCommandHandler : ICommandHandler
         }
 
         var targetSessionId = context.SessionId;
-        var connectionId = context.ConnectionId;
         _logger.LogInformation("Starting commit-plan finalization for session {SessionId}", targetSessionId);
 
         var builtInTools = new Dictionary<string, Func<string, CancellationToken, Task<string>>>
@@ -74,18 +70,17 @@ public class CommitPlanCommandHandler : ICommandHandler
             {
                 var question = AgenticExecutor.ExtractQuestionFromArgs(argsJson);
                 _logger.LogInformation("Observer question for session {SessionId}: {Question}", targetSessionId, question);
-                // Send question text directly to terminal + switch prompt to Observer mode
-                await _terminalHub.Clients.Client(connectionId).SendAsync("terminalWrite",
-                    $"\n\x1b[33m[Observer]\x1b[0m {question}\n\x1b[33m[Observer] > \x1b[0m").ConfigureAwait(false);
-                await _terminalHub.Clients.Client(connectionId).SendAsync("promptChanged",
-                    "\x1b[33m[Observer] > \x1b[0m").ConfigureAwait(false);
-                // Trigger notification pulse for the terminal panel
-                await _terminalHub.Clients.Client(connectionId).SendAsync("notification",
-                    $"Observer: {question}").ConfigureAwait(false);
 
-                _logger.LogInformation("Waiting for user answer for connection {Conn}", connectionId);
-                var answer = await _questionService.AskQuestionAsync(connectionId, question, ct).ConfigureAwait(false);
-                _logger.LogInformation("Received answer for connection {Conn}: {Answer}", connectionId, answer);
+                // Broadcast question to all clients in the session group (chat UI)
+                await _chatHub.Clients.Group(targetSessionId).SendAsync("ObserverQuestion", new
+                {
+                    sessionId = targetSessionId,
+                    question
+                }).ConfigureAwait(false);
+
+                _logger.LogInformation("Waiting for user answer for session {SessionId}", targetSessionId);
+                var answer = await _questionService.AskQuestionAsync(targetSessionId, question, ct).ConfigureAwait(false);
+                _logger.LogInformation("Received answer for session {SessionId}: {Answer}", targetSessionId, answer);
                 return System.Text.Json.JsonSerializer.Serialize(new { answer });
             },
             ["explore_codebase"] = async (argsJson, toolCt) =>

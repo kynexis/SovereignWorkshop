@@ -31,7 +31,7 @@ public class TerminalHub : Hub
 
     private string GetPrompt()
     {
-        if (_questionService.HasPendingQuestion(Context.ConnectionId))
+        if (!string.IsNullOrWhiteSpace(_sessionId) && _questionService.HasPendingQuestion(_sessionId))
         {
             return "\x1b[33m[Observer] > \x1b[0m";
         }
@@ -85,10 +85,10 @@ public class TerminalHub : Hub
 
             _logger.LogDebug("Terminal input: '{Input}' from {Conn}", rawInput, Context.ConnectionId);
 
-            if (_questionService.HasPendingQuestion(Context.ConnectionId))
+            if (!string.IsNullOrWhiteSpace(_sessionId) && _questionService.HasPendingQuestion(_sessionId))
             {
-                await _questionService.CompleteQuestionAsync(Context.ConnectionId, rawInput).ConfigureAwait(false);
-                _logger.LogInformation("Question answered for connection {Conn}: {Answer}", Context.ConnectionId, rawInput);
+                await _questionService.CompleteQuestionAsync(_sessionId, rawInput).ConfigureAwait(false);
+                _logger.LogInformation("Question answered for session {SessionId}: {Answer}", _sessionId, rawInput);
                 SendWrite($"\n\x1b[32m[Answer submitted]\x1b[0m\n{GetPrompt()}");
                 await Clients.Caller.SendAsync("promptChanged", GetPrompt()).ConfigureAwait(false);
                 return;
