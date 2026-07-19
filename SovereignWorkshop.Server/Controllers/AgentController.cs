@@ -38,7 +38,7 @@ public class AgentController : ControllerBase
         int SlotId = 0,
         string[]? EnabledCategories = null,
         string[]? ToolNames = null,
-        int MaxIterations = 10);
+        int MaxIterations = 25);
 
     [HttpPost("explore")]
     public async Task<IActionResult> Explore(

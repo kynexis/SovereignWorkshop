@@ -624,7 +624,7 @@ or
             prompt: stepPrompt,
             systemInstruction: WithWorkspaceContext("You are the Artificer. Your job is to execute code changes precisely. Read files, make edits, and verify compilation. Use run_build to check your work.", ToolProfiles.Artificer),
             slotId: ArtificerSlotId,
-            maxIterations: 20,
+            maxIterations: 50,
             ct: ct).ConfigureAwait(false);
 
         // Track dirty files from tool results

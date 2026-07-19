@@ -318,7 +318,7 @@ Output ONLY valid JSON:
                 prompt: reviewPrompt,
                 systemInstruction: WithWorkspaceContext(systemPrompt, ToolProfiles.Explorer),
                 slotId: ExplorerSlotId,
-                maxIterations: 5,
+                maxIterations: 10,
                 ct: ct).ConfigureAwait(false);
 
             // Parse result
@@ -456,7 +456,7 @@ Output ONLY valid JSON:
                 prompt: reviewPrompt,
                 systemInstruction: WithWorkspaceContext(systemPrompt, ToolProfiles.Explorer),
                 slotId: ExplorerSlotId,
-                maxIterations: 8,
+                maxIterations: 10,
                 ct: ct).ConfigureAwait(false);
 
             // Parse result

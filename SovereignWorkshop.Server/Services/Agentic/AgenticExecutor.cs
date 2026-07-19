@@ -64,7 +64,7 @@ public class AgenticExecutor
         string? systemInstruction,
         int slotId,
         string[]? toolNames = null,
-        int maxIterations = 10,
+        int maxIterations = 50,
         CancellationToken ct = default,
         Dictionary<string, Func<string, CancellationToken, Task<string>>>? builtInTools = null,
         List<LLMMessage>? previousMessages = null)
@@ -121,7 +121,7 @@ public class AgenticExecutor
                         FrequencyPenalty = 0.0f,
                         Thinking = true,
                         ReasoningBudgetTokens = 4096,
-                        MaxTokens = 4096
+                        MaxTokens = 8192
                     }
                 }
             };
@@ -294,7 +294,7 @@ public class AgenticExecutor
                         FrequencyPenalty = 0.0f,
                         Thinking = true,
                         ReasoningBudgetTokens = 4096,
-                        MaxTokens = 4096
+                        MaxTokens = 8192
                     }
                 }
             };
@@ -319,7 +319,7 @@ public class AgenticExecutor
         Action<string, Guid> onThinkingToken,
         Func<Guid, string, Task> onAssistantResponseReady,
         Action<int, List<ToolCallResult>> onIteration,
-        int maxIterations = 10,
+        int maxIterations = 25,
         CancellationToken ct = default,
         Dictionary<string, Func<string, CancellationToken, Task<string>>>? builtInTools = null)
     {
@@ -358,7 +358,7 @@ public class AgenticExecutor
                             TopK = 20,
                             Thinking = true,
                             ReasoningBudgetTokens = 4096,
-                            MaxTokens = 4096
+                            MaxTokens = 8192
                         }
                     }
             };
@@ -548,7 +548,7 @@ public class AgenticExecutor
                             TopK = 20,
                             Thinking = true,
                             ReasoningBudgetTokens = 4096,
-                            MaxTokens = 4096
+                            MaxTokens = 8192
                         }
                     }
             };
