@@ -7,6 +7,7 @@ namespace SovereignWorkshop.Core.Services;
 public class QuestionService : IQuestionService
 {
     private readonly ConcurrentDictionary<string, TaskCompletionSource<string>> _pendingQuestions = new();
+    private readonly ConcurrentDictionary<string, string> _pendingQuestionText = new();
     private readonly ILogger<QuestionService> _logger;
     private readonly TimeSpan _questionTimeout;
 
@@ -20,6 +21,7 @@ public class QuestionService : IQuestionService
     {
         var tcs = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
         _pendingQuestions[sessionId] = tcs;
+        _pendingQuestionText[sessionId] = question;
 
         _logger.LogInformation("QuestionService: awaiting question answer for session {SessionId}. Question: {Question}", sessionId, question);
 
@@ -43,6 +45,7 @@ public class QuestionService : IQuestionService
         finally
         {
             _pendingQuestions.TryRemove(sessionId, out _);
+            _pendingQuestionText.TryRemove(sessionId, out _);
         }
     }
 
@@ -62,5 +65,21 @@ public class QuestionService : IQuestionService
     public bool HasPendingQuestion(string key)
     {
         return _pendingQuestions.ContainsKey(key);
+    }
+
+    public string? GetPendingQuestion(string sessionId)
+    {
+        return _pendingQuestionText.TryGetValue(sessionId, out var question) ? question : null;
+    }
+
+    public Task ClearQuestionAsync(string sessionId)
+    {
+        if (_pendingQuestions.TryRemove(sessionId, out var tcs))
+        {
+            tcs.TrySetResult("No response provided. Question dismissed by user.");
+            _logger.LogInformation("QuestionService: question cleared for session {SessionId}", sessionId);
+        }
+        _pendingQuestionText.TryRemove(sessionId, out _);
+        return Task.CompletedTask;
     }
 }
