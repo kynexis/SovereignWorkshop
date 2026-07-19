@@ -29,36 +29,27 @@ export function getTerminalHub() {
 }
 
 export async function startTerminalHub(
-    onTerminalWrite: (text: string) => void,
-    onCompletion: (suggestions: string[]) => void,
-    onPromptChanged: (prompt: string) => void,
+    onPtyData: (base64: string) => void,
     onNotification?: (message: string) => void
 ) {
     const conn = getTerminalHub()
 
-    // Clear any existing handlers to prevent duplicate registrations on reconnect/remount
-    conn.off('terminalWrite')
-    conn.off('completion')
-    conn.off('promptChanged')
+    conn.off('ptyData')
+    conn.off('ptyExited')
     conn.off('notification')
 
-    conn.on('terminalWrite', (text: string) => {
-        onTerminalWrite(text)
+    conn.on('ptyData', (base64: string) => {
+        onPtyData(base64)
     })
 
-    conn.on('completion', (suggestions: string[]) => {
-        onCompletion(suggestions)
-    })
-
-    conn.on('promptChanged', (prompt: string) => {
-        onPromptChanged(prompt)
+    conn.on('ptyExited', (message: string) => {
+        onPtyData?.('\r\n\x1b[1;33m' + message + '\x1b[0m\r\n')
     })
 
     conn.on('notification', (message: string) => {
         onNotification?.(message)
     })
 
-    // If the connection is already connecting or connected, do not start it again
     if (conn.state !== signalR.HubConnectionState.Disconnected) return
 
     let attempts = 5
@@ -68,8 +59,6 @@ export async function startTerminalHub(
             console.log('[TerminalHub] Connected.')
             return
         } catch (err) {
-            // Guard: If the connection was intentionally stopped or replaced by a new
-            // connection on remount, abort retrying immediately.
             if (conn !== connection) {
                 return
             }
@@ -83,7 +72,6 @@ export async function startTerminalHub(
 
             await new Promise(resolve => setTimeout(resolve, 2000))
 
-            // Guard: Check again after the timeout in case it was unmounted during the delay
             if (conn !== connection) {
                 return
             }
@@ -94,33 +82,37 @@ export async function startTerminalHub(
 export async function stopTerminalHub() {
     if (connection) {
         const connToStop = connection
-        // Set connection to null synchronously so subsequent getTerminalHub() 
-        // calls in the next mount phase correctly build a new instance.
         connection = null
         await connToStop.stop()
     }
 }
 
-export async function terminalSendInput(rawInput: string) {
-    const conn = getTerminalHub()
-    if (conn.state !== signalR.HubConnectionState.Connected) {
-        throw new Error('TerminalHub not connected')
+export async function terminalSendData(base64Data: string) {
+    try {
+        console.debug('[TerminalHub] Sending data:', {
+            rawLength: base64Data?.length,
+            payload: base64Data
+        })
+
+        const conn = getTerminalHub()
+        if (conn.state !== signalR.HubConnectionState.Connected) {
+            console.warn('[TerminalHub] Cannot send data, hub is not in Connected state.')
+            return
+        }
+        await conn.invoke('SendData', base64Data)
+    } catch (err) {
+        console.error('[TerminalHub] SendData invocation failed:', err)
     }
-    await conn.invoke('SendInput', rawInput)
 }
 
-export async function terminalRequestCompletion(buffer: string) {
-    const conn = getTerminalHub()
-    if (conn.state !== signalR.HubConnectionState.Connected) {
-        throw new Error('TerminalHub not connected')
+export async function terminalResize(cols: number, rows: number) {
+    try {
+        const conn = getTerminalHub()
+        if (conn.state !== signalR.HubConnectionState.Connected) {
+            return // Ignore resizing attempts until connection is established
+        }
+        await conn.invoke('ResizeTerminal', cols, rows)
+    } catch (err) {
+        console.warn('[TerminalHub] Failed to send resize configuration:', err)
     }
-    await conn.invoke('RequestCompletion', buffer)
-}
-
-export async function terminalJoinSession(sessionId: string) {
-    const conn = getTerminalHub()
-    if (conn.state !== signalR.HubConnectionState.Connected) {
-        throw new Error('TerminalHub not connected')
-    }
-    await conn.invoke('JoinSession', sessionId)
 }
