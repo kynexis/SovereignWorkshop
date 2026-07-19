@@ -26,7 +26,7 @@ public class SessionsController : ControllerBase
     private readonly string _workspaceRoot;
     private readonly string _promptsDirectory;
 
-    public SessionsController(ISessionRepository repo, ILibrarianClient? librarianClient, ApplicationDbContext db, ILogger<SessionsController> logger, IHubContext<ChatHub> hub, IConfiguration config)
+    public SessionsController(ISessionRepository repo, ApplicationDbContext db, ILogger<SessionsController> logger, IHubContext<ChatHub> hub, IConfiguration config, ILibrarianClient? librarianClient = null)
     {
         _repo = repo;
         _librarianClient = librarianClient;

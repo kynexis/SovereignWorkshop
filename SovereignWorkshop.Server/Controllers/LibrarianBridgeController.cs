@@ -23,7 +23,7 @@ public class
     private readonly ApplicationDbContext _db;
 
     public LibrarianBridgeController(ILogger<LibrarianBridgeController> logger,
-        ILibrarianClient? librarian, IHttpClientFactory httpFactory, IConfiguration cfg, ApplicationDbContext db)
+        IHttpClientFactory httpFactory, IConfiguration cfg, ApplicationDbContext db, ILibrarianClient? librarian = null)
     {
         _logger = logger;
         _librarian = librarian;
