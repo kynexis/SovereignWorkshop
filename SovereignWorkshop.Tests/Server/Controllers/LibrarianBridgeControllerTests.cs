@@ -53,7 +53,7 @@ namespace SovereignWorkshop.Tests.Server.Controllers
                 var cfgMock = new Mock<Microsoft.Extensions.Configuration.IConfiguration>();
                 var logger = NullLogger<LibrarianBridgeController>.Instance;
 
-                var controller = new LibrarianBridgeController(logger, librarianMock.Object, httpFactoryMock.Object, cfgMock.Object, db);
+                var controller = new LibrarianBridgeController(logger, httpFactoryMock.Object, cfgMock.Object, db, librarianMock.Object);
 
                 var dto = new LibrarianBridgeController.LinkCollectionByIdDto
                 {
@@ -110,7 +110,7 @@ namespace SovereignWorkshop.Tests.Server.Controllers
                 var cfgMock = new Mock<Microsoft.Extensions.Configuration.IConfiguration>();
                 var logger = NullLogger<LibrarianBridgeController>.Instance;
 
-                var controller = new LibrarianBridgeController(logger, librarianMock.Object, httpFactoryMock.Object, cfgMock.Object, db);
+                var controller = new LibrarianBridgeController(logger, httpFactoryMock.Object, cfgMock.Object, db, librarianMock.Object);
 
                 var dto = new LibrarianBridgeController.LinkCollectionByIdDto
                 {
@@ -168,7 +168,7 @@ namespace SovereignWorkshop.Tests.Server.Controllers
                 var cfgMock = new Mock<Microsoft.Extensions.Configuration.IConfiguration>();
                 var logger = NullLogger<LibrarianBridgeController>.Instance;
 
-                var controller = new LibrarianBridgeController(logger, librarianMock.Object, httpFactoryMock.Object, cfgMock.Object, db);
+                var controller = new LibrarianBridgeController(logger, httpFactoryMock.Object, cfgMock.Object, db, librarianMock.Object);
 
                 // Build dto WITHOUT providing CachedCollectionName (null)
                 var dto = new LibrarianBridgeController.LinkCollectionByIdDto
