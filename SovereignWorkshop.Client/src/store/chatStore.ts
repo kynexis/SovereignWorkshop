@@ -3,6 +3,11 @@ import { UiMessage, MessageDto, SessionCollectionLinkDto } from '../types/chat'
 import { mapDtoToUi } from '../types/mappers'
 import * as api from '../services/api'
 
+export type ObserverQuestion = {
+    sessionId: string
+    question: string
+}
+
 export type ChatState = {
     messages: UiMessage[]
     currentSessionId: string | null
@@ -13,6 +18,8 @@ export type ChatState = {
     lastActivityTime: number
     collectionContent: string | null
     linkedCollections: SessionCollectionLinkDto[]
+    pendingQuestion: ObserverQuestion | null
+    showHelpModal: boolean
 }
 
 const initialState: ChatState = {
@@ -25,6 +32,8 @@ const initialState: ChatState = {
     lastActivityTime: 0,
     collectionContent: null,
     linkedCollections: [],
+    pendingQuestion: null,
+    showHelpModal: false,
 }
 
 export type ChatActions = {
@@ -51,6 +60,9 @@ export type ChatActions = {
     receiveTokenLocal: (token: string, sessionId: string) => void
     receiveThinkingTokenLocal: (token: string, sessionId: string) => void
     updateStreamStatus: (status: string) => void
+    setPendingQuestion: (q: ObserverQuestion | null) => void
+    clearPendingQuestion: () => void
+    setShowHelpModal: (show: boolean) => void
 }
 
 export type ChatStore = ChatState & ChatActions
@@ -340,4 +352,7 @@ export const useChatStore = create<ChatStore>((set, get) => ({
         return null
     }
 },
+    setPendingQuestion: (q) => set({ pendingQuestion: q }),
+    clearPendingQuestion: () => set({ pendingQuestion: null }),
+    setShowHelpModal: (show) => set({ showHelpModal: show }),
 }))

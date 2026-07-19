@@ -44,7 +44,11 @@ export async function startHub(
     onCommitPlanError?: (error: string) => void,
     onAudioReady?: (wavBase64: string, sampleRate: number, bitsPerSample: number, assistantId: string, index: number) => void,
     onTaskUpdated?: (task: any) => void,
-    onTaskDeleted?: (id: string) => void
+    onTaskDeleted?: (id: string) => void,
+    onObserverQuestion?: (data: { sessionId: string, question: string }) => void,
+    onObserverAnswered?: (data: { sessionId: string }) => void,
+    onObserverDismissed?: (data: { sessionId: string }) => void,
+    onShowHelpModal?: () => void
 ) {
     const conn = getHub()
 
@@ -92,6 +96,25 @@ export async function startHub(
     });
     conn.on('TaskDeleted', (id: string) => {
         onTaskDeleted?.(id);
+    });
+
+    // Observer question events
+    conn.on('ObserverQuestion', (data: { sessionId: string, question: string }) => {
+        console.log('[SignalR] ObserverQuestion received:', data);
+        onObserverQuestion?.(data);
+    });
+    conn.on('ObserverAnswered', (data: { sessionId: string }) => {
+        console.log('[SignalR] ObserverAnswered received:', data);
+        onObserverAnswered?.(data);
+    });
+    conn.on('ObserverDismissed', (data: { sessionId: string }) => {
+        console.log('[SignalR] ObserverDismissed received:', data);
+        onObserverDismissed?.(data);
+    });
+
+    conn.on('ShowHelpModal', () => {
+        console.log('[SignalR] ShowHelpModal received');
+        onShowHelpModal?.();
     });
 
     if (conn.state === signalR.HubConnectionState.Connected) return
@@ -175,4 +198,14 @@ export async function sendChatViaHub(clientDto: any) {
 
     const ack = await conn.invoke('SendChat', clientDto)
     return ack
+}
+
+export async function sendObserverAnswer(sessionId: string, answer: string) {
+    const conn = getHub()
+    await conn.invoke('SendObserverAnswer', sessionId, answer)
+}
+
+export async function dismissObserverQuestion(sessionId: string) {
+    const conn = getHub()
+    await conn.invoke('DismissObserverQuestion', sessionId)
 }

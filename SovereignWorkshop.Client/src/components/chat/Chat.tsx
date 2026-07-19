@@ -5,6 +5,8 @@ import { ChatHeader } from './ChatHeader'
 import { ChatWindow } from './ChatWindow'
 import { MessageInput } from './MessageInput'
 import { CommitPlanNotification } from './CommitPlanNotification'
+import { ObserverQuestionModal } from './ObserverQuestionModal'
+import { HelpModal } from './HelpModal'
 import Live2DAvatar from './Live2DAvatar'
 import {getHub, startHub, stopHub} from '../../services/hub'
 import { sendChat, streamChat, buildCreateMessageRequest, deleteMessage, updateMessage } from '../../services/api'
@@ -29,12 +31,17 @@ function newId() {
 }
 
 export default function Chat() {
-    const { messages, isSessionSaved, isSending, currentSessionId } = useChatStore(state => ({
+    const { messages, isSessionSaved, isSending, currentSessionId, pendingQuestion, showHelpModal } = useChatStore(state => ({
         messages: state.messages,
         isSessionSaved: state.isSessionSaved,
         isSending: state.isSending,
         currentSessionId: state.currentSessionId,
+        pendingQuestion: state.pendingQuestion,
+        showHelpModal: state.showHelpModal,
     }))
+    const setPendingQuestion = useChatStore(state => state.setPendingQuestion)
+    const clearPendingQuestion = useChatStore(state => state.clearPendingQuestion)
+    const setShowHelpModal = useChatStore(state => state.setShowHelpModal)
     const setCommitPlanResult = useCommitPlanStore(state => state.setCommitPlanResult)
     const ttsEnabled = useSettingsStore(state => state.ttsEnabled)
 
@@ -158,6 +165,22 @@ export default function Chat() {
                     },
                     (id) => {
                         useTaskStore.getState().applySignalRDelete(id);
+                    },
+                    (data) => {
+                        console.log('[Chat] ObserverQuestion received:', data);
+                        useChatStore.getState().setPendingQuestion({ sessionId: data.sessionId, question: data.question });
+                    },
+                    (data) => {
+                        console.log('[Chat] ObserverAnswered, clearing modal for:', data.sessionId);
+                        useChatStore.getState().clearPendingQuestion();
+                    },
+                    (data) => {
+                        console.log('[Chat] ObserverDismissed, clearing modal for:', data.sessionId);
+                        useChatStore.getState().clearPendingQuestion();
+                    },
+                    () => {
+                        console.log('[Chat] ShowHelpModal triggered');
+                        useChatStore.getState().setShowHelpModal(true);
                     }
                 );
 
@@ -280,6 +303,9 @@ export default function Chat() {
             return;
         }
 
+        // Detect command input — skip optimistic user message + stream placeholder
+        const isCommand = text.trim().startsWith('/');
+
         // OPTIMISTIC SESSION ID: If there is no active session, create a prospective UUID now
         // so we can join its SignalR group before sending the message.
         const targetSessionId = currentSessionId || newId();
@@ -295,26 +321,28 @@ export default function Chat() {
             }
         }
 
-        // Optimistically add user message to UI
-        const userMessage: UiMessage = {
-            id: clientMessageId,
-            role: 'user',
-            text: text,
-            createdAt: new Date().toISOString(),
-            isTransient: false,
-            doNotSummarize: false,
-            raw: {
+        // Optimistically add user message to UI (skip for commands — they produce notification bubbles, not user messages)
+        if (!isCommand) {
+            const userMessage: UiMessage = {
                 id: clientMessageId,
-                semanticRole: 'User',
-                contents: [{ text: text }],
-                createdUtc: new Date().toISOString(),
-                isForModel: true,
+                role: 'user',
+                text: text,
+                createdAt: new Date().toISOString(),
                 isTransient: false,
                 doNotSummarize: false,
-                clientMessageId: clientMessageId,
-            }
-        };
-        addUiMessage(userMessage);
+                raw: {
+                    id: clientMessageId,
+                    semanticRole: 'User',
+                    contents: [{ text: text }],
+                    createdUtc: new Date().toISOString(),
+                    isForModel: true,
+                    isTransient: false,
+                    doNotSummarize: false,
+                    clientMessageId: clientMessageId,
+                }
+            };
+            addUiMessage(userMessage);
+        }
         
         sendingCounterRef.current += 1
         if (sendingCounterRef.current === 1) setIsSending(true)
@@ -337,7 +365,9 @@ export default function Chat() {
 
                         // 1. Handle Metadata/Ack first to ensure session context
                         if (itemType === 'ack' && item.ack) {
-                            store.initializeStreamLocal(targetSessionId);
+                            if (!isCommand) {
+                                store.initializeStreamLocal(targetSessionId);
+                            }
                             const res = item.ack as ChatHubAck;
                             store.setCurrentSessionId(res.sessionId);
                             store.setIsSessionSaved(true);
@@ -457,9 +487,18 @@ export default function Chat() {
         <div className="flex flex-col h-screen" style={{ position: 'relative' }}>
             <ChatHeader />
             <ChatWindow messages={messages} onEditMessage={handleEditMessage} onDeleteMessage={handleDeleteMessage} onRegenerateMessage={handleRegenerateMessage} />
-            <MessageInput onSend={handleSend} disabled={isSending} />
+            <MessageInput onSend={handleSend} disabled={isSending || pendingQuestion !== null} />
             <CommitPlanNotification />
             {ttsEnabled && <Live2DAvatar />}
+            {pendingQuestion && (
+                <ObserverQuestionModal
+                    show={true}
+                    sessionId={pendingQuestion.sessionId}
+                    question={pendingQuestion.question}
+                    onClose={clearPendingQuestion}
+                />
+            )}
+            <HelpModal show={showHelpModal} onClose={() => setShowHelpModal(false)} />
         </div>
     )
 }

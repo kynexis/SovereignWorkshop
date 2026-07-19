@@ -1,6 +1,8 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react'
 import { ClientAttachment } from '../../types/chat'
 import EmojiPicker, { EmojiClickData } from 'emoji-picker-react'
+import { CommandAutocomplete } from './CommandAutocomplete'
+import { matchCommands } from '../../services/commands'
 
 type Props = {
     onSend: (text: string, attachments: ClientAttachment[]) => Promise<void> | void
@@ -26,6 +28,8 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
     const textareaRef = useRef<HTMLTextAreaElement | null>(null)
     const [showEmojiPicker, setShowEmojiPicker] = useState(false)
     const [isDragging, setIsDragging] = useState(false)
+    const [autocompletePrefix, setAutocompletePrefix] = useState<string | null>(null)
+    const autocompleteAnchorRef = useRef<HTMLDivElement | null>(null)
 
     // Track drag count so we only exit highlight when the last dragleave fires
     const dragCounter = useRef(0)
@@ -133,10 +137,56 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
                 e.preventDefault()
                 void submit()
             }
+
+            if (autocompletePrefix) {
+                if (e.key === 'Tab') {
+                    e.preventDefault()
+                    const matches = matchCommands(autocompletePrefix)
+                    if (matches.length === 1) {
+                        acceptAutocomplete(matches[0].name)
+                    }
+                } else if (e.key === 'Escape') {
+                    e.preventDefault()
+                    setAutocompletePrefix(null)
+                }
+            }
         }
         el.addEventListener('keydown', onKeyDown)
         return () => el.removeEventListener('keydown', onKeyDown)
-    }, [text, attachedFiles, disabled])
+    }, [text, attachedFiles, disabled, autocompletePrefix])
+
+    // --- Command autocomplete ---
+    const detectCommandPrefix = (value: string) => {
+        // Only trigger when the input starts with "/"
+        if (!value.startsWith('/')) {
+            if (autocompletePrefix) setAutocompletePrefix(null)
+            return
+        }
+        const words = value.split(/\s+/)
+        const lastWord = words[words.length - 1]
+        if (lastWord.startsWith('/')) {
+            setAutocompletePrefix(lastWord)
+        } else {
+            if (autocompletePrefix) setAutocompletePrefix(null)
+        }
+    }
+
+    const acceptAutocomplete = (command: string) => {
+        const textarea = textareaRef.current
+        if (!textarea) return
+        const words = text.split(/\s+/)
+        words[words.length - 1] = command
+        const newText = words.join(' ')
+        setText(newText)
+        setAutocompletePrefix(null)
+        textarea.focus()
+    }
+
+    const handleTextChange = (e: React.ChangeEvent<HTMLTextAreaElement>) => {
+        const value = e.target.value
+        setText(value)
+        detectCommandPrefix(value)
+    }
 
     const onEmojiClick = (emojiData: EmojiClickData) => {
         const { selectionStart, selectionEnd } = textareaRef.current!
@@ -179,23 +229,35 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
                 onDragOver={handleDragOver}
                 onDrop={handleDrop}
             >
-                <textarea
-                    ref={textareaRef}
-                    className="flex-1 p-3 rounded"
-                    rows={5}
-                    placeholder="Enter your message..."
-                    value={text}
-                    onChange={(e) => setText(e.target.value)}
-                    disabled={disabled}
+                <div ref={autocompleteAnchorRef} style={{ position: 'relative' }}>
+                    <textarea
+                        ref={textareaRef}
+                        className="flex-1 p-3 rounded"
+                        rows={5}
+                        placeholder="Enter your message... (type / for commands)"
+                        value={text}
+                        onChange={handleTextChange}
+                        disabled={disabled}
                     style={{
+                        width: '100%',
                         background: isDragging ? '#141820' : '#0f1113',
                         color: '#e6eef8',
                         border: containerBorder,
                         borderRadius: 8,
                         paddingBottom: 44,
                         transition: 'background 0.15s, border 0.15s',
+                        boxSizing: 'border-box',
                     }}
                 />
+                {autocompletePrefix && (
+                    <CommandAutocomplete
+                        anchorRef={autocompleteAnchorRef}
+                        prefix={autocompletePrefix}
+                        onSelect={acceptAutocomplete}
+                        onClose={() => setAutocompletePrefix(null)}
+                    />
+                )}
+            </div>
 
                 {/* Controls row */}
                 <div

@@ -25,6 +25,7 @@ export const ChatWindow: React.FC<ChatWindowProps> = ({ messages, onEditMessage,
             {messages.filter(m =>
                 !m.isTransient ||
                 m.role === 'assistant' ||
+                m.role === 'notification' ||
                 (developerMode && m.role === 'developer') ||
                 m.role === "error" ||
                 m.role === "diagnostics"
