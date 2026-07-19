@@ -7,7 +7,6 @@ import {
     useSensors,
     DragStartEvent,
     DragEndEvent,
-    DragOverEvent,
     DragOverlay,
     closestCorners,
     useDroppable,
@@ -22,6 +21,7 @@ import { useTaskStore } from '../../store/taskStore';
 import { Plus } from 'lucide-react';
 
 const SHOULDERS = 15;
+const API_BASE = `${import.meta.env.VITE_API_BASE_URL || ''}/api/tasks`;
 
 export const KanbanBoard: React.FC = () => {
     const tasks = useTaskStore(state => state.tasks);
@@ -32,14 +32,12 @@ export const KanbanBoard: React.FC = () => {
     const updateTask = useTaskStore(state => state.updateTask);
     const deleteTask = useTaskStore(state => state.deleteTask);
     const applyDragMove = useTaskStore(state => state.applyDragMove);
-    const revertDragMove = useTaskStore(state => state.revertDragMove);
 
     const [modalOpen, setModalOpen] = useState(false);
     const [editingTask, setEditingTask] = useState<Task | null>(null);
     const [defaultStatus, setDefaultStatus] = useState<string>('backlog');
     const [activeTask, setActiveTask] = useState<Task | null>(null);
 
-    const sourceColumnRef = useRef<string | null>(null);
     const originalColumnRef = useRef<string | null>(null);
 
     const sensors = useSensors(
@@ -71,61 +69,30 @@ export const KanbanBoard: React.FC = () => {
         const task = tasks.find(t => t.id === e.active.id);
         if (task) {
             setActiveTask(task);
-            sourceColumnRef.current = task.status;
             originalColumnRef.current = task.status;
-        }
-    };
-
-    const handleDragOver = (e: DragOverEvent) => {
-        const { active: activeEl, over } = e;
-        if (!over || !sourceColumnRef.current) return;
-
-        const activeTask_ = tasks.find(t => t.id === activeEl.id);
-        if (!activeTask_) return;
-
-        const overTask = tasks.find(t => t.id === over.id);
-
-        let targetStatus: string | null = null;
-        let targetIndex: number | undefined;
-
-        if (overTask) {
-            targetStatus = overTask.status;
-            const targetColumnTasks = getTasksForColumn(targetStatus);
-            targetIndex = targetColumnTasks.findIndex(t => t.id === overTask.id);
-        } else if (columnIds.includes(over.id as string)) {
-            targetStatus = over.id as string;
-        }
-
-        if (targetStatus && activeTask_.status !== targetStatus) {
-            applyDragMove(activeEl.id as string, targetStatus, targetIndex);
-            sourceColumnRef.current = targetStatus;
         }
     };
 
     const handleDragEnd = async (e: DragEndEvent) => {
         const { active: activeEl, over } = e;
-        setActiveTask(null);
 
         const originalColumn = originalColumnRef.current;
         if (!originalColumn) {
-            sourceColumnRef.current = null;
             originalColumnRef.current = null;
+            setActiveTask(null);
             return;
         }
 
         const activeTask_ = tasks.find(t => t.id === activeEl.id);
         if (!activeTask_) {
-            sourceColumnRef.current = null;
             originalColumnRef.current = null;
+            setActiveTask(null);
             return;
         }
 
         if (!over) {
-            if (activeTask_.status !== originalColumn) {
-                revertDragMove(activeEl.id as string, originalColumn, activeTask_.order);
-            }
-            sourceColumnRef.current = null;
             originalColumnRef.current = null;
+            setActiveTask(null);
             return;
         }
 
@@ -142,56 +109,61 @@ export const KanbanBoard: React.FC = () => {
         }
 
         if (!targetStatus) {
-            if (activeTask_.status !== originalColumn) {
-                revertDragMove(activeEl.id as string, originalColumn, activeTask_.order);
-            }
-            sourceColumnRef.current = null;
             originalColumnRef.current = null;
+            setActiveTask(null);
             return;
         }
 
+        const taskId = activeEl.id as string;
+        const targetOrder = targetIndex ?? 0;
+
         if (originalColumn === targetStatus) {
             const currentColumnTasks = getTasksForColumn(targetStatus);
-            const oldIdx = currentColumnTasks.findIndex(t => t.id === activeEl.id);
+            const oldIdx = currentColumnTasks.findIndex(t => t.id === taskId);
             if (oldIdx === -1 || targetIndex === undefined || oldIdx === targetIndex) {
-                sourceColumnRef.current = null;
                 originalColumnRef.current = null;
+                setActiveTask(null);
                 return;
             }
+
+            // Apply optimistic update synchronously before clearing overlay
+            applyDragMove(taskId, targetStatus, targetOrder);
+            setActiveTask(null);
+
             try {
-                await reorderTask(activeEl.id as string, targetStatus, oldIdx, targetIndex);
+                const res = await fetch(`${API_BASE}/${taskId}/reorder`, {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ status: targetStatus, oldOrder: oldIdx, newOrder: targetIndex }),
+                });
+                if (!res.ok) throw new Error('Failed to reorder task');
             } catch (err) {
                 console.error('Reorder failed:', err);
+                useTaskStore.getState().fetchTasks();
             }
         } else {
+            // Apply optimistic update synchronously before clearing overlay
+            applyDragMove(taskId, targetStatus, targetOrder);
+            setActiveTask(null);
+
             try {
-                await updateTask(activeEl.id as string, {
-                    status: targetStatus as Task['status'],
-                    order: targetIndex ?? 0
+                const res = await fetch(`${API_BASE}/${taskId}`, {
+                    method: 'PATCH',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ status: targetStatus, order: targetOrder }),
                 });
+                if (!res.ok) throw new Error('Failed to move task');
             } catch (err) {
                 console.error('Move failed:', err);
+                useTaskStore.getState().fetchTasks();
             }
         }
 
-        sourceColumnRef.current = null;
         originalColumnRef.current = null;
     };
 
     const handleDragCancel = () => {
-        const originalColumn = originalColumnRef.current;
-        const activeId = activeTask?.id;
-
         setActiveTask(null);
-
-        if (originalColumn && activeId) {
-            const state = useTaskStore.getState();
-            const task = state.tasks.find(t => t.id === activeId);
-            if (task && task.status !== originalColumn) {
-                revertDragMove(task.id, originalColumn, task.order);
-            }
-        }
-        sourceColumnRef.current = null;
         originalColumnRef.current = null;
     };
 
@@ -233,7 +205,6 @@ export const KanbanBoard: React.FC = () => {
             sensors={sensors}
             collisionDetection={collisionDetectionStrategy}
             onDragStart={handleDragStart}
-            onDragOver={handleDragOver}
             onDragEnd={handleDragEnd}
             onDragCancel={handleDragCancel}
         >
