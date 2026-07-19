@@ -7,6 +7,8 @@ import { useEditorStore } from '../../store/editorStore';
 import { getGitConflicts, resolveConflict, type GitConflictEntry } from '../../services/gitApi';
 import { lspManager } from '../../services/lspManager';
 
+const EDITOR_CONTAINER_STYLE: React.CSSProperties = { height: '100%', width: '100%' };
+
 function detectLanguage(path: string): string {
     const ext = path.split('.').pop()?.toLowerCase() || '';
     const langMap: Record<string, string> = {
@@ -243,12 +245,12 @@ const ConflictDiffEditor: React.FC = () => {
                     )}
                 </>
             )}
-            <div style={{ flex: 1, minHeight: 0 }}>
+            <div style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}>
                 <MonacoEditorReactComp
                     key={conflictPath}
                     editorAppConfig={editorAppConfig}
                     onEditorStartDone={handleEditorStart}
-                    style={{ height: '100%', width: '100%' }}
+                    style={EDITOR_CONTAINER_STYLE}
                 />
             </div>
             {conflictData && !loading && (

@@ -8,6 +8,8 @@ import { useEditorStore } from '../../store/editorStore';
 import { lspManager } from '../../services/lspManager';
 import { modelCache } from '../../services/modelCache';
 
+const EDITOR_CONTAINER_STYLE: React.CSSProperties = { height: '100%', width: '100%' };
+
 export const MonacoEditor: React.FC = () => {
     const activeTabPath = useEditorStore(state => state.activeTabPath);
     const diskChangedFiles = useEditorStore(state => state.diskChangedFiles);
@@ -291,11 +293,11 @@ export const MonacoEditor: React.FC = () => {
                     </button>
                 </div>
             )}
-            <div style={{ flex: 1, minHeight: 0 }}>
+            <div style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}>
                 <MonacoEditorReactComp
                     editorAppConfig={initialEditorAppConfig}
                     onEditorStartDone={handleEditorStart}
-                    style={{ height: '100%', width: '100%' }}
+                    style={EDITOR_CONTAINER_STYLE}
                 />
             </div>
         </div>

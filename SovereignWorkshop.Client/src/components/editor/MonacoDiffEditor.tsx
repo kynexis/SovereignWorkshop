@@ -8,6 +8,7 @@ import { useEditorStore } from '../../store/editorStore';
 import { getGitDiff, type GitDiffResponse } from '../../services/gitApi';
 import { lspManager } from '../../services/lspManager';
 
+const EDITOR_CONTAINER_STYLE: React.CSSProperties = { height: '100%', width: '100%' };
 const EMPTY_ORIGINAL = '// (empty file)\n';
 const DELETED_MODIFIED = '// (deleted)\n';
 
@@ -200,12 +201,12 @@ const MonacoDiffEditor: React.FC = () => {
                     </button>
                 </div>
             )}
-            <div style={{ flex: 1, minHeight: 0 }}>
+            <div style={{ position: 'absolute', top: 0, left: 0, right: 0, bottom: 0 }}>
                 <MonacoEditorReactComp
                     key={diffPath}
                     editorAppConfig={editorAppConfig}
                     onEditorStartDone={handleEditorStart}
-                    style={{ height: '100%', width: '100%' }}
+                    style={EDITOR_CONTAINER_STYLE}
                 />
             </div>
         </div>
