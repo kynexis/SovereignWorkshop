@@ -5,16 +5,16 @@ import { CommandDef, matchCommands } from '../../services/commands'
 interface CommandAutocompleteProps {
     anchorRef: { current: HTMLDivElement | null }
     prefix: string
+    activeIndex: number
     onSelect: (command: string) => void
     onClose: () => void
 }
 
-export const CommandAutocomplete: React.FC<CommandAutocompleteProps> = ({ anchorRef, prefix, onSelect, onClose }) => {
+export const CommandAutocomplete: React.FC<CommandAutocompleteProps> = ({ anchorRef, prefix, activeIndex, onSelect, onClose }) => {
     const matches = useMemo(() => matchCommands(prefix), [prefix])
 
     const { refs, floatingStyles, isPositioned } = useFloating({
         placement: 'top-start',
-        // Immediately assign reference element on initial render to prevent layout lag
         elements: { reference: anchorRef.current },
         middleware: [offset(8), flip(), shift({ padding: 8 })],
         whileElementsMounted: autoUpdate,
@@ -51,7 +51,7 @@ export const CommandAutocomplete: React.FC<CommandAutocompleteProps> = ({ anchor
                     <CommandItem
                         key={cmd.name}
                         cmd={cmd}
-                        isFirst={i === 0}
+                        isActive={i === activeIndex}
                         onSelect={() => {
                             onSelect(cmd.name)
                             onClose()
@@ -65,17 +65,19 @@ export const CommandAutocomplete: React.FC<CommandAutocompleteProps> = ({ anchor
 
 interface CommandItemProps {
     cmd: CommandDef
-    isFirst: boolean
+    isActive: boolean
     onSelect: () => void
 }
 
-const CommandItem: React.FC<CommandItemProps> = ({ cmd, isFirst, onSelect }) => {
+const CommandItem: React.FC<CommandItemProps> = ({ cmd, isActive, onSelect }) => {
     const [hovered, setHovered] = React.useState(false)
+
+    const isHighlighted = isActive || hovered
 
     return (
         <div
             role="option"
-            aria-selected={isFirst}
+            aria-selected={isActive}
             onMouseDown={(e) => {
                 e.preventDefault()
                 onSelect()
@@ -85,7 +87,7 @@ const CommandItem: React.FC<CommandItemProps> = ({ cmd, isFirst, onSelect }) => 
             style={{
                 padding: '6px 12px',
                 cursor: 'pointer',
-                background: hovered ? 'rgba(240,192,64,0.12)' : 'transparent',
+                background: isHighlighted ? 'rgba(240,192,64,0.12)' : 'transparent',
                 display: 'flex',
                 justifyContent: 'space-between',
                 alignItems: 'baseline',
@@ -96,14 +98,14 @@ const CommandItem: React.FC<CommandItemProps> = ({ cmd, isFirst, onSelect }) => 
             <span style={{
                 fontSize: 13,
                 fontWeight: 600,
-                color: hovered ? '#f0c040' : '#e6eef8',
+                color: isHighlighted ? '#f0c040' : '#e6eef8',
                 fontFamily: 'monospace',
             }}>
                 {cmd.name}
             </span>
             <span style={{
                 fontSize: 11,
-                color: hovered ? '#b0a080' : '#666',
+                color: isHighlighted ? '#b0a080' : '#666',
                 textAlign: 'right',
                 flex: 1,
             }}>

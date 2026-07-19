@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react'
+import React, { useEffect, useRef, useState, useCallback, useMemo } from 'react'
 import { ClientAttachment } from '../../types/chat'
 import EmojiPicker, { EmojiClickData } from 'emoji-picker-react'
 import { CommandAutocomplete } from './CommandAutocomplete'
@@ -10,7 +10,6 @@ type Props = {
     disabled?: boolean
 }
 
-// Shared helper: convert a File[] into ClientAttachment[] and append them
 function createAttachments(files: File[]): ClientAttachment[] {
     return Array.from(files).map((file) => ({
         id: Date.now().toString() + Math.random().toString(36).substring(2),
@@ -29,10 +28,20 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
     const [showEmojiPicker, setShowEmojiPicker] = useState(false)
     const [isDragging, setIsDragging] = useState(false)
     const [autocompletePrefix, setAutocompletePrefix] = useState<string | null>(null)
+    const [activeIndex, setActiveIndex] = useState(0)
     const autocompleteAnchorRef = useRef<HTMLDivElement | null>(null)
 
-    // Track drag count so we only exit highlight when the last dragleave fires
     const dragCounter = useRef(0)
+
+    // Compute active matching commands relative to prefix
+    const matches = useMemo(() => {
+        return autocompletePrefix ? matchCommands(autocompletePrefix) : []
+    }, [autocompletePrefix])
+
+    // Reset selected index when search matches change
+    useEffect(() => {
+        setActiveIndex(0)
+    }, [matches.length])
 
     const submit = async () => {
         if (!text.trim() && attachedFiles.length === 0) return
@@ -50,7 +59,6 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
         fileRef.current?.click()
     }
 
-    // --- File processing (shared by picker, drag, and paste) ---
     const addFiles = useCallback((attachments: ClientAttachment[]) => {
         setAttachedFiles((prev) => [...prev, ...attachments])
         onPickFiles?.(attachments)
@@ -59,7 +67,7 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
     const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
         if (e.target.files) {
             addFiles(createAttachments(Array.from(e.target.files)))
-            e.target.value = '' // Clear so the same file can be re-selected
+            e.target.value = ''
         }
     }
 
@@ -67,7 +75,6 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
         setAttachedFiles((prev) => prev.filter((att) => att.id !== id))
     }
 
-    // --- Drag & Drop ---
     const handleDragEnter = (e: React.DragEvent) => {
         e.preventDefault()
         e.stopPropagation()
@@ -85,7 +92,7 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
     }
 
     const handleDragOver = (e: React.DragEvent) => {
-        e.preventDefault()   // Required to allow drop
+        e.preventDefault()
         e.dataTransfer.dropEffect = 'copy'
     }
 
@@ -100,14 +107,11 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
         }
     }
 
-    // --- Clipboard Paste ---
     useEffect(() => {
         const el = textareaRef.current
         if (!el) return
 
         const handlePaste = (e: ClipboardEvent) => {
-            // Only intercept if the clipboard contains files (e.g. screenshots)
-            // Let the browser handle normal text paste naturally.
             if (!e.clipboardData || e.clipboardData.items.length === 0) return
 
             const files: File[] = []
@@ -119,7 +123,7 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
             }
 
             if (files.length > 0) {
-                e.preventDefault()   // Don't paste raw binary into the textarea
+                e.preventDefault()
                 addFiles(createAttachments(files))
             }
         }
@@ -136,14 +140,22 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
             if (e.ctrlKey && e.key === 'Enter') {
                 e.preventDefault()
                 void submit()
+                return
             }
 
-            if (autocompletePrefix) {
-                if (e.key === 'Tab') {
+            // Command menu is active
+            if (autocompletePrefix && matches.length > 0) {
+                if (e.key === 'ArrowDown') {
                     e.preventDefault()
-                    const matches = matchCommands(autocompletePrefix)
-                    if (matches.length === 1) {
-                        acceptAutocomplete(matches[0].name)
+                    setActiveIndex((prev) => (prev + 1) % matches.length)
+                } else if (e.key === 'ArrowUp') {
+                    e.preventDefault()
+                    setActiveIndex((prev) => (prev - 1 + matches.length) % matches.length)
+                } else if (e.key === 'Tab' || e.key === 'Enter') {
+                    e.preventDefault()
+                    const activeMatch = matches[activeIndex]
+                    if (activeMatch) {
+                        acceptAutocomplete(activeMatch.name)
                     }
                 } else if (e.key === 'Escape') {
                     e.preventDefault()
@@ -153,11 +165,9 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
         }
         el.addEventListener('keydown', onKeyDown)
         return () => el.removeEventListener('keydown', onKeyDown)
-    }, [text, attachedFiles, disabled, autocompletePrefix])
+    }, [text, attachedFiles, disabled, autocompletePrefix, matches, activeIndex])
 
-    // --- Command autocomplete ---
     const detectCommandPrefix = (value: string) => {
-        // Only trigger when the input starts with "/"
         if (!value.startsWith('/')) {
             if (autocompletePrefix) setAutocompletePrefix(null)
             return
@@ -195,7 +205,6 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
         setShowEmojiPicker(false)
     }
 
-    // Dynamic border style: highlight when dragging files over the input
     const containerBorder = isDragging
         ? '2px dashed #60a5fa'
         : '1px solid rgba(255,255,255,0.03)'
@@ -221,7 +230,6 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
                     </ul>
                 </div>
             )}
-            {/* Drop zone: the entire input container accepts drag & drop */}
             <div
                 style={{ position: 'relative', display: 'flex', flexDirection: 'column', gap: 8 }}
                 onDragEnter={handleDragEnter}
@@ -238,28 +246,28 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
                         value={text}
                         onChange={handleTextChange}
                         disabled={disabled}
-                    style={{
-                        width: '100%',
-                        background: isDragging ? '#141820' : '#0f1113',
-                        color: '#e6eef8',
-                        border: containerBorder,
-                        borderRadius: 8,
-                        paddingBottom: 44,
-                        transition: 'background 0.15s, border 0.15s',
-                        boxSizing: 'border-box',
-                    }}
-                />
-                {autocompletePrefix && (
-                    <CommandAutocomplete
-                        anchorRef={autocompleteAnchorRef}
-                        prefix={autocompletePrefix}
-                        onSelect={acceptAutocomplete}
-                        onClose={() => setAutocompletePrefix(null)}
+                        style={{
+                            width: '100%',
+                            background: isDragging ? '#141820' : '#0f1113',
+                            color: '#e6eef8',
+                            border: containerBorder,
+                            borderRadius: 8,
+                            paddingBottom: 44,
+                            transition: 'background 0.15s, border 0.15s',
+                            boxSizing: 'border-box',
+                        }}
                     />
-                )}
-            </div>
+                    {autocompletePrefix && (
+                        <CommandAutocomplete
+                            anchorRef={autocompleteAnchorRef}
+                            prefix={autocompletePrefix}
+                            activeIndex={activeIndex}
+                            onSelect={acceptAutocomplete}
+                            onClose={() => setAutocompletePrefix(null)}
+                        />
+                    )}
+                </div>
 
-                {/* Controls row */}
                 <div
                     style={{
                         position: 'absolute',
@@ -319,7 +327,7 @@ export const MessageInput: React.FC<Props> = ({ onSend, onPickFiles, disabled })
                         type="file"
                         hidden
                         multiple
-                        accept="audio/wav,audio/x-wav,audio/*,text/*,image/*,application/pdf" // Ensure audio is highlighted
+                        accept="audio/wav,audio/x-wav,audio/*,text/*,image/*,application/pdf"
                         onChange={handleFileChange}
                     />
                 </div>
