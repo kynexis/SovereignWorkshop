@@ -1,4 +1,4 @@
-using DotNetEnv;
+﻿using DotNetEnv;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.EntityFrameworkCore;
@@ -115,7 +115,7 @@ builder.Services.AddSingleton<IBackgroundTaskQueue>(sp => new BackgroundTaskQueu
 builder.Services.AddSingleton<ISlotQueueManager, SlotQueueManager>();
 
 builder.Services.AddSingleton<IDiagnosticsService, DiagnosticsService>();
-    builder.Services.AddHostedService<SessionPersistenceWorker>();
+builder.Services.AddHostedService<SessionPersistenceWorker>();
 
 // RAG feature toggle
 var ragEnabled = builder.Configuration.GetValue<bool?>("RAG:Enabled") ?? true;
@@ -309,7 +309,10 @@ builder.Services.AddScoped<AgenticExecutor>(sp =>
     var prunerOptions = sp.GetRequiredService<IOptions<SelectivePrunerOptions>>();
     return new AgenticExecutor(llmClient, mcpService, logger, contextPruner, prunerOptions);
 });
-builder.Services.AddScoped<MarkdownPlanManager>();
+builder.Services.AddScoped<MarkdownPlanManager>(sp =>
+    new MarkdownPlanManager(
+        sp.GetRequiredService<ILogger<MarkdownPlanManager>>(),
+        Directory.GetCurrentDirectory()));
 builder.Services.AddScoped<FocusChainEngine>();
 builder.Services.AddScoped<ICommitPlanHandler, CommitPlanHandler>();
 builder.Services.AddScoped<GenerateCommitMessageService>();
