@@ -24,6 +24,7 @@ public class ArtificerHandler : IArtificerHandler
     readonly string _workspaceRoot;
     readonly string _workspaceContext;
     readonly string _agenticInstructions;
+    readonly string _artificerPrompt;
     readonly IToolRegistryService _toolRegistry;
     readonly bool _autoArchiveOnSuccess;
 
@@ -64,6 +65,7 @@ public class ArtificerHandler : IArtificerHandler
         _workspaceRoot = config["WorkspaceRoot"] ?? Environment.CurrentDirectory;
         _workspaceContext = WorkspaceContextLoader.LoadAgentsMd(_workspaceRoot);
         _agenticInstructions = WorkspaceContextLoader.LoadAgenticInstructions(_workspaceRoot);
+        _artificerPrompt = LoadArtificerPrompt(_workspaceRoot);
         _toolRegistry = toolRegistry;
         _autoArchiveOnSuccess = config.GetValue<bool?>("ExecutionArchiver:AutoArchiveOnSuccess")
             ?? true;
@@ -263,7 +265,7 @@ Apply these fixes. Then run run_build to verify.";
 
             var fixResult = await _agenticExecutor.ExecuteAsync(
                 prompt: fixPrompt,
-                systemInstruction: WithWorkspaceContext("You are the Artificer. Apply the Observer's review feedback precisely. Make targeted edits only.", ToolProfiles.Artificer),
+                systemInstruction: WithWorkspaceContext(_artificerPrompt + "\n\nApply the Observer's review feedback precisely. Make targeted edits only.", ToolProfiles.Artificer),
                 slotId: ArtificerSlotId,
                 maxIterations: 15,
                 ct: ct).ConfigureAwait(false);
@@ -622,7 +624,7 @@ or
         // Run agentic loop on Slot 1
         var agenticResult = await _agenticExecutor.ExecuteAsync(
             prompt: stepPrompt,
-            systemInstruction: WithWorkspaceContext("You are the Artificer. Your job is to execute code changes precisely. Read files, make edits, and verify compilation. Use run_build to check your work.", ToolProfiles.Artificer),
+            systemInstruction: WithWorkspaceContext(_artificerPrompt, ToolProfiles.Artificer),
             slotId: ArtificerSlotId,
             maxIterations: 50,
             ct: ct).ConfigureAwait(false);
@@ -700,7 +702,7 @@ Apply this strategy carefully. Make minimal, targeted edits. Then run run_build 
 
                 var observerRetryResult = await _agenticExecutor.ExecuteAsync(
                     prompt: observerRetryPrompt,
-                    systemInstruction: WithWorkspaceContext("You are the Artificer. Apply the Observer's strategy precisely. Make minimal edits.", ToolProfiles.Artificer),
+                    systemInstruction: WithWorkspaceContext(_artificerPrompt + "\n\nApply the Observer's strategy precisely. Make minimal edits.", ToolProfiles.Artificer),
                     slotId: ArtificerSlotId,
                     maxIterations: 10,
                     ct: ct).ConfigureAwait(false);
@@ -846,7 +848,7 @@ Apply this strategy. Make structural changes if needed. Then run run_build to ve
 
                 var observerRetryResult = await _agenticExecutor.ExecuteAsync(
                     prompt: observerRetryPrompt,
-                    systemInstruction: WithWorkspaceContext("You are the Artificer. Apply the Observer's structural analysis. Make the necessary changes.", ToolProfiles.Artificer),
+                    systemInstruction: WithWorkspaceContext(_artificerPrompt + "\n\nApply the Observer's structural analysis. Make the necessary changes.", ToolProfiles.Artificer),
                     slotId: ArtificerSlotId,
                     maxIterations: 15,
                     ct: ct).ConfigureAwait(false);
@@ -914,7 +916,7 @@ Analyze the errors and fix them. Then run run_build again to verify.";
 
             var retryResult = await _agenticExecutor.ExecuteAsync(
                 prompt: retryPrompt,
-                systemInstruction: WithWorkspaceContext("You are the Artificer. Fix the compilation errors and rebuild.", ToolProfiles.Artificer),
+                systemInstruction: WithWorkspaceContext(_artificerPrompt + "\n\nFix the compilation errors and rebuild.", ToolProfiles.Artificer),
                 slotId: ArtificerSlotId,
                 maxIterations: 10,
                 ct: ct).ConfigureAwait(false);
@@ -973,6 +975,21 @@ Analyze the errors and fix them. Then run run_build again to verify.";
         }).ConfigureAwait(false);
 
         return true;
+    }
+
+    static string LoadArtificerPrompt(string workspaceRoot)
+    {
+        try
+        {
+            var path = Path.Combine(workspaceRoot, "Prompts", "ArtificerBuild.md");
+            if (File.Exists(path))
+                return File.ReadAllText(path).Trim();
+        }
+        catch
+        {
+            // Non-fatal: fall back to default prompt
+        }
+        return "You are the Artificer. Your job is to execute code changes precisely. Read files, make edits, and verify compilation. Use run_build to check your work.";
     }
 
     /// <summary>
