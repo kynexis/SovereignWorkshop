@@ -74,7 +74,9 @@ Monaco editor with LSP support, virtual file system, dirty tracking, and Git dif
 
 ### Terminal & Git
 
-Remote terminal with tab completion and command history, plus full Git operations — status, commit, branches, merge, rebase, conflict resolution, push/pull — all accessible from the UI.
+PTY-based shell terminal (bash) with real-time I/O over SignalR, plus full Git operations — status, commit, branches, merge, rebase, conflict resolution, push/pull — all accessible from the UI.
+
+> **⚠️ Security Note:** The terminal spawns a real OS process that runs as the server's user. If the server runs as root, the terminal provides root shell access. Set `Terminal:Enabled` to `false` in `appsettings.json` to disable. See `SovereignWorkshop.Server/README-Server.md` for details.
 
 ### Task Management
 

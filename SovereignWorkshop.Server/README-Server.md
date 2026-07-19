@@ -95,7 +95,7 @@ SovereignWorkshop.Server/
 | Hub | Route | Purpose |
 |---|---|---|
 | `ChatHub` | `/hubs/chat` | Streaming chat, tool execution, blueprint execution |
-| `TerminalHub` | `/hubs/terminal` | Interactive command terminal with tab completion |
+| `TerminalHub` | `/hubs/terminal` | PTY shell terminal (bash) via Porta.Pty |
 | `EditorHub` | `/hubs/editor` | File change/delete/rename broadcasts |
 
 ### WebSocket
@@ -211,6 +211,33 @@ Key configuration sections in `appsettings.json` (overridable via `.env`):
 | `Attachments:MaxSizeBytes` | Max upload | 10 MB |
 
 SignalR is configured with 20 MB max message size, 5-minute handshake timeout, and 15-second keep-alive.
+
+### Terminal Security
+
+The `TerminalHub` spawns a real PTY (bash shell) via **Porta.Pty**. The shell process runs with the **same privileges as the server process**. This means:
+
+- If the server runs as `root`, the terminal provides **root shell access** to anyone who can reach the WebSocket endpoint.
+- If the server runs as a non-root user, the terminal is limited to that user's permissions.
+
+**Mitigations:**
+
+| Control | How |
+|---|---|
+| Disable terminal | Set `Terminal:Enabled` to `false` in `appsettings.json` — the hub endpoint won't be registered |
+| Run as non-root | Run the server process as a dedicated, unprivileged user |
+| Startup warning | The server logs a `[SECURITY WARNING]` at startup if running as root with the terminal enabled |
+
+**Configuration:**
+
+```json
+{
+  "Terminal": {
+    "Enabled": true
+  }
+}
+```
+
+When disabled, the `/hubs/terminal` SignalR endpoint is not registered, eliminating the attack surface entirely.
 
 ---
 
