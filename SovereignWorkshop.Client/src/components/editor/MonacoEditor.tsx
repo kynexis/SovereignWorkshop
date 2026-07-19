@@ -239,7 +239,6 @@ export const MonacoEditor: React.FC = () => {
     useEffect(() => {
         return () => {
             welcomeModelRef.current?.dispose();
-            modelCache.disposeAll();
         };
     }, []);
 

@@ -110,9 +110,21 @@ export class ModelCacheManager {
      * Dispose all cached models.
      */
     disposeAll(): void {
-        for (const uri of this.cache.keys()) {
-            this.dispose(uri);
-        }
+        const uris = Array.from(this.cache.keys());
+
+        const disposeBatch = () => {
+            // Process a small batch (e.g., 5 files) per frame
+            const batch = uris.splice(0, 5);
+            for (const uri of batch) {
+                this.dispose(uri);
+            }
+
+            if (uris.length > 0) {
+                requestAnimationFrame(disposeBatch);
+            }
+        };
+
+        disposeBatch();
     }
 
     /**
