@@ -331,25 +331,10 @@ builder.Services.AddScoped<ICommandHandler, ClearCommandHandler>();
 builder.Services.AddScoped<ICommandHandler, SkipCommandHandler>();
 builder.Services.AddScoped<ICommandRouter, CommandRouter>();
 
-// Terminal services
-  builder.Services.AddSingleton<TerminalWriteBuffer>(sp =>
-    {
-        var logger = sp.GetRequiredService<ILogger<TerminalWriteBuffer>>();
-        var hubContext = sp.GetRequiredService<IHubContext<TerminalHub>>();
-        Func<string, string, Task> flush = async (connectionId, text) =>
-        {
-            try
-            {
-                await hubContext.Clients.Client(connectionId).SendAsync("terminalWrite", text).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                logger.LogWarning(ex, "Failed to flush terminal write to {ConnectionId}", connectionId);
-            }
-        };
-        return new TerminalWriteBuffer(flush, logger);
-    });
-builder.Services.AddScoped<TabCompletionService>();
+// Terminal services (PTY shell)
+builder.Services.AddScoped<TabCompletionService>(); // Currently unused
+builder.Services.AddSingleton<string>(sp => sp.GetRequiredService<IConfiguration>().GetValue<string>("WorkspaceRoot") ?? Directory.GetCurrentDirectory());
+builder.Services.AddSingleton<TerminalSessionManager>();
 
 builder.Services.AddSingleton<IToolRegistryService>(sp =>
 {
@@ -372,7 +357,7 @@ builder.Services.Configure<ScalarOptions>(options =>
 
 var app = builder.Build();
 
-  // Initialize the ToolRegistryService
+// Initialize the ToolRegistryService
 using (var scope = app.Services.CreateScope())
 {
     var toolRegistry = scope.ServiceProvider.GetRequiredService<IToolRegistryService>();
@@ -533,7 +518,26 @@ if (attachOpts != null && attachOpts.ServeFilesFromStatic && Directory.Exists(at
 
 app.MapControllers().RequireCors("LocalDev");
 app.MapHub<ChatHub>("/hubs/chat").RequireCors("LocalDev");
-app.MapHub<TerminalHub>("/hubs/terminal").RequireCors("LocalDev");
+
+// Terminal hub (PTY shell) — conditional registration
+var terminalEnabled = builder.Configuration.GetValue<bool?>("Terminal:Enabled") ?? true;
+if (terminalEnabled)
+{
+    var currentUsername = System.Environment.UserName;
+    var isRoot = currentUsername.Equals("root", StringComparison.OrdinalIgnoreCase)
+        || (System.OperatingSystem.IsLinux() && System.Environment.GetEnvironmentVariable("SUDO_USER") == null && currentUsername == "root");
+    if (isRoot)
+    {
+        Console.WriteLine("\n[SECURITY WARNING] Terminal hub is enabled while running as root.");
+        Console.WriteLine("Any user with access to the terminal WebSocket gets a root shell.");
+        Console.WriteLine("Consider running the server as a non-root user or set Terminal:Enabled to false.\n");
+    }
+    app.MapHub<TerminalHub>("/hubs/terminal").RequireCors("LocalDev");
+}
+else
+{
+    app.Logger.LogWarning("Terminal hub is disabled by configuration (Terminal:Enabled = false).");
+}
 app.MapHub<EditorHub>("/hubs/editor").RequireCors("LocalDev");
 
 app.Run();

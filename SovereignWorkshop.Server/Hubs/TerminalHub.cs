@@ -1,159 +1,226 @@
-using Microsoft.AspNetCore.SignalR;
-using Microsoft.Extensions.Logging;
-using SovereignWorkshop.Core.Interfaces;
-using SovereignWorkshop.Server.Services;
-using SovereignWorkshop.Server.Services.Terminal;
+using Porta.Pty;
 
 namespace SovereignWorkshop.Server.Hubs;
 
 public class TerminalHub : Hub
 {
-    readonly TerminalWriteBuffer _writeBuffer;
-    readonly TabCompletionService _tabCompletion;
-    readonly ICommandRouter _commandRouter;
-    readonly IQuestionService _questionService;
-    readonly ILogger<TerminalHub> _logger;
-    string? _sessionId;
+    private readonly ILogger<TerminalHub> _logger;
+    private readonly string _workspaceRoot;
+    private readonly TerminalSessionManager _sessionManager;
+    private readonly IHubContext<TerminalHub> _hubContext;
 
     public TerminalHub(
-        TerminalWriteBuffer writeBuffer,
-        TabCompletionService tabCompletion,
-        ICommandRouter commandRouter,
-        IQuestionService questionService,
-        ILogger<TerminalHub> logger)
+        ILogger<TerminalHub> logger, 
+        string workspaceRoot, 
+        TerminalSessionManager sessionManager,
+        IHubContext<TerminalHub> hubContext)
     {
-        _writeBuffer = writeBuffer;
-        _tabCompletion = tabCompletion;
-        _commandRouter = commandRouter;
-        _questionService = questionService;
         _logger = logger;
-    }
-
-    private string GetPrompt()
-    {
-        if (!string.IsNullOrWhiteSpace(_sessionId) && _questionService.HasPendingQuestion(_sessionId))
-        {
-            return "\x1b[33m[Observer] > \x1b[0m";
-        }
-        return string.IsNullOrWhiteSpace(_sessionId) ? "$ " : $"[{_sessionId}] $ ";
-    }
-
-    private void SendWrite(string text)
-    {
-        _writeBuffer.Write(Context.ConnectionId, text);
+        _workspaceRoot = workspaceRoot;
+        _sessionManager = sessionManager;
+        _hubContext = hubContext;
     }
 
     public override async Task OnConnectedAsync()
     {
-        _writeBuffer.EnsureBuffer(Context.ConnectionId);
-        _logger.LogInformation("Terminal connected: {ConnectionId}", Context.ConnectionId);
-        SendWrite($"\n\x1b[32mSovereign Terminal\x1b[0m — type /help for commands.\n{GetPrompt()}");
-        await base.OnConnectedAsync().ConfigureAwait(false);
-    }
+        var connectionId = Context.ConnectionId;
+        _logger.LogInformation("Terminal connected: {ConnectionId}", connectionId);
 
-    public override async Task OnDisconnectedAsync(Exception? exception)
-    {
-        _writeBuffer.DisposeConnection(Context.ConnectionId);
-        _logger.LogDebug("Terminal disconnected: {ConnectionId}", Context.ConnectionId);
-        await base.OnDisconnectedAsync(exception).ConfigureAwait(false);
-    }
-
-    public async Task JoinSession(string sessionId)
-    {
-        if (string.IsNullOrWhiteSpace(sessionId))
-        {
-            await Clients.Caller.SendAsync("notification", "Session ID is required.").ConfigureAwait(false);
-            return;
-        }
-
-        _sessionId = sessionId;
-        _logger.LogDebug("Terminal {Conn} joined session {SessionId}", Context.ConnectionId, sessionId);
-
-        var prompt = GetPrompt();
-        await Clients.Caller.SendAsync("promptChanged", prompt).ConfigureAwait(false);
-        SendWrite($"\r\nJoined session: {sessionId}\r\n{prompt}");
-    }
-
-    public async Task SendInput(string rawInput)
-    {
+        IPtyConnection pty;
         try
         {
-            if (string.IsNullOrWhiteSpace(rawInput))
+            pty = await PtyProvider.SpawnAsync(new PtyOptions
             {
-                return;
-            }
+                Name = $"terminal-{connectionId}",
+                App = "bash",
+                CommandLine = Array.Empty<string>(),
+                Cwd = _workspaceRoot,
+                Cols = 80,
+                Rows = 24,
+            }, Context.ConnectionAborted).ConfigureAwait(false);
 
-            _logger.LogDebug("Terminal input: '{Input}' from {Conn}", rawInput, Context.ConnectionId);
-
-            if (!string.IsNullOrWhiteSpace(_sessionId) && _questionService.HasPendingQuestion(_sessionId))
-            {
-                await _questionService.CompleteQuestionAsync(_sessionId, rawInput).ConfigureAwait(false);
-                _logger.LogInformation("Question answered for session {SessionId}: {Answer}", _sessionId, rawInput);
-                SendWrite($"\n\x1b[32m[Answer submitted]\x1b[0m\n{GetPrompt()}");
-                await Clients.Caller.SendAsync("promptChanged", GetPrompt()).ConfigureAwait(false);
-                return;
-            }
-
-            if (_commandRouter == null)
-            {
-                SendWrite($"Error: command router unavailable.\n{GetPrompt()}");
-                return;
-            }
-
-            var context = new CommandContext
-            {
-                SessionId = _sessionId ?? string.Empty,
-                ConnectionId = Context.ConnectionId,
-                SessionUuid = Guid.TryParse(_sessionId, out var guid) ? guid : (Guid?)null
-            };
-
-            CommandResult? result;
-            try
-            {
-                result = await _commandRouter.TryExecuteAsync(rawInput, context, Context.ConnectionAborted).ConfigureAwait(false);
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Command execution failed for {Conn}", Context.ConnectionId);
-                SendWrite($"Error: {ex.Message}\n{GetPrompt()}");
-                return;
-            }
-
-            var prompt = GetPrompt();
-
-            if (result == null)
-            {
-                SendWrite($"Unrecognized command or not a command. Type /help for available commands.\n{prompt}");
-                return;
-            }
-
-            if (result.Success && !string.IsNullOrEmpty(result.Output))
-            {
-                SendWrite(result.Output + "\n" + prompt);
-            }
-            else if (!result.Success && !string.IsNullOrEmpty(result.Error))
-            {
-                SendWrite($"\x1b[31m{result.Error}\x1b[0m\n" + prompt);
-            }
-            else
-            {
-                SendWrite("Command executed.\n" + prompt);
-            }
+            _logger.LogInformation("PTY spawned: PID {Pid}, Cwd {Cwd}, ReaderStream={ReaderType}, WriterStream={WriterType}",
+                pty.Pid, _workspaceRoot, pty.ReaderStream.GetType().Name, pty.WriterStream.GetType().Name);
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "SendInput failed for {Conn}", Context.ConnectionId);
-            SendWrite($"Error: {ex.Message}\n{GetPrompt()}");
+            _logger.LogError(ex, "Failed to spawn PTY for {ConnectionId}", connectionId);
+            await Clients.Caller.SendAsync("ptyError", $"Failed to start shell: {ex.Message}").ConfigureAwait(false);
+            await base.OnConnectedAsync().ConfigureAwait(false);
+            return;
+        }
+
+        var readCts = CancellationTokenSource.CreateLinkedTokenSource(Context.ConnectionAborted);
+        _sessionManager.RegisterSession(connectionId, pty, readCts);
+
+        pty.ProcessExited += (sender, e) => OnPtyExited(connectionId, pty.ExitCode);
+
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                await ReadPtyLoop(pty, connectionId, readCts.Token).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                _logger.LogError(ex, "Fatal error in background PTY reader task for {ConnectionId}", connectionId);
+            }
+        });
+
+        await base.OnConnectedAsync().ConfigureAwait(false);
+    }
+
+    public override Task OnDisconnectedAsync(Exception? exception)
+    {
+        _logger.LogInformation("Terminal disconnected: {ConnectionId}", Context.ConnectionId);
+        CleanupSession(Context.ConnectionId);
+        return base.OnDisconnectedAsync(exception);
+    }
+
+    public async Task SendData(string? base64Data)
+    {
+        try
+        {
+            var connectionId = Context.ConnectionId;
+            if (string.IsNullOrEmpty(base64Data))
+            {
+                _logger.LogWarning("SendData called with null or empty data for {ConnectionId}", connectionId);
+                return;
+            }
+
+            if (_sessionManager == null)
+            {
+                throw new HubException("Session manager is not initialized.");
+            }
+
+            var session = _sessionManager.GetSession(connectionId);
+            if (session == null)
+            {
+                _logger.LogWarning("SendData called but PTY session is null for {ConnectionId}", connectionId);
+                throw new HubException("PTY session not found. Shell may have exited.");
+            }
+
+            if (session.Pty?.WriterStream == null)
+            {
+                throw new HubException("PTY writer stream is not available.");
+            }
+
+            var data = Convert.FromBase64String(base64Data);
+            await session.Pty.WriterStream.WriteAsync(data, 0, data.Length).ConfigureAwait(false);
+            await session.Pty.WriterStream.FlushAsync().ConfigureAwait(false);
+        }
+        catch (HubException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to write to PTY for {ConnectionId}", Context.ConnectionId);
+            throw new HubException($"Internal server error: {ex.Message}");
         }
     }
 
-    public async Task RequestCompletion(string buffer)
+    public void ResizeTerminal(int cols, int rows)
     {
-        var completion = _tabCompletion.GetCompletion(buffer);
-
-        if (completion != null)
+        try
         {
-            await Clients.Caller.SendAsync("completion", new[] { completion }).ConfigureAwait(false);
+            var connectionId = Context.ConnectionId;
+            if (_sessionManager == null) return;
+
+            var session = _sessionManager.GetSession(connectionId);
+            if (session == null || session.Pty == null) return;
+
+            session.Pty.Resize(cols, rows);
+            _logger.LogDebug("PTY resized to {Cols}x{Rows} for {ConnectionId}", cols, rows, connectionId);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to resize PTY for {ConnectionId}", Context.ConnectionId);
+        }
+    }
+
+    private async Task ReadPtyLoop(IPtyConnection pty, string connectionId, CancellationToken ct)
+    {
+        _logger.LogDebug("PTY read loop entered for {ConnectionId}", connectionId);
+        var buffer = new byte[4096];
+        try
+        {
+            _logger.LogDebug("PTY read loop started for {ConnectionId}", connectionId);
+            int readCount = 0;
+            while (!ct.IsCancellationRequested)
+            {
+                using var readCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+                readCts.CancelAfter(TimeSpan.FromSeconds(30));
+
+                int bytesRead;
+                try
+                {
+                    bytesRead = await pty.ReaderStream.ReadAsync(buffer, 0, buffer.Length, readCts.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+                {
+                    continue;
+                }
+
+                if (bytesRead == 0)
+                {
+                    _logger.LogDebug("PTY read loop ended (0 bytes) for {ConnectionId}", connectionId);
+                    break;
+                }
+
+                readCount++;
+                _logger.LogDebug("PTY read #{ReadCount}: {Bytes} bytes for {ConnectionId}", readCount, bytesRead, connectionId);
+                var base64 = Convert.ToBase64String(buffer, 0, bytesRead);
+
+                await _hubContext.Clients.Client(connectionId).SendAsync("ptyData", base64, ct).ConfigureAwait(false);
+            }
+        }
+        catch (OperationCanceledException)
+        {
+            _logger.LogInformation("PTY read loop cancelled for {ConnectionId}", connectionId);
+        }
+
+        try
+        {
+            await _hubContext.Clients.Client(connectionId).SendAsync("ptyExited", $"Shell exited with code {pty.ExitCode}").ConfigureAwait(false);
+        }
+        catch
+        {
+            // Connection already closed
+        }
+    }
+
+    private void OnPtyExited(string connectionId, int exitCode)
+    {
+        _logger.LogInformation("PTY exited: {ExitCode} for {ConnectionId}", exitCode, connectionId);
+        try
+        {
+            _ = _hubContext.Clients.Client(connectionId).SendAsync("ptyExited", $"Shell exited with code {exitCode}");
+        }
+        catch
+        {
+            // Connection already closed
+        }
+        CleanupSession(connectionId);
+    }
+
+    private void CleanupSession(string connectionId)
+    {
+        var session = _sessionManager.RemoveSession(connectionId);
+        if (session != null)
+        {
+            try
+            {
+                session.ReadCts.Cancel();
+                session.ReadCts.Dispose();
+            }
+            catch { }
+
+            try
+            {
+                session.Pty.Dispose();
+            }
+            catch { }
         }
     }
 }
