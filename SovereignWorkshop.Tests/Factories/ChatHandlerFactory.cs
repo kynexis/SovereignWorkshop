@@ -20,6 +20,8 @@ using SovereignWorkshop.Server.Services;
 using SovereignWorkshop.Server.Services.Agentic;
 using Microsoft.Extensions.Logging;
 using SovereignWorkshop.Server.Services.MCP;
+using Microsoft.Extensions.Options;
+using SovereignWorkshop.Core.Models.Config;
 
 namespace SovereignWorkshop.Tests.Factories;
 
@@ -106,7 +108,8 @@ public class ChatHandlerFactory
             focusChainFinal,
             commandRouterFinal,
             agenticExecutorFinal,
-            Mock.Of<IConfiguration>()
+            Mock.Of<IConfiguration>(),
+            Options.Create(new UserTimezoneSettings())
         );
     }
 }
