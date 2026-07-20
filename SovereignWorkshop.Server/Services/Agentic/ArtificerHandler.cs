@@ -33,6 +33,8 @@ public class ArtificerHandler : IArtificerHandler
     const int MaxEditEntropy = 3;
     const int MaxErrorRecursion = 3;
 
+    readonly record struct EditRegion(string FilePath, int StartLine, int EndLine);
+
     // For stripping file paths, line numbers, and columns from compiler errors for recursion comparison
     static readonly Regex ErrorSignatureRegex = new(
         @"^[^:]+:\d+:\d+:\s*",
@@ -629,22 +631,84 @@ or
             maxIterations: 50,
             ct: ct).ConfigureAwait(false);
 
-        // Track dirty files from tool results
+        // Track dirty files and overlapping edits from tool results
+        var modifiedRegions = new List<EditRegion>();
+
         foreach (var toolResult in agenticResult.ToolResults)
         {
-            if (toolResult.ToolName is "edit_file" or "write_file")
+            if (toolResult.ToolName == "edit_file")
             {
                 try
                 {
-                    using var doc = JsonDocument.Parse(toolResult.Arguments);
-                    if (doc.RootElement.TryGetProperty("path", out var pathProp))
+                    var unwrapped = UnwrapToolResult(toolResult.Result);
+                    if (unwrapped != null)
                     {
-                        var filePath = pathProp.GetString();
+                        var resultObj = unwrapped.Value;
+                        if (resultObj.TryGetProperty("path", out var pathProp) &&
+                            resultObj.TryGetProperty("startLine", out var startProp) &&
+                            resultObj.TryGetProperty("endLine", out var endProp))
+                        {
+                            var filePath = pathProp.GetString();
+                            int start = startProp.GetInt32();
+                            int end = endProp.GetInt32();
+
+                            if (!string.IsNullOrEmpty(filePath))
+                            {
+                                blueprint.DirtyFiles.Add(filePath);
+                                blueprint.LastModifiedFilePath = filePath;
+
+                                bool isOverlap = modifiedRegions.Any(r =>
+                                    r.FilePath == filePath &&
+                                    Math.Max(r.StartLine, start) <= Math.Min(r.EndLine, end));
+
+                                if (isOverlap)
+                                {
+                                    blueprint.EditEntropyCounter++;
+                                    _logger.LogInformation("ArtificerHandler: overlapping edit detected in {File} on lines {Start}-{End}. Entropy count: {Count}",
+                                        Path.GetFileName(filePath), start, end, blueprint.EditEntropyCounter);
+                                }
+
+                                modifiedRegions.Add(new EditRegion(filePath, start, end));
+
+                                _checkpointManager.TrackFileLifecycle(
+                                    filePath,
+                                    FileOperation.Modified,
+                                    null);
+                            }
+                        }
+                    }
+                    else
+                    {
+                        // Fallback: parse arguments for path tracking only, skip entropy
+                        using var doc = JsonDocument.Parse(toolResult.Arguments);
+                        if (doc.RootElement.TryGetProperty("path", out var fallbackPath))
+                        {
+                            var fp = fallbackPath.GetString();
+                            if (!string.IsNullOrEmpty(fp))
+                            {
+                                blueprint.DirtyFiles.Add(fp);
+                                blueprint.LastModifiedFilePath = fp;
+                            }
+                        }
+                    }
+                }
+                catch
+                {
+                    // Best effort tracking
+                }
+            }
+            else if (toolResult.ToolName == "write_file")
+            {
+                try
+                {
+                    var unwrapped = UnwrapToolResult(toolResult.Result);
+                    if (unwrapped != null && unwrapped.Value.TryGetProperty("path", out var wp))
+                    {
+                        var filePath = wp.GetString();
                         if (!string.IsNullOrEmpty(filePath))
                         {
                             blueprint.DirtyFiles.Add(filePath);
                             blueprint.LastModifiedFilePath = filePath;
-                            blueprint.EditEntropyCounter++;
 
                             _checkpointManager.TrackFileLifecycle(
                                 filePath,
@@ -665,11 +729,11 @@ or
         {
             await BroadcastEvent(sessionId, "SafetyHalt", new
             {
-                reason = $"Edit entropy threshold reached: {blueprint.EditEntropyCounter} edits",
+                reason = $"Edit entropy threshold reached: {blueprint.EditEntropyCounter} overlapping edit(s)",
                 requiresHumanIntervention = false
             }).ConfigureAwait(false);
 
-            _logger.LogWarning("ArtificerHandler: edit entropy hard halt ({Count} edits). Evaluating build state.", blueprint.EditEntropyCounter);
+            _logger.LogWarning("ArtificerHandler: edit entropy hard halt ({Count} overlapping edit(s)). Evaluating build state.", blueprint.EditEntropyCounter);
 
             // Route to Observer for analysis
             var lastBuildForEntropy = agenticResult.ToolResults
@@ -691,7 +755,7 @@ or
                 }).ConfigureAwait(false);
 
                 // Retry with Observer's strategy
-                var observerRetryPrompt = $@"Previous edits caused high edit entropy ({blueprint.EditEntropyCounter} edits).
+                var observerRetryPrompt = $@"Previous edits caused high edit entropy ({blueprint.EditEntropyCounter} overlapping edit(s)).
 The Observer analyzed the errors and suggests this strategy:
 
 {observerAnalysis.SuggestedStrategy}
@@ -990,6 +1054,36 @@ Analyze the errors and fix them. Then run run_build again to verify.";
             // Non-fatal: fall back to default prompt
         }
         return "You are the Artificer. Your job is to execute code changes precisely. Read files, make edits, and verify compilation. Use run_build to check your work.";
+    }
+
+    /// <summary>
+    /// Unwraps a ToolResponse JSON, extracting the inner "result" object if present.
+    /// Returns null if the JSON is invalid or the result is null/missing.
+    /// </summary>
+    static JsonElement? UnwrapToolResult(string? resultJson)
+    {
+        if (string.IsNullOrWhiteSpace(resultJson)) return null;
+
+        try
+        {
+            using var doc = JsonDocument.Parse(resultJson);
+            var root = doc.RootElement;
+
+            // ToolResponse wraps as { "result": { ... }, "error": null }
+            if (root.TryGetProperty("result", out var rp))
+            {
+                if (rp.ValueKind == JsonValueKind.Null || rp.ValueKind == JsonValueKind.Undefined) return null;
+                if (rp.ValueKind == JsonValueKind.Object) return rp.Clone();
+            }
+
+            // No "result" property or not an object — return root if it's an object
+            if (root.ValueKind == JsonValueKind.Object) return root.Clone();
+            return null;
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     /// <summary>
