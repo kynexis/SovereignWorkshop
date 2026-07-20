@@ -78,6 +78,22 @@ public class EditFile : IMcpTool
                     Error = "Found multiple exact matches for oldString. Provide more surrounding context or set replaceAll to true."
                 };
 
+            // Calculate line range of the edit
+            int firstIndex = content.IndexOf(oldStr, StringComparison.Ordinal);
+            int startLine = CountNewlines(content, firstIndex) + 1;
+            int linesInMatch = CountNewlines(oldStr, oldStr.Length) + 1;
+
+            int endLine;
+            if (editArgs.ReplaceAll == true && count > 1)
+            {
+                int lastIndex = content.LastIndexOf(oldStr, StringComparison.Ordinal);
+                endLine = CountNewlines(content, lastIndex) + 1 + linesInMatch - 1;
+            }
+            else
+            {
+                endLine = startLine + linesInMatch - 1;
+            }
+
             string replaced = editArgs.ReplaceAll == true
                 ? content.Replace(oldStr, newStr)
                 : ReplaceFirst(content, oldStr, newStr);
@@ -100,6 +116,8 @@ public class EditFile : IMcpTool
             {
                 Result = new EditFileResult(
                     Path: fullPath,
+                    StartLine: startLine,
+                    EndLine: endLine,
                     Replacements: count
                 )
             };
@@ -132,6 +150,16 @@ public class EditFile : IMcpTool
         {
             count++;
             index += search.Length;
+        }
+        return count;
+    }
+
+    static int CountNewlines(string text, int upToIndex)
+    {
+        int count = 0;
+        for (int i = 0; i < upToIndex && i < text.Length; i++)
+        {
+            if (text[i] == '\n') count++;
         }
         return count;
     }

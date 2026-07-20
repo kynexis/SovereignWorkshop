@@ -70,6 +70,8 @@ public record FileContentResult(
 
 public record EditFileResult(
     [property: JsonPropertyName("path")] string Path,
+    [property: JsonPropertyName("startLine")] int StartLine,
+    [property: JsonPropertyName("endLine")] int EndLine,
     [property: JsonPropertyName("replacements")] int Replacements
 );
 
