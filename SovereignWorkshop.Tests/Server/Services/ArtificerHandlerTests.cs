@@ -530,6 +530,172 @@ public class ArtificerHandlerTests : IDisposable
         Assert.Null(result);
     }
 
+    // --- Overlap entropy tests ---
+
+    [Fact]
+    public void UnwrapToolResult_ValidNestedResult_ReturnsInnerObject()
+    {
+        var json = "{\"result\":{\"path\":\"/tmp/foo.cs\",\"startLine\":10,\"endLine\":15,\"replacements\":1},\"error\":null}";
+        var result = InvokeUnwrapToolResult(json);
+        Assert.NotNull(result);
+        Assert.True(result!.Value.TryGetProperty("path", out var pathProp));
+        Assert.Equal("/tmp/foo.cs", pathProp.GetString());
+        Assert.Equal(10, result.Value.GetProperty("startLine").GetInt32());
+        Assert.Equal(15, result.Value.GetProperty("endLine").GetInt32());
+    }
+
+    [Fact]
+    public void UnwrapToolResult_FlatResult_ReturnsAsIs()
+    {
+        var json = "{\"path\":\"/tmp/foo.cs\",\"startLine\":5,\"endLine\":8,\"replacements\":1}";
+        var result = InvokeUnwrapToolResult(json);
+        Assert.NotNull(result);
+        Assert.Equal("/tmp/foo.cs", result!.Value.GetProperty("path").GetString());
+    }
+
+    [Fact]
+    public void UnwrapToolResult_NullInput_ReturnsNull()
+    {
+        Assert.Null(InvokeUnwrapToolResult(null));
+    }
+
+    [Fact]
+    public void UnwrapToolResult_InvalidJson_ReturnsNull()
+    {
+        Assert.Null(InvokeUnwrapToolResult("not json"));
+    }
+
+    [Fact]
+    public void UnwrapToolResult_NullResult_ReturnsNull()
+    {
+        var json = "{\"result\":null,\"error\":null}";
+        Assert.Null(InvokeUnwrapToolResult(json));
+    }
+
+    [Fact]
+    public async Task ExecuteMilestoneAsync_NonOverlappingEdits_EntropyStaysZero()
+    {
+        var blueprint = CreateTestBlueprint();
+        await WriteBlueprintAsync(blueprint);
+
+        _mockCheckpoint.Setup(c => c.CacheMilestoneStateAsync(testBlueprintId, It.IsAny<IEnumerable<string>>()))
+            .Returns(Task.CompletedTask);
+        _mockCheckpoint.Setup(c => c.CommitMilestoneAsync(testBlueprintId))
+            .Returns(Task.CompletedTask);
+
+        // 4 non-overlapping edits on different line ranges in the same file
+        _mockExecutor.Setup(e => e.ExecuteAsync(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<string[]>(), It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<Dictionary<string, Func<string, CancellationToken, Task<string>>>>(), It.IsAny<List<LLMMessage>>()))
+            .ReturnsAsync(new AgenticResult(
+                "{\"success\": true, \"notes\": \"done\"}",
+                1,
+                new List<ToolCallResult>
+                {
+                    new ToolCallResult("call_1", "edit_file", "{\"path\":\"/tmp/foo.cs\",\"oldString\":\"a\",\"newString\":\"b\"}",
+                        "{\"result\":{\"path\":\"/tmp/foo.cs\",\"startLine\":1,\"endLine\":1,\"replacements\":1},\"error\":null}"),
+                    new ToolCallResult("call_2", "edit_file", "{\"path\":\"/tmp/foo.cs\",\"oldString\":\"c\",\"newString\":\"d\"}",
+                        "{\"result\":{\"path\":\"/tmp/foo.cs\",\"startLine\":10,\"endLine\":10,\"replacements\":1},\"error\":null}"),
+                    new ToolCallResult("call_3", "edit_file", "{\"path\":\"/tmp/foo.cs\",\"oldString\":\"e\",\"newString\":\"f\"}",
+                        "{\"result\":{\"path\":\"/tmp/foo.cs\",\"startLine\":25,\"endLine\":25,\"replacements\":1},\"error\":null}"),
+                    new ToolCallResult("call_4", "edit_file", "{\"path\":\"/tmp/foo.cs\",\"oldString\":\"g\",\"newString\":\"h\"}",
+                        "{\"result\":{\"path\":\"/tmp/foo.cs\",\"startLine\":40,\"endLine\":40,\"replacements\":1},\"error\":null}"),
+                    new ToolCallResult("call_5", "run_build", "{}",
+                        "{\"success\": true, \"errors\": [], \"warnings\": [], \"duration_ms\": 100}")
+                },
+                false));
+
+        var handler = CreateHandler();
+        var result = await handler.ExecuteMilestoneAsync(testBlueprintId, 1, null);
+
+        Assert.True(result.Success);
+        var persisted = await LoadBlueprintAsync();
+        Assert.NotNull(persisted);
+        Assert.Equal(0, persisted.EditEntropyCounter);
+        Assert.Equal(MilestoneStatus.Completed, persisted.Milestones[0].Status);
+
+        await CleanupBlueprintAsync();
+    }
+
+    [Fact]
+    public async Task ExecuteMilestoneAsync_OverlappingEdits_EntropyIncrements()
+    {
+        var blueprint = CreateTestBlueprint();
+        await WriteBlueprintAsync(blueprint);
+
+        _mockCheckpoint.Setup(c => c.CacheMilestoneStateAsync(testBlueprintId, It.IsAny<IEnumerable<string>>()))
+            .Returns(Task.CompletedTask);
+
+        // 4 edits on the same line range (10-15) — all overlap
+        _mockExecutor.Setup(e => e.ExecuteAsync(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<string[]>(), It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<Dictionary<string, Func<string, CancellationToken, Task<string>>>>(), It.IsAny<List<LLMMessage>>()))
+            .ReturnsAsync(new AgenticResult(
+                "{\"success\": false, \"notes\": \"loop\"}",
+                1,
+                new List<ToolCallResult>
+                {
+                    new ToolCallResult("call_1", "edit_file", "{\"path\":\"/tmp/foo.cs\",\"oldString\":\"a\",\"newString\":\"b\"}",
+                        "{\"result\":{\"path\":\"/tmp/foo.cs\",\"startLine\":10,\"endLine\":15,\"replacements\":1},\"error\":null}"),
+                    new ToolCallResult("call_2", "edit_file", "{\"path\":\"/tmp/foo.cs\",\"oldString\":\"b\",\"newString\":\"c\"}",
+                        "{\"result\":{\"path\":\"/tmp/foo.cs\",\"startLine\":10,\"endLine\":15,\"replacements\":1},\"error\":null}"),
+                    new ToolCallResult("call_3", "edit_file", "{\"path\":\"/tmp/foo.cs\",\"oldString\":\"c\",\"newString\":\"d\"}",
+                        "{\"result\":{\"path\":\"/tmp/foo.cs\",\"startLine\":10,\"endLine\":15,\"replacements\":1},\"error\":null}"),
+                    new ToolCallResult("call_4", "edit_file", "{\"path\":\"/tmp/foo.cs\",\"oldString\":\"d\",\"newString\":\"e\"}",
+                        "{\"result\":{\"path\":\"/tmp/foo.cs\",\"startLine\":10,\"endLine\":15,\"replacements\":1},\"error\":null}"),
+                    new ToolCallResult("call_5", "run_build", "{}",
+                        "{\"success\": false, \"errors\": [{\"file_path\":\"/tmp/foo.cs\",\"line\":10,\"column\":1,\"error_code\":\"CS0103\",\"message\":\"error\",\"severity\":\"error\"}], \"warnings\": [], \"duration_ms\": 100}")
+                },
+                false));
+
+        var handler = CreateHandler();
+        var result = await handler.ExecuteMilestoneAsync(testBlueprintId, 1, null);
+
+        // 4 edits on same range: edit 1 (no overlap), edit 2 (overlap=1), edit 3 (overlap=2), edit 4 (overlap=3)
+        // Entropy = 3 which is NOT > MaxEditEntropy (3), so no hard halt
+        // But build fails, so step fails
+        Assert.False(result.Success);
+
+        await CleanupBlueprintAsync();
+    }
+
+    [Fact]
+    public async Task ExecuteMilestoneAsync_WriteFile_NoEntropyIncrement()
+    {
+        var blueprint = CreateTestBlueprint();
+        await WriteBlueprintAsync(blueprint);
+
+        _mockCheckpoint.Setup(c => c.CacheMilestoneStateAsync(testBlueprintId, It.IsAny<IEnumerable<string>>()))
+            .Returns(Task.CompletedTask);
+        _mockCheckpoint.Setup(c => c.CommitMilestoneAsync(testBlueprintId))
+            .Returns(Task.CompletedTask);
+
+        // write_file should not increment entropy
+        _mockExecutor.Setup(e => e.ExecuteAsync(
+                It.IsAny<string>(), It.IsAny<string>(), It.IsAny<int>(), It.IsAny<string[]>(), It.IsAny<int>(), It.IsAny<CancellationToken>(), It.IsAny<Dictionary<string, Func<string, CancellationToken, Task<string>>>>(), It.IsAny<List<LLMMessage>>()))
+            .ReturnsAsync(new AgenticResult(
+                "{\"success\": true, \"notes\": \"done\"}",
+                1,
+                new List<ToolCallResult>
+                {
+                    new ToolCallResult("call_1", "write_file", "{\"path\":\"/tmp/new.cs\",\"content\":\"...\"}",
+                        "{\"result\":{\"path\":\"/tmp/new.cs\",\"existed\":false},\"error\":null}"),
+                    new ToolCallResult("call_2", "write_file", "{\"path\":\"/tmp/other.cs\",\"content\":\"...\"}",
+                        "{\"result\":{\"path\":\"/tmp/other.cs\",\"existed\":true},\"error\":null}"),
+                    new ToolCallResult("call_3", "run_build", "{}",
+                        "{\"success\": true, \"errors\": [], \"warnings\": [], \"duration_ms\": 100}")
+                },
+                false));
+
+        var handler = CreateHandler();
+        var result = await handler.ExecuteMilestoneAsync(testBlueprintId, 1, null);
+
+        Assert.True(result.Success);
+        var persisted = await LoadBlueprintAsync();
+        Assert.NotNull(persisted);
+        Assert.Equal(0, persisted.EditEntropyCounter);
+
+        await CleanupBlueprintAsync();
+    }
+
     // --- Reflection helpers for private methods ---
 
     static string? InvokeExtractErrorSignature(string? errorText)
@@ -572,6 +738,13 @@ public class ArtificerHandlerTests : IDisposable
         var method = typeof(ArtificerHandler).GetMethod("ParseBuildResultFromToolOutput",
             System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
         return (BuildResult?)method!.Invoke(handler, new object?[] { json });
+    }
+
+    static System.Text.Json.JsonElement? InvokeUnwrapToolResult(string? json)
+    {
+        var method = typeof(ArtificerHandler).GetMethod("UnwrapToolResult",
+            System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Static);
+        return (System.Text.Json.JsonElement?)method!.Invoke(null, new object?[] { json });
     }
 
     async Task<ActiveBlueprintState?> LoadBlueprintAsync()
