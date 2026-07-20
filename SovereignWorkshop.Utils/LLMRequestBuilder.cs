@@ -1,7 +1,9 @@
 using System;
 using System.Text;
 using System.Text.RegularExpressions;
+using Microsoft.Extensions.Options;
 using SovereignWorkshop.Core.Models.Chat;
+using SovereignWorkshop.Core.Models.Config;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.LLM;
 
@@ -21,7 +23,8 @@ public static class LLMRequestBuilder
         string? agenticInstructions = null,
         ModelSettings? overrides = null,
         Dictionary<string, (string MediaType, string Base64)>? imageBase64Map = null,
-        DateTime? now = null)
+        DateTime? now = null,
+        IOptions<UserTimezoneSettings>? tzOptions = null)
     {
         var derivedSettings = overrides ?? BuildModelSettingsFromClientDto(incomingClient);
 
@@ -153,7 +156,7 @@ public static class LLMRequestBuilder
         // Final structure: <environment_telemetry> + <retrieved_context> + [USER UTTERANCE START] + user text
         if (lastUserMessageIndex.HasValue)
         {
-            var effectiveNow = now ?? DateTime.UtcNow;
+            var effectiveNow = ResolveEffectiveNow(now, tzOptions);
             var sessionMsgList = sessionMessages.ToList();
             var targetMessage = llm.History[lastUserMessageIndex.Value];
             var lastUserMsg = FindLastUserMessage(sessionMsgList);
@@ -186,15 +189,43 @@ public static class LLMRequestBuilder
         return llm;
     }
 
+    private static DateTimeOffset ResolveEffectiveNow(DateTime? now, IOptions<UserTimezoneSettings>? tzOptions)
+    {
+        if (now.HasValue)
+            return new DateTimeOffset(now.Value);
+
+        var utcNow = DateTimeOffset.UtcNow;
+
+        // Try to resolve timezone from settings
+        if (tzOptions?.Value?.IanaId != null)
+        {
+            try
+            {
+                var timeZone = TimeZoneInfo.FindSystemTimeZoneById(tzOptions.Value.IanaId);
+                return TimeZoneInfo.ConvertTime(utcNow, timeZone);
+            }
+            catch (TimeZoneNotFoundException)
+            {
+                // Fall through to UTC
+            }
+            catch (InvalidTimeZoneException)
+            {
+                // Fall through to UTC
+            }
+        }
+
+        return utcNow;
+    }
+
     private static string BuildEnvironmentTelemetryBlock(
-        DateTime now,
+        DateTimeOffset now,
         ServerMessage lastUserMsg,
         int totalMessages,
         DateTime? lastAssistantTimestamp)
     {
         var sb = new StringBuilder();
         sb.AppendLine("<environment_telemetry>");
-        sb.AppendLine($"Current time: {now:yyyy-MM-ddTHH:mm:ss}Z");
+        sb.AppendLine($"Current time: {now:yyyy-MM-ddTHH:mm:sszzz}");
         sb.AppendLine($"Time since last turn: {FormatElapsedTime(lastUserMsg.CreatedUtc, lastAssistantTimestamp, totalMessages)}");
         sb.AppendLine($"Session message count: {totalMessages}");
         sb.AppendLine("</environment_telemetry>");
