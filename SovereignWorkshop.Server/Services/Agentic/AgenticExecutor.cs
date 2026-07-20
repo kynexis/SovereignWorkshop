@@ -1,4 +1,4 @@
-using System.Text;
+﻿using System.Text;
 using System.Text.Json;
 using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
@@ -41,8 +41,9 @@ public class AgenticExecutor
     const int MaxConsecutiveErrors = 3;
 
     static readonly string ReasoningHiddenNudge =
-        "[System Automated Message]: It appears you attempted to make a tool call inside your reasoning/thinking block. " +
-        "Tool calls must be placed in the standard output block. Please output your tool call again properly.";
+    "[System Automated Message]: It appears you attempted to make a tool call inside your reasoning/thinking block. " +
+    "Tool calls must be placed in the standard output block outside of thinking. " +
+    "Please close your thinking state and emit your `<tool_call>` JSON block now.";
 
     public AgenticExecutor(
         ILLMClient llmClient,
