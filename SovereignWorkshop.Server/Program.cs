@@ -11,6 +11,7 @@ using SovereignWorkshop.Adapters;
 using SovereignWorkshop.Adapters.Converters;
 using SovereignWorkshop.Adapters.Embeddings;
 using SovereignWorkshop.Core;
+using SovereignWorkshop.Core.Models.Config;
 using SovereignWorkshop.Core.Services;
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Configuration;
@@ -267,6 +268,7 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
     var agenticExecutor = sp.GetRequiredService<AgenticExecutor>();
     var ttsClient = sp.GetService<ChatterboxTtsClient>();
     var ttsOptions = sp.GetRequiredService<IOptions<TtsOptions>>().Value;
+    var tzSettings = sp.GetRequiredService<IOptions<UserTimezoneSettings>>();
     var config = sp.GetRequiredService<IConfiguration>();
 
     return new ChatRequestHandler(
@@ -274,7 +276,7 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
         bgQueue, db, serviceProvider, diagnosticsService,
         attachmentProcessor, toolRegistryService,
         focusChainEngine, commandRouter, agenticExecutor,
-        config, ttsClient, ttsOptions);
+        config, tzSettings, ttsClient, ttsOptions);
 });
 
 builder.Services.AddScoped<IAttachmentProcessor, AttachmentProcessor>();
@@ -298,6 +300,7 @@ builder.Services.AddSingleton<IMcpService, McpService>();
 
 // Context pruning for in-loop compaction during agentic execution
 builder.Services.Configure<SelectivePrunerOptions>(builder.Configuration.GetSection("ContextPruner"));
+builder.Services.Configure<UserTimezoneSettings>(builder.Configuration.GetSection("UserTimeZone"));
 builder.Services.AddScoped<IContextPruner, SelectivePruner>();
 
 builder.Services.AddScoped<AgenticExecutor>(sp =>

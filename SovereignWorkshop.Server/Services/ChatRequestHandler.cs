@@ -10,9 +10,11 @@ using System.Threading.Tasks;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 using SovereignWorkshop.Adapters.Converters;
 using SovereignWorkshop.Core.Clients;
 using SovereignWorkshop.Core.Configuration;
+using SovereignWorkshop.Core.Models.Config;
 using SovereignWorkshop.Core.Models.Librarian;
 using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Interfaces;
@@ -56,6 +58,7 @@ namespace SovereignWorkshop.Server.Services
         private readonly string _agenticInstructions;
         private readonly IObserverHandler? _observerHandler;
         private readonly MarkdownPlanManager? _planManager;
+        private readonly IOptions<UserTimezoneSettings> _tzSettings;
 
         public ChatRequestHandler(
             ILLMClient chatClient,
@@ -73,6 +76,7 @@ namespace SovereignWorkshop.Server.Services
             ICommandRouter commandRouter,
             AgenticExecutor agenticExecutor,
             IConfiguration config,
+            IOptions<UserTimezoneSettings> tzSettings,
             ChatterboxTtsClient? ttsClient = null,
             TtsOptions? ttsOptions = null)
         {
@@ -94,6 +98,7 @@ namespace SovereignWorkshop.Server.Services
             _agenticExecutor = agenticExecutor;
             _ttsClient = ttsClient;
             _ttsOptions = ttsOptions ?? new TtsOptions();
+            _tzSettings = tzSettings;
             var workspaceRoot = config["WorkspaceRoot"] ?? Environment.CurrentDirectory;
             _agenticInstructions = WorkspaceContextLoader.LoadAgenticInstructions(workspaceRoot);
         }
@@ -198,7 +203,8 @@ namespace SovereignWorkshop.Server.Services
                 injectedContextChunks: turnContextChunks,
                 toolsXml: hasTools ? toolDefsHermes : null,
                 agenticInstructions: hasAgentRole ? null : _agenticInstructions,
-                imageBase64Map: imageBase64Map
+                imageBase64Map: imageBase64Map,
+                tzOptions: _tzSettings
             );
 
             // Setup tracking for LLM output and TTS
