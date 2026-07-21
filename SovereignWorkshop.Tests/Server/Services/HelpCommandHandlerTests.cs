@@ -5,7 +5,7 @@ using System.Threading.Tasks;
 using Microsoft.Extensions.Logging;
 using Moq;
 using SovereignWorkshop.Core.Interfaces;
-using SovereignWorkshop.Server.Services.Terminal.Commands;
+using SovereignWorkshop.Server.Services.Commands;
 using SovereignWorkshop.Tests.Fakes;
 using Xunit;
 
