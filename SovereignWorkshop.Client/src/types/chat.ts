@@ -58,6 +58,7 @@ export interface ClientContextSynthesisSettings {
     maxOutputTokens?: number;
     injectedContextTokenBudget?: number;
     style?: string;
+    autoCompact?: boolean;
 }
 
 export interface ClientRequestDto {
