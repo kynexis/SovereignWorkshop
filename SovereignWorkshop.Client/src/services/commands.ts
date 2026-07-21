@@ -7,6 +7,7 @@ export const COMMANDS: CommandDef[] = [
     { name: '/archive-execution', description: 'Archive execution results into the Librarian knowledge base.' },
     { name: '/cache', description: 'Display llama-server token usage and KV cache diagnostics.' },
     { name: '/clear', description: 'Clear the terminal screen.' },
+    { name: '/compact', description: 'Manually compact the entire session conversation into a summary.' },
     { name: '/commit-plan', description: 'Ground the draft plan with the Observer and produce an executable blueprint.' },
     { name: '/draft-plan', description: 'Generate a draft architectural plan from recent conversation history.' },
     { name: '/execute-plan', description: 'Execute the active grounded blueprint via the Artificer.' },
