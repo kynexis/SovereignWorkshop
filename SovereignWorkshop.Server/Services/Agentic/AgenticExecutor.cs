@@ -14,7 +14,10 @@ public record AgenticResult(
     string Content,
     int Iterations,
     List<ToolCallResult> ToolResults,
-    bool HitMaxIterations);
+    bool HitMaxIterations,
+    List<CompactionSummary> CompactionSummaries);
+
+public record CompactionSummary(string Summary, int CompactedMessageCount);
 
 public record ToolCallResult(
     string ToolCallId,
@@ -32,6 +35,7 @@ public class AgenticExecutor
     readonly ISessionRepository? _sessionRepository;
     readonly int _compactionThresholdTokens;
     readonly int _maxOutputChars;
+    readonly List<CompactionSummary> _compactionSummaries = new();
 
     // Hermes-format tool call markers — support both Unicode block and XML-style [] brackets
     static readonly string ToolOpen = new(new[] { '\u2591', '{' });
@@ -146,7 +150,8 @@ public class AgenticExecutor
                     $"Error during agent execution: {ex.Message}",
                     i + 1,
                     allToolResults,
-                    false);
+                    false,
+                    new List<CompactionSummary>());
             }
 
             finalContent = response.Content ?? string.Empty;
@@ -162,7 +167,8 @@ public class AgenticExecutor
                         "The agent encountered consecutive formatting errors and paused. Please try rephrasing your request.",
                         i + 1,
                         allToolResults,
-                        false);
+                        false,
+                        new List<CompactionSummary>());
                 }
                 _logger.LogInformation("AgenticExecutor: tool call hidden in reasoning on iteration {Iteration}, nudging model", i + 1);
                 history.Add(new LLMMessage { Role = "assistant", Content = response.ReasoningContent });
@@ -178,7 +184,7 @@ public class AgenticExecutor
                 consecutiveErrors = 0;
                 lastResponseHadToolCalls = false;
                 _logger.LogInformation("AgenticExecutor: no tool calls on iteration {Iteration}, returning final answer", i + 1);
-                return new AgenticResult(finalContent, i + 1, allToolResults, false);
+                return new AgenticResult(finalContent, i + 1, allToolResults, false, new List<CompactionSummary>());
             }
 
             lastResponseHadToolCalls = true;
@@ -230,7 +236,8 @@ public class AgenticExecutor
                         "The agent encountered consecutive formatting errors and paused. Please try rephrasing your request.",
                         i + 1,
                         allToolResults,
-                        false);
+                        false,
+                        new List<CompactionSummary>());
                 }
             }
             else
@@ -318,7 +325,7 @@ public class AgenticExecutor
             }
         }
 
-        return new AgenticResult(finalContent, maxIterations, allToolResults, true);
+        return new AgenticResult(finalContent, maxIterations, allToolResults, true, new List<CompactionSummary>());
     }
 
     public virtual async Task<AgenticResult> ExecuteWithHistoryAsync(
@@ -341,6 +348,7 @@ public class AgenticExecutor
         var finalContentBuilder = new StringBuilder();
         int consecutiveErrors = 0;
         bool lastResponseHadToolCalls = false;
+        _compactionSummaries.Clear();
 
         for (int i = 0; i < maxIterations; i++)
         {
@@ -388,7 +396,8 @@ public class AgenticExecutor
                     $"Error during agent execution: {ex.Message}",
                     i + 1,
                     allToolResults,
-                    false);
+                    false,
+                    new List<CompactionSummary>(_compactionSummaries));
             }
 
             var displayContent = response.DisplayContent ?? string.Empty;
@@ -412,7 +421,8 @@ public class AgenticExecutor
                         "The agent encountered consecutive formatting errors and paused. Please try rephrasing your request.",
                         i + 1,
                         allToolResults,
-                        false);
+                        false,
+                        new List<CompactionSummary>(_compactionSummaries));
                 }
                 _logger.LogInformation("AgenticExecutor.ExecuteWithHistoryAsync: tool call hidden in reasoning on iteration {Iteration}, nudging model", i + 1);
                 history.Add(new LLMMessage { Role = "assistant", Content = response.ReasoningContent });
@@ -425,7 +435,7 @@ public class AgenticExecutor
                 consecutiveErrors = 0;
                 lastResponseHadToolCalls = false;
                 _logger.LogInformation("AgenticExecutor.ExecuteWithHistoryAsync: no tool calls on iteration {Iteration}, returning final answer", i + 1);
-                return new AgenticResult(finalContentBuilder.ToString(), i + 1, allToolResults, false);
+                return new AgenticResult(finalContentBuilder.ToString(), i + 1, allToolResults, false, new List<CompactionSummary>(_compactionSummaries));
             }
 
             lastResponseHadToolCalls = true;
@@ -478,7 +488,8 @@ public class AgenticExecutor
                         "The agent encountered consecutive formatting errors and paused. Please try rephrasing your request.",
                         i + 1,
                         allToolResults,
-                        false);
+                        false,
+                        new List<CompactionSummary>(_compactionSummaries));
                 }
             }
             else
@@ -580,7 +591,7 @@ public class AgenticExecutor
             }
         }
 
-        return new AgenticResult(finalContentBuilder.ToString(), maxIterations, allToolResults, true);
+        return new AgenticResult(finalContentBuilder.ToString(), maxIterations, allToolResults, true, new List<CompactionSummary>(_compactionSummaries));
     }
 
     async Task TryCompactContextAsync(List<LLMMessage> history, int estimatedTokens, int iteration, CancellationToken ct)
@@ -621,6 +632,8 @@ public class AgenticExecutor
             _logger.LogInformation(
                 "AgenticExecutor: compaction removed {RemovedCount} messages, injected summary ({SummaryChars} chars) at iteration {Iteration}",
                 compactionResult.RemovedIndices.Count, compactionResult.Summary.Length, iteration + 1);
+
+            _compactionSummaries.Add(new CompactionSummary(compactionResult.Summary, compactionResult.RemovedIndices.Count));
         }
         catch (Exception ex)
         {

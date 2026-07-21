@@ -329,6 +329,29 @@ namespace SovereignWorkshop.Server.Services
                         _logger.LogWarning("AgenticExecutor hit max iterations for session {SessionId}.",
                             sessionDataDto.Id);
                     }
+
+                    // Broadcast compaction summaries as visible assistant messages
+                    if (agenticResult.CompactionSummaries != null && agenticResult.CompactionSummaries.Count > 0)
+                    {
+                        foreach (var cs in agenticResult.CompactionSummaries)
+                        {
+                            var summaryMsg = CreateAssistantDto(sessionDataDto.Id,
+                                $"[Context summary]\n{cs.Summary}", sessionDataDto.CurrentGhostIdentity);
+                            sessionDataDto.Messages.Add(summaryMsg);
+                            await EnqueuePersistMessageAsync(sessionDataDto.Id, summaryMsg).ConfigureAwait(false);
+
+                            try
+                            {
+                                await _hub.Clients.Group(sessionIdStr)
+                                    .SendAsync("MessageAdded", summaryMsg, sessionIdStr, null, ct)
+                                    .ConfigureAwait(false);
+                            }
+                            catch (Exception exBroadcast)
+                            {
+                                _logger.LogWarning(exBroadcast, "Compaction summary broadcast failed for session {SessionId}.", sessionDataDto.Id);
+                            }
+                        }
+                    }
                 }
                 catch (Exception ex)
                 {
@@ -481,6 +504,26 @@ namespace SovereignWorkshop.Server.Services
 
                 sessionDataDto.Messages.Add(cmdNotification);
                 await _hub.Clients.Group(sessionIdStr).SendAsync("MessageAdded", cmdNotification, sessionIdStr).ConfigureAwait(false);
+
+                // Broadcast assistant message if command produced one
+                if (!string.IsNullOrEmpty(cmdResult.AssistantMessage))
+                {
+                    var assistantMsg = CreateAssistantDto(sessionDataDto.Id,
+                        cmdResult.AssistantMessage, sessionDataDto.CurrentGhostIdentity);
+                    sessionDataDto.Messages.Add(assistantMsg);
+                    await EnqueuePersistMessageAsync(sessionDataDto.Id, assistantMsg).ConfigureAwait(false);
+
+                    try
+                    {
+                        await _hub.Clients.Group(sessionIdStr)
+                            .SendAsync("MessageAdded", assistantMsg, sessionIdStr, null, ct)
+                            .ConfigureAwait(false);
+                    }
+                    catch (Exception exBroadcast)
+                    {
+                        _logger.LogWarning(exBroadcast, "Command assistant message broadcast failed for session {SessionId}.", sessionDataDto.Id);
+                    }
+                }
 
                 return (true, null);
             }
