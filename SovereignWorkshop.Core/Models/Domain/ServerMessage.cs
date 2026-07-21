@@ -15,5 +15,6 @@ public sealed record ServerMessage
     public DateTime CreatedUtc { get; init; }
     public DateTime? UpdatedUtc { get; init; }
     public bool IsArchived { get; set; }
-    
+    public bool IsCompacted { get; set; }
+
 }

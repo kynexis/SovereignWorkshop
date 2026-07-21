@@ -69,4 +69,5 @@ public sealed record ClientContextSynthesisSettings
     public int? maxOutputTokens { get; init; }
     public int? injectedContextTokenBudget { get; init; }
     public string? style { get; init; }
+    public bool? autoCompact { get; init; }
 }
