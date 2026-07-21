@@ -511,7 +511,8 @@ namespace SovereignWorkshop.Server.Services
                     var assistantMsg = CreateAssistantDto(sessionDataDto.Id,
                         cmdResult.AssistantMessage, sessionDataDto.CurrentGhostIdentity);
                     sessionDataDto.Messages.Add(assistantMsg);
-                    await EnqueuePersistMessageAsync(sessionDataDto.Id, assistantMsg).ConfigureAwait(false);
+                    // Persist directly (not via background queue) so SessionRefresh sees it
+                    await _sessionRepo.AppendMessageAsync(sessionDataDto.Id, assistantMsg).ConfigureAwait(false);
 
                     try
                     {
