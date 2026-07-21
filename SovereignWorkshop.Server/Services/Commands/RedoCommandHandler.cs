@@ -1,6 +1,6 @@
 using SovereignWorkshop.Core.Interfaces;
 
-namespace SovereignWorkshop.Server.Services.Terminal.Commands;
+namespace SovereignWorkshop.Server.Services.Commands;
 
 public class RedoCommandHandler : ICommandHandler
 {

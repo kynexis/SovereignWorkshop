@@ -4,7 +4,7 @@ using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Server.Repositories;
 using SovereignWorkshop.Server.Services.Agentic;
 
-namespace SovereignWorkshop.Server.Services.Terminal;
+namespace SovereignWorkshop.Server.Services;
 
 public class CommandRouter : ICommandRouter
 {

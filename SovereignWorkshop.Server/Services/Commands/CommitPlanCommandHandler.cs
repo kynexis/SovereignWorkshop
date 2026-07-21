@@ -3,7 +3,7 @@ using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Server.Hubs;
 using SovereignWorkshop.Server.Services.Agentic;
 
-namespace SovereignWorkshop.Server.Services.Terminal.Commands;
+namespace SovereignWorkshop.Server.Services.Commands;
 
 public class CommitPlanCommandHandler : ICommandHandler
 {
