@@ -271,12 +271,13 @@ builder.Services.AddScoped<ChatRequestHandler>(sp =>
     var tzSettings = sp.GetRequiredService<IOptions<UserTimezoneSettings>>();
     var config = sp.GetRequiredService<IConfiguration>();
 
+    var ragSettings = sp.GetRequiredService<IOptions<RagSettings>>();
     return new ChatRequestHandler(
         chatClient, logger, sessionRepo, hub, attachOpts,
         bgQueue, db, serviceProvider, diagnosticsService,
         attachmentProcessor, toolRegistryService,
         focusChainEngine, commandRouter, agenticExecutor,
-        config, tzSettings, ttsClient, ttsOptions);
+        config, tzSettings, ragSettings, ttsClient, ttsOptions);
 });
 
 builder.Services.AddScoped<IAttachmentProcessor, AttachmentProcessor>();
@@ -300,8 +301,10 @@ builder.Services.AddSingleton<IMcpService, McpService>();
 
 // Context pruning for in-loop compaction during agentic execution
 builder.Services.Configure<SelectivePrunerOptions>(builder.Configuration.GetSection("ContextPruner"));
+builder.Services.Configure<RagSettings>(builder.Configuration.GetSection("RAG"));
 builder.Services.Configure<UserTimezoneSettings>(builder.Configuration.GetSection("UserTimeZone"));
 builder.Services.AddScoped<IContextPruner, SelectivePruner>();
+builder.Services.AddScoped<IContextCompactor, LLMContextCompactor>();
 
 builder.Services.AddScoped<AgenticExecutor>(sp =>
 {
@@ -309,8 +312,10 @@ builder.Services.AddScoped<AgenticExecutor>(sp =>
     var mcpService = sp.GetRequiredService<IMcpService>();
     var logger = sp.GetRequiredService<ILogger<AgenticExecutor>>();
     var contextPruner = sp.GetService<IContextPruner>();
+    var contextCompactor = sp.GetService<IContextCompactor>();
+    var sessionRepo = sp.GetService<ISessionRepository>();
     var prunerOptions = sp.GetRequiredService<IOptions<SelectivePrunerOptions>>();
-    return new AgenticExecutor(llmClient, mcpService, logger, contextPruner, prunerOptions);
+    return new AgenticExecutor(llmClient, mcpService, logger, contextPruner, contextCompactor, sessionRepo, prunerOptions);
 });
 builder.Services.AddScoped<MarkdownPlanManager>(sp =>
     new MarkdownPlanManager(

@@ -27,7 +27,9 @@ public class MessageEntity
     public bool IsForModel { get; set; }
 
     public bool IsArchived { get; set; }
-    
+
+    public bool IsCompacted { get; set; }
+
     public string? ClientMessageId { get; set; }
 
     // CreatedUtc stored in UTC

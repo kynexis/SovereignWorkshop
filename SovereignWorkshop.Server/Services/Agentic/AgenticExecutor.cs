@@ -4,6 +4,7 @@ using System.Text.RegularExpressions;
 using Microsoft.Extensions.Options;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.LLM;
+using SovereignWorkshop.Server.Repositories;
 using SovereignWorkshop.Server.Services.MCP;
 using SovereignWorkshop.Utils;
 
@@ -27,6 +28,8 @@ public class AgenticExecutor
     readonly IMcpService _mcpService;
     readonly ILogger<AgenticExecutor> _logger;
     readonly IContextPruner? _contextPruner;
+    readonly IContextCompactor? _contextCompactor;
+    readonly ISessionRepository? _sessionRepository;
     readonly int _compactionThresholdTokens;
     readonly int _maxOutputChars;
 
@@ -50,12 +53,16 @@ public class AgenticExecutor
         IMcpService mcpService,
         ILogger<AgenticExecutor> logger,
         IContextPruner? contextPruner = null,
+        IContextCompactor? contextCompactor = null,
+        ISessionRepository? sessionRepository = null,
         IOptions<SelectivePrunerOptions>? prunerOptions = null)
     {
         _llmClient = llmClient;
         _mcpService = mcpService;
         _logger = logger;
         _contextPruner = contextPruner;
+        _contextCompactor = contextCompactor;
+        _sessionRepository = sessionRepository;
         _compactionThresholdTokens = prunerOptions?.Value.CompactionThresholdTokens ?? 85_000;
         _maxOutputChars = prunerOptions?.Value.MaxOutputChars ?? 3_000;
     }
@@ -322,7 +329,8 @@ public class AgenticExecutor
         Action<int, List<ToolCallResult>> onIteration,
         int maxIterations = 25,
         CancellationToken ct = default,
-        Dictionary<string, Func<string, CancellationToken, Task<string>>>? builtInTools = null)
+        Dictionary<string, Func<string, CancellationToken, Task<string>>>? builtInTools = null,
+        bool autoCompact = false)
     {
         if (request.History == null || request.History.Count == 0)
             throw new ArgumentException("Request history cannot be empty.", nameof(request));
@@ -496,17 +504,24 @@ public class AgenticExecutor
                 });
             }
 
-            // In-loop context pruning check
+            // In-loop context management
             if (_contextPruner != null)
             {
                 var estimatedTokens = _contextPruner.EstimateTokens(history);
                 if (estimatedTokens >= _compactionThresholdTokens)
                 {
-                    var pruned = _contextPruner.Prune(history, _maxOutputChars);
-                    if (pruned > 0)
+                    if (autoCompact && _contextCompactor != null)
                     {
-                        _logger.LogInformation("AgenticExecutor.ExecuteWithHistoryAsync: pruned {Pruned} tool output(s) at iteration {Iteration} (estimated tokens: {Tokens})",
-                            pruned, i + 1, estimatedTokens);
+                        await TryCompactContextAsync(history, estimatedTokens, i, ct).ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        var pruned = _contextPruner.Prune(history, _maxOutputChars);
+                        if (pruned > 0)
+                        {
+                            _logger.LogInformation("AgenticExecutor.ExecuteWithHistoryAsync: pruned {Pruned} tool output(s) at iteration {Iteration} (estimated tokens: {Tokens})",
+                                pruned, i + 1, estimatedTokens);
+                        }
                     }
                 }
             }
@@ -566,6 +581,62 @@ public class AgenticExecutor
         }
 
         return new AgenticResult(finalContentBuilder.ToString(), maxIterations, allToolResults, true);
+    }
+
+    async Task TryCompactContextAsync(List<LLMMessage> history, int estimatedTokens, int iteration, CancellationToken ct)
+    {
+        try
+        {
+            _logger.LogInformation(
+                "AgenticExecutor: triggering context compaction at iteration {Iteration} (estimated tokens: {Tokens})",
+                iteration + 1, estimatedTokens);
+
+            var compactionResult = await _contextCompactor!.CompactAsync(history, _compactionThresholdTokens, ct)
+                .ConfigureAwait(false);
+
+            if (string.IsNullOrWhiteSpace(compactionResult.Summary) || compactionResult.RemovedIndices.Count == 0)
+            {
+                _logger.LogInformation(
+                    "AgenticExecutor: compaction produced no result at iteration {Iteration}", iteration + 1);
+                return;
+            }
+
+            // Remove compacted messages (reverse order to preserve indices)
+            var sortedIndices = compactionResult.RemovedIndices.OrderByDescending(x => x).ToList();
+            foreach (var idx in sortedIndices)
+            {
+                if (idx >= 0 && idx < history.Count)
+                {
+                    history.RemoveAt(idx);
+                }
+            }
+
+            // Inject summary as assistant message
+            history.Add(new LLMMessage
+            {
+                Role = "assistant",
+                Content = $"[Context summary]\n{compactionResult.Summary}"
+            });
+
+            _logger.LogInformation(
+                "AgenticExecutor: compaction removed {RemovedCount} messages, injected summary ({SummaryChars} chars) at iteration {Iteration}",
+                compactionResult.RemovedIndices.Count, compactionResult.Summary.Length, iteration + 1);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex,
+                "AgenticExecutor: context compaction failed at iteration {Iteration}, falling back to selective pruning",
+                iteration + 1);
+
+            if (_contextPruner != null)
+            {
+                var pruned = _contextPruner.Prune(history, _maxOutputChars);
+                if (pruned > 0)
+                {
+                    _logger.LogInformation("AgenticExecutor: fallback pruning removed {Pruned} tool output(s)", pruned);
+                }
+            }
+        }
     }
 
     /// <summary>

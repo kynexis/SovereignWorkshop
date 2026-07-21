@@ -60,7 +60,7 @@ public class EfSessionRepository : ISessionRepository
         var messages = new List<ServerMessage>();
 
         var rows = await _db.Messages
-            .Where(m => m.SessionId == id && !m.IsArchived)
+            .Where(m => m.SessionId == id && !m.IsArchived && !m.IsCompacted)
             // Order by CreatedUtc then by Id to produce deterministic ordering when timestamps are equal
             .OrderBy(m => m.CreatedUtc)
             .ThenBy(m => m.Id)
@@ -269,6 +269,7 @@ public class EfSessionRepository : ISessionRepository
             DoNotSummarize = serverMessage.DoNotSummarize,
             IsForModel = serverMessage.IsForModel,
             IsArchived = serverMessage.IsArchived,
+            IsCompacted = serverMessage.IsCompacted,
             ClientMessageId = serverMessage.ClientMessageId,
             // Ensure CreatedUtc is explicit UTC (defensive: normalize dto.CreatedUtc if provided)
             CreatedUtc = DateTime.SpecifyKind(
@@ -338,6 +339,25 @@ public class EfSessionRepository : ISessionRepository
         foreach (var msg in messages)
         {
             msg.IsArchived = true;
+            msg.UpdatedUtc = DateTime.UtcNow;
+        }
+
+        await _db.SaveChangesAsync();
+        return messages.Count;
+    }
+
+    public async Task<int> CompactMessagesAsync(Guid sessionId, IEnumerable<Guid> messageIds)
+    {
+        var ids = new HashSet<Guid>(messageIds);
+        if (ids.Count == 0) return 0;
+
+        var messages = await _db.Messages
+            .Where(m => m.SessionId == sessionId && ids.Contains(m.Id) && !m.IsCompacted)
+            .ToListAsync();
+
+        foreach (var msg in messages)
+        {
+            msg.IsCompacted = true;
             msg.UpdatedUtc = DateTime.UtcNow;
         }
 

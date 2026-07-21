@@ -26,6 +26,9 @@ public interface ISessionRepository
     // Soft-delete messages by marking them as archived (excluded from session loads).
     Task<int> ArchiveMessagesAsync(Guid sessionId, IEnumerable<Guid> messageIds);
 
+    // Mark messages as compacted (excluded from session loads after context compaction).
+    Task<int> CompactMessagesAsync(Guid sessionId, IEnumerable<Guid> messageIds);
+
     // Update the text of the first content part of a message.
     Task<bool> UpdateMessageTextAsync(Guid sessionId, Guid messageId, string newText);
 }
