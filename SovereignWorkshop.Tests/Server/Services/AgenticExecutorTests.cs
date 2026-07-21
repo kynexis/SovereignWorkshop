@@ -19,21 +19,6 @@ public class AgenticExecutorTests
     readonly Mock<IMcpService> _mockMcp;
     readonly Mock<ILogger<AgenticExecutor>> _mockLogger;
 
-    // Helper to create <tool_call>...</tool_call> tool call markers
-    static string ToolCall(string name, string argsJson)
-    {
-        var open = new string(new[] { '\u2591', '{' });
-        var close = new string(new[] { '}', '\u2591' });
-        return $"{open}\"{name}\",{argsJson}{close}";
-    }
-
-    static string ToolCallBlock(string name, string argsJson)
-    {
-        var open = new string(new[] { '\u2591', '{' });
-        var close = new string(new[] { '}', '\u2591' });
-        return $"{open}{{\"name\":\"{name}\",\"arguments\":{argsJson}}}{close}";
-    }
-
     public AgenticExecutorTests()
     {
         _mockLlm = new Mock<ILLMClient>();
@@ -52,10 +37,18 @@ public class AgenticExecutorTests
     [Fact]
     public async Task ExecuteAsync_ReturnsContent_WhenNoToolCalls()
     {
-        _mockLlm.Setup(l => l.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new LLMResponse
+        _mockLlm.Setup(l => l.StreamWithToolExtractionAsync(
+                It.IsAny<LLMRequest>(),
+                It.IsAny<Action<string>>(),
+                It.IsAny<Action<string>>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new StreamingResponse
             {
-                Content = "The answer is 42."
+                FullContent = "The answer is 42.",
+                DisplayContent = "The answer is 42.",
+                ReasoningContent = "",
+                ToolCalls = new List<ToolCall>(),
+                StopRequested = true
             });
 
         var executor = CreateExecutor();
@@ -71,15 +64,41 @@ public class AgenticExecutorTests
     public async Task ExecuteAsync_ExecutesToolCalls_ThenContinues()
     {
         var toolCallJson = "{\"pattern\":\"foo\"}";
+        int callCount = 0;
 
-        _mockLlm.SetupSequence(l => l.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new LLMResponse
+        _mockLlm.Setup(l => l.StreamWithToolExtractionAsync(
+                It.IsAny<LLMRequest>(),
+                It.IsAny<Action<string>>(),
+                It.IsAny<Action<string>>(),
+                It.IsAny<CancellationToken>()))
+            .Returns((LLMRequest req, Action<string> onToken, Action<string> onThinking, CancellationToken ct) =>
             {
-                Content = $"Searching... {ToolCallBlock("grep_file", toolCallJson)}"
-            })
-            .ReturnsAsync(new LLMResponse
-            {
-                Content = "Found the pattern in file.txt."
+                var count = Interlocked.Increment(ref callCount);
+                if (count == 1)
+                {
+                    return Task.FromResult(new StreamingResponse
+                    {
+                        FullContent = "Searching...",
+                        DisplayContent = "Searching...",
+                        ReasoningContent = "",
+                        ToolCalls = new List<ToolCall>
+                        {
+                            new ToolCall("call_1", "grep_file", toolCallJson)
+                        },
+                        StopRequested = false
+                    });
+                }
+                else
+                {
+                    return Task.FromResult(new StreamingResponse
+                    {
+                        FullContent = "Found the pattern in file.txt.",
+                        DisplayContent = "Found the pattern in file.txt.",
+                        ReasoningContent = "",
+                        ToolCalls = new List<ToolCall>(),
+                        StopRequested = true
+                    });
+                }
             });
 
         _mockMcp.Setup(m => m.ExecuteToolAsync("grep_file", toolCallJson, It.IsAny<CancellationToken>()))
@@ -88,7 +107,7 @@ public class AgenticExecutorTests
         var executor = CreateExecutor();
         var result = await executor.ExecuteAsync("Search for 'foo'", null, 1);
 
-        Assert.Equal("Found the pattern in file.txt.", result.Content);
+        Assert.Equal("Searching...Found the pattern in file.txt.", result.Content);
         Assert.Equal(2, result.Iterations);
         Assert.Single(result.ToolResults);
         Assert.Equal("grep_file", result.ToolResults[0].ToolName);
@@ -98,10 +117,21 @@ public class AgenticExecutorTests
     [Fact]
     public async Task ExecuteAsync_HitsMaxIterations_ReturnsWithFlag()
     {
-        _mockLlm.Setup(l => l.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new LLMResponse
+        _mockLlm.Setup(l => l.StreamWithToolExtractionAsync(
+                It.IsAny<LLMRequest>(),
+                It.IsAny<Action<string>>(),
+                It.IsAny<Action<string>>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new StreamingResponse
             {
-                Content = $"Still thinking... {ToolCallBlock("loop_tool", "{}")}"
+                FullContent = "Still thinking...",
+                DisplayContent = "Still thinking...",
+                ReasoningContent = "",
+                ToolCalls = new List<ToolCall>
+                {
+                    new ToolCall("call_1", "loop_tool", "{}")
+                },
+                StopRequested = false
             });
 
         _mockMcp.Setup(m => m.ExecuteToolAsync("loop_tool", "{}", It.IsAny<CancellationToken>()))
@@ -126,42 +156,95 @@ public class AgenticExecutorTests
     [Fact]
     public async Task ExecuteAsync_IncludesSystemInstruction()
     {
-        _mockLlm.Setup(l => l.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new LLMResponse { Content = "OK" });
+        _mockLlm.Setup(l => l.StreamWithToolExtractionAsync(
+                It.IsAny<LLMRequest>(),
+                It.IsAny<Action<string>>(),
+                It.IsAny<Action<string>>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new StreamingResponse
+            {
+                FullContent = "OK",
+                DisplayContent = "OK",
+                ReasoningContent = "",
+                ToolCalls = new List<ToolCall>(),
+                StopRequested = true
+            });
 
         var executor = CreateExecutor();
         await executor.ExecuteAsync("Hello", "Be concise", 1);
 
-        _mockLlm.Verify(l => l.GetResponseAsync(
+        _mockLlm.Verify(l => l.StreamWithToolExtractionAsync(
             It.Is<LLMRequest>(req => req.History[0].Role == "system"),
+            It.IsAny<Action<string>>(),
+            It.IsAny<Action<string>>(),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
     public async Task ExecuteAsync_SetsSlotIdOnRequest()
     {
-        _mockLlm.Setup(l => l.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new LLMResponse { Content = "done" });
+        _mockLlm.Setup(l => l.StreamWithToolExtractionAsync(
+                It.IsAny<LLMRequest>(),
+                It.IsAny<Action<string>>(),
+                It.IsAny<Action<string>>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new StreamingResponse
+            {
+                FullContent = "done",
+                DisplayContent = "done",
+                ReasoningContent = "",
+                ToolCalls = new List<ToolCall>(),
+                StopRequested = true
+            });
 
         var executor = CreateExecutor();
         await executor.ExecuteAsync("test", null, 3);
 
-        _mockLlm.Verify(l => l.GetResponseAsync(
+        _mockLlm.Verify(l => l.StreamWithToolExtractionAsync(
             It.Is<LLMRequest>(req => req.ModelSettings != null && req.ModelSettings.Prompt != null && req.ModelSettings.Prompt.SlotId == 3),
+            It.IsAny<Action<string>>(),
+            It.IsAny<Action<string>>(),
             It.IsAny<CancellationToken>()), Times.Once);
     }
 
     [Fact]
     public async Task ExecuteAsync_HandlesToolExecutionError()
     {
-        _mockLlm.SetupSequence(l => l.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new LLMResponse
+        int callCount = 0;
+
+        _mockLlm.Setup(l => l.StreamWithToolExtractionAsync(
+                It.IsAny<LLMRequest>(),
+                It.IsAny<Action<string>>(),
+                It.IsAny<Action<string>>(),
+                It.IsAny<CancellationToken>()))
+            .Returns((LLMRequest req, Action<string> onToken, Action<string> onThinking, CancellationToken ct) =>
             {
-                Content = $"Trying... {ToolCallBlock("bad_tool", "{}")}"
-            })
-            .ReturnsAsync(new LLMResponse
-            {
-                Content = "Recovered from error."
+                var count = Interlocked.Increment(ref callCount);
+                if (count == 1)
+                {
+                    return Task.FromResult(new StreamingResponse
+                    {
+                        FullContent = "Trying...",
+                        DisplayContent = "Trying...",
+                        ReasoningContent = "",
+                        ToolCalls = new List<ToolCall>
+                        {
+                            new ToolCall("call_1", "bad_tool", "{}")
+                        },
+                        StopRequested = false
+                    });
+                }
+                else
+                {
+                    return Task.FromResult(new StreamingResponse
+                    {
+                        FullContent = "Recovered from error.",
+                        DisplayContent = "Recovered from error.",
+                        ReasoningContent = "",
+                        ToolCalls = new List<ToolCall>(),
+                        StopRequested = true
+                    });
+                }
             });
 
         _mockMcp.Setup(m => m.ExecuteToolAsync("bad_tool", "{}", It.IsAny<CancellationToken>()))
@@ -170,7 +253,7 @@ public class AgenticExecutorTests
         var executor = CreateExecutor();
         var result = await executor.ExecuteAsync("Test error handling", null, 1);
 
-        Assert.Equal("Recovered from error.", result.Content);
+        Assert.Contains("Recovered from error.", result.Content);
         Assert.Single(result.ToolResults);
         Assert.Contains("Error executing tool", result.ToolResults[0].Result);
     }
@@ -178,7 +261,11 @@ public class AgenticExecutorTests
     [Fact]
     public async Task ExecuteAsync_HandlesLLMException()
     {
-        _mockLlm.Setup(l => l.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
+        _mockLlm.Setup(l => l.StreamWithToolExtractionAsync(
+                It.IsAny<LLMRequest>(),
+                It.IsAny<Action<string>>(),
+                It.IsAny<Action<string>>(),
+                It.IsAny<CancellationToken>()))
             .ThrowsAsync(new Exception("LLM is down"));
 
         var executor = CreateExecutor();
@@ -192,17 +279,42 @@ public class AgenticExecutorTests
     [Fact]
     public async Task ExecuteAsync_ExtractsMultipleToolCalls()
     {
-        var toolCall1 = ToolCallBlock("grep", "{\"pattern\":\"main\",\"path\":\"src/\"}");
-        var toolCall2 = ToolCallBlock("read_file", "{\"path\":\"src/main.cs\"}");
+        int callCount = 0;
 
-        _mockLlm.SetupSequence(l => l.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new LLMResponse
+        _mockLlm.Setup(l => l.StreamWithToolExtractionAsync(
+                It.IsAny<LLMRequest>(),
+                It.IsAny<Action<string>>(),
+                It.IsAny<Action<string>>(),
+                It.IsAny<CancellationToken>()))
+            .Returns((LLMRequest req, Action<string> onToken, Action<string> onThinking, CancellationToken ct) =>
             {
-                Content = $"Let me check: {toolCall1} And also: {toolCall2}"
-            })
-            .ReturnsAsync(new LLMResponse
-            {
-                Content = "The main function is in src/main.cs at line 42."
+                var count = Interlocked.Increment(ref callCount);
+                if (count == 1)
+                {
+                    return Task.FromResult(new StreamingResponse
+                    {
+                        FullContent = "Let me check:",
+                        DisplayContent = "Let me check:",
+                        ReasoningContent = "",
+                        ToolCalls = new List<ToolCall>
+                        {
+                            new ToolCall("call_1", "grep", "{\"pattern\":\"main\",\"path\":\"src/\"}"),
+                            new ToolCall("call_2", "read_file", "{\"path\":\"src/main.cs\"}")
+                        },
+                        StopRequested = false
+                    });
+                }
+                else
+                {
+                    return Task.FromResult(new StreamingResponse
+                    {
+                        FullContent = "The main function is in src/main.cs at line 42.",
+                        DisplayContent = "The main function is in src/main.cs at line 42.",
+                        ReasoningContent = "",
+                        ToolCalls = new List<ToolCall>(),
+                        StopRequested = true
+                    });
+                }
             });
 
         _mockMcp.Setup(m => m.ExecuteToolAsync("grep", "{\"pattern\":\"main\",\"path\":\"src/\"}", It.IsAny<CancellationToken>()))
@@ -213,7 +325,7 @@ public class AgenticExecutorTests
         var executor = CreateExecutor();
         var result = await executor.ExecuteAsync("Find the main function", null, 1);
 
-        Assert.Equal("The main function is in src/main.cs at line 42.", result.Content);
+        Assert.Contains("The main function is in src/main.cs at line 42.", result.Content);
         Assert.Equal(2, result.Iterations);
         Assert.Equal(2, result.ToolResults.Count);
         Assert.False(result.HitMaxIterations);
@@ -222,21 +334,28 @@ public class AgenticExecutorTests
     [Fact]
     public async Task ExecuteAsync_SkipsMalformedJson()
     {
-        var open = new string(new[] { '\u2591', '{' });
-        var close = new string(new[] { '}', '\u2591' });
-        var malformed = $"{open}not valid json{close}";
-
-        _mockLlm.Setup(l => l.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new LLMResponse
+        _mockLlm.Setup(l => l.StreamWithToolExtractionAsync(
+                It.IsAny<LLMRequest>(),
+                It.IsAny<Action<string>>(),
+                It.IsAny<Action<string>>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new StreamingResponse
             {
-                Content = $"Trying: {malformed}"
+                FullContent = "Trying...",
+                DisplayContent = "Trying...",
+                ReasoningContent = "",
+                ToolCalls = new List<ToolCall>
+                {
+                    new ToolCall("call_1", "_format_error", "not valid json")
+                },
+                StopRequested = false
             });
 
         var executor = CreateExecutor();
         var result = await executor.ExecuteAsync("test", null, 1);
 
-        // Malformed JSON now yields _format_error tool call. Since the mock always
-        // returns the same malformed response, the circuit breaker trips after 3 consecutive errors.
+        // Malformed JSON yields _format_error tool call. Since the mock always
+        // returns the same response, the circuit breaker trips after 3 consecutive errors.
         Assert.Contains("consecutive formatting errors", result.Content);
         Assert.Equal(3, result.Iterations);
         Assert.Equal(3, result.ToolResults.Count);
@@ -319,13 +438,10 @@ public class AgenticExecutorTests
         var executionOrder = new List<string>();
         int callCount = 0;
 
-        var toolCall1 = ToolCallBlock("tool_a", "{}");
-        var toolCall2 = ToolCallBlock("tool_b", "{}");
-
         var firstResponse = new StreamingResponse
         {
-            FullContent = $"Doing work: {toolCall1} And: {toolCall2}",
-            DisplayContent = "Doing work:  And: ",
+            FullContent = "Doing work:",
+            DisplayContent = "Doing work:",
             ReasoningContent = "",
             ToolCalls = new List<ToolCall>
             {
@@ -354,7 +470,7 @@ public class AgenticExecutorTests
                 var count = Interlocked.Increment(ref callCount);
                 if (count == 1)
                 {
-                    onToken($"Doing work: {toolCall1} And: {toolCall2}");
+                    onToken("Doing work:");
                     return Task.FromResult(firstResponse);
                 }
                 else
@@ -404,7 +520,8 @@ public class AgenticExecutorTests
             maxIterations: 5,
             ct: CancellationToken.None);
 
-        Assert.Equal("Doing work:  And: Final answer.", result.Content);
+        Assert.Contains("Doing work:", result.Content);
+        Assert.Contains("Final answer.", result.Content);
         Assert.Equal(2, result.Iterations);
         Assert.Equal(2, result.ToolResults.Count);
         Assert.Contains("tool_a_start", executionOrder);
@@ -415,15 +532,25 @@ public class AgenticExecutorTests
     public async Task ExecuteAsync_TriggerPruning_WhenContextExceedsThreshold()
     {
         var largeOutput = new string('x', 5_000);
-        var toolCallJson = "{}";
 
-        _mockLlm.Setup(l => l.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new LLMResponse
+        _mockLlm.Setup(l => l.StreamWithToolExtractionAsync(
+                It.IsAny<LLMRequest>(),
+                It.IsAny<Action<string>>(),
+                It.IsAny<Action<string>>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new StreamingResponse
             {
-                Content = $"Working... {ToolCallBlock("big_tool", toolCallJson)}"
+                FullContent = "Working...",
+                DisplayContent = "Working...",
+                ReasoningContent = "",
+                ToolCalls = new List<ToolCall>
+                {
+                    new ToolCall("call_1", "big_tool", "{}")
+                },
+                StopRequested = false
             });
 
-        _mockMcp.Setup(m => m.ExecuteToolAsync("big_tool", toolCallJson, It.IsAny<CancellationToken>()))
+        _mockMcp.Setup(m => m.ExecuteToolAsync("big_tool", "{}", It.IsAny<CancellationToken>()))
             .ReturnsAsync(largeOutput);
 
         var mockPruner = new Mock<IContextPruner>();
@@ -443,7 +570,7 @@ public class AgenticExecutorTests
 
         var options = Microsoft.Extensions.Options.Options.Create(new SelectivePrunerOptions
         {
-            CompactionThresholdTokens = 100,  // Very low threshold to trigger pruning
+            CompactionThresholdTokens = 100,
             MaxOutputChars = 3_000
         });
 
@@ -465,13 +592,20 @@ public class AgenticExecutorTests
     [Fact]
     public async Task ExecuteAsync_DoesNotPrune_WhenPrunerIsNull()
     {
-        _mockLlm.Setup(l => l.GetResponseAsync(It.IsAny<LLMRequest>(), It.IsAny<CancellationToken>()))
-            .ReturnsAsync(new LLMResponse
+        _mockLlm.Setup(l => l.StreamWithToolExtractionAsync(
+                It.IsAny<LLMRequest>(),
+                It.IsAny<Action<string>>(),
+                It.IsAny<Action<string>>(),
+                It.IsAny<CancellationToken>()))
+            .ReturnsAsync(new StreamingResponse
             {
-                Content = "Simple response."
+                FullContent = "Simple response.",
+                DisplayContent = "Simple response.",
+                ReasoningContent = "",
+                ToolCalls = new List<ToolCall>(),
+                StopRequested = true
             });
 
-        // Create executor without pruner (default constructor)
         var executor = new AgenticExecutor(
             _mockLlm.Object,
             _mockMcp.Object,
