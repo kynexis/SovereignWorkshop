@@ -5,4 +5,7 @@ public record CommandResult(
     string? Error,
     string? Output,
     string? BackgroundEvent
-);
+)
+{
+    public string? AssistantMessage { get; init; }
+}
