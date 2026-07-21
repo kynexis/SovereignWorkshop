@@ -13,6 +13,7 @@ using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.LLM;
 using SovereignWorkshop.Core.Services;
+using SovereignWorkshop.Server.Repositories;
 using SovereignWorkshop.Server.Hubs;
 using SovereignWorkshop.Server.Services;
 using SovereignWorkshop.Server.Services.Agentic;
@@ -45,6 +46,8 @@ public class ArtificerHandlerTests : IDisposable
             Mock.Of<IMcpService>(),
             Mock.Of<ILogger<AgenticExecutor>>(),
             default(IContextPruner?),
+            default(IContextCompactor?),
+            default(ISessionRepository?),
             default(IOptions<SelectivePrunerOptions>?));
         _mockSlotState = new Mock<ISlotStateManager>();
         _mockCheckpoint = new Mock<ISessionStateTracker>();
@@ -712,6 +715,8 @@ public class ArtificerHandlerTests : IDisposable
             Mock.Of<IMcpService>(),
             Mock.Of<ILogger<AgenticExecutor>>(),
             default(IContextPruner?),
+            default(IContextCompactor?),
+            default(ISessionRepository?),
             default(IOptions<SelectivePrunerOptions>?));
         var planDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(planDir);

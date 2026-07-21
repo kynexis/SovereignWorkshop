@@ -76,6 +76,9 @@ namespace SovereignWorkshop.Server.Migrations
                     b.Property<bool>("IsArchived")
                         .HasColumnType("INTEGER");
 
+                    b.Property<bool>("IsCompacted")
+                        .HasColumnType("INTEGER");
+
                     b.Property<bool>("IsForModel")
                         .HasColumnType("INTEGER");
 

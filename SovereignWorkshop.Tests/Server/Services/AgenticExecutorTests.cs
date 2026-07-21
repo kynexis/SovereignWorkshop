@@ -452,6 +452,8 @@ public class AgenticExecutorTests
             _mockMcp.Object,
             _mockLogger.Object,
             mockPruner.Object,
+            null,
+            null,
             options);
 
         var result = await executor.ExecuteAsync("Test pruning", null, 1, maxIterations: 3);

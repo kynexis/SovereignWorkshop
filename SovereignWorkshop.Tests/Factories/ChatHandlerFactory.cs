@@ -109,7 +109,8 @@ public class ChatHandlerFactory
             commandRouterFinal,
             agenticExecutorFinal,
             Mock.Of<IConfiguration>(),
-            Options.Create(new UserTimezoneSettings())
+            Options.Create(new UserTimezoneSettings()),
+            Options.Create(new RagSettings())
         );
     }
 }

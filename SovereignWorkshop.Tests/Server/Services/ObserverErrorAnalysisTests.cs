@@ -11,6 +11,7 @@ using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.LLM;
 using SovereignWorkshop.Core.Services;
+using SovereignWorkshop.Server.Repositories;
 using SovereignWorkshop.Server.Services;
 using SovereignWorkshop.Server.Services.Agentic;
 using SovereignWorkshop.Server.Services.MCP;
@@ -41,6 +42,8 @@ public class ObserverErrorAnalysisTests
             Mock.Of<SovereignWorkshop.Core.Interfaces.IMcpService>(),
             NullLogger<AgenticExecutor>.Instance,
             default(IContextPruner?),
+            default(IContextCompactor?),
+            default(ISessionRepository?),
             default(IOptions<SelectivePrunerOptions>?));
 
         _classifier = new CompilerErrorClassifier();
