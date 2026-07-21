@@ -13,10 +13,10 @@ using SovereignWorkshop.Core.Domain;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.LLM;
 using SovereignWorkshop.Core.Services;
+using SovereignWorkshop.Server.Services.Agentic;
 using SovereignWorkshop.Server.Repositories;
 using SovereignWorkshop.Server.Hubs;
 using SovereignWorkshop.Server.Services;
-using SovereignWorkshop.Server.Services.Agentic;
 using SovereignWorkshop.Server.Services.MCP;
 using SovereignWorkshop.Tests.Fakes;
 using SovereignWorkshop.Tests.Helpers;
@@ -356,7 +356,8 @@ public class ArtificerHandlerTests : IDisposable
                     new ToolCallResult("call_1", "run_build", "{}",
                         "{\"success\": true, \"errors\": [], \"warnings\": [], \"duration_ms\": 100}")
                 },
-                false));
+                false,
+                new List<CompactionSummary>()));
 
         var handler = CreateHandler();
         var result = await handler.ExecuteMilestoneAsync(testBlueprintId, 1, null);
@@ -386,7 +387,8 @@ public class ArtificerHandlerTests : IDisposable
                     new ToolCallResult("call_1", "run_build", "{}",
                         "{\"success\": true, \"errors\": [], \"warnings\": [], \"duration_ms\": 100}")
                 },
-                false));
+                false,
+                new List<CompactionSummary>()));
 
         var handler = CreateHandler();
         var result = await handler.ExecuteMilestoneAsync(testBlueprintId, 1, null);
@@ -605,7 +607,8 @@ public class ArtificerHandlerTests : IDisposable
                     new ToolCallResult("call_5", "run_build", "{}",
                         "{\"success\": true, \"errors\": [], \"warnings\": [], \"duration_ms\": 100}")
                 },
-                false));
+                false,
+                new List<CompactionSummary>()));
 
         var handler = CreateHandler();
         var result = await handler.ExecuteMilestoneAsync(testBlueprintId, 1, null);
@@ -647,7 +650,8 @@ public class ArtificerHandlerTests : IDisposable
                     new ToolCallResult("call_5", "run_build", "{}",
                         "{\"success\": false, \"errors\": [{\"file_path\":\"/tmp/foo.cs\",\"line\":10,\"column\":1,\"error_code\":\"CS0103\",\"message\":\"error\",\"severity\":\"error\"}], \"warnings\": [], \"duration_ms\": 100}")
                 },
-                false));
+                false,
+                new List<CompactionSummary>()));
 
         var handler = CreateHandler();
         var result = await handler.ExecuteMilestoneAsync(testBlueprintId, 1, null);
@@ -686,7 +690,8 @@ public class ArtificerHandlerTests : IDisposable
                     new ToolCallResult("call_3", "run_build", "{}",
                         "{\"success\": true, \"errors\": [], \"warnings\": [], \"duration_ms\": 100}")
                 },
-                false));
+                false,
+                new List<CompactionSummary>()));
 
         var handler = CreateHandler();
         var result = await handler.ExecuteMilestoneAsync(testBlueprintId, 1, null);

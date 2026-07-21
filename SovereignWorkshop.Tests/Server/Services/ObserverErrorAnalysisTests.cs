@@ -110,7 +110,8 @@ public class ObserverErrorAnalysisTests
                 "{\"classification\":\"Structural\",\"suggestedStrategy\":\"Fix interface implementation\",\"affectedFiles\":[\"src/Impl.cs\"],\"confidence\":0.8,\"llmNotes\":\"Structural analysis\"}",
                 1,
                 new List<ToolCallResult>(),
-                false));
+                false,
+                new List<CompactionSummary>()));
 
         var result = await handler.AnalyzeErrorsAsync(blueprint, errors);
 
@@ -144,7 +145,8 @@ public class ObserverErrorAnalysisTests
                 "{\"classification\":\"Environmental\",\"suggestedStrategy\":\"Check NuGet packages\",\"affectedFiles\":[\"src/X.cs\"],\"confidence\":0.7,\"llmNotes\":\"Package issue\"}",
                 1,
                 new List<ToolCallResult>(),
-                false));
+                false,
+                new List<CompactionSummary>()));
 
         var result = await handler.AnalyzeErrorsAsync(blueprint, errors);
 
@@ -267,7 +269,8 @@ public class ObserverErrorAnalysisTests
                 "{\"classification\":\"Structural\",\"suggestedStrategy\":\"Fix both issues\",\"affectedFiles\":[\"src/A.cs\",\"src/B.cs\"],\"confidence\":0.85,\"llmNotes\":\"\"}",
                 1,
                 new List<ToolCallResult>(),
-                false));
+                false,
+                new List<CompactionSummary>()));
 
         var result = await handler.AnalyzeErrorsAsync(blueprint, errors);
 
