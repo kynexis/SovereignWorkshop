@@ -59,7 +59,7 @@ public class GitService : IDisposable
         foreach (var path in paths)
         {
             var normalizedPath = path.Replace('\\', '/');
-            Commands.Stage(_repo, normalizedPath);
+            LibGit2Sharp.Commands.Stage(_repo, normalizedPath);
         }
 
         var sig = _repo.Config.BuildSignature(now: DateTimeOffset.UtcNow);
@@ -221,7 +221,7 @@ public class GitService : IDisposable
 
     public void CheckoutBranch(string branchName)
     {
-        Commands.Checkout(_repo, branchName);
+        LibGit2Sharp.Commands.Checkout(_repo, branchName);
     }
 
     public bool DeleteBranch(string branchName, bool force = false)
@@ -510,7 +510,7 @@ public class GitService : IDisposable
 
         try
         {
-            var result = Commands.Pull(_repo, _repo.Config.BuildSignature(DateTimeOffset.UtcNow), pullOptions);
+            var result = LibGit2Sharp.Commands.Pull(_repo, _repo.Config.BuildSignature(DateTimeOffset.UtcNow), pullOptions);
             var updatesReceived = result.Status != MergeStatus.UpToDate ? 1 : 0;
 
             if (result.Status.HasFlag(MergeStatus.Conflicts))
@@ -547,7 +547,7 @@ public class GitService : IDisposable
     {
         try
         {
-            var blob = _repo.Lookup<LibGit2Sharp.Blob>(sha);
+            var blob = _repo.Lookup<Blob>(sha);
             using var stream = blob.GetContentStream();
             using var reader = new StreamReader(stream);
             return reader.ReadToEnd();
