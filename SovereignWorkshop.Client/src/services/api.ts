@@ -83,7 +83,8 @@ export async function buildCreateMessageRequest(
             temperature: s.contextSynthesisTemperature ?? undefined,
             maxOutputTokens: s.contextSynthesisMaxOutputTokens ?? undefined,
             injectedContextTokenBudget: s.contextSynthesisInjectedBudget ?? undefined,
-            style: s.contextSynthesisStyle ?? undefined
+            style: s.contextSynthesisStyle ?? undefined,
+            autoCompact: s.autoCompact ?? false
         }
 
     };

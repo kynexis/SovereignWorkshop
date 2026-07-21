@@ -371,6 +371,18 @@ export const ControlPanel: React.FC = () => {
                             </div>
                         </div>
 
+                        {/* Auto Compact */}
+                        <div style={{ marginBottom: 8 }}>
+                            <label>
+                                <input type="checkbox" checked={useSettingsStore.getState().autoCompact ?? false}
+                                    onChange={(e) => set('autoCompact' as any, e.target.checked as any)} />
+                                Auto Compact
+                            </label>
+                            <div style={{ fontSize: 11, color: 'gray', marginTop: 2, paddingLeft: 18 }}>
+                                When context exceeds 85k tokens, the LLM summarizes the conversation to reclaim space.
+                            </div>
+                        </div>
+
                         {/* Tool Categories — nested collapsible, closed by default */}
                         <div>
                             <div style={nestedCollapsibleHeaderStyle} onClick={() => setToolCategoriesOpen(!toolCategoriesOpen)}>

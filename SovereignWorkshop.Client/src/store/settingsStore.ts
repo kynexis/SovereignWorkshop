@@ -58,6 +58,9 @@ type SettingsState = {
     // Tool persistence — when true, tool results are excluded from LLM context
     disableToolPersistence: boolean
 
+    // Auto compact — when true, LLM summarizes conversation at 85k token threshold
+    autoCompact: boolean
+
     // Local Actions
     set: <K extends keyof SettingsState>(key: K, value: SettingsState[K]) => void
     toggleDeveloperMode: () => void
@@ -98,6 +101,9 @@ export const useSettingsStore = create<SettingsState>()(
 
             // Tool persistence — false means tool results ARE included in context (default)
             disableToolPersistence: false,
+
+            // Auto compact — false means no compaction (default)
+            autoCompact: false,
 
             set: (key, value) => set({ [key as string]: value } as any),
 
