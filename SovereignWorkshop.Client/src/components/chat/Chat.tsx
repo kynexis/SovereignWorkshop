@@ -181,6 +181,10 @@ export default function Chat() {
                     () => {
                         console.log('[Chat] ShowHelpModal triggered');
                         useChatStore.getState().setShowHelpModal(true);
+                    },
+                    (sessionId: string) => {
+                        console.log('[Chat] SessionRefresh triggered for:', sessionId);
+                        useChatStore.getState().refreshSession(sessionId);
                     }
                 );
 

@@ -48,7 +48,8 @@ export async function startHub(
     onObserverQuestion?: (data: { sessionId: string, question: string }) => void,
     onObserverAnswered?: (data: { sessionId: string }) => void,
     onObserverDismissed?: (data: { sessionId: string }) => void,
-    onShowHelpModal?: () => void
+    onShowHelpModal?: () => void,
+    onSessionRefresh?: (sessionId: string) => void
 ) {
     const conn = getHub()
 
@@ -115,6 +116,11 @@ export async function startHub(
     conn.on('ShowHelpModal', () => {
         console.log('[SignalR] ShowHelpModal received');
         onShowHelpModal?.();
+    });
+
+    conn.on('SessionRefresh', (sessionId: string) => {
+        console.log('[SignalR] SessionRefresh received for:', sessionId);
+        onSessionRefresh?.(sessionId);
     });
 
     if (conn.state === signalR.HubConnectionState.Connected) return

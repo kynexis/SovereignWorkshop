@@ -63,6 +63,7 @@ export type ChatActions = {
     setPendingQuestion: (q: ObserverQuestion | null) => void
     clearPendingQuestion: () => void
     setShowHelpModal: (show: boolean) => void
+    refreshSession: (sessionId: string) => Promise<void>
 }
 
 export type ChatStore = ChatState & ChatActions
@@ -355,4 +356,13 @@ export const useChatStore = create<ChatStore>((set, get) => ({
     setPendingQuestion: (q) => set({ pendingQuestion: q }),
     clearPendingQuestion: () => set({ pendingQuestion: null }),
     setShowHelpModal: (show) => set({ showHelpModal: show }),
+    refreshSession: async (sessionId) => {
+        try {
+            const session = await api.getSession(sessionId);
+            const uiMessages = (session.messages ?? []).map(mapDtoToUi);
+            set({ messages: uiMessages });
+        } catch (err) {
+            console.error('Failed to refresh session', err);
+        }
+    },
 }))
