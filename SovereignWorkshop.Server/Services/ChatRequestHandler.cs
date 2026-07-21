@@ -523,6 +523,18 @@ namespace SovereignWorkshop.Server.Services
                     {
                         _logger.LogWarning(exBroadcast, "Command assistant message broadcast failed for session {SessionId}.", sessionDataDto.Id);
                     }
+
+                    // Signal client to refresh the session (removes compacted messages visually)
+                    try
+                    {
+                        await _hub.Clients.Group(sessionIdStr)
+                            .SendAsync("SessionRefresh", sessionIdStr)
+                            .ConfigureAwait(false);
+                    }
+                    catch (Exception exRefresh)
+                    {
+                        _logger.LogWarning(exRefresh, "SessionRefresh broadcast failed for session {SessionId}.", sessionDataDto.Id);
+                    }
                 }
 
                 return (true, null);

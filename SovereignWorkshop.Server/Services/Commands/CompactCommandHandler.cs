@@ -1,3 +1,4 @@
+using System.Linq;
 using SovereignWorkshop.Core.Interfaces;
 using SovereignWorkshop.Core.Models.Domain;
 using SovereignWorkshop.Core.Models.LLM;
@@ -55,15 +56,18 @@ public class CompactCommandHandler : ICommandHandler
         }
 
         // Map ServerMessages to LLMMessages for the compactor
+        // Track index mapping so we can map compaction indices back to original message IDs
         var history = new List<LLMMessage>();
-        foreach (var msg in messages)
+        var historyToMessageIndex = new List<int>();
+        for (int i = 0; i < messages.Count; i++)
         {
-            var content = msg.Contents?.FirstOrDefault()?.Text ?? string.Empty;
+            var content = messages[i].Contents?.FirstOrDefault()?.Text ?? string.Empty;
             if (string.IsNullOrWhiteSpace(content)) continue;
 
+            historyToMessageIndex.Add(i);
             history.Add(new LLMMessage
             {
-                Role = msg.SemanticRole.ToLowerInvariant(),
+                Role = messages[i].SemanticRole.ToLowerInvariant(),
                 Content = content
             });
         }
@@ -92,11 +96,12 @@ public class CompactCommandHandler : ICommandHandler
 
         // Map removed indices back to actual message IDs from the session
         var removedIds = new List<Guid>();
-        foreach (var idx in compactionResult.RemovedIndices)
+        foreach (var histIdx in compactionResult.RemovedIndices)
         {
-            if (idx >= 0 && idx < messages.Count)
+            if (histIdx >= 0 && histIdx < historyToMessageIndex.Count)
             {
-                removedIds.Add(messages[idx].Id);
+                var msgIdx = historyToMessageIndex[histIdx];
+                removedIds.Add(messages[msgIdx].Id);
             }
         }
 
@@ -106,22 +111,7 @@ public class CompactCommandHandler : ICommandHandler
             await _sessionRepository.CompactMessagesAsync(sessionUuid, removedIds).ConfigureAwait(false);
         }
 
-        // Create and persist the summary message
         var summaryText = $"[Context summary]\n{compactionResult.Summary}";
-        var summaryMessage = new ServerMessage
-        {
-            Id = Guid.NewGuid(),
-            SessionId = sessionUuid,
-            SemanticRole = "Assistant",
-            Contents = new List<ServerMessageContentPart> { new(summaryText) },
-            GhostIdentity = sessionDto.SessionData?.CurrentGhostIdentity,
-            CreatedUtc = DateTime.UtcNow,
-            IsForModel = true,
-            DoNotSummarize = false
-        };
-
-        await _sessionRepository.AppendMessageAsync(sessionUuid, summaryMessage).ConfigureAwait(false);
-
         var output = $"Context compacted: {compactionResult.RemovedIndices.Count} messages summarized ({compactionResult.Summary.Length} chars)";
 
         _logger.LogInformation(
