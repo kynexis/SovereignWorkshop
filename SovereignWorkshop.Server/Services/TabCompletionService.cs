@@ -1,7 +1,9 @@
 using SovereignWorkshop.Core.Interfaces;
 
-namespace SovereignWorkshop.Server.Services.Terminal;
+namespace SovereignWorkshop.Server.Services;
 
+
+// NOT IN USE - DEPRECATED
 public class TabCompletionService
 {
     readonly ICommandRouter _router;
