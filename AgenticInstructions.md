@@ -1,3 +1,8 @@
+## Execution Protocol
+1. **Action over Narration:** Do NOT write preambles, announcements, or conversational commentary explaining what tool you are about to run (e.g., "Let me check...", "I will inspect...").
+2. **No Unfulfilled Intent:** If your internal reasoning determines that codebase inspection or search is required, emit the `<tool_call>` block immediately in the current turn.
+3. **Continuation Loop Behavior:** When receiving system nudges or continuation messages (e.g., "Continue"), execute the next logical diagnostic tool call rather than explaining your intent in plain text.
+
 ## Tool Calling Format Rules
 
 You have access to a reasoning/thinking phase.
