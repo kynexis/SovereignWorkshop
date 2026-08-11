@@ -1,5 +1,7 @@
 # Sovereign Workshop
 
+"⚠️ Archive / As-Is Notice: This project was an experimental, solo-developed AI workbench built for personal learning and workflow experimentation. It is provided as-is for educational and reference purposes and is not actively maintained."
+
 An AI-powered development environment for autonomous, agentic coding. Sovereign Workshop combines real-time chat, in-browser code editing, terminal access, Git source control, and a full RAG pipeline — all orchestrated by a local LLM with no cloud dependencies.
 
 Built on a two-node distributed architecture that separates low-latency inference from background archival and retrieval.
@@ -124,6 +126,8 @@ The Server expects these services at startup:
 | TEI (embedding) | `archivist:8082` | Vector generation |
 | ChromaDB | `archivist:8000` | Vector store |
 
+All RAG related services are optional and can be configured. Only llama-server is a hard requirement for the server.
+
 Configuration is in each service's `appsettings.json`, with secrets loaded from `.env` via `DotNetEnv`.
 
 ---
@@ -163,8 +167,8 @@ All adapters implement `ILLMClient` in `SovereignWorkshop.Core`. Resolution at D
 
 ## Detailed Documentation
 
-- **Server**: See [`SovereignWorkshop.Server/README.md`](SovereignWorkshop.Server/README.md) for REST API surface, SignalR hub contracts, service internals, and configuration.
-- **Client**: See [`SovereignWorkshop.Client/README.md`](SovereignWorkshop.Client/README.md) for component structure, state management, and frontend architecture.
+- **Server**: See [`SovereignWorkshop.Server/README.md`](SovereignWorkshop.Server/README-Server.md) for REST API surface, SignalR hub contracts, service internals, and configuration.
+- **Client**: See [`SovereignWorkshop.Client/README.md`](SovereignWorkshop.Client/README-Client.md) for component structure, state management, and frontend architecture.
 - **Full Architecture Reference**: See [`SovereignWorkshop-Architecture-Reference.md`](SovereignWorkshop-Architecture-Reference.md) for slot allocation, handoff protocol, state management, and domain contracts.
 
 ---
