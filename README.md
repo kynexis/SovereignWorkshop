@@ -86,38 +86,19 @@ Kanban board with drag-and-drop, priority levels, labels, and assignees. Tasks a
 
 ---
 
-## Getting Started
+## About This Repository
 
-### Prerequisites
+This repository is published as a **portfolio piece and reference implementation**. Sovereign Workshop was built and run as a personal system on a two-machine GPU setup — it is not packaged as a turnkey application, and the repo reflects that:
 
-- **.NET SDK 8.0** or later
-- **Node.js 20** or later
-- **Local NuGet feed** at `/home/founder/nuget-local` (see `NuGet.config`)
+- The two nodes address each other by internal hostnames (e.g. `archivist`) rather than portable service discovery
+- Inference depends on local model files (GGUF weights served via llama.cpp and HuggingFace TEI) that are not included
+- Development used a machine-local NuGet feed that is not checked in; a clean restore uses nuget.org
 
-### Build & Run
+The services are decoupled enough to read and study independently — the sub-READMEs linked below document the full architecture, API surface, and design decisions.
 
-```bash
-# Build the full solution
-dotnet build
+### Runtime Shape (reference)
 
-# Run tests (xUnit)
-dotnet test
-
-# Run the backend server (port 5275)
-dotnet run --project SovereignWorkshop.Server
-
-# Run the frontend dev server (port 5173, proxies API to server)
-cd SovereignWorkshop.Client && npm install && npm run dev
-
-# Frontend production build (type-check + bundle)
-cd SovereignWorkshop.Client && npm run build  # runs: tsc -b && vite build
-```
-
-Dockerfiles exist for Client (nginx), Librarian, and Illuminator. No docker-compose is checked in — services are orchestrated externally or run locally with `dotnet run`.
-
-### External Services Required
-
-The Server expects these services at startup:
+At runtime the Server expects these services:
 
 | Service | Endpoint | Required For |
 |---|---|---|
@@ -126,9 +107,7 @@ The Server expects these services at startup:
 | TEI (embedding) | `archivist:8082` | Vector generation |
 | ChromaDB | `archivist:8000` | Vector store |
 
-All RAG related services are optional and can be configured. Only llama-server is a hard requirement for the server.
-
-Configuration is in each service's `appsettings.json`, with secrets loaded from `.env` via `DotNetEnv`.
+Only llama-server is a hard requirement; all RAG-related services are optional and configurable. Configuration lives in each service's `appsettings.json`, with secrets loaded from `.env` via `DotNetEnv`.
 
 ---
 
@@ -167,9 +146,15 @@ All adapters implement `ILLMClient` in `SovereignWorkshop.Core`. Resolution at D
 
 ## Detailed Documentation
 
-- **Server**: See [`SovereignWorkshop.Server/README.md`](SovereignWorkshop.Server/README-Server.md) for REST API surface, SignalR hub contracts, service internals, and configuration.
-- **Client**: See [`SovereignWorkshop.Client/README.md`](SovereignWorkshop.Client/README-Client.md) for component structure, state management, and frontend architecture.
+- **Server**: See [`SovereignWorkshop.Server/README-Server.md`](SovereignWorkshop.Server/README-Server.md) for REST API surface, SignalR hub contracts, service internals, and configuration.
+- **Client**: See [`SovereignWorkshop.Client/README-Client.md`](SovereignWorkshop.Client/README-Client.md) for component structure, state management, and frontend architecture.
 - **Full Architecture Reference**: See [`SovereignWorkshop-Architecture-Reference.md`](SovereignWorkshop-Architecture-Reference.md) for slot allocation, handoff protocol, state management, and domain contracts.
+
+---
+
+## License
+
+Released under the [MIT License](LICENSE). Third-party dependencies and their licenses are inventoried in [THIRD-PARTY-LICENSES.md](THIRD-PARTY-LICENSES.md).
 
 ---
 

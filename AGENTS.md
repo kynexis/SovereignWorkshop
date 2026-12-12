@@ -19,9 +19,9 @@ dotnet run --project SovereignWorkshop.Server
 cd SovereignWorkshop.Client && npm install && npm run dev
 ```
 
-## NuGet — Critical
+## NuGet
 
-`NuGet.config` uses a **local feed** at `/home/founder/nuget-local` and has `nuget.org` listed in `<disabledPackageSources>`. Restoring packages requires the local feed to be populated. If restore fails, check that the local feed exists and has the needed packages.
+No `NuGet.config` is checked in — restore uses the default nuget.org feed. (The original development machine used a machine-local feed via a gitignored `NuGet.config`; remove any such local file before restoring.)
 
 ## System Topology
 
@@ -87,7 +87,7 @@ All adapters implement `ILLMClient` in `SovereignWorkshop.Core`. Resolution happ
 - `UseLocalLLM = true` → `LlamaServerAdapter` (named client: `LlamaServer.Local`)
 - Each adapter has a corresponding embedding generator implementing `IEmbeddingProvider`
 
-When adding a new adapter, follow the checklist in README.md's "Adapter implementation checklist" section.
+When adding a new adapter, implement `ILLMClient` from `SovereignWorkshop.Core` following the pattern in `SovereignWorkshop.Adapters`, and wire it into the DI resolution described above.
 
 ## Frontend
 

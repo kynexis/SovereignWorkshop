@@ -202,7 +202,7 @@ Key configuration sections in `appsettings.json` (overridable via `.env`):
 | Section | Key Setting | Default |
 |---|---|---|
 | `ConnectionStrings:DefaultConnection` | SQLite path | `SovereignWorkshop.db` |
-| `WorkspaceRoot` | Workspace directory | `/home/founder/SovereignKingdom/SovereignWorkshop` |
+| `WorkspaceRoot` | Workspace directory | `.` (relative to the server's working directory) |
 | `LlamaServer:Local:Endpoint` | LLM endpoint | `http://localhost:8080` |
 | `Librarian:BaseUrl` | Librarian service | `http://archivist:5000` |
 | `WeaverApi:BaseUrl` | Weaver service | `http://archivist:5031` |
