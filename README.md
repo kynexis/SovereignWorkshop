@@ -15,9 +15,9 @@ Built on a two-node distributed architecture that separates low-latency inferenc
   ┌──────────────────────────────────────┐      ┌──────────────────────────────────────┐
   │ SovereignWorkshop.Server             │      │ SovereignWorkshop.Librarian          │
   │ SovereignMCPServer                   │      │ ChromaDB                             │
-  │                                      │ HTTP   │ Weaver.Api                         │
-  │ LLM: Qwen3.6 27B (llama-server)     │◄────►│ Embedding: bge-large-en-v1.5 (TEI)  │
-  │ 2 slots × ~90k context              │      │ Reranker: gte-reranker-modernbert    │
+  │                                      │ HTTP │ Weaver.Api                           │
+  │ LLM: Qwen3.6 27B (llama-server)      │◄────►│ Embedding: bge-large-en-v1.5 (TEI)   │
+  │ 2 slots × ~90k context               │      │ Reranker: gte-reranker-modernbert    │
   │                                      │      │ Archival LLM: Qwen3.5 4B             │
   └──────────────┬───────────────────────┘      └──────────────────────────────────────┘
                  │
